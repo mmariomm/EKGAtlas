@@ -269,14 +269,14 @@ console.log("\nC7 · dal telefono: prima la copia del PC, poi il controllo");
   const PS = leggi("ps-app/extension/ponte-sw.js");
   const blocco = taglia(PS, "const PONTE_ESITI_RIUSO = ", "// I PDF dei referti salvati sul PC");
   const crea = (o) => {
-    const log = [], eventi = [];
+    const log = [], eventi = [], conLista = [];
     let ora = 1_800_000_000_000;
     const F = new Function("ponteSuScheda", "ponteConLista", "ponteOffriPdf", "ponteInvia", "ponteOccupato", "ponteNota", "ponteScriviStato", "ponteOra", "corto", "ponteEpDi", "PONTE_OCCUPATO",
       blocco + "\nreturn { ponteEsitiDomanda, ponteEsitiInControllo };")(
       async (cmd, a) => { log.push(a.copia ? "copia" : "pagina"); return a.copia ? o.copia() : o.pagina(); },
-      async (d, a, fai) => fai(a), async (s, r) => r, async (s, x) => { eventi.push(x); }, async () => false, () => {}, async () => {},
+      async (d, a, fai) => { conLista.push(d.auto ? "auto" : "tocco"); return fai(a); }, async (s, r) => r, async (s, x) => { eventi.push(x); }, async () => false, () => {}, async () => {},
       () => ora, (x) => String(x || ""), (r, ep) => ep, "occupato");
-    return { F, log, eventi, avanti: (ms) => { ora += ms; } };
+    return { F, log, eventi, conLista, avanti: (ms) => { ora += ms; } };
   };
   const copia = () => ({ ok: true, dati: { ep: "E7", tabella: { x: 1 }, letto: 5, referti: [], copia: 5 } });
   const pagina = () => ({ ok: true, dati: { ep: "E7", tabella: { x: 2 }, letto: 6, referti: [] } });
@@ -306,6 +306,19 @@ console.log("\nC7 · dal telefono: prima la copia del PC, poi il controllo");
   await new Promise((ok) => setTimeout(ok, 5));
   await Promise.all([...t.F.ponteEsitiInControllo.values()]);
   check(t.eventi[0] && t.eventi[0].esito === "via", "un altro episodio, o non c'è più: «via»");
+  // LA CAUSA (ext-area-tel, NERO PIO): chi il PC conosce solo dalla smart, chiesto da sé (la sessione ripartita),
+  // e subito dopo il tocco del medico. La risposta da sé («solo dalla lista smart») non si tiene: il tocco arriva a
+  // ponteConLista, che apre dietro la lista dell'area (e lì la guardia dell'«Errore grave»). Prima il tocco, entro un
+  // minuto, riceveva la risposta di prima e la lista non si leggeva mai.
+  {
+    const soloSmart = () => ({ ok: true, dati: { ep: "sm1", mai: true, smart: { qui: true }, referti: [] } });
+    t = crea({ copia: () => ({ ok: false, senzaCopia: true }), pagina: soloSmart });
+    await t.F.ponteEsitiDomanda({}, { cmd: "esiti", ep: "sm1", auto: true }, { ep: "sm1", copia: true });
+    t.avanti(4e3);
+    const r4 = await t.F.ponteEsitiDomanda({}, { cmd: "esiti", ep: "sm1" }, { ep: "sm1", copia: true });
+    check(t.conLista.join() === "auto,tocco" && r4.dati.smart && r4.dati.smart.qui,
+      `solo dalla smart: chiesto da sé, poi il tocco entro un minuto — il tocco passa da ponteConLista (la lista dell'area), non riusa la risposta di prima (${t.conLista.join()})`);
+  }
 
   // il telefono: una copia dice sempre che lo è; il controllo la sostituisce o la toglie
   const APP = leggi("public/ponte/app.js");
