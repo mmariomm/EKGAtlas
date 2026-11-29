@@ -380,13 +380,9 @@
     details.dett > summary { cursor: pointer; font-size: 11.5px; font-weight: 600; color: var(--neutro); margin: 2px 0 8px; }
     details.dett .reghd { font-size: 11.5px; color: var(--neutro); margin: 10px 0 6px; }
     details.reflab > summary { cursor: pointer; }
-    /* Dimissioni: le deleghe per il ritiro, una riga quieta sotto i fogli */
-    details.ritiro { margin-top: 10px; }
-    details.ritiro > summary { cursor: pointer; list-style: none; font-size: 12px; font-weight: 600; color: var(--neutro); padding: 4px 2px; }
-    details.ritiro > summary::-webkit-details-marker { display: none; }
-    details.ritiro > summary::after { content: " ▸"; }
-    details.ritiro[open] > summary::after { content: " ▾"; }
-    details.ritiro > .mlist { margin-top: 4px; }
+    /* Dimissioni: le deleghe per il ritiro, sempre aperte, in un riquadro loro (non sono consensi) */
+    .sec.ritiro { margin-top: 12px; padding: 10px 10px 8px; background: #EEF4FA; border: 1px solid #D9E4EF; border-radius: 10px; }
+    .sec.ritiro > .mlist { margin-top: 4px; }
     /* l'angolo per ridimensionare: in basso a destra, come in ogni finestra, e
        come lì senza disegno (il bordo tondo lo tagliava): lo dice il cursore */
     .rsz { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; z-index: 7; touch-action: none; }

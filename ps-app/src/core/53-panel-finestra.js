@@ -799,7 +799,6 @@
       this.root.querySelectorAll("[data-esito]").forEach((b) => b.addEventListener("click", () =>
         this.openEsito(b.getAttribute("data-esito"))));
       $("#reflab")?.addEventListener("toggle", (e) => { this.labAperto = e.target.open; });
-      $("#ritiro")?.addEventListener("toggle", (e) => { this.ritiroAperto = e.target.open; });
       $("#copylog")?.addEventListener("click", (e) => { e.preventDefault(); this.copyLog(); });
       this.bindStanza();
       this.dfRiattacca();   // la lista «Da fare» rimasta aperta
