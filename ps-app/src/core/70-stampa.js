@@ -77,6 +77,7 @@
     const job = { id: opzioni.jobId || `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`, ep, tag,
       paziente: opzioni.paziente || (tuttiPazienti().find((p) => p.ep === ep) || {}).name || "",
       url: urlPaziente(ep, opzioni.url), fine, riassunto: fine ? confermati(fine) : title.replace(/\.$/, ""), dest: opzioni.dest || "qui",
+      ...(opzioni.dest === "stazione" ? { sta: String(opzioni.sta || ""), destNome: String(opzioni.destNome || "") } : {}),
       jobs: jobs.map(({ name, printer, url, diretto, breve }) => ({ name, printer, url, ...(breve ? { breve } : {}), ...(diretto ? { diretto: true } : {}) })) };
     let r = { ok: false };
     for (let k = 0; k < 3 && !r.ok && !r.no; k++) r = await ask({ t: "ordineFogli", job });
@@ -935,7 +936,9 @@
       } else gruppo = prima;
     }
     const opz = { tag, fine: st.fine || null, ep: m.ep, paziente: nome, title: `${nome ? nome + " · " : ""}${tag === "Confermata" ? "richiesta appena confermata." : st.riassunto || ""}`,
-      dest: m.dest === "stazione" ? "stazione" : "qui", ...(gruppo && gruppo.k > 1 ? { gruppo } : {}) };
+      dest: m.dest === "stazione" ? "stazione" : "qui", ...(gruppo && gruppo.k > 1 ? { gruppo } : {}),
+      // (la Ristampa di un ordine di una stazione: QUELLA — il numero torna al service worker così com'è)
+      ...(m.dest === "stazione" ? { sta: typeof m.sta === "string" ? m.sta : "", destNome: typeof m.destNome === "string" ? m.destNome : "" } : {}) };
     // (la pagina non si ricarica dopo: i fogli nuovi li ha già letti la scheda dell'ordine — stampePaziente)
     avviaStampa(jobs, { ...opz, panel: conNome, auto: !m.forza, dopo: m.forza ? 0 : Number(m.conferma) || 0, presi: String(m.id) });
     return { ok: true };

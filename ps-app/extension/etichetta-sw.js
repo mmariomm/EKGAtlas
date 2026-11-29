@@ -22,11 +22,13 @@ async function etichettaMisura() {
   const o = await chrome.storage.local.get("stampaMisura").catch(() => ({}));
   return PSEtichetta.misuraDi(o.stampaMisura);
 }
-// Dove può andare: l'etichettatrice di questo PC (la stampa automatica impostata) e/o la stazione collegata
+// Dove può andare: l'etichettatrice di questo PC (la stampa automatica impostata) e/o una stazione collegata —
+// quella scelta sul PC («Stampa su»), o la prima (`staId`: il suo numero, che il pannello rimanda con «Stampa»)
 async function etichettaDove() {
-  const o = await chrome.storage.local.get(["stampa", "stazione.coppia"]).catch(() => ({}));
-  const s = o.stampa || {}, c = o["stazione.coppia"];
-  return { qui: !!(s.etichette && s.a4) ? corto(s.etichette, 80) : "", stazione: c && !c.revoca ? corto(c.nome || "Infermeria", 40) : "", misura: await etichettaMisura() };
+  const o = await chrome.storage.local.get("stampa").catch(() => ({}));
+  const s = o.stampa || {}, l = PsaArchivio.staNomi(await PsaArchivio.stazioniLeggi().catch(() => []));
+  const c = PsaArchivio.staScelta(s, l) || l[0] || null;
+  return { qui: !!(s.etichette && s.a4) ? corto(s.etichette, 80) : "", stazione: c ? corto(c.etichetta, 40) : "", ...(c && l.length > 1 ? { staId: c.id } : {}), misura: await etichettaMisura() };
 }
 async function etichettaAnteprima(testo) {
   const dove = await etichettaDove();
@@ -38,7 +40,7 @@ const etiDests = (d) => (d === "entrambi" ? ["qui", "stazione"] : d === "stazion
 const etiRid = (rid, d) => `${rid}-${d === "stazione" ? "s" : "q"}`;
 // Il PDF, e i fogli al motore della stampa. `misura`: quella dell'anteprima che il medico ha guardato —
 // cambiata intanto, non si stampa (il PDF non sarebbe quello visto).
-async function etichettaStampa({ testo, copie, dest, rid, misura }) {
+async function etichettaStampa({ testo, copie, dest, rid, misura, sta }) {
   if (self.PSA_SOLA_LETTURA === true) return { ok: false, errore: "Questo PC è in sola lettura", solaLettura: true };
   if (typeof rid !== "string" || !ETI_RID.test(rid)) return { ok: false, errore: "Etichetta senza numero: riprova" };
   const n = Number.isInteger(copie) && copie >= 1 && copie <= 10 ? copie : 0;
@@ -54,13 +56,23 @@ async function etichettaStampa({ testo, copie, dest, rid, misura }) {
     if (d === "qui" && !dove.qui) return { ok: false, errore: "Su questo PC l'etichettatrice non è impostata (⋯ → Impostazioni)" };
     if (d === "stazione" && !dove.stazione) return { ok: false, errore: "Nessuna stazione di stampa collegata a questo PC" };
   }
+  // QUALE stazione: il suo numero; senza (un telefono di prima), solo se ce n'è una sola — mai indovinata
+  let staId = "", staNome = dove.stazione;
+  if (ds.includes("stazione")) {
+    const l = PsaArchivio.staNomi(await PsaArchivio.stazioniLeggi());
+    const id = typeof sta === "string" && /^[\w-]{1,24}$/.test(sta) ? sta : l.length === 1 ? l[0].id : "";
+    if (!id) return { ok: false, errore: "Più stazioni sul PC: chiudi e riapri l'app del telefono. Niente stampato" };
+    const c = l.find((x) => x.id === id);
+    if (!c) return { ok: false, errore: "Quella stazione non è più collegata a questo PC. Niente stampato" };
+    staId = c.id; staNome = corto(c.etichetta, 40);
+  }
   const pdf = PSEtichetta.pdf(imp);
   const fogli = [];
   for (const d of ds) {
-    const r = await stampaDalTel(etiRid(rid, d), pdf, d, ETI_NOME, { copie: n });
+    const r = await stampaDalTel(etiRid(rid, d), pdf, d, ETI_NOME, { copie: n }, d === "stazione" ? staId : "");
     fogli.push({ d, rid: etiRid(rid, d), ok: !!r.ok, gia: !!r.gia, why: r.ok ? "" : corto(r.why, 120) });
   }
-  return { ok: true, righe: imp.righe.length, copie: n, fogli, dove };
+  return { ok: true, righe: imp.righe.length, copie: n, fogli, dove: { ...dove, stazione: staNome } };
 }
 // Com'è andata, per chi l'ha chiesta (pannello o telefono): una riga per destinazione, con le parole del motore
 async function etichettaEsito(st, attesa = ETI_ATTESA) {
@@ -86,7 +98,7 @@ async function ponteEtichetta(d) {
     return { ok: false, scaduto: true, errore: "Scaduta: non inviata" };
   }
   const testo = typeof d.testo === "string" ? d.testo.slice(0, 400) : "";
-  const st = await etichettaStampa({ testo, copie: d.copie, dest: d.dest, rid: d.rid, misura: d.misura });
+  const st = await etichettaStampa({ testo, copie: d.copie, dest: d.dest, rid: d.rid, misura: d.misura, sta: d.sta });
   if (!st.ok) { ponteNota(`iPhone · ${ETI_NOME.toLowerCase()} rifiutata: ${corto(st.errore, 100)}`); await ponteScriviStato(); return st; }
   const e = await etichettaEsito(st);
   if (!st.fogli.every((f) => f.gia)) { ponteNota("iPhone · " + etiNota(st, e)); await ponteScriviStato(); }
@@ -99,7 +111,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!sulGestionale(sender && sender.url)) return reply({ ok: false, errore: "non dal gestionale" }), true;
   (async () => {
     if (msg.t === "etichettaAnteprima") return reply(await etichettaAnteprima(typeof msg.testo === "string" ? msg.testo.slice(0, 400) : ""));
-    const st = await etichettaStampa({ testo: typeof msg.testo === "string" ? msg.testo.slice(0, 400) : "", copie: msg.copie, dest: msg.dest, rid: msg.rid, misura: msg.misura });
+    const st = await etichettaStampa({ testo: typeof msg.testo === "string" ? msg.testo.slice(0, 400) : "", copie: msg.copie, dest: msg.dest, rid: msg.rid, misura: msg.misura, sta: msg.sta });
     if (!st.ok) return reply(st);
     const e = await etichettaEsito(st);
     reply({ ok: true, dati: e, nota: etiNota(st, e), gia: st.fogli.every((f) => f.gia) });
