@@ -105,7 +105,8 @@ export class PonteRegistro extends DurableObject {
     const p = new URL(request.url).pathname;
     // (gli appunti: i tetti degli id nuovi — qui, perché questo Durable Object è uno solo)
     if (p === "/appunti") { const r = this.registro.nuoviAppunti(ip, Date.now()); return new Response(r.corpo, { status: r.stato }); }
-    const r = p === "/elenco" ? this.registro.elencoPer(ip, Date.now()) : this.registro.annuncia(await request.text(), ip, Date.now());
+    // (/elenco: la stanza che il telefono ha provato, dal Worker — per sapere quali righe sono sue; non si scrive)
+    const r = p === "/elenco" ? this.registro.elencoPer(ip, Date.now(), request.headers.get("x-stanza") || "") : this.registro.annuncia(await request.text(), ip, Date.now());
     return new Response(r.corpo, { status: r.stato });
   }
 }
@@ -171,7 +172,7 @@ async function registroFetch(request, env, p) {
   if (!m) return new Response("prova non valida", { status: 400 });
   const pr = await env.PONTE.get(env.PONTE.idFromName(m.r)).fetch("https://stanza/ponte/registro/prova", { method: "POST", body: testo });
   if (!pr.ok) return new Response("no", { status: pr.status === 429 || pr.status === 503 ? pr.status : 403 });
-  const r = await reg.fetch("https://registro/elenco", fuori);
+  const r = await reg.fetch("https://registro/elenco", { method: "POST", headers: { "x-ip": ip, "x-stanza": m.r } });
   return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 }
 
