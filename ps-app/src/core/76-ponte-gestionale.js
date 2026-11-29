@@ -40,12 +40,18 @@
           panel.log(`${now()}  ── iPhone: ${modo === "apri" ? "aperto dal telefono" : modo === "auto" ? "i valori nuovi, da soli" : "«Aggiorna i valori»"} per ${nome} ──`);
           const firma = firmaLab(document, location.href);
           const lab = panel.esiti.some((e) => !e.storico && (e.kind === "valori" || refertoTipo(e) === "lab"));
-          const letto = await panel.caricaValori();
-          // come all'apertura sul PC: la firma del laboratorio letto, così nessuno lo rilegge da solo
-          if (letto) {
-            labLetto(ep, firma);
-            togliFallito(ep, "lab");
-          } else if (daSe && lab) segnaFallito(ep, "lab", { firma });
+          // Da sé («auto», «apri») i valori si rileggono solo se servono — come all'apertura sul PC: la firma del
+          // laboratorio della pagina non è quella già letta, o un laboratorio a metà non si ricontrolla da 10
+          // minuti. Prima si rileggevano sempre, anche quando mancava solo il PDF di un referto: uscire da un
+          // paziente e tornarci rileggeva il portale. Il tocco (↻ Rileggi, modo "") li rilegge sempre.
+          if (!daSe || serveLab(ep, firma, lab, panel.esiti.some((e) => e.kind === "valori" && !e.storico))) {
+            const letto = await panel.caricaValori();
+            // come all'apertura sul PC: la firma del laboratorio letto, così nessuno lo rilegge da solo
+            if (letto) {
+              labLetto(ep, firma);
+              togliFallito(ep, "lab");
+            } else if (daSe && lab) segnaFallito(ep, "lab", { firma });
+          } else panel.log(`${now()}  valori già letti: la pagina non è cambiata, non li rileggo`);
           // i valori ci sono (lo si dice: allo scadere, il telefono ha almeno
           // quelli); poi i referti (RX, ECG, TC…) non ancora salvati, uno alla
           // volta finché c'è tempo — e il telefono ha tutto con una risposta sola
