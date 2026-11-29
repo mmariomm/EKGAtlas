@@ -858,6 +858,23 @@ await blocco(async () => {
   let lett = 0;
   for (let i = 0; i < R.lettureAlMinuto + 5; i++) if (reg.elencoPer("8.8.8.8", T2 + i).stato === 429) lett++;
   check(lett === 5, `le letture: al più ${R.lettureAlMinuto} al minuto per IP`);
+  {
+    // (3.94) un IPv6 si conta per il suo /64: chi ne ha uno ha 2^64 indirizzi, non 2^64 tetti
+    const T3 = T + 5e9, v6 = (i) => `2001:db8:aa:bb:${(i + 1).toString(16)}::${(i * 7 + 1).toString(16)}`;
+    let n6 = 0;
+    for (let i = 0; i < R.nuoviPerIp + 20; i++) if (ann({ id: idN() }, v6(i), T3).stato === 200) n6++;
+    let l6 = 0;
+    for (let i = 0; i < R.lettureAlMinuto + 5; i++) if (reg.elencoPer(v6(1000 + i), T3 + i).stato === 429) l6++;
+    let a6 = 0;
+    const regA = new L.Registro({ leggi: () => null, scrivi: () => {}, ip: new Map(), nuovi: { leggi: () => null, scrivi: () => {} } });
+    for (let i = 0; i < L.APPUNTI.nuoviPerIp + 5; i++) if (regA.nuoviAppunti(v6(2000 + i), T3).stato === 200) a6++;
+    check(n6 === R.nuoviPerIp && l6 === 5 && a6 === L.APPUNTI.nuoviPerIp,
+      `un /64 con un indirizzo diverso a ogni richiesta: righe nuove ${n6}/${R.nuoviPerIp}, letture oltre il tetto ${l6}/5, id di pin nuovi ${a6}/${L.APPUNTI.nuoviPerIp} — come un indirizzo solo`);
+    const altro64 = ann({ id: idN() }, "2001:db8:aa:bc::1", T3).stato, v4a = ann({ id: idN() }, "203.0.113.7", T3).stato, v4b = ann({ id: idN() }, "203.0.113.8", T3).stato;
+    check(altro64 === 200 && v4a === 200 && v4b === 200 && L.ipConto("::ffff:203.0.113.7") === "203.0.113.7" && L.ipConto("203.0.113.7") === "203.0.113.7"
+      && L.ipConto("2001:0DB8:00aa:00bb:1:2:3:4") === L.ipConto("[2001:db8:aa:bb::9]"),
+      "…un altro /64 ha i suoi conti; gli IPv4 come prima, uno per uno (anche scritti «::ffff:…», come li dà Node)");
+  }
   pcWs.close();
   await rel.chiudi();
 });
