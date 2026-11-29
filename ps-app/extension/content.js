@@ -69,7 +69,7 @@
 
   // ================================================================ CONFIG
   const APP = "PS Assist";
-  const VERSION = "3.91.0";
+  const VERSION = "3.92.0";
   const NS = "psassist:"; // storage namespace
   // La build «mini» (PS Assist · Lettura e stampa): sola lettura. La bandiera
   // la mette sola-lettura.js, caricato prima di content.js (vedi manifest). Qui
@@ -82,6 +82,8 @@
   const PONTE_LETTURA_SCHEDA = new Set([
     "pazienti", "mappa", "eo", "triage", "esiti", "aggiornaValori",
     "richieste", "cartella", "terapie", "ristampe", "ristampa",
+    "anagrafica",   // (l'etichetta anagrafica dal telefono: come la ristampa, legge la pagina e stampa)
+    "immagine",   // («Vedi» sul telefono: legge la pagina del paziente e dà le sue fotocamere al service worker)
     "visto",   // (visto sul telefono: solo la memoria dell'estensione, niente nel gestionale)
     "listaChi",   // (chi il PC conosce solo dalla smart: chi è e il link della lista della sua area — una lettura, dietro)
     "pinDati", "pinApri",   // (i pin «Da rivedere»: chi è un paziente, e se il PC lo conosce — letture)
@@ -1108,6 +1110,55 @@
     return out;
   }
 
+  // ------------------------------------------------------------ IMMAGINI MODEL
+  // Appena le immagini ci sono, la riga della RICHIESTA nel diario prende la
+  // fotocamera: <a title="IMMAGINE" onclick="window.open('…/sa4/restrict2/
+  // Sa4ViewerExtRedirect.do?ASSISTITO_ID=…&REFERTO_SISTEMA=HL7RIS&REFERTO_ID=
+  // <accession>','HL7RIS')"> — anche senza referto. Vale solo l'indirizzo che
+  // la pagina dà, risolto contro la pagina e mai ritoccato: la STESSA origine
+  // della pagina, il rinvio del gestionale (…/Sa4ViewerExtRedirect.do), un
+  // solo REFERTO_SISTEMA ed è HL7RIS, un solo REFERTO_ID e non vuoto.
+  // Qualunque altra cosa: "" (non è una fotocamera che conosciamo).
+  function linkImmagine(a, baseUrl) {
+    const m = /window\.open\(\s*['"]([^'"]+)['"]/.exec(a?.getAttribute("onclick") || "");
+    if (!m) return "";
+    let u, base;
+    try { base = new URL(baseUrl); u = new URL(m[1], base); } catch { return ""; }
+    if (base.origin === "null" || u.origin !== base.origin || !/\/Sa4ViewerExtRedirect\.do$/.test(u.pathname)) return "";
+    const sis = u.searchParams.getAll("REFERTO_SISTEMA"), id = u.searchParams.getAll("REFERTO_ID");
+    if (sis.length !== 1 || sis[0] !== "HL7RIS" || id.length !== 1 || !id[0].trim()) return "";
+    return u.href;
+  }
+  // Le fotocamere della pagina, una per REFERTO_ID (l'accession), con l'ora
+  // e gli esami della riga in cui stanno — come refertiModel. Per «Vedi» sul
+  // telefono, solo quando è certo di che cosa sono: `attesa`, la riga di una
+  // richiesta senza nessun «REFERTO»; `ref`, il REFERTO_ID dell'UNICO «REFERTO»
+  // nella stessa cella della fotocamera (il referto di quello studio). Se no, niente.
+  function immaginiModel(doc, baseUrl) {
+    const out = [], seen = new Set();
+    for (const a of doc.querySelectorAll('a[title="IMMAGINE"]')) {
+      const url = linkImmagine(a, baseUrl);
+      if (!url) continue;
+      const id = new URL(url).searchParams.get("REFERTO_ID");
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const td = a.closest("td");
+      const label = (td?.querySelector('input[name="DESCRIZIONE_TITLE"]')?.value || td?.getAttribute("title") || "immagini")
+        .replace(/\s+/g, " ").trim().replace(/^\d+-\d+\s+/, "");
+      const dt = istanteDa(td?.querySelector('input[name="DATA_ORD"]')?.value) || istanteRiga(a.closest("tr"));
+      const tr = a.closest("tr");
+      const attesa = !!tr && tr.getAttribute("id") === "RICH" && !tr.querySelector('a[title="REFERTO"]');
+      const refs = new Set([...(td ? td.querySelectorAll('a[title="REFERTO"]') : [])].map((r) => {
+        const m = /window\.open\(\s*['"]([^'"]+)['"]/.exec(r.getAttribute("onclick") || "");
+        try { return m ? new URL(m[1], baseUrl).searchParams.get("REFERTO_ID") || "" : ""; } catch { return ""; }
+      }));
+      const ref = refs.size === 1 && !refs.has("") ? [...refs][0] : "";
+      out.push({ id, url, label, ts: dt ? dt.ts : 0, when: dt ? dt.when : "—", ...(attesa ? { attesa: true } : {}), ...(ref ? { ref } : {}) });
+    }
+    out.sort((a, b) => b.ts - a.ts || a.label.localeCompare(b.label));
+    return out;
+  }
+
   // Viewers often navigate (by script) to a DIRECT pdf endpoint, e.g. the
   // field-observed label URL:
   //   /UploadDownload/uploaddownloadservlet.rra2?…&mimetype=application/pdf
@@ -1606,6 +1657,34 @@
     return { ok: false };
   }
 
+  // Il testo di un referto nella scheda del paziente: in testa, al posto di
+  // quello di prima con lo stesso numero, al più 40. L'ora dei VALORI
+  // (`letto`) resta la loro: salvare un referto non è leggere i valori, e una
+  // tabella di ore fa non deve dire «letti adesso» (né vivere più a lungo).
+  // Solo una scheda nuova (`vuota`, nata ora) porta l'ora di adesso.
+  function refertoInScheda(vecchio, vuota, voce) {
+    const base = vecchio || vuota;
+    const referti = [voce, ...(base.referti || []).filter((r) => r && r.id !== voce.id)].slice(0, 40);
+    return { ...base, referti };
+  }
+  // Un referto che si è rivelato di un altro paziente: il suo testo esce dalla
+  // scheda (null: non c'era, niente da scrivere).
+  function senzaReferto(vecchio, id) {
+    if (!vecchio || !(vecchio.referti || []).some((r) => r && r.id === id)) return null;
+    return { ...vecchio, referti: vecchio.referti.filter((r) => r && r.id !== id) };
+  }
+  // Il testo salvato di un referto (ECG, radiografia), per mostrarlo subito
+  // senza rileggere il PDF: solo il testo che si mostrava («mostrato»), con
+  // l'ora in cui è stato letto — senza l'ora non si mostra: una copia dice
+  // sempre quando è stata letta. Mai se il referto è segnato di un altro paziente.
+  function testoSalvato(scheda, id, altro) {
+    if (altro) return null;
+    const x = ((scheda && scheda.referti) || []).find((r) => r && r.id === id);
+    if (!x || !x.mostrato || typeof x.testo !== "string" || !(Number(x.letto) > 0)) return null;
+    const righe = x.testo.split("\n").filter((r) => r.trim());
+    return righe.length ? { righe, letto: Number(x.letto), verificato: x.verificato === true } : null;
+  }
+
   function unisciStorico(vecchio, nuovo) {
     if (!vecchio || !nuovo) return nuovo || vecchio || null;
     // Un altro paziente: si ricomincia. Il nome NON basta a dire «è lo
@@ -1974,7 +2053,9 @@
   // Quello che è stato chiesto e non è ancora refertato, dalla pagina del
   // paziente: le righe «RICH» del diario senza l'icona del referto. Chi ha la
   // finestra Risultati è un esame di laboratorio già in lavorazione (parziale).
-  function richiesteInAttesa(doc) {
+  // Una radiologia con la fotocamera del gestionale (linkImmagine) è
+  // «eseguita»: le immagini ci sono, il referto non ancora.
+  function richiesteInAttesa(doc, baseUrl = location.href) {
     const out = [];
     for (const tr of doc.querySelectorAll('tr[id="RICH"]')) {
       if (tr.querySelector('a[title="REFERTO"]')) continue;
@@ -1986,7 +2067,8 @@
       const tipo = esami.some((x) => /ELETTROCARDIOGRAMM|\bECG\b/i.test(x)) ? "ecg"
         : icone.includes("Radiologia") || esami.some((x) => /\bRX\b|RADIOGRAF|\bTC\b|\bTAC\b|ECOGRAF|RISONANZA|\bRMN\b/i.test(x)) ? "rx"
         : icone.includes("Laboratorio") ? "lab" : "altro";
-      out.push({ tipo, esami, ts: dt ? dt.ts : 0, when: dt ? dt.when : "", parziale: icone.includes("Visualizza Risultati") });
+      const eseguita = tipo === "rx" && [...tr.querySelectorAll('a[title="IMMAGINE"]')].some((a) => !!linkImmagine(a, baseUrl));
+      out.push({ tipo, esami, ts: dt ? dt.ts : 0, when: dt ? dt.when : "", parziale: icone.includes("Visualizza Risultati"), ...(eseguita ? { eseguita: true } : {}) });
     }
     return out.sort((a, b) => b.ts - a.ts);
   }
@@ -2123,6 +2205,27 @@
     ask({ t: "errore", tipo, dati, pagina }).catch(() => {});
   }
   const PARZ_MS = 10 * 60e3;
+  // Una lettura dei valori riuscita (da qualunque parte: l'apertura, ↻ Rileggi, il telefono): la firma
+  // del laboratorio della pagina com'era quando la lettura è partita. Così nessuno la rilegge da solo, e
+  // «Nuovi risultati nella pagina» si spegne.
+  function labLetto(ep, firma, ora = Date.now()) {
+    if (!ep || typeof firma !== "string") return;
+    const t = store.get(AUTO_CARICA, {}) || {};
+    t[ep] = { ...(t[ep] || {}), ts: ora, lab: firma, parz: ora };
+    store.set(AUTO_CARICA, t);
+  }
+  // La pagina dice del laboratorio qualcosa che nessuna lettura riuscita ha ancora visto: la sua firma
+  // non è quella dell'ultima lettura (mai letto, o cambiata). La copia mostrata NON è aggiornata, e lo si
+  // dice — mai una tabella vecchia che sembra completa. (Un laboratorio a metà con la stessa firma non conta:
+  // lì la pagina non dice niente di nuovo, lo dice «parziale».)
+  // Da sé, i valori si rileggono solo così: la firma della pagina non è quella dell'ultima lettura riuscita,
+  // o il laboratorio è a metà e non si ricontrolla da PARZ_MS. (La stessa regola di autoCarica e degli esiti
+  // per il telefono.)
+  function serveLab(ep, firma, labInPagina, aMeta, ora = Date.now()) {
+    const prima = (store.get(AUTO_CARICA, {}) || {})[ep] || {};
+    return !!labInPagina && (firma !== prima.lab || (!!aMeta && ora - (prima.parz || 0) >= PARZ_MS));
+  }
+  const labNuovoInPagina = (labInPagina, firma, prima) => !!labInPagina && typeof firma === "string" && (!prima || prima.lab !== firma);
   // Che cosa la pagina dice del laboratorio, in una riga: cambia quando cambia
   // qualcosa. Nelle pagine vere una richiesta di laboratorio passa da
   // «Prenotata» a «Erogata» (con le finestre «Visualizza Risultati», un
@@ -3796,7 +3899,8 @@
   }
   // Le richieste che la pagina del paziente elenca. Una riga per richiesta
   // (o per prelievo, per le finestre Risultati), coi suoi esami e il loro tipo.
-  function richiestePagina(doc) {
+  // `imm`: non ancora refertata, ma con la fotocamera del gestionale (linkImmagine).
+  function richiestePagina(doc, baseUrl = location.href) {
     const out = [], righe = new Set(), chiavi = new Set();
     const ancore = doc.querySelectorAll('input[name="TIPO"][value="RICH"], a[title="Visualizza Risultati"]');
     for (const el of ancore) {
@@ -3822,7 +3926,8 @@
       const k = rid ? `r${rid}:${nomi.join("|")}` : accesso ? `a${accesso}` : `t${ts}:${nomi.join("|")}`;
       if (chiavi.has(k)) continue;
       chiavi.add(k);
-      out.push({ k, rid, ts, esami, fatto: ref ? "referto" : ris ? "risultati" : "" });
+      const imm = !ref && [...tr.querySelectorAll('a[title="IMMAGINE"]')].some((a) => !!linkImmagine(a, baseUrl));
+      out.push({ k, rid, ts, esami, fatto: ref ? "referto" : ris ? "risultati" : "", ...(imm ? { imm: true } : {}) });
     }
     return out;
   }
@@ -4049,7 +4154,7 @@
     const aperte = new Set(daConfermare().map((x) => x.rid));   // ancora da confermare: non sono ordini
     const esami = [];
     for (const r of s.righe || []) for (const [tipo, label] of r.esami || []) {
-      esami.push({ tipo, label, ts: r.ts || 0, fatto: r.fatto || "", quando: r.quando || 0, qui: false });
+      esami.push({ tipo, label, ts: r.ts || 0, fatto: r.fatto || "", quando: r.quando || 0, qui: false, ...(tipo === "img" && r.imm && !r.fatto ? { imm: true } : {}) });
     }
     let ultimoNostro = 0;
     for (const o of s.nostri || []) {
@@ -5997,6 +6102,7 @@
     .stauto.ko { color: var(--err); background: var(--err-f); }
     .stauto.no, .stauto.sta { display: inline-flex; align-items: center; gap: 4px; width: auto; padding: 0 8px; font-size: 11px; font-weight: 700; white-space: nowrap; }
     .stauto.sta:not(.ko) { color: var(--azione); background: #E8F0FA; }
+    .stauto.tolta { color: #7A4B00; background: #FFF1D6; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
     .menuw { position: relative; }
     .menu { position: absolute; right: 0; top: 40px; z-index: 20; min-width: 200px; background: #fff; border: 1px solid #E3E8EF;
             border-radius: 10px; box-shadow: 0 12px 32px rgba(9,42,74,.16); padding: 6px; cursor: default; }
@@ -6032,6 +6138,16 @@
     .menu .mforma span { margin-right: 6px; }
     .menu .mforma button { display: inline-block; width: auto; padding: 5px 8px; font-size: 12px; }
     .menu .mforma button.on { background: #E8F0FA; color: var(--azione); font-weight: 700; }
+    /* dove stampa: la stampantina sempre col nome (anche «Questo PC · locale»), e sotto la scelta */
+    .stapopw { position: relative; display: inline-flex; }
+    .stauto.loc:not(.ko):not(.no) { color: var(--neutro); background: #F1F3F6; }
+    .stapop { position: absolute; right: 0; top: 36px; z-index: 22; min-width: 230px; max-width: 300px; background: #fff; border: 1px solid #E3E8EF; border-radius: 10px; box-shadow: 0 8px 24px rgba(16, 24, 40, .16); padding: 4px; }
+    .stapop button { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; text-align: left; border: 0; background: none; border-radius: 8px; padding: 7px 10px; font-size: 13px; color: inherit; cursor: pointer; }
+    .stapop button:hover { background: #F1F5FB; }
+    .stapop button.on b { color: var(--azione); }
+    .stapop small { font-size: 11.5px; color: var(--neutro); }
+    .stapop .stanota { margin: 4px 10px; font-size: 11.5px; color: #8a4b03; white-space: normal; }
+    .stapop .stimp { font-size: 12px; color: var(--azione); border-top: 1px solid #EEF1F5; border-radius: 0 0 8px 8px; }
     /* il tabellone: a tutta pagina */
     .wrap.tab .card { border-radius: 0; border-width: 0 0 0 1px; box-shadow: 0 0 18px rgba(9,42,74,.14); }
     .wrap.tab .hd { border-radius: 0; cursor: default; }
@@ -6214,13 +6330,9 @@
     details.dett > summary { cursor: pointer; font-size: 11.5px; font-weight: 600; color: var(--neutro); margin: 2px 0 8px; }
     details.dett .reghd { font-size: 11.5px; color: var(--neutro); margin: 10px 0 6px; }
     details.reflab > summary { cursor: pointer; }
-    /* Dimissioni: le deleghe per il ritiro, una riga quieta sotto i fogli */
-    details.ritiro { margin-top: 10px; }
-    details.ritiro > summary { cursor: pointer; list-style: none; font-size: 12px; font-weight: 600; color: var(--neutro); padding: 4px 2px; }
-    details.ritiro > summary::-webkit-details-marker { display: none; }
-    details.ritiro > summary::after { content: " ▸"; }
-    details.ritiro[open] > summary::after { content: " ▾"; }
-    details.ritiro > .mlist { margin-top: 4px; }
+    /* Dimissioni: le deleghe per il ritiro, sempre aperte, in un riquadro loro (non sono consensi) */
+    .sec.ritiro { margin-top: 12px; padding: 10px 10px 8px; background: #EEF4FA; border: 1px solid #D9E4EF; border-radius: 10px; }
+    .sec.ritiro > .mlist { margin-top: 4px; }
     /* l'angolo per ridimensionare: in basso a destra, come in ogni finestra, e
        come lì senza disegno (il bordo tondo lo tagliava): lo dice il cursore */
     .rsz { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; z-index: 7; touch-action: none; }
@@ -6385,6 +6497,9 @@
     .wuh { display: flow-root; }   /* i bottoni a destra restano nella riga del titolo */
     .wuh .wut { color: var(--wu-c); font-weight: 800; }
     .wucnt { color: var(--neutro); font-weight: 600; letter-spacing: 0; }
+    .wuletti { margin-left: 6px; color: var(--neutro); font-size: 11px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+    .wuletti.amb, .wunuovi { color: var(--att); }
+    .wunuovi { font-size: 12px; font-weight: 700; margin: 2px 0 6px; }
     .wuvuoto { font-size: 12px; color: var(--neutro); }
     .wuwaits { display: flex; flex-direction: column; gap: 3px; margin-bottom: 6px; }
     /* una riga per attesa: niente fascia gialla, un segno ambra a sinistra */
@@ -7350,6 +7465,10 @@
     }
     return "";
   }
+  // Le copie dell'etichetta anagrafica, un lavoro per copia sullo stesso link
+  // (il service worker le manda come UNA stampa: soloBracciale, copieUnite). Le
+  // costruisce solo questa: il bottone del pannello e il telefono (anagrafica).
+  const braccialeJobs = (url, n) => Array.from({ length: n }, (_, k) => ({ name: n > 1 ? `Etichetta anagrafica ${k + 1}/${n}` : "Etichetta anagrafica", breve: "anag", printer: "etichettatrice", url }));
 
   const RADIO_SET = [RES.RX, RES.ECO, RES.RMN, RES.TAC];
   function rememberQuesito(q) {
@@ -7611,6 +7730,7 @@
         if (!dentro && t && t !== document.body && t !== document.documentElement && t !== document) return;
         if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || "")) return;
         if (this.menuAperto) { e.preventDefault(); this.menuAperto = false; this.render(); return; }
+        if (this.staPop) { e.preventDefault(); this.staPop = false; this.render(); return; }
         if (this.stanzaEdit) { e.preventDefault(); this.stanzaEdit = false; this.render(); return; }
         // una schermata del menu ⋯: Esc torna alla scheda di prima, come il suo ‹
         if (this.vistaMenu()) { e.preventDefault(); this.tornaDaVista(); this.root.querySelector(".card")?.focus({ preventScroll: true }); return; }
@@ -7660,6 +7780,8 @@
         const via = e.composedPath ? e.composedPath() : [];
         if (via.includes(this.host)) {
           if (this.menuAperto && !via.some((x) => x.classList && x.classList.contains("menuw"))) { this.menuAperto = false; this.render(); }
+          // (e fuori dalla scelta della stampantina, la chiude)
+          if (this.staPop && !via.some((x) => x.classList && x.classList.contains("stapopw"))) { this.staPop = false; this.render(); }
           return;
         }
         if (this.collapsed || this.runState === "running" || TABELLONE) return;
@@ -7898,19 +8020,30 @@
       if (w) w.innerHTML = this.braccialeDentro();
       if (!t) return;
       this._bracInvio = true;
-      const jobs = Array.from({ length: t.n }, (_, k) => ({ name: t.n > 1 ? `Etichetta anagrafica ${k + 1}/${t.n}` : "Etichetta anagrafica", breve: "anag", printer: "etichettatrice", url: t.url }));
+      const jobs = braccialeJobs(t.url, t.n);
       // (un tocco di lato: il pannello resta com'è, sotto la pill compare solo la sua riga)
       try { await avviaStampa(jobs, { panel: this, ep: t.ep, paziente: this.nomePaziente(), url: location.href, resta: true, dest: "ricordata" }); }
       finally { this._bracInvio = false; }
     }
-    // La stazione di stampa (le stampanti dell'infermeria, su un altro PC):
-    // collegata, e scelta — «Stampa: PC · Infermeria» —, i fogli degli ordini
-    // e l'etichetta anagrafica vanno lì. `nomeStazione`: «Infermeria».
-    stampaDove() {
-      const a = this.stampaAuto;
-      return a && a.sta && (a.s || {}).dove === "stazione" ? "stazione" : "qui";
+    // La stazione di stampa (le stampanti dell'infermeria, su un altro PC; fino
+    // a quattro): collegata, e scelta — «Stampa su: PC · Infermeria» —, i fogli
+    // degli ordini e l'etichetta anagrafica vanno lì. `nomeStazione`: il suo
+    // nome («Infermeria»; due uguali: «Infermeria 482»). Le stazioni, e chi
+    // risponde adesso: `stazioni()` (stazione-sw.js, nella sessione: `tutte`).
+    stazioni() {
+      const a = this.stampaAuto, x = a && a.sta;
+      if (!x) return [];
+      return Array.isArray(x.tutte) ? x.tutte : [{ id: "", nome: x.nome, etichetta: x.nome, presente: !!x.presente }];
     }
-    nomeStazione() { return (this.stampaAuto && this.stampaAuto.sta && this.stampaAuto.sta.nome) || "Infermeria"; }
+    // la scelta del medico (`stampa.dove`, `stampa.doveSta`), o null: questo PC (come PsaArchivio.staScelta)
+    staScelta() {
+      const a = this.stampaAuto, s = (a && a.s) || {}, l = this.stazioni();
+      if (s.dove !== "stazione") return null;
+      if (typeof s.doveSta === "string" && s.doveSta) return l.find((x) => x.id === s.doveSta) || null;
+      return l.length === 1 ? l[0] : null;
+    }
+    stampaDove() { return this.staScelta() ? "stazione" : "qui"; }
+    nomeStazione() { const c = this.staScelta() || this.stazioni()[0]; return (c && (c.etichetta || c.nome)) || "Infermeria"; }
     // senza il dialogo: la stampa automatica di qui, o la stazione
     senzaDialogo() { return this.stampaDove() === "stazione" || this.stampaPronta(); }
     // La stampa automatica: le due stampanti scelte (niente interruttore: col dialogo solo senza)…
@@ -7918,38 +8051,75 @@
       const s = this.stampaAuto && this.stampaAuto.s;
       return !!(s && s.etichette && s.a4);
     }
-    // …e, accesa, una stampantina in intestazione che dice dove vanno i fogli —
-    // rossa se l'ultimo non è uscito (o non si sa), e «non installata» se
-    // l'aiutante non c'è più. Un tocco apre le impostazioni.
+    // …e, in intestazione, la stampantina che dice SEMPRE dove vanno i fogli: «Questo PC · locale», o la
+    // stazione scelta («Infermeria OBI»). Rossa se l'ultimo foglio non è uscito (o non si sa) o se la stazione
+    // adesso non risponde; «non installata» se l'aiutante non c'è più. Un tocco apre la scelta (staPopHtml).
     chipStampa() {
-      if (this.stampaDove() === "stazione") {
-        const sta = this.stampaAuto.sta, nome = this.nomeStazione();
-        const titolo = `I fogli degli ordini e l'etichetta anagrafica vanno in ${nome} (stazione di stampa)${sta.presente ? "" : ` · adesso ${nome} non risponde`}. Tocca per le Stampanti`;
-        return `<button class="iconbtn stauto sta${sta.presente ? "" : " ko"}" id="stauto" title="${esc(titolo)}" aria-label="${esc(titolo)}">${ICO.stampante}→ ${esc(nome)}</button>`;
+      if (!hasExt()) return "";
+      const sc = this.staScelta(), aperta = !!this.staPop;
+      let chip;
+      // la stazione scelta si è tolta da sola: la stampantina lo dice (ambra), finché il medico non la tocca una volta
+      const tolta = !sc && this.stampaAuto && this.stampaAuto.avviso && !this.staAvvisoVisto ? this.stampaAuto.avviso : "";
+      if (sc) {
+        const nome = this.nomeStazione();
+        const titolo = `I fogli degli ordini e l'etichetta anagrafica vanno in ${nome} (stazione di stampa)${sc.presente ? "" : ` · adesso ${nome} non risponde`}. Tocca per scegliere dove stampare`;
+        chip = `<button class="iconbtn stauto sta${sc.presente ? "" : " ko"}" id="stauto" aria-haspopup="true" aria-expanded="${aperta}" title="${esc(titolo)}" aria-label="${esc(titolo)}">${ICO.stampante}${esc(nome)}</button>`;
+      } else {
+        const { s, esito } = this.stampaAuto || {};
+        const pronta = this.stampaPronta(), ko = pronta && !!esito && esito.ok === false, no = pronta && !!esito && !!esito.nonInstallata;
+        const titolo = tolta ? `${tolta}. Tocca per scegliere dove stampare`
+          : !pronta ? "I fogli su questo PC, col dialogo di stampa. Tocca per scegliere dove stampare"
+          : no ? `Stampa automatica non installata: ${esito.why}`
+          : `Stampa automatica attiva: etichette su ${s.etichette}, A4 su ${s.a4}${ko ? ` · l'ultima stampa ${esito.esito === "sconosciuto" ? "forse è uscita, guarda lì prima di ristamparla" : "non è uscita"} · ${esito.why}` : ""}. Tocca per scegliere dove stampare`;
+        chip = `<button class="iconbtn stauto sta loc${ko ? " ko" : ""}${no ? " no" : ""}${tolta ? " tolta" : ""}" id="stauto" aria-haspopup="true" aria-expanded="${aperta}" title="${esc(titolo)}" aria-label="${esc(titolo)}">${ICO.stampante}${tolta ? esc(this.staToltaChip(tolta)) : `${esc(this.chipPC(pronta))}${no ? " · non installata" : ""}`}</button>`;
       }
-      if (!this.stampaPronta()) return "";
-      const { s, esito } = this.stampaAuto;
-      const ko = !!esito && esito.ok === false;
-      const titolo = esito && esito.nonInstallata ? `Stampa automatica non installata: ${esito.why}`
-        : `Stampa automatica attiva: etichette su ${s.etichette}, A4 su ${s.a4}${ko ? ` · l'ultima stampa ${esito.esito === "sconosciuto" ? "ha un esito sconosciuto" : "non è uscita"}: ${esito.why}` : ""}`;
-      const no = !!esito && !!esito.nonInstallata;
-      return `<button class="iconbtn stauto${ko ? " ko" : ""}${no ? " no" : ""}" id="stauto" title="${esc(titolo)}" aria-label="${esc(titolo)}">${ICO.stampante}${no ? "non installata" : ""}</button>`;
+      return `<span class="stapopw">${chip}${aperta ? this.staPopHtml() : ""}</span>`;
+    }
+    // «Questo PC · locale» se stampa da solo, «Questo PC · col dialogo» se non ha stampanti scelte (si apre il dialogo)
+    chipPC(pronta = this.stampaPronta()) { return pronta ? "Questo PC · locale" : "Questo PC · col dialogo"; }
+    // l'avviso della stazione (stazione-sw.js: «Infermeria si è tolta da sola: ora si stampa su questo PC»), detto sul chip
+    staToltaChip(avviso) { const m = /^(.+?) si è tolta/.exec(avviso || ""); return m ? `${m[1]} si è tolta: ora ${this.chipPC()}` : String(avviso || ""); }
+    // La scelta, sotto la stampantina: «Questo PC · locale» per primo, poi ogni stazione col suo nome e com'è
+    // («risponde», «non risponde», «si toglie alle 20:15»), quella di adesso con la spunta. Un tocco sceglie
+    // (data-stsc) e chiude; non stampa niente e non cambia un ordine già nato. Una che non risponde si può
+    // scegliere lo stesso: la voce lo dice.
+    staPopHtml() {
+      const l = this.stazioni(), sc = this.staScelta(), a = this.stampaAuto || {};
+      const hh = (ts) => { const d = new Date(ts); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+      const voce = (k, nome, stato, on) => `<button role="menuitemradio" aria-checked="${on}" data-stsc="${esc(k)}"${on ? ' class="on"' : ""}><b>${on ? "✓ " : ""}${esc(nome)}</b>${stato ? `<small>${esc(stato)}</small>` : ""}</button>`;
+      const stato = (x) => `${x.presente ? "risponde" : "non risponde"}${Number.isFinite(x.fino) ? ` · si toglie alle ${hh(x.fino)}` : ""}`;
+      return `<div class="stapop" role="menu" aria-label="Dove stampano gli ordini">${voce("qui", "Questo PC · locale", this.stampaPronta() ? "stampa da solo" : "col dialogo di stampa", !sc)}${
+        l.map((x) => voce(x.id || "uno", x.etichetta || x.nome, stato(x), !!sc && sc === x)).join("")}${
+        a.avviso ? `<p class="stanota">${esc(a.avviso)}</p>` : ""}${
+        l.length ? "" : `<p class="stanota">Per aggiungere una stazione: sul suo PC apri «Stazione di stampa», e sull'iPhone ⋯ → Scansiona il QR.</p>`}<button class="stimp" data-stimp="1">Stampanti e stazioni…</button></div>`;
+    }
+    // un tocco su una voce: la scelta, ricordata com'era (`stampa.dove`, e quale stazione: `stampa.doveSta`)
+    staScegli(k) {
+      const l = this.stazioni(), x = k === "qui" ? null : l.find((y) => (y.id || "uno") === k);
+      if (k !== "qui" && !x) return;
+      const scelta = { dove: x ? "stazione" : "qui", ...(x && x.id ? { doveSta: x.id } : {}) };
+      const senza = ({ doveSta, ...y }) => y;
+      this.stampaAuto = { ...this.stampaAuto, s: { ...senza((this.stampaAuto && this.stampaAuto.s) || {}), ...scelta } };
+      return chrome.storage.local.get("stampa").then((o) => chrome.storage.local.set({ stampa: { ...senza(o.stampa || {}), ...scelta } })).catch(() => {});
     }
     // Le scelte stanno nella memoria dell'estensione: si leggono e si seguono
     // (cambiano dalle impostazioni, dal menu ⋯, e a ogni stampa automatica).
     // Cambia solo la stampantina, al suo posto: niente ridisegno sopra chi scrive.
     seguiStampa() {
-      const leggi = () => Promise.all([chrome.storage.local.get(["stampa", "stampaEsito"]), chrome.storage.session.get("stazione").catch(() => ({}))]).then(([o, x]) => {
-        const prima = this.stampaDove();
-        this.stampaAuto = { s: o.stampa || null, esito: o.stampaEsito || null, sta: x.stazione || null };
+      const leggi = () => Promise.all([chrome.storage.local.get(["stampa", "stampaEsito", "stazione.avviso"]), chrome.storage.session.get("stazione").catch(() => ({}))]).then(([o, x]) => {
+        const prima = this.stampaDove() + "|" + this.nomeStazione() + "|" + this.stazioni().length;
+        // (`avviso`: la stazione scelta si è tolta da sola — il menu lo dice, mezza giornata)
+        const av = o["stazione.avviso"];
+        if (av && av.ts !== this.staAvvisoTs) { this.staAvvisoTs = av.ts; this.staAvvisoVisto = false; }   // (un avviso nuovo si vede di nuovo)
+        this.stampaAuto = { s: o.stampa || null, esito: o.stampaEsito || null, sta: x.stazione || null, avviso: av && Date.now() - (av.ts || 0) < 12 * 3600e3 ? av.testo : "" };
         const w = this.root.querySelector("#stautow");
         if (w) w.innerHTML = this.chipStampa();
         // («→ Infermeria» sul bottone dell'ordine e nel menu: solo quando cambia, e mai sopra chi scrive)
-        if (this.stampaDove() !== prima && !this.root.activeElement) this.render();
+        if (this.stampaDove() + "|" + this.nomeStazione() + "|" + this.stazioni().length !== prima && !this.root.activeElement) this.render();
       }).catch(() => {});
       try {
         leggi();
-        chrome.storage.onChanged.addListener((ch, area) => { if ((area === "local" && (ch.stampa || ch.stampaEsito)) || (area === "session" && ch.stazione)) leggi(); });
+        chrome.storage.onChanged.addListener((ch, area) => { if ((area === "local" && (ch.stampa || ch.stampaEsito || ch["stazione.avviso"])) || (area === "session" && ch.stazione)) leggi(); });
         this.seguiDoppioClic();   // (le icone di stampa del gestionale: doppio clic = stampa)
         // l'aiutante c'è ancora? (al più ogni mezz'ora lo chiede il service worker)
         ask({ t: "stampaVerifica" });
@@ -10059,8 +10229,6 @@
                       inStanza && !this.stanzaEdit ? `<button role="menuitem" id="stmodmenu" title="Ritocca la stanza: aggiungi, sposta e rinomina letti, sedie e aree">${mico("matita")}Modifica la stanza</button>` : ""])}
                     ${this.menuSez("Questo PC", [
                       hasExt() ? `<button role="menuitem" id="stampanti" title="La forma del pannello, le stampanti (etichettatrice e A4), la stazione di stampa, l'indirizzo del portale, l'iPhone">${mico("impostazioni")}Impostazioni</button>` : "",
-                      this.stampaAuto && this.stampaAuto.sta ? `<div class="mforma" role="group" aria-label="Dove stampano gli ordini"><span>Stampa su</span>${[["qui", "PC"], ["stazione", this.nomeStazione()]].map(([d, t]) =>
-                        `<button role="menuitemradio" data-stdove="${d}" aria-checked="${this.stampaDove() === d}"${this.stampaDove() === d ? ' class="on"' : ""} title="${d === "qui" ? "I fogli degli ordini su questo PC" : `I fogli degli ordini e l'etichetta anagrafica in ${esc(this.nomeStazione())}, la stazione di stampa`}">${esc(t)}</button>`).join("")}</div>` : "",
                       `<button role="menuitem" id="regmenu" title="${hasExt() ? "Registra una sessione, gli zip salvati su questo PC (anche dall'iPhone), e in fondo il Registro delle operazioni" : "Il Registro delle operazioni di questa scheda"}">${memo("●")}Registrazioni</button>`,
                       // l'ultima, da sola sulla sua riga, in rosso: non sta accanto a niente di innocuo
                       this.giroQui() ? "" : this.resetArmato() ? `<button role="menuitem" id="resetpaz" class="mreset mrischio" title="${esc(DIMENTICA_TITOLO)}">${mico("cestino")}Dimentico tutto? Tocca di nuovo</button>`
@@ -12273,7 +12441,7 @@
           : `<div class="wuwait" title="${tit}">
             <b>${esc(attesaDa(x.ts) || x.when || "—")}</b>
             <span class="wuwlab">${esc(x.esami.join(", "))}</span>
-            <span class="wuwq">${x.parziale ? "parziale" : "richiesto"}${x.when && attesaDa(x.ts) ? ` ${esc(x.when.slice(-5))}` : ""}</span>
+            <span class="wuwq">${x.eseguita ? "immagini pronte · referto non ancora" : `${x.parziale ? "parziale" : "richiesto"}${x.when && attesaDa(x.ts) ? ` ${esc(x.when.slice(-5))}` : ""}`}</span>
           </div>`;
       };
       // niente valori, solo referti di laboratorio: la loro lista sta nella scheda Lab, non in fondo
@@ -12281,13 +12449,22 @@
       const legge = !!(ra || sotto || (au && !au.labFatto));
       const soloReferti = !t && !grande && !attesaLab.length && !prelievi.length && (!conPortale || (vuotoLab && !legge));
       const lettoLab = conPortale && soloReferti ? this.storico?.letto || this._labLetto || 0 : 0;
+      // Ogni copia dice quando è stata letta: «Letti alle HH:MM» (ambra dopo un'ora). E se la pagina dice del
+      // laboratorio qualcosa che nessuna lettura ha ancora visto (labNuovoInPagina) e non si sta leggendo, lo si
+      // dice: la tabella mostrata NON è aggiornata.
+      const lettiAlle = t ? Math.max(Number(this.storico?.letto) || 0, Number(this._labLetto) || 0) : 0;
+      const ep = this.epDiQuesta();
+      const nuoviPagina = hasExt() && !!ep && this.pageType === "patient" && !legge && !(au && !au.labFatto)
+        && labNuovoInPagina(this.esiti.some((e) => !e.storico && (e.kind === "valori" || refertoTipo(e) === "lab")), firmaLab(document, location.href), (store.get(AUTO_CARICA, {}) || {})[ep]);
       const valori = `
         <section class="sec wusec wulab" aria-label="Laboratorio">
-          <div class="lbl wuh"><span class="wut"${t ? ` title="Tocca un valore per segnarlo: giallo, poi arancio, poi via"` : ""}>Lab</span>${t ? `<span class="wucnt"> (${righeTabella(st.righe).length} esami · ${t.nCol} prelievi)</span>` : ""}
+          <div class="lbl wuh"><span class="wut"${t ? ` title="Tocca un valore per segnarlo: giallo, poi arancio, poi via"` : ""}>Lab</span>${t ? `<span class="wucnt"> (${righeTabella(st.righe).length} esami · ${t.nCol} prelievi)</span>` : ""}${
+              lettiAlle ? `<span class="wuletti${Date.now() - lettiAlle > 3600e3 ? " amb" : ""}" title="Quando il pannello ha letto questi valori">Letti alle ${hhmm(lettiAlle)}</span>` : ""}
             ${nAuto > 0 ? `<span class="wuauto" role="status" title="Carico da solo i valori e i referti nuovi: ne restano ${nAuto}">↓ ${nAuto}</span>` : ""}
             ${t ? `<button class="mini" id="storfiltro">${this.soloAlterati ? "tutti" : "solo alterati"}</button>` : ""}
             ${infoSenzaData}
           </div>
+          ${nuoviPagina && !grande ? `<div class="wunuovi" role="status" title="La pagina del paziente è cambiata dall'ultima lettura dei valori">Nuovi risultati nella pagina, non ancora letti · ${rilegge}Rileggi</div>` : ""}
           ${grande ? `<div class="carica"><button type="button" class="grande" id="risall" ${ra || sotto || salva ? `disabled ${this.dopoOrdine(etLeggi, titLeggi, true)}` : `title="${esc(titLeggi)}">${etLeggi}`}</button></div>` : ""}
           ${attesaLab.length ? `<div class="wuwaits">${attesaLab.map(rigaAttesa).join("")}</div>` : ""}
           ${!t && (ra || sotto || (au && !au.labFatto)) ? `<div class="wuvuoto" role="status">Leggo i valori…</div>` : ""}
@@ -12328,6 +12505,7 @@
           : testo.stato === "macchina" ? `<div class="wutxt"><div class="wunote">Solo il tracciato della macchina: nessun referto scritto.</div>
               <div class="wuact"><button type="button" class="mini" id="apripdf">${icoIn("esterno", 12)}PDF</button></div></div>`
           : `<div class="wutxt">${testo.verificato ? "" : `<div class="wuver" title="Nel PDF non c'è un codice fiscale (né nome e data di nascita) da confrontare col paziente">intestazione non verificata</div>`}
+              ${testo.copia ? `<div class="wuver" title="Il testo salvato su questo computer: il PDF non è ancora stato riletto in questa scheda">letto alle ${hhmm(testo.copia)}</div>` : ""}
               <div class="reftxt">${testo.righe.map((r) => `<div class="rt">${esc(r)}</div>`).join("")}</div>
               <div class="wuact"><button type="button" class="mini" id="copytxt">⧉ Copia</button><button type="button" class="mini" id="apripdf">${icoIn("esterno", 12)}PDF</button></div></div>`;
         return `<div class="wuitem${aperto ? " aperto" : ""}">
@@ -12410,10 +12588,10 @@
         .map((g) => ({ ...g, righe: g.righe.filter((r) => !this.soloAlterati || r.valori.some((v) => v.v && v.stato)) }))
         .filter((g) => g.righe.length);
 
-      const rigaEsame = (r) => {
+      const rigaEsame = (r, cols = col) => {
         const p = provenienze(r, simboli);
         const um = unitaChiara((r.valori.find((v) => v && v.um) || {}).um || "", r.nome);
-        const celle = col.map((c) => {
+        const celle = cols.map((c) => {
           const v = r.valori[c.i] || { v: "", stato: 0 };
           if (!v.v) return `<td class="vuoto">·</td>`;
           const sg = p.segno(v);
@@ -12467,9 +12645,14 @@
       const corpo = gruppi.map((g) => {
         // niente conteggio dei fuori norma sulla riga di sezione: tanti sono
         // insignificanti, e il numero distrae da quelli che contano
-        const sez = `<tr class="stsez"><th class="stn">${esc(g.nome)}</th>${griglia ? ore.map((o) => ora(o, "td")).join("") : `<td colspan="${col.length}"></td>`}</tr>`;
+        // A blocchi, ogni sezione mostra solo i prelievi che LÌ hanno almeno un valore: una colonna tutta
+        // vuota non dice niente (e «ultimo» sopra il vuoto fa cercare un valore che non c'è). Le celle
+        // restano le stesse (data-cella): cambia solo quali colonne si disegnano in quel blocco.
+        const sue = griglia ? col.filter((c) => g.righe.some((r) => !!(r.valori[c.i] || {}).v)) : col;
+        const cols = sue.length ? sue : col;
+        const sez = `<tr class="stsez"><th class="stn">${esc(g.nome)}</th>${griglia ? cols.map((c) => ora(ore[col.indexOf(c)], "td")).join("") : `<td colspan="${col.length}"></td>`}</tr>`;
         // (il blocco è largo almeno quanto le sue colonne: con tre prelievi non ci stanno in 230 px)
-        return griglia ? `<tbody class="stblk">${sez}${g.righe.map(rigaEsame).join("")}</tbody>` : sez + g.righe.map(rigaEsame).join("");
+        return griglia ? `<tbody class="stblk">${sez}${g.righe.map((r) => rigaEsame(r, cols)).join("")}</tbody>` : sez + g.righe.map((r) => rigaEsame(r)).join("");
       }).join("");
       const nRighe = gruppi.reduce((n, g) => n + g.righe.length, 0);
       const legenda = [...simboli].map(([esame, segno]) => ({ segno, esame }));
@@ -12506,7 +12689,10 @@
       const indice = (r && r.ok && r.indice) || [];
       if (!indice.length) { this.storicoAltri = ""; return null; }
       const titolo = nomeInPagina();
-      const mio = this.cfEpisodio();
+      // (il codice fiscale di questo episodio: dai prelievi letti in questa scheda, o — una scheda nuova, che
+      // non ne ha letto nessuno — quello che l'episodio ha già segnato (cfNoto): senza, la sua scheda clinica
+      // non gli si poteva attribuire e i valori già letti sembravano da rileggere)
+      const mio = this.cfNoto();
       const scelta = scegliScheda(indice, mio, titolo, this.episodeId);
       this.storicoVia = scelta && scelta.ep && String(scelta.ep) === String(this.episodeId)
         ? "dal paziente da cui l'hai aperta"
@@ -12541,7 +12727,8 @@
 
     // E anche il testo di un referto letto: la scheda di un paziente è tutto
     // quello che il programma sa di lui, non solo i numeri.
-    async archiviaReferto(e, righe) {
+    // (`verificato`: l'intestazione del PDF è stata confrontata col paziente; `letto`: quando — la copia lo dice)
+    async archiviaReferto(e, righe, verificato = false) {
       if (!hasExt() || !righe || !righe.length) return;
       const chiave = this.chiavePaz();
       if (!chiave || chiave === "nome:") return;
@@ -12550,14 +12737,17 @@
         paziente: { idMPI: "", cognome: "", nome: nomeInPagina() },
         cf: this.cfEpisodio() || "", periodo: "", date: [], righe: [], scartate: [], letto: Date.now(),
       };
-      await mettiInScheda(chiave, null, (vecchio) => {
-        const base = vecchio || vuota;
-        const referti = (base.referti || []).filter((r) => r.id !== e.id);
-        // (righe è già il testo che si mostra, refertoMostrato: «mostrato», e nessuno lo ritaglia)
-        referti.unshift({ id: e.id, quando: e.when || "", titolo: shortLabel(e.label || ""),
-                          sistema: e.sistema || "", testo: righe.slice(0, 200).join("\n").slice(0, 20000), mostrato: true });
-        return { ...base, referti: referti.slice(0, 40), letto: Date.now() };
-      });
+      // (righe è già il testo che si mostra, refertoMostrato: «mostrato», e nessuno lo ritaglia;
+      // l'ora dei valori resta la loro: refertoInScheda)
+      await mettiInScheda(chiave, null, (vecchio) => refertoInScheda(vecchio, vuota, { id: e.id, quando: e.when || "", titolo: shortLabel(e.label || ""),
+        sistema: e.sistema || "", testo: righe.slice(0, 200).join("\n").slice(0, 20000), mostrato: true, letto: Date.now(), verificato: !!verificato, ep: String(this.episodeId || "") }));
+    }
+    // …e la toglie, se il PDF si è rivelato di un altro paziente
+    togliRefertoDaScheda(id) {
+      if (this.storico && Array.isArray(this.storico.referti)) this.storico = { ...this.storico, referti: this.storico.referti.filter((r) => r && r.id !== id) };
+      const chiave = this.chiavePaz();
+      if (!hasExt() || !chiave || chiave === "nome:") return Promise.resolve();
+      return mettiInScheda(chiave, null, (vecchio) => senzaReferto(vecchio, id)).catch(() => {});
     }
 
     // Ogni prelievo letto entra anche nella scheda clinica del paziente, così
@@ -12665,6 +12855,15 @@
     // La chiave del paziente di questa pagina: una sola, usata dalla nota,
     // dalla scheda clinica e dai referti tenuti — così «elimina questo
     // paziente» sa esattamente cosa togliere.
+    // Il codice fiscale (la sua impronta) di questo episodio: quello dei prelievi letti in questa scheda, o
+    // quello che l'episodio ha già segnato nell'elenco (segnaChiave: dai suoi prelievi, letti in un'altra
+    // scheda — un'altra scheda del medico, una dietro, il telefono). Mai per nome.
+    cfNoto() {
+      const cf = this.cfEpisodio();
+      if (cf) return cf;
+      const pk = this.episodeId ? String(tuttiPazienti().find((p) => p.ep === this.episodeId)?.pk || "") : "";
+      return pk.startsWith("cf:") ? pk.slice(3) : "";
+    }
     chiavePaz() {
       const cf = this.cfEpisodio();
       if (cf) return "cf:" + cf;
@@ -13264,8 +13463,22 @@
     // Risultati — una richiesta per prelievo — si leggono solo se il portale
     // non si può leggere: senza estensione, senza link, o se non ha risposto.
     // Dice se i valori sono arrivati (lo storico, o almeno un prelievo).
+    // (riuscita: la firma del laboratorio di quando è partita — labLetto —, e l'ora della lettura)
     async caricaValori(opts = {}) {
-      if (!this.conPortale()) return !!(await this.reloadTuttiValori(opts));
+      const ep = this.epDiQuesta(), firma = hasExt() && ep && this.pageType === "patient" ? firmaLab(document, location.href) : null;
+      const letto = await this.leggiValori(opts);
+      if (letto) {
+        this._labLetto = Date.now();
+        if (firma != null && this.epDiQuesta() === ep) labLetto(ep, firma);
+      }
+      return letto;
+    }
+    async leggiValori(opts) {
+      // Senza il portale, un laboratorio tutto refertato non ha più finestre Risultati: non c'è niente da
+      // leggere, ed è una lettura riuscita (la firma si scrive). Prima reloadTuttiValori, senza prelievi
+      // aperti, non rispondeva niente: «non letto», la firma mai scritta, e ogni ritorno sul paziente — anche
+      // dal telefono — rileggeva un laboratorio finito e immutato (dopo 2 e 10 minuti, e da capo).
+      if (!this.conPortale()) return this.esiti.some((e) => e.kind === "valori" && !e.storico) ? !!(await this.reloadTuttiValori(opts)) : true;
       const letto = await this.storicoInSottofondo();
       if (!letto && !(opts.ferma && opts.ferma())) {
         this.log(`${now()}  leggo i prelievi dalle finestre Risultati, uno alla volta`);
@@ -13376,6 +13589,7 @@
           delete c[e.id];
           this.refCache = c;
         }
+        await this.togliRefertoDaScheda(e.id);   // (e il suo testo salvato: mai più mostrato come copia)
         this.erroreIdentita(e, id, righe);
         return { altro: true, letto };
       }
@@ -13388,16 +13602,20 @@
       tabStore.set(this.txtKey(e.id), { ts: Date.now(), righe });
       // nella scheda del paziente va quello che si mostra: di un ECG, il referto scritto
       const mostra = refertoMostrato(e, righe, this.identitaPaz());
-      if (mostra.length) this.archiviaReferto(e, mostra);
+      if (mostra.length) this.archiviaReferto(e, mostra, id.esito === "ok");
       this.log(`${now()}  ${shortLabel(e.label)}: testo letto (${righe.length} righe, ${letto.lettore}${letto.motivo ? `; ${letto.motivo}` : ""}${id.esito === "ok" ? `; intestazione verificata: ${id.via}` : "; intestazione non verificata"})`);
       return { righe, letto };
     }
 
     // Cosa si mostra di un referto letto. L'identità si ricontrolla a ogni
     // disegno: il codice fiscale del paziente può arrivare dopo il testo.
+    // Non letto in questa scheda: il testo salvato nella scheda del paziente (testoSalvato), subito, con
+    // l'ora in cui è stato letto (`copia`) — finché il PDF di questa scheda non lo rilegge. Mai di un
+    // referto segnato di un altro paziente; mai se il testo stesso sembra di un altro (allora si rilegge il PDF).
     testoDi(e) {
       const t = tabStore.get(this.txtKey(e.id), null);
-      if (!t || t.soloId) return null;
+      if (!t) return this.testoCopia(e);
+      if (t.soloId) return null;
       if (t.altro) return { stato: "altro" };
       const righe = t.righe || [];
       const id = identitaReferto(righe, this.identitaPaz());
@@ -13408,6 +13626,13 @@
         return s.righe.length ? { stato: "testo", righe: s.righe, verificato } : { stato: "macchina", verificato };
       }
       return { stato: "testo", righe: refertoScrittoRx(righe, this.identitaPaz()).righe, verificato };
+    }
+
+    testoCopia(e) {
+      if (!testoAuto(e)) return null;
+      const c = testoSalvato(this.storico, e.id, !!fallito(this.episodeId, e.id)?.altro);
+      if (!c || identitaReferto(c.righe, this.identitaPaz()).esito === "altro") return null;
+      return { stato: "testo", righe: c.righe, verificato: c.verificato, copia: c.letto };
     }
 
     // In fila per scaricare: al massimo due insieme (un tocco e «Salva» stanno
@@ -13583,9 +13808,7 @@
           await aspetta();
           if (!ferma()) letto = await this.caricaValori({ ferma, aspetta }).catch(() => false);
           if (letto) {
-            const t = store.get(AUTO_CARICA, {}) || {};
-            t[ep] = { ...(t[ep] || {}), ts: Date.now(), lab: firma };
-            store.set(AUTO_CARICA, t);
+            labLetto(ep, firma);
             togliFallito(ep, "lab");
           } else if (!ferma()) {
             if (fallito(ep, "lab")?.firma !== firma) togliFallito(ep, "lab");   // (una pagina cambiata: si riconta da uno)
@@ -13786,8 +14009,9 @@
                   aria-label="Modifica il foglio ${esc(d.nome)}">✎</button>
         </div>`;
       }).join("");
-      // sotto i fogli i moduli di consenso (la stessa riga), e chiuse le deleghe
-      // per il ritiro, che si danno a chi va a casa
+      // sotto i fogli i moduli di consenso (la stessa riga), e le deleghe per il
+      // ritiro, che si danno a chi va a casa: sempre aperte, in un riquadro loro
+      // (un altro sfondo), così non si confondono coi consensi da firmare
       const consensi = CONSENSI.filter((c) => !c.gruppo), ritiro = CONSENSI.filter((c) => c.gruppo === "ritiro");
       return `
         ${this.apertiHtml()}
@@ -13808,10 +14032,10 @@
           <div class="mlist">${consensi.map((c) => this.rigaModulo(c)).join("")}</div>
         </div>
         ${ritiro.length ? `
-        <details class="sec ritiro" id="ritiro"${this.ritiroAperto ? " open" : ""}>
-          <summary title="${esc(this.notaModuli())}">Moduli per il ritiro</summary>
+        <div class="sec ritiro" id="ritiro">
+          <div class="lbl" title="${esc(this.notaModuli())}">Moduli per il ritiro (${ritiro.length})</div>
           <div class="mlist">${ritiro.map((c) => this.rigaModulo(c)).join("")}</div>
-        </details>` : ""}`;
+        </div>` : ""}`;
     }
 
     // The editor keeps a draft in tabStore at every keystroke: the EHR retitles
@@ -13958,7 +14182,7 @@
         if (this._eti !== e || e.nAnt !== n) return;
         e.ant = r && (r.ok || r.errore) ? r : { ok: false, errore: "PS Assist non risponde: ricarica la pagina" };
         const d = (r && r.dove) || {};
-        if (!e.dest || (e.dest !== "stazione" && !d.qui) || (e.dest !== "qui" && !d.stazione)) e.dest = d.qui ? "qui" : d.stazione ? "stazione" : "";
+        if (!e.dest || (e.dest !== "stazione" && !d.qui) || (e.dest !== "qui" && !d.stazione)) e.dest = this.etiDestIniziale(d);
         if (this.view !== "etichetta") return;
         // (mentre si scrive: solo l'anteprima e Stampa, il campo non si ridisegna)
         const box = this.root.getElementById("etiant");
@@ -13969,6 +14193,8 @@
         } else this.render();
       });
     }
+    // la sua partenza: dove stampa già il resto (la scelta della stampantina), se lì c'è una stampante; se no la prima che c'è
+    etiDestIniziale(d) { const g = this.stampaDove(); return d[g] ? g : d.qui ? "qui" : d.stazione ? "stazione" : ""; }
     etiPronta() { const e = this._eti; return !!(e && e.ant && e.ant.ok && e.dest && !e.occ); }
     etiAntHtml() {
       const e = this._eti, a = e && e.ant;
@@ -13980,7 +14206,7 @@
     viewEtichetta() {
       const e = this._eti || (this._eti = { testo: "", copie: 1, dest: "", ant: null, occ: false, esito: null, rid: "" });
       const d = (e.ant && e.ant.dove) || {};
-      const dove = [d.qui ? ["qui", `Questo PC (${d.qui})`] : null, d.stazione ? ["stazione", d.stazione] : null, d.qui && d.stazione ? ["entrambi", "Tutt'e due"] : null].filter(Boolean);
+      const dove = [d.qui ? ["qui", `Questo PC · locale (${d.qui})`] : null, d.stazione ? ["stazione", d.stazione] : null, d.qui && d.stazione ? ["entrambi", "Tutt'e due"] : null].filter(Boolean);
       const x = e.esito;
       return `
         <div class="sec eti">
@@ -14024,7 +14250,7 @@
       if (!e.rid) e.rid = "et" + [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, "0")).join("");
       e.occ = true; e.esito = { tono: "run", titolo: e.dest === "stazione" ? `Stampo in ${(e.ant.dove || {}).stazione || "Infermeria"}…` : "Stampo…", testo: "" };
       this.render();
-      const r = await ask({ t: "etichettaStampa", testo: e.testo, copie: e.copie, dest: e.dest, rid: e.rid, misura: e.ant.misura });
+      const r = await ask({ t: "etichettaStampa", testo: e.testo, copie: e.copie, dest: e.dest, rid: e.rid, misura: e.ant.misura, ...((e.ant.dove || {}).staId ? { sta: e.ant.dove.staId } : {}) });
       e.occ = false;
       if (this._eti !== e) return;
       if (r.perso) e.esito = { tono: "warn", titolo: "Non so se è stampata", testo: "guarda la stampante; Stampa di nuovo non la rifà se è già partita" };
@@ -14654,7 +14880,8 @@
     // resta finché una lettura non dice altro; una copia di prima segnata così non si apre)
     async vediReferto(e, buf, nuova = false) {
       let t = this.testoDi(e);
-      if (!t || (nuova && t.stato === "altro")) {
+      // (una copia del testo salvato non dice di chi è QUESTO PDF: lo si guarda, come senza testo)
+      if (!t || t.copia || (nuova && t.stato === "altro")) {
         const l = await this.leggiTesto(e, buf, { soloIdentita: !testoAuto(e) }).catch(() => null);
         t = l && l.altro ? { stato: "altro" } : this.testoDi(e);
       }
@@ -15066,7 +15293,7 @@
       if (this.fissata || this._premuto || this._stanzaPresa || this.selected.size || this.runState === "running" || this._delegando) return true;
       // un menu o una lista aperti (⋯, «Da fare», «Sposta in…», la sveglia), la Modifica della stanza, una
       // domanda a due tocchi (il reset, lo svuota carrello), un giro andato storto o fermato, una conferma in coda
-      if (this.menuAperto || this.stanzaEdit || this._dfPresa || this._df?.pop?.isConnected || this._promMenu?.menu?.isConnected || this._stanzaMenu?.menu?.isConnected) return true;
+      if (this.menuAperto || this.staPop || this.stanzaEdit || this._dfPresa || this._df?.pop?.isConnected || this._promMenu?.menu?.isConnected || this._stanzaMenu?.menu?.isConnected) return true;
       // la pagina dell'iPhone: il mouse dentro la cornice non si vede da qui, e
       // col QR davanti la mano va al telefono — si chiude con un clic fuori, — o Esc
       if (this.view === "iphone") return true;
@@ -15275,14 +15502,6 @@
       const pill = $("#expand");
       if (pill) this.attachDrag(pill);
       if ($("#pinpill")) this.attachDrag($("#pinpill"));   // Al passaggio, aperta: la pill si trascina lo stesso
-      // «Stampa: PC · Infermeria» (si ricorda: vale anche per le altre schede, e il telefono la propone)
-      this.root.querySelectorAll("[data-stdove]").forEach((b) => b.addEventListener("click", (e) => {
-        e.stopPropagation();
-        const dove = b.getAttribute("data-stdove") === "stazione" ? "stazione" : "qui";
-        this.stampaAuto = { ...this.stampaAuto, s: { ...(this.stampaAuto.s || {}), dove } };
-        chrome.storage.local.get("stampa").then((o) => chrome.storage.local.set({ stampa: { ...(o.stampa || {}), dove } })).catch(() => {});
-        this.render();
-      }));
       // Al passaggio: il mouse fermo sulla pill la apre; la pill resta, e un
       // tocco la fissa (o la lascia di nuovo richiudere). Col dito: un tocco apre, un tocco chiude.
       if (forma === "passaggio" && pill && pill.matches(".pill:not(.run)")) {
@@ -15652,7 +15871,14 @@
       $("#recchip")?.addEventListener("click", () => this.apriRegistrazioni());
       if (this.view === "registrazioni") this.legaRegistrazioni($);
       $("#registro")?.addEventListener("toggle", (e) => { this.registroAperto = e.currentTarget.open; });
-      $("#stautow")?.addEventListener("click", (e) => { if (e.target.closest("#stauto")) this.apriStampanti(); });
+      // la stampantina: un tocco apre la scelta (staPopHtml); una voce sceglie e chiude; «Stampanti e stazioni…» le impostazioni
+      $("#stautow")?.addEventListener("click", (e) => {
+        const w = this.root.querySelector("#stautow"), v = e.target.closest("[data-stsc]");
+        e.stopPropagation();
+        if (v) { this.staPop = false; this.staScegli(v.getAttribute("data-stsc")); this.render(); return; }
+        if (e.target.closest("[data-stimp]")) { this.staPop = false; if (w) w.innerHTML = this.chipStampa(); this.apriStampanti(); return; }
+        if (e.target.closest("#stauto")) { this.staPop = !this.staPop; this.staAvvisoVisto = true; if (w) w.innerHTML = this.chipStampa(); }
+      });
       const qEl = $("#q");
       // «Quesito o esame…». Scritto a mano nella casella è il quesito del
       // medico, e vale anche sopra quello del triage. Se somiglia a degli
@@ -15750,7 +15976,6 @@
       this.root.querySelectorAll("[data-esito]").forEach((b) => b.addEventListener("click", () =>
         this.openEsito(b.getAttribute("data-esito"))));
       $("#reflab")?.addEventListener("toggle", (e) => { this.labAperto = e.target.open; });
-      $("#ritiro")?.addEventListener("toggle", (e) => { this.ritiroAperto = e.target.open; });
       $("#copylog")?.addEventListener("click", (e) => { e.preventDefault(); this.copyLog(); });
       this.bindStanza();
       this.dfRiattacca();   // la lista «Da fare» rimasta aperta
@@ -16958,6 +17183,11 @@
     : /^richiesta radiologia/i.test(job.name) ? "la richiesta RX"
     : `«${job.name}»`;
 
+  // Le parole di «può essere uscito» (la stessa frase di bg.js, sul telefono e in striscia): un titolo, un invito.
+  // `dove`: «in Infermeria» (una stazione) o «su Zebra ZD421».
+  const titoloForse = (etichette, dove) => `${etichette ? "Etichette forse stampate" : "Foglio forse stampato"} ${dove}`;
+  const invitoForse = (etichette) => `guarda lì prima di ristampar${etichette ? "le" : "lo"}`;
+
   // «6 esami confermati 14:32»: il resoconto che resta sulla pill
   // (per l'ordine in sottofondo senza l'ora: la dice com'è finita la stampa)
   const confermati = (fine) => (fine.n ? `${fine.n} ${fine.n === 1 ? "esame confermato" : "esami confermati"}` : "Richiesta confermata");
@@ -16971,8 +17201,8 @@
   // (bg.js, ordStampaFogli: ogni foglio annotato prima di partire, una volta
   // sola), e i PDF glieli dà una scheda sua, aperta dietro sulla pagina del
   // paziente. Il medico può andare dove vuole subito. La striscia dice «Stampo
-  // … su …», poi com'è andata: «Stampato su», «Mandato a» (è nella coda di
-  // Windows), «Esito sconosciuto» (può essere uscito: mai un secondo foglio da
+  // … su …», poi com'è andata: «Stampato su», «In coda su» (è nella coda di
+  // Windows), «forse stampate» (può essere uscito: mai un secondo foglio da
   // solo), «NON stampate». Solo un foglio che non è partito per un no detto
   // (`motivo`) torna qui, alla scheda col dialogo. Spenta, non configurata,
   // col bookmarklet: la scheda di sempre.
@@ -16993,6 +17223,17 @@
     const dest = opzioni.dest || (opzioni.tag === "Confermata" ? "ricordata" : "qui");
     const motivo = jobs.some((j) => j.motivo);
     if (!motivo && (dest === "stazione" || (dest === "ricordata" && await allaStazione())) && await stampaAltrove(jobs, { ...opzioni, dest })) return;
+    // (i fogli per QUELLA stazione che il service worker non ha preso — si aggiorna, la scheda dei PDF non si
+    // apre, la pagina del paziente non c'è qui —: mai qui da soli, né l'aiutante né il dialogo. Regola 21.)
+    if (dest === "stazione") {
+      const { panel = null } = opzioni, nome = opzioni.destNome || "Infermeria";
+      panel?.log(`${now()}  ${jobs.map((j) => j.name).join(", ")}: non partiti per ${nome} — niente stampato qui`);
+      if (panel) {
+        panel.segnala({ tag: opzioni.tag || "Stampa", testo: `${nome} non ha ricevuto il foglio: niente stampato.`, tono: "warn", paziente: opzioni.paziente || "", ...panel.avvisoVisto() });
+        panel.render();
+      }
+      return;
+    }
     if (!motivo && await stampaAutomatica() && await stampaAltrove(jobs, { ...opzioni, dest: "qui" })) return;
     openPrintWizard(jobs, opzioni);
   }
@@ -17015,6 +17256,7 @@
     const job = { id: opzioni.jobId || `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`, ep, tag,
       paziente: opzioni.paziente || (tuttiPazienti().find((p) => p.ep === ep) || {}).name || "",
       url: urlPaziente(ep, opzioni.url), fine, riassunto: fine ? confermati(fine) : title.replace(/\.$/, ""), dest: opzioni.dest || "qui",
+      ...(opzioni.dest === "stazione" ? { sta: String(opzioni.sta || ""), destNome: String(opzioni.destNome || "") } : {}),
       jobs: jobs.map(({ name, printer, url, diretto, breve }) => ({ name, printer, url, ...(breve ? { breve } : {}), ...(diretto ? { diretto: true } : {}) })) };
     let r = { ok: false };
     for (let k = 0; k < 3 && !r.ok && !r.no; k++) r = await ask({ t: "ordineFogli", job });
@@ -17031,8 +17273,13 @@
       if (panel.striscia && !panel.striscia.daOrdine) panel.segnala(null);
     }
     if (r.ok) panel.ordiniAggiorna(r.ordini || panel.ordini);
-    else panel.segnala({ tag, testo: "Esito della stampa sconosciuto: controlla la stampante", tono: "warn", paziente: job.paziente,
-      azione: { label: "Ristampa", titolo: "Stampa di nuovo, dal dialogo", fn: () => openPrintWizard(jobs, opzioni) }, ...panel.avvisoVisto() });
+    else {
+      // (dove può essere uscito: la stazione per nome, o la stampante di qui per il suo ruolo)
+      const etichette = jobs.some((j) => j.printer === "etichettatrice");
+      const dove = job.dest === "stazione" ? `in ${job.destNome || "Infermeria"}` : await stampaAutomatica().then((s) => `su ${(s && (etichette ? s.etichette : s.a4)) || "la stampante"}`);
+      panel.segnala({ tag, testo: `${titoloForse(etichette, dove)}: ${invitoForse(etichette)}`, tono: "warn", paziente: job.paziente,
+        azione: { label: "Ristampa", titolo: "Stampa di nuovo, dal dialogo", fn: () => openPrintWizard(jobs, opzioni) }, ...panel.avvisoVisto() });
+    }
     panel.render();
     return true;
   }
@@ -17421,7 +17668,8 @@
         corpo.replaceChildren(f);
         // («🖨 Stampa» adesso ha un documento; un foglio che la stampa
         // automatica non ha fatto uscire dice perché passa dal dialogo)
-        comandi(job.motivo ? { avviso: `Stampa automatica non riuscita: ${job.motivo}. Dal dialogo, stavolta.` } : {});
+        // (l'etichetta del paziente non provata su questa etichettatrice non è un guasto: la sua frase, da sola)
+        comandi(job.motivo ? { avviso: String(job.motivo).startsWith("L'etichetta del paziente qui esce col dialogo") ? job.motivo : `Stampa automatica non riuscita: ${job.motivo}. Dal dialogo, stavolta.` } : {});
         wrap.dataset.stato = "pronto";
         vedi(true);
         stato(`Stampo ${cosaStampo(job)}`);
@@ -17873,7 +18121,9 @@
       } else gruppo = prima;
     }
     const opz = { tag, fine: st.fine || null, ep: m.ep, paziente: nome, title: `${nome ? nome + " · " : ""}${tag === "Confermata" ? "richiesta appena confermata." : st.riassunto || ""}`,
-      dest: m.dest === "stazione" ? "stazione" : "qui", ...(gruppo && gruppo.k > 1 ? { gruppo } : {}) };
+      dest: m.dest === "stazione" ? "stazione" : "qui", ...(gruppo && gruppo.k > 1 ? { gruppo } : {}),
+      // (la Ristampa di un ordine di una stazione: QUELLA — il numero torna al service worker così com'è)
+      ...(m.dest === "stazione" ? { sta: typeof m.sta === "string" ? m.sta : "", destNome: typeof m.destNome === "string" ? m.destNome : "" } : {}) };
     // (la pagina non si ricarica dopo: i fogli nuovi li ha già letti la scheda dell'ordine — stampePaziente)
     avviaStampa(jobs, { ...opz, panel: conNome, auto: !m.forza, dopo: m.forza ? 0 : Number(m.conferma) || 0, presi: String(m.id) });
     return { ok: true };
@@ -18099,7 +18349,7 @@
     const s = statoDi(ep), st = statoEsami(s, ora), c = cuoreDi(s?.vit, ora), vit = vitPonte(s?.vit);
     const segno = (/class="stseg (\w+)"/.exec(segnaleLetto(st, dfAperte(ep, df), ora)) || [])[1] || "";
     if (!st && !c && !segno && !vit) return null;
-    return { vit, esami: st ? inAttesa(st, ora).map((x) => ({ nome: x.nome, t: x.tempo, banda: x.banda })) : null, vecchio: !!st?.vecchio,
+    return { vit, esami: st ? inAttesa(st, ora).map((x) => ({ nome: x.nome, t: x.tempo, banda: x.banda, ...(x.imm ? { imm: 1 } : {}) })) : null, vecchio: !!st?.vecchio,
       titolo: st ? statoTitolo(st, ora) : "", segno, cuore: c ? { livello: c.livello, vecchio: c.vecchio, fuori: [`NEWS ${c.punti}`, ...c.fuori].join(" · ") } : null };
   }
   // I parametri vitali che il PC ha già in memoria, per il telefono: l'ora, il
@@ -18117,13 +18367,16 @@
     return { ts: vit.ts, news: news2(vit.p).punti, v: riga(vit.p), storia: storia.map((r) => ({ ts: r.ts, v: riga(r.p) })) };
   }
   // Quello che aspetta, per tipo (Lab · ECG · RX), col tempo del più vecchio e
-  // la sua banda — com'è nella riga corta del tabellone (l'area).
+  // la sua banda — com'è nella riga corta del tabellone (l'area). `imm`: una
+  // radiologia che aspetta ha già le immagini (la fotocamera del gestionale),
+  // il referto non ancora — al telefono va solo questo, mai l'indirizzo.
   function inAttesa(st, ora = Date.now()) {
     return !st ? [] : TIPI_ESAME.flatMap(([t, nome]) => {
       const x = st.tipi[t];
       if (!x || !x.pendenti) return [];
       const min = x.attesa ? minDa(x.attesa, ora) : null;
-      return [{ tipo: t, nome, tempo: min == null ? "" : attesaTesto(min), banda: min == null ? "" : attesaBanda(t, min) }];
+      const imm = t === "img" && st.esami.some((e) => e.tipo === t && !e.fatto && e.imm);
+      return [{ tipo: t, nome, tempo: min == null ? "" : attesaTesto(min), banda: min == null ? "" : attesaBanda(t, min), ...(imm ? { imm: true } : {}) }];
     });
   }
   // Righe di testo al dialogo di stampa del browser, da una cornice invisibile
@@ -18229,28 +18482,80 @@
       })) })),
     };
   }
+  // Gli studi che il telefono può guardare («Vedi»): una richiesta con le immagini e senza referto, o il referto
+  // della stessa cella (che sia fra i referti della pagina). Il numero dello studio va solo al service worker, che
+  // lo cambia in un gettone (immagine-sw.js, ponteOffriImmagini): al telefono, mai.
+  function immaginiTelefono(doc, fin, referti) {
+    return immaginiModel(doc, fin).filter((x) => x.attesa || (x.ref && referti.some((e) => e.id === x.ref))).slice(0, 12)
+      .map((x) => ({ id: x.id, label: shortLabel(x.label), when: x.when, ...(x.ref ? { ref: x.ref } : {}), ...(x.attesa ? { attesa: 1 } : {}) }));
+  }
+  // La pagina di questo paziente è proprio quella di questa scheda, caricata da meno di ESITI_FRESCA: vale
+  // come una rilettura (è la pagina che il gestionale ha appena dato). Se no, null: si rilegge.
+  const ESITI_FRESCA = 60e3;
+  function paginaFresca(ep) {
+    try {
+      if (classify(document) !== "patient" || findEpisodeId(document, location.href) !== ep) return null;
+      if (!(typeof performance !== "undefined" && performance.now() < ESITI_FRESCA)) return null;
+      return { doc: document, url: location.href };
+    } catch { return null; }
+  }
+  // Gli esiti come il PC li ha già, SUBITO, senza chiedere niente al gestionale: la scheda clinica (scelta con
+  // la regola d'identità di sempre), i testi dei referti salvati PER QUESTO EPISODIO, i PDF salvati. È una
+  // copia: porta `copia` (quando il PC l'aveva letta) e niente `leggi` — il controllo (ponteEsiti) lo fa il
+  // service worker subito dopo, e la sua risposta la sostituisce. Niente di salvato: null (la strada di sempre).
+  async function ponteEsitiCopia(p) {
+    if (!hasExt()) return null;
+    const r = await ask({ t: "getStorico" });
+    const indice = (r && r.ok && r.indice) || [];
+    const mio = String(p.pk || "").startsWith("cf:") ? p.pk.slice(3) : "";
+    const scelta = scegliScheda(indice, mio, p.name, p.ep);
+    const x = scelta ? await ask({ t: "getStorico", chiave: scelta.chiave }) : null;
+    const st = x && x.ok ? x.dati : null;
+    if (!st) return null;
+    const dati = st.righe && st.righe.length ? normalizzaStorico(st) : null;
+    const tabella = dati && dati.righe.length ? ponteTabella(dati) : null;
+    const salvati = (st.referti || []).filter((y) => y && y.id && y.ep === p.ep && y.mostrato && typeof y.testo === "string" && Number(y.letto) > 0 && !fallito(p.ep, y.id)?.altro).slice(0, 40);
+    if (!tabella && !salvati.length) return null;
+    const lr = salvati.length ? (await ask({ t: "listRef", ep: p.ep, ids: salvati.map((y) => y.id) }).catch(() => null)) || {} : {};
+    const pdf = lr.cached || {}, chi = lr.chi || {};
+    const visti = refertiVisti(p.ep);
+    let resta = 400000;
+    const referti = salvati.map((y) => {
+      const sta = y.testo.length <= resta;
+      if (sta) resta -= y.testo.length;
+      const tipo = refertoTipo({ label: y.titolo || "", sistema: y.sistema || "" });
+      return { id: y.id, quando: y.quando || "", sistema: y.sistema || "", titolo: y.titolo || "", tipo, testo: sta ? y.testo : "", lungo: !sta, letto: Number(y.letto),
+        ...(visti.has(y.id) ? {} : { nuovo: true }), ...(pdf[y.id] && (chi[y.id] === "ok" || chi[y.id] === "nv") ? { pdf: true } : {}) };
+    });
+    const quando = Math.max(tabella ? Number(st.letto) || 0 : 0, ...referti.map((y) => y.letto));
+    const riga = pontePazienti().find((y) => y.ep === p.ep) || null;
+    return { ok: true, dati: { ep: p.ep, paziente: p.name, tabella, letto: tabella ? Number(st.letto) || 0 : 0, referti, nota: "", copia: quando, ...(riga ? { riga } : {}) },
+      registro: `esiti di ${p.name} (dalla copia)` };
+  }
   // Gli esiti di un paziente: la tabella che il PC ha di lui (la sua scheda
   // clinica, scelta con la regola d'identità del pannello) e i referti della
   // sua pagina — letta una volta, solo lettura, e solo se è del suo episodio —
   // col testo di quelli già letti.
   async function ponteEsiti(p) {
     const url = ponteUrlPaziente(p);
-    let referti = [], nota = "", pagina = null;
+    let referti = [], nota = "", pagina = null, immagini = [];
     const chi = { cf: "", nascita: "" };   // dal riquadro della sua pagina: di chi è un referto
     if (url) {
       try {
-        const { doc, url: fin } = await fetchDoc(url, {});
+        // (questa scheda È la sua pagina, aperta da meno di un minuto: quella, senza chiederla di nuovo al gestionale)
+        const { doc, url: fin } = paginaFresca(p.ep) || await fetchDoc(url, {});
         if (classify(doc) === "login") return { ok: false, errore: "Gestionale da riaprire: sul PC la sessione è scaduta", sessione: true };
-        if (findEpisodeId(doc, fin) !== p.ep) return { ok: false, errore: "La pagina del paziente sul PC è di un altro episodio: non mostro niente" };
+        if (findEpisodeId(doc, fin) !== p.ep) return { ok: false, errore: "La pagina del paziente sul PC è di un altro episodio: non mostro niente", via: true };
         const es = esitiModel(doc, fin);
         referti = es.filter((e) => e.kind === "referto");
+        immagini = immaginiTelefono(doc, fin, referti);
         Object.assign(chi, { cf: cfInRiquadro(doc), nascita: nascitaInPagina(doc) });
         // il laboratorio della pagina, come lo guarda l'apertura sul PC (autoCarica): c'è, e la sua firma
         pagina = { lab: es.some((e) => !e.storico && (e.kind === "valori" || refertoTipo(e) === "lab")), aMeta: es.some((e) => e.kind === "valori" && !e.storico), firma: firmaLab(doc, fin) };
       } catch (e) { nota = `Referti non letti: ${e?.head || e?.message || e}`; }
     }
     let st = null;
-    const testi = new Map();
+    const testi = new Map(), testiOra = new Map();
     if (hasExt()) {
       const r = await ask({ t: "getStorico" });
       const indice = (r && r.ok && r.indice) || [];
@@ -18269,6 +18574,7 @@
       for (const s of [altra, st]) for (const x of (s && s.referti) || []) if (x && x.id && x.testo) {
         const rif = referti.find((e) => e.id === x.id);
         testi.set(x.id, rif && refertoTipo(rif) !== "ecg" && !x.mostrato ? refertoScrittoRx(String(x.testo).split("\n"), { nome: p.name || "" }).righe.join("\n") : x.testo);
+        if (Number(x.letto) > 0) testiOra.set(x.id, Number(x.letto)); else testiOra.delete(x.id);   // (quando è stato letto: il telefono lo dice)
       }
     }
     const dati = st && st.righe && st.righe.length ? normalizzaStorico(st) : null;
@@ -18312,6 +18618,7 @@
         altri.add(e.id);
         segnaFallito(p.ep, e.id, { altro: true });
         await ask({ t: "delRef", id: e.id, ep: p.ep }).catch(() => {});
+        if (chiave) await mettiInScheda(chiave, null, (vecchio) => senzaReferto(vecchio, e.id)).catch(() => {});   // (e il suo testo salvato)
         continue;
       }
       if (!guardati[e.id]) {
@@ -18323,20 +18630,21 @@
       if (!mostra.length) continue;
       const testo = mostra.slice(0, 200).join("\n").slice(0, 20000);
       testi.set(e.id, testo);
+      testiOra.set(e.id, Date.now());
       if (chiave) {
-        await mettiInScheda(chiave, null, (vecchio) => {
-          const base = vecchio || { paziente: { idMPI: "", cognome: "", nome: p.name || "" }, cf: cfImp, periodo: "", date: [], righe: [], scartate: [], letto: Date.now() };
-          const ref = [{ id: e.id, quando: e.when || "", titolo: shortLabel(e.label || ""), sistema: e.sistema || "", testo, mostrato: true }, ...(base.referti || []).filter((r) => r.id !== e.id)];
-          return { ...base, referti: ref.slice(0, 40) };   // (l'ora dei valori resta la loro)
-        }).catch(() => {});
+        await mettiInScheda(chiave, null, (vecchio) => refertoInScheda(vecchio,   // (l'ora dei valori resta la loro)
+          { paziente: { idMPI: "", cognome: "", nome: p.name || "" }, cf: cfImp, periodo: "", date: [], righe: [], scartate: [], letto: Date.now() },
+          { id: e.id, quando: e.when || "", titolo: shortLabel(e.label || ""), sistema: e.sistema || "", testo, mostrato: true, letto: Date.now(), verificato: esito === "ok", ep: p.ep })).catch(() => {});
       }
     }
     const visti = refertiVisti(p.ep);
     const lista = referti.filter((e) => refertoTipo(e) !== "lab" || !tabella).map((e) => {
-      const t = testi.get(e.id) || "";
+      // (mai il testo di un referto segnato di un altro paziente, nemmeno quello salvato prima)
+      const t = diAltro(e) ? "" : testi.get(e.id) || "";
       const sta = !!t && t.length <= resta;
       if (sta) resta -= t.length;
       return { id: e.id, quando: e.when, sistema: e.sistema, titolo: shortLabel(e.label), tipo: refertoTipo(e), testo: sta ? t : "", lungo: !!t && !sta,
+        ...(sta && testiOra.has(e.id) ? { letto: testiOra.get(e.id) } : {}),
         ...(visti.has(e.id) ? {} : { nuovo: true }), ...(salvati[e.id] && (guardati[e.id] === "ok" || guardati[e.id] === "nv") && !diAltro(e) ? { pdf: true } : {}),
         ...(salvati[e.id] && guardati[e.id] === "vuoto" && !diAltro(e) ? { senzaTesto: true } : {}),
         ...(refertoTipo(e) !== "lab" && !testoAuto(e) ? { soloPdf: true } : {}) };   // (TC, ecografie, visite: il testo non si legge, c'è il PDF)
@@ -18350,6 +18658,8 @@
     // (un episodio precedente si guarda e basta: niente si legge da sé)
     const riga = pontePazienti().find((x) => x.ep === p.ep) || null;   // (le allergie, lo stato: dopo una lettura sono nuovi)
     let leggi = "";
+    // (la pagina dice del laboratorio qualcosa che nessuna lettura ha visto: la tabella mandata non è aggiornata, e il telefono lo dice)
+    const daLeggere = !!pagina && labNuovoInPagina(pagina.lab, pagina.firma, (store.get(AUTO_CARICA, {}) || {})[p.ep]);
     if (pagina && !riga?.prec) {
       const prima = (store.get(AUTO_CARICA, {}) || {})[p.ep] || {};
       const lab = pagina.lab && (pagina.firma !== prima.lab || (pagina.aMeta && Date.now() - (prima.parz || 0) >= PARZ_MS)) && riprovaDaSolo(p.ep, "lab", pagina.firma);
@@ -18362,7 +18672,7 @@
     // `nuovo`: il pallino del tabellone — qualcosa è tornato da quando qualcuno ha guardato i suoi Esiti)
     const nuoviVal = tabella ? Number(statoDi(p.ep)?.valori?.nuovi) || 0 : 0;
     return { ok: true, dati: { ep: p.ep, paziente: p.name, tabella, letto: tabella ? Number(st.letto) || 0 : 0, referti: lista, nota, ...(nuoviVal ? { valoriNuovi: nuoviVal } : {}),
-      ...(url ? {} : { mai: true, smart: ponteSmart(p) }), ...(pagina ? { lab: pagina.lab } : {}), ...(leggi ? { leggi } : {}), ...(leggi && motoreOvunque() ? { dopoOrdine: true } : {}),
+      ...(url ? {} : { mai: true, smart: ponteSmart(p) }), ...(pagina ? { lab: pagina.lab } : {}), ...(daLeggere ? { daLeggere: true } : {}), ...(immagini.length ? { immagini } : {}), ...(leggi ? { leggi } : {}), ...(leggi && motoreOvunque() ? { dopoOrdine: true } : {}),
       ...(statoEsami(statoDi(p.ep))?.nuovo ? { nuovo: true } : {}), ...(riga ? { riga } : {}) }, registro: `esiti di ${p.name}` };
   }
   // L'ordine: lo stesso giro di «Conferma e stampa», dato alla scheda di
@@ -18391,7 +18701,7 @@
     for (const [g, [kind, l]] of gambe.entries()) {
       // (gli ordini dello stesso tocco: …l, …l2, …l3 per il laboratorio, …r per la radiologia)
       const id = `${a.id}${kind === "radio" ? "r" : ++nLab > 1 ? `l${nLab}` : "l"}`, autoConfirm = true;
-      const job = { id, ep: p.ep, paziente: p.name, n: l.length, autoConfirm, url, rid: null, gesto: a.id, nomi: l.map((i) => i.display), ...(a.dest ? { dest: a.dest } : {}),
+      const job = { id, ep: p.ep, paziente: p.name, n: l.length, autoConfirm, url, rid: null, gesto: a.id, nomi: l.map((i) => i.display), ...(a.dest ? { dest: a.dest } : {}), ...(a.dest === "stazione" && a.sta ? { sta: a.sta } : {}),
         piano: { startPage: "patient", items: l, quesito, quesitoMio: !!a.mio, autoConfirm, episodeId: p.ep, patientName: p.name, patientUrl: url, kind } };
       let r = { ok: false };
       for (let k = 0; k < 3 && !r.ok && !r.no; k++) r = await ask({ t: "ordineNuovo", job });
@@ -18417,15 +18727,19 @@
   // indirizzo, la regola d'identità degli esiti). I link dei fogli sono quelli
   // della pagina, mai costruiti. Si stampa soltanto: niente Conferma, niente
   // Registra.
-  async function ponteMappaStampe(p) {
+  async function pontePaginaStampe(p, niente = "niente stampato") {
     const url = ponteUrlPaziente(p);
     if (!url) return { errore: senzaPagina(p) };
     try {
       const { doc, url: fin } = await fetchDoc(url, {});
       if (classify(doc) === "login") return { errore: "Gestionale da riaprire: sul PC la sessione è scaduta", sessione: true };
-      if (findEpisodeId(doc, fin) !== p.ep) return { errore: "La pagina del paziente sul PC è di un altro episodio: niente stampato" };
-      return { map: printModel(doc, fin), url };
+      if (findEpisodeId(doc, fin) !== p.ep) return { errore: `La pagina del paziente sul PC è di un altro episodio: ${niente}` };
+      return { doc, fin, url };
     } catch (e) { return { errore: `Richieste non lette: ${e?.head || e?.message || e}` }; }
+  }
+  async function ponteMappaStampe(p) {
+    const g = await pontePaginaStampe(p);
+    return g.doc ? { map: printModel(g.doc, g.fin), url: g.url } : g;
   }
   async function ponteRistampe(p) {
     const { map, errore, sessione } = await ponteMappaStampe(p);
@@ -18449,14 +18763,52 @@
     const quali = a.quali === "etichette" || a.quali === "foglio" ? a.quali : "tutto";
     const jobs = quali === "tutto" ? tutti : tutti.filter((j) => (j.printer === "etichettatrice") === (quali === "etichette"));
     if (!jobs.length) return { ok: false, errore: `Questa richiesta non ha ${quali === "etichette" ? "etichette" : "foglio"} da ristampare` };
-    const job = { id: a.id, ep: p.ep, tag: "Stampa", paziente: p.name, url, fine: null, dest: a.dest === "stazione" ? "stazione" : "qui",
+    const job = { id: a.id, ep: p.ep, tag: "Stampa", paziente: p.name, url, fine: null, dest: a.dest === "stazione" ? "stazione" : "qui", ...(a.dest === "stazione" ? { sta: a.sta || "" } : {}),
       riassunto: `Ristampa ${quali === "tutto" ? "" : quali + " "}${printMeta(map, rid).when || "richiesta"}`.slice(0, 80), quesito: "",
       jobs: jobs.map(({ name, printer, url, breve }) => ({ name, printer, url, ...(breve ? { breve } : {}) })) };
+    const r = await ponteFogli(job, "Ristampa");
+    if (!r.ok) return r;
+    return { ok: true, dati: { ordini: [{ id: r.id, ep: p.ep, paziente: p.name, n: jobs.length }] }, registro: "ristampa di una richiesta di " + p.name };
+  }
+  // I fogli di un comando del telefono al giro delle stampe (ordineFogli), lo
+  // stesso numero al più tre volte: bg.js lo stampa una volta sola (ordiniVisti).
+  async function ponteFogli(job, cosa) {
     let r = { ok: false };
     for (let k = 0; k < 3 && !r.ok && !r.no; k++) r = await ask({ t: "ordineFogli", job });
-    if (r.no) return { ok: false, errore: r.aggiorna ? "Ristampa non partita: PS Assist si sta aggiornando, riprova fra un minuto" : "Ristampa non partita: la stampa automatica non è impostata sul PC" };
+    if (r.no) return { ok: false, errore: r.aggiorna ? `${cosa} non partita: PS Assist si sta aggiornando, riprova fra un minuto` : `${cosa} non partita: la stampa automatica non è impostata sul PC` };
     if (!r.ok) return { ok: false, incerto: true, errore: "Non so se la stampa è partita: guarda la stampante prima di rifarla" };
-    return { ok: true, dati: { ordini: [{ id: r.id || a.id, ep: p.ep, paziente: p.name, n: jobs.length }] }, registro: "ristampa di una richiesta di " + p.name };
+    return { ok: true, id: r.id || job.id };
+  }
+  // L'etichetta anagrafica dal telefono, `n` copie scelte lì: il «Stampa
+  // Bracciale» della pagina del paziente (riletta qui, come per la ristampa),
+  // solo se il suo link è di QUESTO episodio (linkBracciale: mai costruito), e
+  // la stessa stampa del bottone del pannello (braccialeJobs: n copie, una
+  // stampa; dietro le etichette di un ordine che stampa). Nel registro niente nomi.
+  async function ponteAnagrafica(p, a) {
+    const n = a.n;
+    if (!Number.isInteger(n) || n < 1 || n > COPIE_MAX) return { ok: false, errore: `Quante etichette: da 1 a ${COPIE_MAX}. Niente stampato` };
+    const g = await pontePaginaStampe(p);
+    if (!g.doc) return { ok: false, errore: g.errore, ...(g.sessione ? { sessione: true } : {}) };
+    const link = linkBracciale(g.doc, p.ep, g.fin);
+    if (!link) {
+      const altro = !!g.doc.querySelector('a[href*="PsoBraccialettoHMIMU"]');
+      return { ok: false, errore: altro ? "L'etichetta anagrafica sulla pagina del paziente è di un altro episodio: niente stampato"
+        : "Sulla pagina del paziente non c'è «Stampa Bracciale»: niente stampato" };
+    }
+    const job = { id: a.id, ep: p.ep, tag: "Stampa", paziente: p.name, url: g.url, fine: null, dest: a.dest === "stazione" ? "stazione" : "qui", ...(a.dest === "stazione" ? { sta: a.sta || "" } : {}),
+      riassunto: `Etichetta anagrafica ×${n}`, quesito: "", jobs: braccialeJobs(link, n) };
+    const r = await ponteFogli(job, "Etichetta anagrafica");
+    if (!r.ok) return r;
+    return { ok: true, dati: { ordini: [{ id: r.id, ep: p.ep, paziente: p.name, n }] }, registro: `etichetta anagrafica ×${n} dal telefono` };
+  }
+  // «Vedi» sul telefono: la pagina del paziente riletta qui (come la ristampa,
+  // di QUESTO episodio) e le sue fotocamere (immaginiModel: il link della
+  // pagina, mai costruito né ritoccato). Al service worker, che sa quale studio
+  // vuole il telefono (un gettone, mai l'indirizzo) e apre il link così com'è.
+  async function ponteImmagine(p) {
+    const g = await pontePaginaStampe(p, "niente aperto");
+    if (!g.doc) return { ok: false, errore: g.errore, ...(g.sessione ? { sessione: true } : {}) };
+    return { ok: true, dati: { immagini: immaginiModel(g.doc, g.fin).map((x) => ({ id: x.id, url: x.url })) } };
   }
   // Un comando del telefono, eseguito qui. `no`: questa scheda non può (il
   // service worker prova la prossima).
@@ -18482,7 +18834,9 @@
       const r = a.rileggi ? await smartSync(false).catch(() => null) : null;
       const t = store.get(TRIAGE_LISTA, null);
       // (con la chiave di ognuno: sulla mappa i posti dicono solo quella)
-      return { ok: true, dati: { ts: t?.ts || 0, righe: Array.isArray(t?.righe) ? t.righe.map((x) => ({ ...x, k: chiaveTriage(x) })) : [], rilegge: !!(r && r.ok) } };
+      // (`senzaLink`: il PC non ha mai visto la lista smart — non può rileggerla, e il telefono lo dice)
+      return { ok: true, dati: { ts: t?.ts || 0, righe: Array.isArray(t?.righe) ? t.righe.map((x) => ({ ...x, k: chiaveTriage(x) })) : [], rilegge: !!(r && r.ok),
+        ...(!TABELLONE && !(store.get(SMART_URL, null) || {}).url ? { senzaLink: true } : {}) } };
     }
     if (cmd === "richieste") { const c = ponteCatalogo(); return fatto({ ok: true, dati: { ...c, ultimi: ponteUltimi(c) }, registro: "catalogo degli esami" }); }
     // chi è al Triage, portato sulla mappa dal telefono: lo stesso gesto del PC (non è fra i pazienti)
@@ -18498,11 +18852,11 @@
     // un pin toccato sul telefono: il PC lo conosce adesso? (le sue liste; mai una ricerca nel gestionale)
     if (cmd === "pinApri") return { ok: true, dati: { ep: pinNoto({ ...(a.chi || {}), ep: a.ep || "" })?.ep || "" } };
     const p = a.ep ? pontePaziente(a.ep) : null;
-    if (!p) return { ok: false, errore: "Questo paziente non è più nell'elenco del PC" };
+    if (!p) return { ok: false, errore: "Questo paziente non è più nell'elenco del PC", via: true };
     // «📌» sul telefono: chi è (il pin lo scrive il service worker, cifrato; nel registro solo «pin aggiunto»)
     if (cmd === "pinDati") return { ok: true, dati: pinDati(p) };
     // dimesso sul PC (archiviato): dal telefono non si tocca più
-    if (p.arch) return { ok: false, errore: "Dimesso sul PC: niente inviato", dimesso: true };
+    if (p.arch) return { ok: false, errore: "Dimesso sul PC: niente inviato", dimesso: true, via: true };
     // noto solo dalla lista smart: chi è e il link della lista della sua area, per la scheda dietro (una lettura);
     // e «Passa il PC all'area …», il gesto del medico dal telefono (qui, nella sua scheda davanti)
     if (cmd === "listaChi") return ponteListaChi(p);
@@ -18529,7 +18883,8 @@
       return fatto({ ok: true, dati: { url, paziente: p.name }, registro: `cartella di ${p.name}: salvo ${nomi}` });
     }
     const riga = () => pontePazienti().find((x) => x.ep === p.ep) || null;
-    if (cmd === "esiti") return fatto(await ponteEsiti(p));
+    // (`copia`: il telefono vuole prima quello che il PC ha già — ponteEsitiCopia —, poi il controllo; niente di salvato: la strada di sempre)
+    if (cmd === "esiti") return fatto(a.copia ? (await ponteEsitiCopia(p).catch(() => null)) || { ok: false, senzaCopia: true } : await ponteEsiti(p));
     // Visto sul telefono: un referto aperto (non più «nuovo», come aprendolo qui: segnaVisti), o gli
     // Esiti coi valori nuovi guardati (come la finestra aperta sugli Esiti: il pallino del tabellone e
     // «N nuovi» si spengono; i valori che le schede avevano già letti quando la tabella mostrata sul
@@ -18603,6 +18958,8 @@
     if (cmd === "ordina") return fatto(await ponteOrdina(p, a));
     if (cmd === "ristampe") return ponteRistampe(p);
     if (cmd === "ristampa") return fatto(await ponteRistampa(p, a));
+    if (cmd === "anagrafica") return fatto(await ponteAnagrafica(p, a));
+    if (cmd === "immagine") return ponteImmagine(p);
     return { ok: false, errore: "Comando sconosciuto" };
   }
   // In ogni scheda del gestionale: i comandi, e lo stato per l'intestazione.
@@ -18695,10 +19052,32 @@
   //                (autoCarica, senza i PDF dei referti: quelli li prende chi apre il paziente).
   // Lo stato della pagina (Lab · ECG · RX, le allergie, i parametri) l'ha già letto la partenza della
   // scheda. Solo «apri» conta come «visto adesso»: è il medico che l'ha aperto, dal telefono.
+  // Perché questa non è (ancora) la pagina del paziente: "" se lo è.
+  const nonPronta = (panel, ep) => !panel ? "pannello" : panel.pageType !== "patient" ? "pagina" : panel.episodeId !== ep ? "episodio"
+    : eListaArea(document, location.href) ? "lista" : !panel.nomePaziente() ? "nome" : "";
+  // All'indirizzo del paziente, la sua pagina può finire di comporsi dopo che lo script è partito (in una scheda
+  // dietro Chrome la rallenta): i link delle Richieste — senza i quali non è «la pagina di un paziente» — o il
+  // riquadro col nome arrivano un momento dopo. Prima si rinunciava subito: il service worker aspettava 5
+  // secondi, ricaricava una volta, e finiva «niente letto» — la firma del laboratorio mai scritta, e ogni
+  // ritorno sul paziente dal telefono riprovava. Ora la si riguarda, una volta al secondo, per al più 8 secondi.
+  const PRONTA_GIRI = 8, PRONTA_MS = 1000;
+  async function aspettaPronta(panel, ep) {
+    for (let i = 0; i < PRONTA_GIRI && nonPronta(panel, ep); i++) {
+      if (param(location.href, "MVPG") !== "PsoEpisodioClinicoAmbulatorio" || param(location.href, "EPISODIO_ID") !== ep) return;   // (un'altra pagina: non si aspetta)
+      await sleep(PRONTA_MS);
+      if (classify(document) !== "patient") continue;
+      panel.pageType = "patient";
+      panel.episodeId = findEpisodeId(document, location.href);
+      panel.entry = eListaArea(document, location.href) ? { labUrl: null, radioUrl: null } : patientModel(document, location.href);
+      panel.esiti = esitiModel(document, location.href);
+    }
+  }
   async function ponteValoriQui(panel) {
     const v = PONTE_VALORI, modo = v.modo || "", daSe = modo === "auto" || modo === "apri";
     let esito;
-    if (!panel || panel.pageType !== "patient" || panel.episodeId !== v.ep || !panel.nomePaziente() || eListaArea(document, location.href)) {
+    if (panel && nonPronta(panel, v.ep)) await aspettaPronta(panel, v.ep).catch(() => {});
+    const perche = nonPronta(panel, v.ep);
+    if (perche) {
       // Non è (ancora) la pagina del paziente: il gestionale a volte passa da
       // un'altra pagina prima (la lista, un passaggio). Lo si dice al service
       // worker, che aspetta la pagina dopo, o riapre l'indirizzo una volta.
@@ -18706,7 +19085,7 @@
       const mvpg = param(location.href, "MVPG") || location.pathname.split("/").pop() || "";
       const pagina = mvpg === "PsoEpisodioClinicoAmbulatorio" ? "" : mvpg;
       const altro = !!(panel && panel.pageType === "patient" && panel.episodeId && panel.episodeId !== v.ep);
-      segnaErrore("ponte valori", { episodio: v.ep, motivo: altro ? "aperta la pagina di un altro paziente" : `aperta ${pagina || "un'altra pagina"}` });
+      segnaErrore("ponte valori", { episodio: v.ep, motivo: altro ? "aperta la pagina di un altro paziente" : `aperta ${pagina || "un'altra pagina"}`, perche });   // (perche: pagina, episodio, lista, nome — dopo l'attesa)
       ask({ t: "ponteValoriAltrove", pagina, altro });
       return;
     } else {
@@ -18725,14 +19104,18 @@
           panel.log(`${now()}  ── iPhone: ${modo === "apri" ? "aperto dal telefono" : modo === "auto" ? "i valori nuovi, da soli" : "«Aggiorna i valori»"} per ${nome} ──`);
           const firma = firmaLab(document, location.href);
           const lab = panel.esiti.some((e) => !e.storico && (e.kind === "valori" || refertoTipo(e) === "lab"));
-          const letto = await panel.caricaValori();
-          // come all'apertura sul PC: la firma del laboratorio letto, così nessuno lo rilegge da solo
-          if (letto) {
-            const t = store.get(AUTO_CARICA, {}) || {};
-            t[ep] = { ...(t[ep] || {}), ts: Date.now(), lab: firma, parz: Date.now() };
-            store.set(AUTO_CARICA, t);
-            togliFallito(ep, "lab");
-          } else if (daSe && lab) segnaFallito(ep, "lab", { firma });
+          // Da sé («auto», «apri») i valori si rileggono solo se servono — come all'apertura sul PC: la firma del
+          // laboratorio della pagina non è quella già letta, o un laboratorio a metà non si ricontrolla da 10
+          // minuti. Prima si rileggevano sempre, anche quando mancava solo il PDF di un referto: uscire da un
+          // paziente e tornarci rileggeva il portale. Il tocco (↻ Rileggi, modo "") li rilegge sempre.
+          if (!daSe || serveLab(ep, firma, lab, panel.esiti.some((e) => e.kind === "valori" && !e.storico))) {
+            const letto = await panel.caricaValori();
+            // come all'apertura sul PC: la firma del laboratorio letto, così nessuno lo rilegge da solo
+            if (letto) {
+              labLetto(ep, firma);
+              togliFallito(ep, "lab");
+            } else if (daSe && lab) segnaFallito(ep, "lab", { firma });
+          } else panel.log(`${now()}  valori già letti: la pagina non è cambiata, non li rileggo`);
           // i valori ci sono (lo si dice: allo scadere, il telefono ha almeno
           // quelli); poi i referti (RX, ECG, TC…) non ancora salvati, uno alla
           // volta finché c'è tempo — e il telefono ha tutto con una risposta sola
