@@ -1422,7 +1422,10 @@ const es1 = await aspettaTel(tel, /Letti sul PC alle/, 90000);
 check(await tel.locator('.refw:has(.ref:has-text("TC ENCEFALO")) .pdf').count() === 1 && /Non focolai/.test(es1) && (!schedaValori || schedaValori.isClosed()),
   "«↻ Rileggi» carica anche i referti non ancora caricati, e il telefono li ha con la stessa risposta: la TC col suo PDF, il testo della radiografia; la scheda dei valori è già chiusa");
 check(/Hb/.test(es1) && /80↓/.test(es1), `la tabella arriva sul telefono: Hb 80↓ (got: ${(es1.match(/Hb[^\n]*/) || [""])[0]})`);
-check(/Letti sul PC alle \d\d:\d\d(?! ·)/.test(es1) && await tel.locator(".letti.amb").count() === 0, "con l'ora in cui il PC li ha letti: «Letti sul PC alle …»");
+check(/Letti sul PC alle \d\d:\d\d(?! · (?!parziale))/.test(es1) && await tel.locator(".letti.amb").count() === 0, "con l'ora in cui il PC li ha letti: «Letti sul PC alle …»");
+// (un laboratorio a metà lo dice accanto all'ora: «Letti sul PC alle 14:32 · parziale»)
+check((await tel.locator(".val thead th:has(small.parz)").count() >= 1) === /Letti sul PC alle \d\d:\d\d · parziale/.test(await tel.locator(".letti").first().innerText().catch(() => "")),
+  `con valori parziali in tabella: «· parziale» accanto all'ora, e solo allora (${await tel.locator(".letti").first().innerText().catch(() => "")})`);
 check(await tel.locator(".val thead th:has(small.parz)").count() >= 1 && /parziale/.test(await tel.locator(".val thead").innerText()),
   "una colonna con valori parziali lo dice nella sua testata: «parziale»");
 lentoRef = 0;
@@ -1460,13 +1463,13 @@ await aspettaTel(tel, /BIANCHI ANNA/);
 await tocca(tel, '.paz[data-ep="999001"]');
 await finche(async () => (await tel.locator(".letti.amb").count()) === 1, 20000);
 const es2 = await testoTel(tel);
-check(/Letti sul PC (?:ieri )?alle \d\d:\d\d(?! ·)/.test(es2) && await tel.locator(".letti.amb").count() === 1, "letti quattro ore fa: «Letti sul PC alle …» (niente «4 h fa»), in ambra (dopo un'ora)");
+check(/Letti sul PC (?:ieri )?alle \d\d:\d\d(?! · (?!parziale))/.test(es2) && await tel.locator(".letti.amb").count() === 1, "letti quattro ore fa: «Letti sul PC alle …» (niente «4 h fa»), in ambra (dopo un'ora)");
 // il gestionale passa prima da un'altra pagina, che porta da sé a quella del paziente: si aspetta, e si legge
 Object.assign(PASSA, { n: 1, tipo: "ponte" });
 await tocca(tel, '[data-a="valori"]');
 await finche(async () => (await tel.locator(".letti.amb").count()) === 0 || /niente letto/.test(await testoTel(tel)), 90000);
 const es3 = await testoTel(tel);
-check(/Letti sul PC alle \d\d:\d\d(?! ·)/.test(es3) && !/niente letto/.test(es3) && PASSA.n === 0,
+check(/Letti sul PC alle \d\d:\d\d(?! · (?!parziale))/.test(es3) && !/niente letto/.test(es3) && PASSA.n === 0,
   `la scheda dei valori passa da un'altra pagina prima di quella del paziente: aspetta, e legge (${(es3.match(/Letti[^\n]*|[^\n]*niente letto[^\n]*/) || [""])[0]})`);
 // …e se resta sulla lista: riapre l'indirizzo una volta, poi dice dov'è finita
 Object.assign(PASSA, { n: 2, tipo: "lista" });
@@ -1500,7 +1503,7 @@ sezione("la cartella dal telefono: leggere, scrivere col «Conferma» della pagi
   await tocca(tel, '[data-a="scheda"][data-s="cartella"]');
   const c0 = await aspettaTel(tel, /Letto sul PC alle/, 20000);
   check(await tel.locator(".seg button").evaluateAll((l) => l.map((b) => b.textContent).join("|")) === "Richieste|Esiti|Cartella|Terapia", "le schede nell'ordine del PC: Richieste · Esiti, «Cartella» e «Terapia» (il PC conosce la Terapia)");
-  check(["Anamnesi", "Anamnesi remota", "Farmaci", "Allergie", "Esame obiettivo"].every((x) => c0.includes(x)) && (c0.match(/Letto sul PC alle \d\d:\d\d(?! ·)/g) || []).length === 1,
+  check(["Anamnesi", "Anamnesi remota", "Farmaci", "Allergie", "Esame obiettivo"].every((x) => c0.includes(x)) && (c0.match(/Letto sul PC alle \d\d:\d\d(?! · (?!parziale))/g) || []).length === 1,
     `i cinque campi, e «Letto sul PC alle …» una volta (${c0.replace(/\s+/g, " ").slice(0, 160)})`);
   check(await valoreTel("ANAMNESI") === CART.campi.ANAMNESI && await valoreTel("FARMACI_ASSUNTI") === CART.campi.FARMACI_ASSUNTI && await valoreTel("ESAME_OBIETTIVO") === CART.campi.ESAME_OBIETTIVO,
     "con i testi della pagina del paziente sul PC");
