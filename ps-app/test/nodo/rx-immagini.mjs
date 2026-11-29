@@ -215,7 +215,8 @@ console.log("\npublic/ponte/app.js: le parole del telefono");
   const APP = readFileSync(join(qui, "..", "..", "..", "public/ponte/app.js"), "utf8");
   const i = APP.indexOf("  function rxPronteHtml("), k = APP.indexOf("  function vistaEsiti(", i);
   check(i > 0 && k > i && /\$\{rxPronteHtml\(p\)\}/.test(APP.slice(k, APP.indexOf("\n  }\n", k))), "vistaEsiti mostra rxPronteHtml");
-  const rxPronteHtml = i > 0 ? new Function("esc", APP.slice(i, k) + "\nreturn rxPronteHtml;")((s) => String(s).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)) : () => "x";
+  // (immDi: i gettoni di «Vedi» dagli esiti — qui nessuno, come un PC che non li dà: test/nodo/rx-vedi.mjs)
+  const rxPronteHtml = i > 0 ? new Function("esc", "immDi", "vediHtml", APP.slice(i, k) + "\nreturn rxPronteHtml;")((s) => String(s).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`), () => [], () => "") : () => "x";
   const nuovo = rxPronteHtml({ stato: { esami: [{ nome: "Lab", t: "1h20", banda: "amb" }, { nome: "RX", t: "40′", banda: "amb", imm: 1 }] } });
   check(/RX<\/b> <i class="amb">40′<\/i> · immagini pronte · referto non ancora/.test(nuovo), `PC nuovo: «RX 40′ · immagini pronte · referto non ancora»`);
   check(rxPronteHtml({ stato: { esami: [{ nome: "Lab", t: "1h20", banda: "amb" }, { nome: "RX", t: "40′", banda: "amb" }] } }) === "", "PC di prima (niente imm): niente, come oggi");
