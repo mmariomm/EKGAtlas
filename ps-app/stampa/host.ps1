@@ -4,7 +4,7 @@
 #
 # Il protocollo è quello dei «native messaging host» di Chrome: su stdin 4 byte
 # (la lunghezza, little-endian) e un JSON in UTF-8; la risposta allo stesso modo
-# su stdout. Cinque domande, nient'altro:
+# su stdout. Sei domande, nient'altro:
 #   {t:"ping"}                                  → la versione
 #   {t:"stampanti"}                             → le stampanti installate e la predefinita
 #   {t:"stampa", pdf, stampante, tipo, ruota, copie?}
@@ -15,6 +15,9 @@
 #   {t:"aggiorna", zip, versione}               → l'aggiornamento: lo zip (scaricato da Chrome)
 #                                                 al posto di quella cartella, la vecchia in
 #                                                 estensione.prima, e i file di questa cartella
+#   {t:"togli"}                                 → solo dalla Stampa Infermeria, alla fine delle sue
+#                                                 12 ore: «ok», e 10 secondi dopo installa.ps1
+#                                                 -Togli -Zitto (come disinstalla.cmd, senza finestre)
 # e per la stampa un esito, detto onestamente — uno per il lavoro, cioè per tutte
 # le sue copie — con la versione e le copie mandate (chi aspetta tre copie e non
 # legge «copie: 3» ha davanti un aiutante di prima, che ne ha stampata una):
@@ -45,6 +48,9 @@ if (-not $base) { $base = [IO.Path]::GetTempPath() }
 $LOG = Join-Path (Join-Path $base 'PSAssist') 'stampa.log'
 $TEMP = [IO.Path]::GetTempPath()
 $partito = $false        # SumatraPDF è partito: da qui in poi un guaio non è più «non è uscito niente»
+# Chi chiama: Chrome dà a host.cmd l'origine dell'estensione (chrome-extension://<id>/), e host.cmd la passa qui.
+$ORIGINE = [string]$args[0]
+$STAZIONE = 'chrome-extension://afheakecoidbgjomgfnjmnkblgfhehbl/'   # PS Assist · Stampa Infermeria
 
 function Annota([string]$riga) {
   try {
@@ -324,6 +330,15 @@ try {
       $v = Aggiorna $d $pdf64
       Annota ('aggiorna -> {0} ({1} KB, {2:0.0} s)' -f $v, [math]::Round($pdf64.Length * 3 / 4 / 1KB), ((Get-Date) - $INIZIO).TotalSeconds)
       Rispondi @{ ok = $true; versione = $v }
+    }
+    'togli' {
+      # Tutto via, come disinstalla.cmd: da %TEMP% (la cartella di questo file se ne va), senza finestre,
+      # fra 10 secondi (la risposta esce, Chrome lascia la cartella). Solo per la Stampa Infermeria.
+      if ($ORIGINE -cne $STAZIONE) { throw 'domanda sconosciuta' }
+      $via = "Start-Sleep -Seconds 10; & '{0}' -Togli -Zitto" -f ((Join-Path $PSScriptRoot 'installa.ps1') -replace "'", "''")
+      Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', ('"{0}"' -f $via) -WorkingDirectory $TEMP -WindowStyle Hidden
+      Annota 'togli: tutto via fra 10 secondi'
+      Rispondi @{ ok = $true }
     }
     default { throw 'domanda sconosciuta' }
   }
