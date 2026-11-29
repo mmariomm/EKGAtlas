@@ -1022,10 +1022,11 @@
     .ctv .ctb { width: 100%; min-width: var(--ctw); table-layout: fixed; border-collapse: separate; border-spacing: 0; break-inside: avoid;
                 margin: 0 0 12px; background: #fff; border: 1px solid #E3E8EF; border-radius: 8px; overflow: clip; }
     .ctv col.ccu { width: 78px; } .ctv col.ccp { width: 58px; } .ctv col.ccv { width: 52px; }
-    .sttab.ctv th, .sttab.ctv td { height: 22px; padding: 0 10px 0 6px; line-height: 21px; border-bottom: 1px solid #F0F3F7; white-space: nowrap; }
+    .sttab.ctv th, .sttab.ctv td { height: 22px; padding: 0 3px 0 6px; line-height: 21px; border-bottom: 1px solid #F0F3F7; white-space: nowrap; }
     .sttab.ctv tbody tr:last-child > * { border-bottom: 0; }
     .sttab.ctv thead th { position: static; height: 26px; background: #fff; border-bottom: 1px solid #E3E8EF; text-align: right; overflow: hidden;
                           font-size: 11px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--azione); }
+    .sttab.ctv thead th:not(.cts) { padding-right: 8px; }
     .sttab.ctv thead th.cts { padding-left: 10px; text-align: left; text-overflow: ellipsis; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #35506B; }
     .sttab.ctv thead th small { margin-left: 4px; font-size: 9.5px; font-weight: 600; color: #7FA6CB; }
     .sttab.ctv th.ctn { position: sticky; left: 0; z-index: 1; padding-left: 10px; background: #fff; text-align: left; overflow: hidden; text-overflow: ellipsis;
@@ -1044,10 +1045,60 @@
     .sttab.ctv td.nuovo, .sttab.ctv td.agg { background: #DCEAF9; box-shadow: inset 0 -2px 0 var(--azione); }
     .sttab.ctv td .val { position: relative; }
     .sttab.ctv td.parz .val { font-style: italic; }
-    .ctv .fr { display: inline-block; width: 8px; margin-left: 1px; text-align: left; font-style: normal; }
+    .ctv .fr { display: inline-block; width: 15px; margin-left: 1px; text-align: left; font-style: normal; white-space: nowrap; }
     .ctv .pct { font-size: 10.5px; font-weight: 400; }
-    .ctv .ap { position: absolute; left: calc(100% - 4px); top: -5px; line-height: 1; font-size: 9px; font-weight: 700; font-style: normal; color: var(--azione); cursor: help; }
+    .ctv .ap { vertical-align: 3px; margin-left: 1px; line-height: 0; font-size: 9.5px; font-weight: 600; font-style: italic; color: inherit; cursor: help; }
     .ctv .ap b + b { margin-left: 1px; }
+    /* I referti nella vista compatta (.ctref): una lista calma che riempie la larghezza. I gruppi sono una
+       didascalia col numero, niente pannelli colorati né cornici attorno alle righe; una riga = una linea
+       (pallino, data, titolo, l'inizio della conclusione, PDF in fondo). Il pallino: blu nuovo, rosso non
+       letto, niente se letto (ambra mentre legge, tratteggiato in fila: com'era). Le azioni restano tutte. */
+    .wu.ctref .wucol { display: block; columns: 380px auto; column-gap: 28px; }
+    .wu.ctref .wucol > .wusec, .wu.ctref > .reflab { break-inside: avoid; }
+    .wu.ctref .wusec:not(.wulab), .wu.ctref > .reflab { border: 0; border-radius: 0; padding: 0; margin: 0 0 14px; background: transparent; }
+    .wu.ctref .wusec:not(.wulab) > .wuh, .wu.ctref > .reflab > summary { display: block; margin: 0 0 2px; padding: 0 0 4px; border-bottom: 1px solid #E3E8EF;
+      font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #35506B; }
+    .wu.ctref .wusec:not(.wulab) > .wuh .wut { color: inherit; font-weight: inherit; }
+    .wu.ctref .wusec:not(.wulab) > .wuh .wucnt { font-weight: 600; color: var(--neutro); }
+    /* un gruppo vuoto è una riga sola: «ECG —» */
+    .wu.ctref .wusec:not(.wulab):has(> .wuvuoto) { display: flex; align-items: baseline; gap: 8px; }
+    .wu.ctref .wusec:not(.wulab):has(> .wuvuoto) > .wuh { border: 0; padding: 0; margin: 0; }
+    .wu.ctref .wusec:not(.wulab) > .wuvuoto { color: var(--neutro); }
+    .wu.ctref .rlist { gap: 0; }
+    .wu.ctref .wuline { gap: 0; align-items: center; border-bottom: 1px solid #F0F3F7; }
+    .wu.ctref .rrow { gap: 8px; min-height: 30px; padding: 4px 4px 4px 2px; border: 0; border-radius: 6px; background: transparent; }
+    .wu.ctref .rrow:hover { background: #F4F8FC; }
+    .wu.ctref .rrow:focus-visible { outline: 2px solid var(--azione); outline-offset: -2px; }
+    .wu.ctref .wuitem.aperto .rrow { background: #F4F8FC; }
+    .wu.ctref .rdot { flex: 0 0 7px; border: 0; background: transparent; }
+    .wu.ctref .rrow:has(.wunew) .rdot { background: var(--azione); }
+    .wu.ctref .rdot.err { background: var(--err); }
+    .wu.ctref .rdot.busy { background: #E5A83B; }
+    .wu.ctref .rdot.coda { border: 1.5px dashed #8397A8; }
+    .wu.ctref .rwhen { font-family: inherit; font-size: 11.5px; color: var(--neutro); font-variant-numeric: tabular-nums; }
+    .wu.ctref .rmain { flex-direction: row; align-items: baseline; gap: 10px; }
+    .wu.ctref .rlab { flex: 0 1 auto; font-size: 13px; font-weight: 600; color: var(--testo); }
+    .wu.ctref .wuex { flex: 1 1 0; min-width: 0; font-size: 12px; }
+    .wu.ctref .wuex.grave { white-space: normal; }
+    /* «nuovo» lo dice il pallino blu; la parola resta per chi legge con la voce */
+    .wu.ctref .wunew { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; padding: 0; }
+    .wu.ctref .rgo { display: none; }
+    .wu.ctref .wust { max-width: 45%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .wu.ctref .rrow.err .wust { color: var(--err); }
+    .wu.ctref .wupdf { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 28px; padding: 0;
+      border: 0; border-radius: 6px; background: transparent; color: var(--neutro); }
+    .wu.ctref .wupdf svg { margin: 0 !important; }
+    .wu.ctref .wupdf:hover { background: #EEF3F8; color: var(--azione); }
+    /* il referto aperto: il testo a misura di lettura, Copia e PDF in alto a destra, i segni di sicurezza in vista */
+    .wu.ctref .wutxt { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; align-items: start;
+      margin: 2px 0 10px 17px; padding: 4px 0 6px 12px; border-left: 2px solid #D5DEE8; border-radius: 0; background: transparent; }
+    .wu.ctref .wutxt > * { grid-column: 1 / -1; }
+    .wu.ctref .wutxt > .wuver { grid-column: 1; justify-self: start; margin-top: 3px; }
+    .wu.ctref .wutxt > .wuact { grid-column: 2; grid-row: 1; margin: 0; gap: 2px; }
+    .wu.ctref .wuact .mini { border-color: transparent; background: transparent; color: var(--neutro); }
+    .wu.ctref .wuact .mini:hover { background: #EEF3F8; color: var(--azione); }
+    .wu.ctref .reftxt { max-width: 75ch; font-size: 13px; line-height: 1.55; }
+    .wu.ctref .wuver { margin-right: 6px; }
     /* ==== fine vista compatta ==== */
     .reftxt { font-size: 12.5px; line-height: 1.5; color: var(--testo); }
     .reftxt .rt { padding: 1px 0; }
