@@ -62,10 +62,9 @@
           panel.log(`${now()}  ── iPhone: ${modo === "apri" ? "aperto dal telefono" : modo === "auto" ? "i valori nuovi, da soli" : "«Aggiorna i valori»"} per ${nome} ──`);
           const firma = firmaLab(document, location.href);
           const lab = panel.esiti.some((e) => !e.storico && (e.kind === "valori" || refertoTipo(e) === "lab"));
-          // Da sé («auto», «apri») i valori si rileggono solo se servono — come all'apertura sul PC: la firma del
-          // laboratorio della pagina non è quella già letta, o un laboratorio a metà non si ricontrolla da 10
-          // minuti. Prima si rileggevano sempre, anche quando mancava solo il PDF di un referto: uscire da un
-          // paziente e tornarci rileggeva il portale. Il tocco (↻ Rileggi, modo "") li rilegge sempre.
+          // Da sé («auto», «apri») i valori si rileggono solo se servono — la regola sola, serveLab, come
+          // all'apertura sul PC: mai letti, la firma del laboratorio cambiata, o a metà da più di 30 minuti (e
+          // una riprova sola). Mai perché manca il PDF di un referto. Il tocco (↻ Rileggi, modo "") li rilegge sempre.
           if (!daSe || serveLab(ep, firma, lab, panel.esiti.some((e) => e.kind === "valori" && !e.storico))) {
             const letto = await panel.caricaValori();
             // come all'apertura sul PC: la firma del laboratorio letto, così nessuno lo rilegge da solo

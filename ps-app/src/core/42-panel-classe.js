@@ -238,7 +238,7 @@
       else if (!VISTE_MENU[v]) this._daVista = null;
       this.view = v; this.viewId = id || null; this.persistUi(); this.render();
       if (v === "esiti") this.caricaStorico();   // letto sul portale intanto? e l'identità è cambiata?
-      if (v === "esiti" && !LAVORO && !PONTE_VALORI) this.autoCarica({ esiti: true }).catch(() => {});   // un laboratorio a metà: si ricontrolla qui
+      if (v === "esiti" && !LAVORO && !PONTE_VALORI) this.autoCarica().catch(() => {});   // (gli Esiti aperti: la stessa regola, serveLab — a metà, dopo 30 minuti)
     }
     // Una schermata del menu ⋯ (Registrazioni, Consegne…) al posto delle schede
     // dice dov'è: «‹ [icona] Nome». Solo dove la sua schermata si mostra davvero.
@@ -588,7 +588,12 @@
     // scheda del pannello sceglie già dove andare.
     defaultView() {
       // una pagina «altra» del gestionale: gli Esiti del suo paziente, o il tabellone
-      if (this.pageType === "vista") return this.epDiQuesta() ? "esiti" : "home";
+      if (this.pageType === "vista") {
+        // la pagina di dimissione del gestionale («Apri Dimissione»: MVPG=PsoEpisodioConclusione…): lì serve la
+        // scheda Dimissioni (i fogli, i moduli, la ricetta), non gli Esiti
+        if (/^PsoEpisodioConclusione/.test(param(location.href, "MVPG") || "")) return "dimissioni";
+        return this.epDiQuesta() ? "esiti" : "home";
+      }
       if (this.pageType !== "patient") return "richieste";
       // senza i link per ordinare non è la scheda di un paziente ma la lista
       // del pronto soccorso: lì si mostra l'elenco dei pazienti

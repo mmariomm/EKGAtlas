@@ -944,17 +944,19 @@ non cambia più); il **laboratorio** quando la sua **firma** nella pagina cambia
 vere una richiesta di laboratorio passa da «Prenotata» a «Erogata» (con «Visualizza Risultati»,
 cioè una finestra Risultati) a «REFERTO» (il referto del LIS): l'icona di stato col suo titolo,
 le finestre Risultati e i referti del laboratorio fanno la firma. Mentre è «Erogata» e i valori
-arrivano uno a uno la riga **non cambia**: allora si ricontrolla quando apri gli **Esiti** di
-quel paziente, al più **ogni 10 minuti**. **Mentre un ordine lavora** — di qualunque paziente:
+arrivano uno a uno la riga **non cambia**: allora si ricontrolla quando apri il paziente o i
+suoi **Esiti**, se l'ultima lettura ha più di **30 minuti** — e l'ora della tabella lo dice,
+**«Letti alle 14:32 · parziale»** (↻ lo rilegge subito). È **una regola sola** (`serveLab`) per
+tutti: l'apertura sul PC, il telefono, la scheda dietro, il ⟳ del tabellone. Mai per altro: non
+uscendo e rientrando, non ricaricando la scheda, non per un PDF che manca. **Mentre un ordine lavora** — di qualunque paziente:
 il motore che manda, la scheda dell'ordine, una conferma in sospeso, i fogli che vanno in
 stampa — non parte niente di nuovo: quello che è già in volo finisce, il resto aspetta e
 riprende da solo appena l'ordine ha finito. Si ferma se lasci il paziente (chi era in fila non
 parte). **Quello che da solo non è riuscito** (un referto, i valori) non si ritenta a ogni giro:
-da solo al più **due volte**, dopo 2 e dopo 10 minuti (i valori anche quando la loro firma nella
-pagina cambia); un tocco o un bottone ci provano sempre; un PDF che si è rivelato di un altro
-paziente da solo non si riprende più (un tocco, in quella scheda, ne ridice l'errore; in una scheda nuova lo riscarica e lo ricontrolla). Il laboratorio a metà,
-con la pagina aperta, si ricontrolla ogni 10 minuti **solo mentre la guardi** (tornandoci, se ne
-sono passati 10), e dopo due ricontrolli senza niente di nuovo smette: lo rifà aprire gli Esiti. Mentre lavora, accanto a **↻** c'è un discreto **«↓ 2»** — quanti ne restano —, e se il Lab
+da solo **una volta**, dopo 2 minuti (i valori di nuovo se la loro firma nella pagina cambia),
+poi solo a richiesta: un tocco o un bottone ci provano sempre; un PDF che si è rivelato di un altro
+paziente da solo non si riprende più (un tocco, in quella scheda, ne ridice l'errore; in una scheda nuova lo riscarica e lo ricontrolla). Nessun
+orologio che ricontrolla con la pagina aperta: si rilegge aprendo. Mentre lavora, accanto a **↻** c'è un discreto **«↓ 2»** — quanti ne restano —, e se il Lab
 non ha ancora una tabella dice **«Leggo i valori…»**; se non c'è proprio niente da leggere (né
 prelievi né referti di laboratorio), **«Nessun esame di laboratorio»** (mai se la pagina ha referti di laboratorio) — anche col portale: lo storico resta un
 tocco nel ↻ in cima (non il bottone grande), e dopo una lettura che non ha trovato niente dice quando («· letto
@@ -1449,13 +1451,14 @@ atterra lo dice nel pannello, il registro del ponte pure. Regole: [Perché è ro
 
 **Gli esiti si leggono da soli.** Aprendo gli Esiti, il PC rilegge la pagina del paziente (come
 sempre) e guarda quello che guarda la sua apertura: la **firma del laboratorio** della pagina non è
-quella già letta (mai letto, o cambiata), un laboratorio a metà non si ricontrolla da 10 minuti, un
-referto non è ancora salvato. Allora il telefono fa da sé il «↻ Rileggi» (`aggiornaValori` con
+quella già letta (mai letto, o cambiata), un laboratorio a metà è stato letto più di 30 minuti fa
+(la stessa regola del PC, `serveLab`), un referto non è ancora salvato. Allora il telefono fa da sé il «↻ Rileggi» (`aggiornaValori` con
 `modo: "auto"`, che non tiene aperta la sessione) e la tabella dice **«Leggo i valori nuovi sul PC…
 · 14:32»** finché la risposta arriva. Solo con gli Esiti davanti (aperto sulle Richieste o sulla
-cartella, la sua pagina non si riapre); al più una volta ogni 10 minuti per paziente e per PC (cambiando PC ricomincia; una lettura rifiutata non conta); quello che da
-solo non è riuscito il PC lo riprova solo più tardi (dopo 2 e 10 minuti, poi basta finché la pagina
-non cambia), e il telefono lo dice in una riga piccola. **↻ Rileggi** resta, per forzarlo. Dei TC,
+cartella, la sua pagina non si riapre). Il telefono non conta minuti suoi: fa quello che la
+risposta del PC dice (`leggi`), una volta per risposta; quello che da solo non è riuscito il PC lo
+riprova una volta (dopo 2 minuti, poi basta finché la pagina non cambia), e il telefono lo dice in
+una riga piccola. Con il laboratorio a metà: **«Letti sul PC alle 14:32 · parziale»**. **↻ Rileggi** resta, per forzarlo. Dei TC,
 ecografie e visite c'è il PDF, non il testo, e il telefono lo dice. Un PDF **senza testo** (una scansione) non va al telefono —
 di chi è non si sa —: la copia sul PC ricorda `chi: "vuoto"` (non si rilegge a ogni apertura) e il telefono dice «PDF senza testo: aprilo sul PC».
 
@@ -2017,7 +2020,7 @@ mai attaccati a un referto (niente li collega). Il referto in PDF resta lì acca
   → suo endpoint PDF) e a salvare i byte nella memoria dell'estensione, su questa macchina.
   Solo con l'**estensione**: il bookmarklet non può farlo. Se un referto non è
   salvabile resta senza pallino e il **motivo** compare passandoci sopra col mouse (e nel Registro).
-  Scadono in **8 ore**, massimo 200, e si azzerano al **riavvio** del browser (chiuso, restano su
+  Scadono in **24 ore** (come le schede cliniche: un referto non cambia), massimo 200, e si azzerano al **riavvio** del browser (chiuso, restano su
   disco fino alla prossima apertura); **⋯ → Dimentica i dati…**, subito.
 
 > **Da configurare una volta**: l'host del visualizzatore è dichiarato in
@@ -2638,7 +2641,7 @@ nella tendina del gestionale») — poi **Prepara nel gestionale** (o Ctrl+Invio
     nessuna parte: non c'è una richiesta, né una notifica fuori dal pannello. Ma valori e testi dei referti letti in un turno stanno nel
     `sessionStorage` della scheda: **Chrome lo tiene anche su disco**, nel profilo, per poter
     ripristinare le schede — muore chiudendo la scheda, non prima. I PDF salvati stanno nella
-    memoria dell'estensione (su disco), scadono dopo 8 ore, massimo 200, e si azzerano al
+    memoria dell'estensione (su disco), scadono dopo 24 ore, massimo 200, e si azzerano al
     riavvio del browser (fra la chiusura e la prossima apertura restano su disco). Le **schede cliniche** (tabella multi-prelievo, testi dei referti letti)
     stanno nella memoria dell'estensione, quindi **su disco**: un turno dura dodici ore e non si
     può perdere tutto chiudendo il browser. Scadono da sole **24 ore** dopo l'ultima lettura, al
@@ -2653,7 +2656,7 @@ nella tendina del gestionale») — poi **Prepara nel gestionale** (o Ctrl+Invio
     pannello non ha ancora si legge da sé (Esiti: «si carica da solo»): i valori quando la firma del
     laboratorio cambia, o con **⭳ Carica i valori** che li prende tutti, uno alla volta, insieme
     allo storico del portale aperto in sottofondo dal link della pagina — e quello che ha già
-    fallito da solo si ritenta solo più tardi (2 e 10 minuti, poi basta). **Un PDF si salva** con
+    fallito da solo si ritenta una volta sola, dopo 2 minuti, poi solo a richiesta. **Un PDF si salva** con
     l'apertura del paziente, un tocco sul referto, **↻ Rileggi** o **⭳ Carica i valori** negli
     Esiti (mai il laboratorio; mai col ⟳ del tabellone), due alla volta al massimo con una pausa a caso prima di ognuno (gli
     altri in fila, e ↻ dice a che punto è), dal link del gestionale o dal portale
@@ -2836,7 +2839,7 @@ nella tendina del gestionale») — poi **Prepara nel gestionale** (o Ctrl+Invio
 
 > **Postazione condivisa**: `localStorage` e la memoria dell'estensione sono legati al **profilo
 > Chrome**, non al login dell'ospedale. Usa l'estensione in un profilo tuo. Se il profilo è
-> davvero condiviso, non usare **↻ Rileggi** né **⭳ Carica i valori**, né aprire i referti (i PDF resterebbero su disco fino a 8 ore), e a fine turno **⋯ → Dimentica i dati…**.
+> davvero condiviso, non usare **↻ Rileggi** né **⭳ Carica i valori**, né aprire i referti (i PDF resterebbero su disco fino a 24 ore, o al riavvio del browser), e a fine turno **⋯ → Dimentica i dati…**.
 
 ---
 

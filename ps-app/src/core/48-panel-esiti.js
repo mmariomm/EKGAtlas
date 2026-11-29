@@ -275,13 +275,6 @@
       if (tabella || (this.conPortale() && !this.notaPortale && !fallito(this.epDiQuesta(), "lab"))) return [];
       return this.esiti.filter((e) => e.kind === "referto" && refertoTipo(e) === "lab");
     }
-    // I valori che il pannello ha di questo paziente, in una stringa: cambia
-    // quando arriva un valore nuovo (per il ricontrollo ogni 10 minuti).
-    impValori() {
-      const s = this.storico;
-      return JSON.stringify([s ? [s.date || [], s.righe || []] : null,
-        this.esiti.filter((e) => e.kind === "valori").map((e) => (tabStore.get(this.risKey(e.id), null) || {}).rows || [])]);
-    }
     // I referti che ↻ Rileggi (solo estensione) può ancora tenere: sulla
     // schermata Esiti, quelli non ancora salvati.
     refertiDaSalvare() {
@@ -456,12 +449,15 @@
       // laboratorio qualcosa che nessuna lettura ha ancora visto (labNuovoInPagina) e non si sta leggendo, lo si
       // dice: la tabella mostrata NON è aggiornata.
       const lettiAlle = t ? Math.max(Number(this.storico?.letto) || 0, Number(this._labLetto) || 0) : 0;
+      // (a metà — una finestra Risultati aperta, o valori parziali in tabella —: lo si dice accanto all'ora; da
+      // sé si rilegge aprendo il paziente dopo 30 minuti, serveLab; ↻ Rileggi subito)
+      const parzLab = !!t && (this.esiti.some((e) => e.kind === "valori" && !e.storico) || st.righe.some((r) => (r.valori || []).some((v) => v && v.v && v.parziale)));
       const ep = this.epDiQuesta();
       const nuoviPagina = hasExt() && !!ep && this.pageType === "patient" && !legge && !(au && !au.labFatto)
         && labNuovoInPagina(this.esiti.some((e) => !e.storico && (e.kind === "valori" || refertoTipo(e) === "lab")), firmaLab(document, location.href), (store.get(AUTO_CARICA, {}) || {})[ep]);
       // quando sono stati letti, e quanti se ne caricano ancora: nella riga «Lab», o nella barra della Compatta
       const letti = `${
-              lettiAlle ? `<span class="wuletti${Date.now() - lettiAlle > 3600e3 ? " amb" : ""}" title="Quando il pannello ha letto questi valori">Letti alle ${hhmm(lettiAlle)}</span>` : ""}
+              lettiAlle ? `<span class="wuletti${Date.now() - lettiAlle > 3600e3 ? " amb" : ""}" title="${parzLab ? "Quando il pannello ha letto questi valori. Il laboratorio non ha finito: si rilegge da sé aprendo il paziente, 30 minuti dopo; ↻ Rileggi subito" : "Quando il pannello ha letto questi valori"}">Letti alle ${hhmm(lettiAlle)}${parzLab ? " · parziale" : ""}</span>` : ""}
             ${nAuto > 0 ? `<span class="wuauto" role="status" title="Carico da solo i valori e i referti nuovi: ne restano ${nAuto}">↓ ${nAuto}</span>` : ""}`;
       const compatta = !!(t && t.compatta);
       const valori = `
