@@ -91,6 +91,15 @@
     // La chiave del paziente di questa pagina: una sola, usata dalla nota,
     // dalla scheda clinica e dai referti tenuti — così «elimina questo
     // paziente» sa esattamente cosa togliere.
+    // Il codice fiscale (la sua impronta) di questo episodio: quello dei prelievi letti in questa scheda, o
+    // quello che l'episodio ha già segnato nell'elenco (segnaChiave: dai suoi prelievi, letti in un'altra
+    // scheda — un'altra scheda del medico, una dietro, il telefono). Mai per nome.
+    cfNoto() {
+      const cf = this.cfEpisodio();
+      if (cf) return cf;
+      const pk = this.episodeId ? String(tuttiPazienti().find((p) => p.ep === this.episodeId)?.pk || "") : "";
+      return pk.startsWith("cf:") ? pk.slice(3) : "";
+    }
     chiavePaz() {
       const cf = this.cfEpisodio();
       if (cf) return "cf:" + cf;

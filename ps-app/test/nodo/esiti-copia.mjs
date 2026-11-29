@@ -163,5 +163,62 @@ console.log("\nC5 · il telefono: la copia degli esiti in memoria, 15 minuti, se
   check(!/localStorage|indexedDB|sessionStorage/.test(blocco + vistaCopiaSrc), "le copie stanno solo in memoria");
 }
 
+// ---------------------------------------------------------------- C6
+console.log("\nC6 · uscire da un paziente e tornarci: i valori già letti non si rileggono");
+{
+  const EC = leggi("ps-app/src/core/16-esiti-carrello.js");
+  const mem = {};
+  const store = { get: (k, d) => (k in mem ? JSON.parse(mem[k]) : d), set: (k, v) => { mem[k] = JSON.stringify(v); } };
+  const NOW = 1_800_000_000_000;
+  const { serveLab, labLetto } = new Function("store", "AUTO_CARICA", "PARZ_MS",
+    taglia(EC, "  function labLetto(", "  const labNuovoInPagina") + "\nreturn { serveLab, labLetto };")(store, "autoCarica.v1", 10 * 60e3);
+  labLetto("E7", "F1", NOW - 60e3);
+  check(serveLab("E7", "F1", true, false, NOW) === false, "stessa firma, laboratorio finito: non si rilegge");
+  check(serveLab("E7", "F2", true, false, NOW) === true, "la pagina è cambiata: si rilegge");
+  check(serveLab("E7", "F1", true, true, NOW) === false && serveLab("E7", "F1", true, true, NOW + 10 * 60e3) === true, "a metà: si ricontrolla solo dopo 10 minuti");
+  check(serveLab("E9", "F1", true, false, NOW) === true, "mai letto: si legge");
+
+  // la scheda dietro del telefono (ponteValoriQui), vera, con un pannello finto: quante letture dei valori
+  const P76 = leggi("ps-app/src/core/76-ponte-gestionale.js");
+  const qui = taglia(P76, "  async function ponteValoriQui(", "  // ---- la cartella dal telefono");
+  const prova = async (modo, firma, aMeta = false) => {
+    let letture = 0, referti = 0;
+    const panel = { pageType: "patient", episodeId: "E7", nomePaziente: () => "ROSSI MARIO", log() {},
+      esiti: [{ kind: "valori", storico: !aMeta }, { kind: "referto" }], caricaValori: async () => { letture++; return true; }, caricaReferti: async () => { referti++; } };
+    const fatto = [];
+    const f = new Function("PONTE_VALORI", "eListaArea", "param", "segnaErrore", "ask", "anagraficaPagina", "rememberPatient", "nomeInPagina", "triageDi", "improntaNascita", "nascitaInPagina",
+      "cartellaLettaQui", "now", "firmaLab", "refertoTipo", "labLetto", "togliFallito", "segnaFallito", "serveLab", "document", "location", qui + "\nreturn ponteValoriQui;")(
+      { ep: "E7", modo }, () => false, () => "", () => {}, async (m) => { fatto.push(m); }, () => ({}), () => {}, () => "", () => "", () => "", () => "",
+      () => {}, () => "", () => firma, () => "lab", (ep, fi) => labLetto(ep, fi, NOW), () => {}, () => {}, (ep, fi, l, a) => serveLab(ep, fi, l, a, NOW), {}, { href: "" });
+    await f(panel);
+    return { letture, referti, fatto };
+  };
+  let r = await prova("auto", "F1");
+  check(r.letture === 0 && r.referti === 1 && r.fatto.some((m) => m.t === "ponteValoriFatto" && m.ok), "dal telefono, da sé, la pagina non è cambiata: nessuna lettura dei valori (solo i referti che mancano)");
+  r = await prova("auto", "F2");
+  check(r.letture === 1, "…la pagina è cambiata: i valori si leggono");
+  r = await prova("auto", "F2");
+  check(r.letture === 0, "…e la volta dopo, con la firma già letta: niente");
+  r = await prova("", "F2");
+  check(r.letture === 1, "↻ Rileggi (il tocco): si legge sempre");
+
+  // il pannello in una scheda nuova: la scheda clinica gli si attribuisce col codice fiscale segnato dall'episodio
+  const P49 = leggi("ps-app/src/core/49-panel-dafare.js");
+  const cfNoto = taglia(P49, "    cfNoto() {", "    chiavePaz() {");
+  const pan = (cfQui, pk) => new Function("tuttiPazienti", `return ({ ${cfNoto} });`)(() => [{ ep: "E7", pk }, { ep: "E8", pk: "cf:ALTRO" }]);
+  const a = Object.assign(pan("", "cf:IMPRONTA"), { episodeId: "E7", cfEpisodio: () => "" });
+  const b = Object.assign(pan("", "nome:ROSSI MARIO"), { episodeId: "E7", cfEpisodio: () => "" });
+  const c2 = Object.assign(pan("", "cf:IMPRONTA"), { episodeId: "E7", cfEpisodio: () => "QUI" });
+  check(a.cfNoto() === "IMPRONTA", "scheda nuova, nessun prelievo letto qui: il codice fiscale che l'episodio ha già segnato");
+  check(b.cfNoto() === "" && c2.cfNoto() === "QUI", "mai per nome; quello letto in questa scheda prima di tutto");
+  const SR = leggi("ps-app/src/core/14-storico-risultati.js");
+  const sceglie = new Function(taglia(SR, "  function scegliScheda(", "  function combaciaNome(") + taglia(SR, "  function combaciaNome(", "\n  }\n") + "\n  }\n"
+    + "const normNome = (s) => String(s || '').toUpperCase().replace(/\\s+/g, ' ').trim(); const nomiCompatibili = () => true;\nreturn scegliScheda;")();
+  const indice = [{ chiave: "cf:IMPRONTA", cf: "IMPRONTA", ep: "", paziente: { cognome: "ROSSI", nome: "MARIO" } }];
+  check(sceglie(indice, "", "ROSSI MARIO", "E7") === null, "(prima: senza il codice fiscale, la scheda dei prelievi letti in un'altra scheda non gli si attribuiva)");
+  check(sceglie(indice, a.cfNoto(), "ROSSI MARIO", "E7")?.chiave === "cf:IMPRONTA", "ora: la sua scheda, i valori subito");
+  check(/const mio = this\.cfNoto\(\);\n\s*const scelta = scegliScheda\(indice, mio, titolo, this\.episodeId\);/.test(leggi("ps-app/src/core/48-panel-esiti.js")), "schedaMia usa cfNoto");
+}
+
 console.log(`\nesiti-copia: ${ok} ✓, ${ko} ✗`);
 process.exit(ko ? 1 : 0);

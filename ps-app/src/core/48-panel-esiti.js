@@ -686,7 +686,10 @@
       const indice = (r && r.ok && r.indice) || [];
       if (!indice.length) { this.storicoAltri = ""; return null; }
       const titolo = nomeInPagina();
-      const mio = this.cfEpisodio();
+      // (il codice fiscale di questo episodio: dai prelievi letti in questa scheda, o — una scheda nuova, che
+      // non ne ha letto nessuno — quello che l'episodio ha già segnato (cfNoto): senza, la sua scheda clinica
+      // non gli si poteva attribuire e i valori già letti sembravano da rileggere)
+      const mio = this.cfNoto();
       const scelta = scegliScheda(indice, mio, titolo, this.episodeId);
       this.storicoVia = scelta && scelta.ep && String(scelta.ep) === String(this.episodeId)
         ? "dal paziente da cui l'hai aperta"

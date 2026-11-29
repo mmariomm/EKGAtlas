@@ -172,6 +172,13 @@
   // non è quella dell'ultima lettura (mai letto, o cambiata). La copia mostrata NON è aggiornata, e lo si
   // dice — mai una tabella vecchia che sembra completa. (Un laboratorio a metà con la stessa firma non conta:
   // lì la pagina non dice niente di nuovo, lo dice «parziale».)
+  // Da sé, i valori si rileggono solo così: la firma della pagina non è quella dell'ultima lettura riuscita,
+  // o il laboratorio è a metà e non si ricontrolla da PARZ_MS. (La stessa regola di autoCarica e degli esiti
+  // per il telefono.)
+  function serveLab(ep, firma, labInPagina, aMeta, ora = Date.now()) {
+    const prima = (store.get(AUTO_CARICA, {}) || {})[ep] || {};
+    return !!labInPagina && (firma !== prima.lab || (!!aMeta && ora - (prima.parz || 0) >= PARZ_MS));
+  }
   const labNuovoInPagina = (labInPagina, firma, prima) => !!labInPagina && typeof firma === "string" && (!prima || prima.lab !== firma);
   // Che cosa la pagina dice del laboratorio, in una riga: cambia quando cambia
   // qualcosa. Nelle pagine vere una richiesta di laboratorio passa da
