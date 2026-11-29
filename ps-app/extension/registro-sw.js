@@ -10,7 +10,9 @@
  * il nome del PC (quello che il medico gli dà sulla pagina iPhone, ponte.nomePc, o uno generato), il tipo
  * (`pc`, `lettura` per la build «Lettura e stampa» fino alla 3.87, `stazione` per la build «Stampa Infermeria»), la versione, e tre impronte opache (SHA-256, 16 byte):
  *   tel   della stanza del telefono associato (se un telefono è entrato davvero): il telefono, che conosce la
- *         stanza, si riconosce; chi legge senza conoscerla vede solo «associato a un altro telefono»
+ *         stanza, si riconosce; chi legge senza conoscerla vede solo «associato a un altro telefono».
+ *         È la stanza che nasce dalla chiave di adesso (ponte-sw.js, ponteStanzaDellaChiave): rinnovata la
+ *         chiave, il telefono conosce solo lei. Quella del QR solo se il ponte non la sa dire.
  *   sta   { nome, tag }: la stazione di stampa dove stampa questo PC (tag: dal codice di sei cifre della coppia)
  *   stz   { nome, tag? }: questo PC È una stazione di stampa (lo stesso tag, se è collegata a un PC del medico)
  * Mai pazienti, mai chi è nel gestionale, mai chiavi, mai il numero della stanza.
@@ -70,7 +72,11 @@ async function annAnnuncio() {
   const a = { v: 1, id, nome, kind: annKind(), ...(/^\d{1,4}(\.\d{1,6}){0,3}$/.test(ver) ? { ver } : {}) };
   const c = o["ponte.coppia"];
   // associato davvero: un telefono è entrato (non un QR ancora sullo schermo)
-  if (c && c.usata && /^[0-9a-f]{32}$/.test(c.stanza || "")) a.tel = await annImpronta("tel", c.stanza);
+  if (c && c.usata && /^[0-9a-f]{32}$/.test(c.stanza || "")) {
+    // (la stanza della chiave di adesso: dopo il rinnovo il telefono conosce solo lei; se non si sa, quella del QR)
+    const ora = typeof ponteStanzaDellaChiave === "function" ? await ponteStanzaDellaChiave(c.id).catch(() => "") : "";
+    a.tel = await annImpronta("tel", ora || c.stanza);
+  }
   const codice = (x) => String(x || "").replace(/\D/g, "");
   const sc = o["stazione.coppia"];
   if (sc && !sc.revoca && codice(sc.codice).length === 6) a.sta = { nome: String(sc.nome || "Infermeria").slice(0, 40), tag: await annImpronta("sta", codice(sc.codice)) };

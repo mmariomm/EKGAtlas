@@ -335,6 +335,18 @@ async function ponteLeggiCoppia() {
   }
   return c;
 }
+// (registro-sw.js, l'annuncio) La stanza che nasce dalla chiave di adesso, per la coppia `id`. Dopo il rinnovo è
+// l'unica che il telefono conosce — quella del QR (`coppia.stanza`) la dimentica quando trova il PC in questa —
+// quindi l'impronta dell'annuncio è la sua: con quella del QR il telefono non riconosceva il suo PC, e lo mostrava
+// una seconda volta fra gli «altri», «associato a un altro telefono». «» se le chiavi in memoria non sono di quella
+// coppia, o il ponte non si è caricato in dieci secondi (l'annuncio allora usa quella del QR, come prima).
+async function ponteStanzaDellaChiave(id) {
+  let t = 0;
+  await Promise.race([ponteCaricato, new Promise((ok) => { t = setTimeout(ok, 10e3); })]);
+  clearTimeout(t);
+  const mie = !!id && !!pt.coppia && pt.coppia.id === id && String(pt.chiaviDi || "").startsWith(id + ".");
+  return mie && pt.chiavi && /^[0-9a-f]{32}$/.test(pt.chiavi.stanza || "") ? pt.chiavi.stanza : "";
+}
 
 // ------------------------------------------------------------ quando serve
 // Il PC sta sul ponte solo quando può servire: una scheda del gestionale

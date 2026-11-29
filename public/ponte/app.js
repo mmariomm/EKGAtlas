@@ -1677,10 +1677,14 @@
     const h = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`ps-registro/${etichetta}|${s}`)));
     return P.b64u(h.subarray(0, 16));
   }
-  // le impronte di un PC di questo telefono (la stanza salvata, e quella della chiave: dopo un rinnovo possono differire)
+  // le impronte di un PC di questo telefono: la stanza salvata, quella della chiave e, a rinnovo in corso, quella
+  // della chiave nuova (il PC che l'ha già fatta sua annuncia lei): dopo un rinnovo possono differire
   async function impronteDi(p) {
     const st = new Set([p.stanza]);
-    try { st.add((await P.chiaviCoppia(p.k)).stanza); } catch { /* niente */ }
+    for (const k of [p.k, p.prossima]) {
+      if (!k) continue;
+      try { st.add((await P.chiaviCoppia(k)).stanza); } catch { /* niente */ }
+    }
     return Promise.all([...st].filter((x) => /^[0-9a-f]{32}$/.test(x || "")).map((x) => impronta("tel", x)));
   }
   async function caricaRegistro() {
