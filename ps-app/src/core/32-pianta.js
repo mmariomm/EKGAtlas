@@ -11,6 +11,15 @@
     : l.forma === "barella" ? { w: PIANTA.rw, h: PIANTA.rh } : { w: PIANTA.lw, h: PIANTA.lh });
   // due rettangoli di celle si sovrappongono (con g > 0: stanno a meno di g celle)
   const troppoVicini = (a, b, g = 0) => a.c < b.c + b.w + g && b.c < a.c + a.w + g && a.r < b.r + b.h + g && b.r < a.r + a.h + g;
+  // Il pezzo della pianta che si vede fuori da Modifica: solo le celle dove c'è
+  // qualcosa, senza margine (l'aria intorno la dà la mappa, in pixel). Le celle
+  // vuote FRA gli oggetti restano: dividono una stanza dall'altra. Niente
+  // disegnato: la pianta intera.
+  const pezzoPianta = (rett) => {
+    if (!rett.length) return { c0: 0, r0: 0, cols: PIANTA.cols, rows: PIANTA.rows };
+    const c0 = Math.min(...rett.map((q) => q.c)), r0 = Math.min(...rett.map((q) => q.r));
+    return { c0, r0, cols: Math.max(...rett.map((q) => q.c + q.w)) - c0, rows: Math.max(...rett.map((q) => q.r + q.h)) - r0 };
+  };
   // La stanza di partenza, dallo schizzo del PS: OBI, OSS e la sala
   // d'attesa, da sinistra a destra, con due celle vuote fra l'una e l'altra;
   // la seconda sala d'attesa sotto l'OBI. Si vede finché non c'è una stanza
