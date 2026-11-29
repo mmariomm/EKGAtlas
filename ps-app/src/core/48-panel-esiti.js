@@ -720,14 +720,10 @@
         paziente: { idMPI: "", cognome: "", nome: nomeInPagina() },
         cf: this.cfEpisodio() || "", periodo: "", date: [], righe: [], scartate: [], letto: Date.now(),
       };
-      await mettiInScheda(chiave, null, (vecchio) => {
-        const base = vecchio || vuota;
-        const referti = (base.referti || []).filter((r) => r.id !== e.id);
-        // (righe è già il testo che si mostra, refertoMostrato: «mostrato», e nessuno lo ritaglia)
-        referti.unshift({ id: e.id, quando: e.when || "", titolo: shortLabel(e.label || ""),
-                          sistema: e.sistema || "", testo: righe.slice(0, 200).join("\n").slice(0, 20000), mostrato: true });
-        return { ...base, referti: referti.slice(0, 40), letto: Date.now() };
-      });
+      // (righe è già il testo che si mostra, refertoMostrato: «mostrato», e nessuno lo ritaglia;
+      // l'ora dei valori resta la loro: refertoInScheda)
+      await mettiInScheda(chiave, null, (vecchio) => refertoInScheda(vecchio, vuota, { id: e.id, quando: e.when || "", titolo: shortLabel(e.label || ""),
+        sistema: e.sistema || "", testo: righe.slice(0, 200).join("\n").slice(0, 20000), mostrato: true }));
     }
 
     // Ogni prelievo letto entra anche nella scheda clinica del paziente, così
