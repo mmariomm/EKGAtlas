@@ -316,6 +316,14 @@
         const a = pin.getBoundingClientRect(), b = hd.getBoundingClientRect();
         if (a.bottom > b.top && a.top < b.bottom && a.right > b.right - 90 && a.left < b.right) hd.style.paddingRight = `${Math.round(b.right - a.left) + 8}px`;
       }
+      // …e se l'intestazione non ci sta lo stesso (schermo stretto, la pill larga, un ordine che gira, il REC: le scritte
+      // che non si accorciano spingono ⋯ e — nel margine, sotto la pill), la stampantina resta la sola icona — il colore
+      // dice ancora dove (blu la stazione, grigio questo PC, rosso se non va), il titolo e il tocco il resto
+      if (hd) {
+        const ult = hd.querySelector("#collapse") || hd.lastElementChild;
+        const b = hd.getBoundingClientRect(), pr = parseFloat(getComputedStyle(hd).paddingRight) || 0;
+        if (ult && ult.getBoundingClientRect().right > b.right - pr + 1) hd.classList.add("stretta");
+      }
       for (const [sel, top, left] of keepScroll) {
         const el = this.root.querySelector(sel);
         if (el) { el.scrollTop = top; el.scrollLeft = left; }
