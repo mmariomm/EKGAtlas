@@ -173,7 +173,7 @@
     const s = statoDi(ep), st = statoEsami(s, ora), c = cuoreDi(s?.vit, ora), vit = vitPonte(s?.vit);
     const segno = (/class="stseg (\w+)"/.exec(segnaleLetto(st, dfAperte(ep, df), ora)) || [])[1] || "";
     if (!st && !c && !segno && !vit) return null;
-    return { vit, esami: st ? inAttesa(st, ora).map((x) => ({ nome: x.nome, t: x.tempo, banda: x.banda })) : null, vecchio: !!st?.vecchio,
+    return { vit, esami: st ? inAttesa(st, ora).map((x) => ({ nome: x.nome, t: x.tempo, banda: x.banda, ...(x.imm ? { imm: 1 } : {}) })) : null, vecchio: !!st?.vecchio,
       titolo: st ? statoTitolo(st, ora) : "", segno, cuore: c ? { livello: c.livello, vecchio: c.vecchio, fuori: [`NEWS ${c.punti}`, ...c.fuori].join(" · ") } : null };
   }
   // I parametri vitali che il PC ha già in memoria, per il telefono: l'ora, il
@@ -191,13 +191,16 @@
     return { ts: vit.ts, news: news2(vit.p).punti, v: riga(vit.p), storia: storia.map((r) => ({ ts: r.ts, v: riga(r.p) })) };
   }
   // Quello che aspetta, per tipo (Lab · ECG · RX), col tempo del più vecchio e
-  // la sua banda — com'è nella riga corta del tabellone (l'area).
+  // la sua banda — com'è nella riga corta del tabellone (l'area). `imm`: una
+  // radiologia che aspetta ha già le immagini (la fotocamera del gestionale),
+  // il referto non ancora — al telefono va solo questo, mai l'indirizzo.
   function inAttesa(st, ora = Date.now()) {
     return !st ? [] : TIPI_ESAME.flatMap(([t, nome]) => {
       const x = st.tipi[t];
       if (!x || !x.pendenti) return [];
       const min = x.attesa ? minDa(x.attesa, ora) : null;
-      return [{ tipo: t, nome, tempo: min == null ? "" : attesaTesto(min), banda: min == null ? "" : attesaBanda(t, min) }];
+      const imm = t === "img" && st.esami.some((e) => e.tipo === t && !e.fatto && e.imm);
+      return [{ tipo: t, nome, tempo: min == null ? "" : attesaTesto(min), banda: min == null ? "" : attesaBanda(t, min), ...(imm ? { imm: true } : {}) }];
     });
   }
   // Righe di testo al dialogo di stampa del browser, da una cornice invisibile
