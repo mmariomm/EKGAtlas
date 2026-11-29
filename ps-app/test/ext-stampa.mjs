@@ -540,8 +540,10 @@ if (await prova("stampa automatica: etichette all'etichettatrice, lista all'A4, 
   if (impostazioni && !impostazioni.isClosed()) {
     azzeraLavori();
     await impostazioni.click("#sprovaetic");
-    await finche(() => lavori().length === 1, 15000);
-    check(JSON.stringify(lavori()[0]?.pagina) === "[200,100]", `la pagina di prova delle etichette ora ha la misura dell'etichetta vera (got ${JSON.stringify(lavori()[0]?.pagina)})`);
+    // (la «Prova» stampa due etichette fisse, una dopo l'altra: 1/2 larga, quella degli esami, e 2/2 alta, quella del paziente)
+    await finche(() => lavori().length === 2, 15000);
+    check(lavori().length === 2 && JSON.stringify(lavori().map((x) => x.pagina)) === "[[142,105],[105,142]]" && lavori().every((x) => x.tipo === "etichette"),
+      `la «Prova» stampa due etichette fisse, in ordine: 142×105 pt (esami) poi 105×142 pt (paziente) (got ${JSON.stringify(lavori().map((x) => `${x.tipo}:${JSON.stringify(x.pagina)}`))})`);
     azzeraLavori();
   }
   const reg = await doc.evaluate(() => (JSON.parse(sessionStorage.getItem("psassist:log.999001") || "{}").lines || []).join("\n"));
