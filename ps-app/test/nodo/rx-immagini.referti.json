@@ -1,0 +1,102 @@
+{
+ "paziente-1.html": [
+  {
+   "id": "aaaa0002-0000-0000-0000-000000000001",
+   "url": "https://gestionale.esempio.invalid/sa4/restrict2/Sa4ViewerExtRedirect.do?ASSISTITO_ID=ESEMPIO&REFERTO_SISTEMA=HL7AMB&REFERTO_ID=aaaa0002-0000-0000-0000-000000000001",
+   "label": "PRIMA VISITA CARDIOLOGICA (A8100)",
+   "sistema": "AMB",
+   "ts": 1776369180000,
+   "when": "16/04 19:53"
+  },
+  {
+   "id": "aaaa0003-0000-0000-0000-000000000001",
+   "url": "https://gestionale.esempio.invalid/sa4/restrict2/Sa4ViewerExtRedirect.do?ASSISTITO_ID=ESEMPIO&REFERTO_SISTEMA=HL7LIS&REFERTO_ID=aaaa0003-0000-0000-0000-000000000001",
+   "label": "TROPONINA ULTRASENSIBILE (POC3001)",
+   "sistema": "LIS",
+   "ts": 1776367500000,
+   "when": "16/04 19:25"
+  },
+  {
+   "id": "aaaa0004-0000-0000-0000-000000000001",
+   "url": "https://gestionale.esempio.invalid/sa4/restrict2/Sa4ViewerExtRedirect.do?ASSISTITO_ID=ESEMPIO&REFERTO_SISTEMA=HL7LIS&REFERTO_ID=aaaa0004-0000-0000-0000-000000000001",
+   "label": "TROPONINA ULTRASENSIBILE (POC3001)",
+   "sistema": "LIS",
+   "ts": 1776352440000,
+   "when": "16/04 15:14"
+  },
+  {
+   "id": "aaaa0006-0000-0000-0000-000000000001",
+   "url": "https://gestionale.esempio.invalid/sa4/restrict2/Sa4ViewerExtRedirect.do?ASSISTITO_ID=ESEMPIO&REFERTO_SISTEMA=HL7RIS&REFERTO_ID=aaaa0006-0000-0000-0000-000000000001",
+   "label": "TC ENCEFALO (A69846)",
+   "sistema": "RIS",
+   "ts": 1776345660000,
+   "when": "16/04 13:21"
+  },
+  {
+   "id": "aaaa0007-0000-0000-0000-000000000001",
+   "url": "https://gestionale.esempio.invalid/sa4/restrict2/Sa4ViewerExtRedirect.do?ASSISTITO_ID=ESEMPIO&REFERTO_SISTEMA=HL7LIS&REFERTO_ID=aaaa0007-0000-0000-0000-000000000001",
+   "label": "TROPONINA ULTRASENSIBILE (POC3001); 0-176 CREATININEMIA (POC1206); 68-3 EMOGASANALISI VENOSA POC (POC2117); 0-320 EMOCROMOCITOMETRICO URGENTE (POCT1502)",
+   "sistema": "LIS",
+   "ts": 1776342660000,
+   "when": "16/04 12:31"
+  },
+  {
+   "id": "aaaa0008-0000-0000-0000-000000000001",
+   "url": "https://gestionale.esempio.invalid/sa4/restrict2/Sa4ViewerExtRedirect.do?ASSISTITO_ID=ESEMPIO&REFERTO_SISTEMA=HL7AMB&REFERTO_ID=aaaa0008-0000-0000-0000-000000000001",
+   "label": "ELETTROCARDIOGRAMMA (84)",
+   "sistema": "AMB",
+   "ts": 1776342600000,
+   "when": "16/04 12:30"
+  },
+  {
+   "id": "aaaa0001-0000-0000-0000-000000000001",
+   "url": "https://gestionale.esempio.invalid/sa4/restrict2/Sa4ViewerExtRedirect.do?ASSISTITO_ID=ESEMPIO&REFERTO_SISTEMA=HL7LIS&REFERTO_ID=aaaa0001-0000-0000-0000-000000000001",
+   "label": "EMOGASANALISI VENOSA POC (POC2117)",
+   "sistema": "LIS",
+   "ts": 0,
+   "when": "—"
+  }
+ ],
+ "paziente-2.html": [
+  {
+   "id": "aaaa0009-0000-0000-0000-000000000001",
+   "url": "https://gestionale.esempio.invalid/sa4/restrict2/Sa4ViewerExtRedirect.do?ASSISTITO_ID=ESEMPIO&REFERTO_SISTEMA=HL7AMB&REFERTO_ID=aaaa0009-0000-0000-0000-000000000001",
+   "label": "PRIMA VISITA CHIRURGICA (A9101)",
+   "sistema": "AMB",
+   "ts": 1783675380000,
+   "when": "10/07 09:23"
+  },
+  {
+   "id": "aaaa0010-0000-0000-0000-000000000001",
+   "url": "https://gestionale.esempio.invalid/sa4/restrict2/Sa4ViewerExtRedirect.do?ASSISTITO_ID=ESEMPIO&REFERTO_SISTEMA=HL7LIS&REFERTO_ID=aaaa0010-0000-0000-0000-000000000001",
+   "label": "EMOGASANALISI VENOSA POC - NEW (POC21171); 0-320 EMOCROMOCITOMETRICO URGENTE (POCT1502)",
+   "sistema": "LIS",
+   "ts": 1783669560000,
+   "when": "10/07 07:46"
+  },
+  {
+   "id": "aaaa0012-0000-0000-0000-000000000001",
+   "url": "https://gestionale.esempio.invalid/sa4/restrict2/Sa4ViewerExtRedirect.do?ASSISTITO_ID=ESEMPIO&REFERTO_SISTEMA=HL7RIS&REFERTO_ID=aaaa0012-0000-0000-0000-000000000001",
+   "label": "RX ADDOME SENZA CONTRASTO (A692)",
+   "sistema": "RIS",
+   "ts": 1783636500000,
+   "when": "09/07 22:35"
+  },
+  {
+   "id": "aaaa0013-0000-0000-0000-000000000001",
+   "url": "https://gestionale.esempio.invalid/sa4/restrict2/Sa4ViewerExtRedirect.do?ASSISTITO_ID=ESEMPIO&REFERTO_SISTEMA=HL7LIS&REFERTO_ID=aaaa0013-0000-0000-0000-000000000001",
+   "label": "EMOCROMOCITOMETRICO URGENTE (POCT1502)",
+   "sistema": "LIS",
+   "ts": 1783635360000,
+   "when": "09/07 22:16"
+  },
+  {
+   "id": "aaaa0014-0000-0000-0000-000000000001",
+   "url": "https://gestionale.esempio.invalid/sa4/restrict2/Sa4ViewerExtRedirect.do?ASSISTITO_ID=ESEMPIO&REFERTO_SISTEMA=HL7LIS&REFERTO_ID=aaaa0014-0000-0000-0000-000000000001",
+   "label": "EMOCROMOCITOMETRICO URGENTE (POCT1502)",
+   "sistema": "LIS",
+   "ts": 1783627020000,
+   "when": "09/07 19:57"
+  }
+ ]
+}
