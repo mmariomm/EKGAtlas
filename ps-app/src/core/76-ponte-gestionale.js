@@ -322,7 +322,7 @@
     const btn = form.querySelector('input[type="submit"][name="Update"]');
     if (!btn) return fine({ ok: false, testo: "nella pagina non c'è «Conferma»", lettura });
     const r = await riempiTerapia(form, v, Date.now()).catch(() => ({ stop: "errore nel riempire la riga" }));
-    if (!r.ok) return fine({ ok: false, testo: r.stop || r.breve || r.tocca, perche: r.perche || "riga non scritta", lettura });
+    if (!r.ok) { segnaVoceTer(r, "telefono"); return fine({ ok: false, testo: r.stop || r.breve || r.tocca, perche: r.perche || "riga non scritta", lettura }); }
     const diverso = rilettaTer(form, nuove[0].n, v);
     if (diverso) return fine({ ok: false, testo: `riletta la riga, ${diverso} non è quella scelta`, perche: "rilettura diversa", lettura });
     if (!(await terapiaAspetta())) return fine({ ok: false, testo: ordine, lettura });
