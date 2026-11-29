@@ -119,18 +119,19 @@
   const AUTO_CARICA = "autoCarica.v1";
   // …e quello che, caricato da solo, non è riuscito: per episodio, chi (un
   // referto, o «lab» per i valori), quando, quante volte. Da solo lo si
-  // riprova al più due volte, dopo 2 e dopo 10 minuti (i valori anche quando
-  // la pagina del laboratorio è cambiata); un tocco o un bottone ci prova
-  // sempre. Un PDF che si è rivelato di un altro paziente da solo non si
-  // riprende più.
+  // riprova UNA volta, dopo 2 minuti (i valori anche quando la pagina del
+  // laboratorio è cambiata: si riconta da uno); poi solo a richiesta — un
+  // tocco o ↻ ci provano sempre. Un PDF che si è rivelato di un altro paziente
+  // da solo non si riprende più.
   const FALLITI = "autoFalliti.v1";
-  const RIPROVA_MS = [2 * 60e3, 10 * 60e3];
+  const RIPROVA_MS = 2 * 60e3;
   const fallito = (ep, id) => ((store.get(FALLITI, {}) || {})[ep] || {})[id] || null;
   function segnaFallito(ep, id, extra = {}) {
     if (!ep || !id) return;
     const t = store.get(FALLITI, {}) || {};
     for (const k of Object.keys(t)) if (!Object.values(t[k] || {}).some((r) => Date.now() - ((r && r.ts) || 0) < 24 * 3600e3)) delete t[k];
-    const r = (t[ep] || {})[id];
+    // (la pagina del laboratorio cambiata: è un'altra lettura, si riconta da uno)
+    const r0 = (t[ep] || {})[id], r = r0 && extra.firma !== undefined && r0.firma !== extra.firma ? null : r0;
     t[ep] = { ...(t[ep] || {}), [id]: { ...(r || {}), ts: Date.now(), n: ((r && r.n) || 0) + 1, ...extra } };
     store.set(FALLITI, t);
   }
@@ -141,12 +142,12 @@
     if (!Object.keys(t[ep]).length) delete t[ep];
     store.set(FALLITI, t);
   }
-  function riprovaDaSolo(ep, id, firma) {
+  function riprovaDaSolo(ep, id, firma, ora = Date.now()) {
     const r = fallito(ep, id);
     if (!r) return true;
     if (r.altro) return false;
     if (firma !== undefined && r.firma !== firma) return true;
-    return r.n <= RIPROVA_MS.length && Date.now() - (r.ts || 0) >= RIPROVA_MS[r.n - 1];
+    return r.n === 1 && ora - (r.ts || 0) >= RIPROVA_MS;
   }
   // un PDF scelto che si rivela di un altro paziente: un errore del pannello
   const GRAVE_ALTRO = "Errore grave: questo PDF è di un altro paziente — non mostrato";
@@ -158,7 +159,7 @@
     try { pagina = new URL(location.href).searchParams.get("MVPG") || ""; } catch { /* niente */ }
     ask({ t: "errore", tipo, dati, pagina }).catch(() => {});
   }
-  const PARZ_MS = 10 * 60e3;
+  const PARZ_MS = 30 * 60e3;
   // Una lettura dei valori riuscita (da qualunque parte: l'apertura, ↻ Rileggi, il telefono): la firma
   // del laboratorio della pagina com'era quando la lettura è partita. Così nessuno la rilegge da solo, e
   // «Nuovi risultati nella pagina» si spegne.
@@ -172,12 +173,16 @@
   // non è quella dell'ultima lettura (mai letto, o cambiata). La copia mostrata NON è aggiornata, e lo si
   // dice — mai una tabella vecchia che sembra completa. (Un laboratorio a metà con la stessa firma non conta:
   // lì la pagina non dice niente di nuovo, lo dice «parziale».)
-  // Da sé, i valori si rileggono solo così: la firma della pagina non è quella dell'ultima lettura riuscita,
-  // o il laboratorio è a metà e non si ricontrolla da PARZ_MS. (La stessa regola di autoCarica e degli esiti
-  // per il telefono.)
+  // LA REGOLA, una sola, per tutti (l'apertura sul PC e gli Esiti, il telefono, la scheda dietro, il ⟳ del
+  // tabellone): da sé i valori si leggono dal gestionale solo se la pagina ha del laboratorio e
+  //   - non li si è mai letti, o la firma del laboratorio della pagina non è quella dell'ultima lettura
+  //     riuscita (un risultato o una richiesta nuova), o
+  //   - il laboratorio è a metà e l'ultima lettura ha più di PARZ_MS (30 minuti);
+  // e una lettura da sé non riuscita si riprova una volta sola (riprovaDaSolo). Mai per altro: non uscendo e
+  // rientrando, non per una scheda ricaricata, non per un PDF che manca. ↻ Rileggi li legge sempre.
   function serveLab(ep, firma, labInPagina, aMeta, ora = Date.now()) {
     const prima = (store.get(AUTO_CARICA, {}) || {})[ep] || {};
-    return !!labInPagina && (firma !== prima.lab || (!!aMeta && ora - (prima.parz || 0) >= PARZ_MS));
+    return !!labInPagina && (firma !== prima.lab || (!!aMeta && ora - (prima.parz || 0) >= PARZ_MS)) && riprovaDaSolo(ep, "lab", firma, ora);
   }
   const labNuovoInPagina = (labInPagina, firma, prima) => !!labInPagina && typeof firma === "string" && (!prima || prima.lab !== firma);
   // Che cosa la pagina dice del laboratorio, in una riga: cambia quando cambia

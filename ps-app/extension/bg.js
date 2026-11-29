@@ -151,7 +151,7 @@ self.addEventListener("error", (ev) => segnaErrore("eccezione", { dove: "bg", me
 self.addEventListener("unhandledrejection", (ev) => segnaErrore("eccezione", { dove: "bg", messaggio: String(ev.reason?.message || ev.reason || "").slice(0, 200), pila: String(ev.reason?.stack || "").split("\n").slice(0, 4).join(" | ") }));
 
 const KEY = (id) => "ref:" + id;
-const REF_TTL = 8 * 3600e3;   // a shift: cached documents die with it
+const REF_TTL = 24 * 3600e3;   // un giorno, come le schede cliniche: un referto non cambia, non si riprende (al riavvio del browser via)
 // I dati clinici letti restano un giorno e SOPRAVVIVONO alla chiusura del
 // browser e al logout: un turno è di dodici ore e i pazienti sono più di
 // dodici, quindi una memoria che muore col browser sarebbe inutile. Ventiquattro

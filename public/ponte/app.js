@@ -88,7 +88,6 @@
     pazienti: null, triage: null, aggiornato: 0, erroreLista: "", rinfresca: false, catalogo: null, esiti: new Map(), esitiTs: new Map(), copie: new Map(), controllo: new Map(), azzerato: new Map(), ristampe: new Map(), ristApri: null, ordini: new Map(), nascosti: new Set(),
     legge: new Map(),    // ep → { modo, dal }: una lettura dei valori sul PC che sta andando («↻ Rileggi», o da sé)
     nonLetti: new Map(), // ep → perché la lettura partita da sé non è riuscita (una riga piccola)
-    daSolo: new Map(),   // ep → quando è partita da sé l'ultima volta (al più ogni 10 minuti)
     vista: { nome: "lista", ep: "" }, scheda: "esiti", dfFoglio: false, precAperti: false,
     anag: null,          // «Etichetta anagrafica», il foglio: { ep, n, errore }
     imm: null,           // «Vedi», il foglio dell'immagine: { ep, tok, titolo, stato, errore, url (blob:, solo in memoria), z: { s, x, y } }
@@ -160,7 +159,7 @@
     S.controllo.clear();
     S.esitiTs.clear();
     S.pazienti = null; S.triage = null; S.mappa = null; S.mappaSel = ""; S.zoom = 1; S.eo = null; S.eoVecchio = false; S.eoSheet = false; S.eoQ = ""; if (S.eoAnnulla) clearTimeout(S.eoAnnulla.t); S.eoAnnulla = null; S.aggiornato = 0; S.erroreLista = ""; S.catalogo = null; S.esiti.clear(); S.ristampe.clear(); S.ordini.clear(); S.nascosti.clear();
-    S.legge.clear(); S.nonLetti.clear();   // (S.daSolo resta: i 10 minuti valgono anche dopo una sessione ricollegata allo stesso PC; cambiando PC lo svuota attivaPc)
+    S.legge.clear(); S.nonLetti.clear();
     S.sel.clear(); S.bloccati.clear(); S.aperti.clear(); S.occupato.clear(); S.inviati.clear(); S.promTesto = ""; S.arma = null; S.forse.clear(); S.forseArma = null;
     S.dfFoglio = false; S.precAperti = false; S.riprendi = null; S.anag = null;
     S.stampa = null; S.cartelle.clear(); S.cbozze.clear(); S.cstato.clear(); S.coda.clear();
@@ -373,7 +372,7 @@
     if (!p || p.id === (S.coppia && S.coppia.id)) { S.menu = false; return render(); }
     const ws = S.ws; S.ws = null; S.canale = null; S.saluto = null; S.nSessione = "";
     if (ws) try { ws.close(); } catch { /* già chiusa */ }
-    svuota(); S.daSolo.clear(); zitto();   // (altro PC, altra pagina: i 10 minuti dell'altro non contano)
+    svuota(); zitto();
     S.attivo = id; S.menu = false; S.classifica = false; salvaPcs();
     await parti(p);
   }
@@ -423,7 +422,7 @@
     S.pcs = []; S.attivo = ""; S.pcsGrezze = [];
     try { localStorage.removeItem(PCS); localStorage.removeItem(CHIAVE); } catch { /* niente */ }
     S.coppia = null; S.chiavi = null; S.canale = null; S.saluto = null; S.nSessione = "";
-    svuota(); S.daSolo.clear();
+    svuota();
     zitto();
     const ws = S.ws; S.ws = null;
     if (ws) try { ws.close(); } catch { /* già chiusa */ }
@@ -1299,17 +1298,18 @@
   // Quello che il PC legge da sé, perché il medico ha aperto il paziente qui (il suo tocco è il gesto):
   // gli esiti dicono `leggi` — «apri»: in questo turno il PC non l'ha ancora aperto, e apre la sua
   // pagina dietro, come un clic sulla lista; «nuovi»: il laboratorio della pagina è cambiato, o un
-  // referto non è ancora salvato. È il «↻ Rileggi» senza il tocco: al più una volta ogni 10 minuti per
-  // paziente (il PC, da parte sua, riprova più tardi quello che non è riuscito). ↻ lo rifà quando vuoi.
+  // referto non è ancora salvato. È il «↻ Rileggi» senza il tocco. Il telefono non decide da sé quando:
+  // lo dice il PC (la regola sola, serveLab, e una riprova sola di quello che non è riuscito), e il telefono
+  // lo fa una volta per risposta — la risposta dopo dice di nuovo se serve. ↻ lo rifà quando vuoi.
   // «apri» solo dopo un tocco: gli esiti richiesti da sé (tornando sull'app) non aprono una pagina nuova.
   // «nuovi» solo con gli Esiti davanti: per ordinare, o per la cartella, la sua pagina non si riapre.
-  const DA_SOLO_OGNI = 10 * 60e3;
   function leggiDaSolo(ep, daSe = false) {
     const e = S.esiti.get(ep);
-    if (!e || !e.leggi || (daSe && e.leggi === "apri") || S.occupato.has("valori" + ep) || Date.now() - (S.daSolo.get(ep) || 0) < DA_SOLO_OGNI) return;
+    if (!e || !e.leggi || (daSe && e.leggi === "apri") || S.occupato.has("valori" + ep)) return;
     if (e.leggi !== "apri" && (S.scheda !== "esiti" || S.vista.nome !== "paziente" || S.vista.ep !== ep)) return;
-    S.daSolo.set(ep, Date.now());
-    aggiornaValori(ep, e.leggi === "apri" ? "apri" : "auto");
+    const modo = e.leggi === "apri" ? "apri" : "auto";
+    e.leggi = "";   // (una volta per risposta: tornare sugli Esiti non la rifà)
+    aggiornaValori(ep, modo);
   }
   // Visto qui = visto sul PC: gli Esiti con qualcosa di nuovo (i valori, il pallino del tabellone),
   // davanti per qualche secondo, lo dicono al PC — come la sua finestra aperta sugli Esiti. Una volta
@@ -1497,7 +1497,7 @@
     try {
       const e = await chiedi("aggiornaValori", modo ? { ep, modo } : { ep }, ATTESA_VALORI, !!modo);
       esitiArrivati(nuovoEp(ep, e), e);
-    } catch (e) { if (!modo) errore(e); else { if (!e.offline) S.nonLetti.set(ep, e.message); S.daSolo.delete(ep); } }   // (rifiutata o caduta: i 10 minuti non valgono, al prossimo tocco riprova)
+    } catch (e) { if (!modo) errore(e); else if (!e.offline) S.nonLetti.set(ep, e.message); }   // (rifiutata o caduta: una riga piccola; il PC dirà alla prossima risposta se riprovare)
     S.occupato.delete("valori" + ep); S.legge.delete(ep); render();
   }
   // Un referto PDF salvato sul PC: arriva a pezzi dalla stessa sessione
@@ -1582,7 +1582,9 @@
     const x = immDi(ep).find((y) => y.tok === tok);
     if (!x) return;
     immChiudi(false);
-    S.imm = { ep, tok, titolo: x.titolo || "Immagini", stato: "apro", errore: "", url: "", z: { s: 1, x: 0, y: 0 } };
+    // (l'ora della richiesta e se è refertata: sotto il titolo, sempre — una radiografia non refertata lo dice)
+    S.imm = { ep, tok, titolo: x.titolo || "Immagini", esame: typeof x.quando === "string" ? x.quando : "", attesa: !!x.attesa,
+      stato: "apro", errore: "", url: "", z: { s: 1, x: 0, y: 0 } };
     immCarica(S.imm);
   }
   // (`nuova`: «Ricopia» — il PC rifà la copia dallo schermo, anche se ne ha una di meno di 2 ore)
@@ -1636,7 +1638,8 @@
         ? `<p class="etierr" role="alert">${esc(x.errore)}</p><button type="button" class="grande immriprova" data-a="immriprova">Riprova</button>`
         : `<div class="immpasso" role="status"><div class="giro"></div><span>${esc(IMM_PASSI[x.stato] || IMM_PASSI.apro)}</span></div>`;
     return `<div class="foglio imm" role="dialog" aria-modal="true" aria-label="Immagine"><button type="button" class="velo" data-a="immchiudi" aria-label="Chiudi"></button>
-      <div class="pannello" data-k="imm"><div class="capo"><b>${esc(p.breve || p.nome)} · ${esc(x.titolo)}</b><button type="button" class="chiudi" data-a="immchiudi">Chiudi</button></div>${corpo}</div></div>`;
+      <div class="pannello" data-k="imm"><div class="capo"><b>${esc(p.breve || p.nome)} · ${esc(x.titolo)}</b><button type="button" class="chiudi" data-a="immchiudi">Chiudi</button></div>${
+        x.esame || x.attesa ? `<p class="immnota immesame">${x.esame ? `Richiesta ${esc(x.esame)}` : ""}${x.esame && x.attesa ? " · " : ""}${x.attesa ? "<b>non ancora refertata</b>" : ""}</p>` : ""}${corpo}</div></div>`;
   }
   // «Stampa un PDF» (⋯): il file scelto va al PC a pezzi, dentro la stessa
   // sessione cifrata (come i referti, al contrario); il PC lo ricompone, lo
@@ -3066,7 +3069,9 @@
     // senza la sua pagina sul PC: niente di salvato, e niente da leggere — una riga, che dice cosa fare
     if (e.mai && !e.tabella) return soloSmartHtml(p);
     // quando li ha letti il PC: dopo un'ora, in ambra
-    const letti = e.tabella && e.letto ? `<small class="letti${Date.now() - e.letto > 60 * 60e3 ? " amb" : ""}">Letti sul PC ${alle(e.letto)}</small>` : "";
+    // (a metà: «· parziale» — il PC li rilegge da sé aprendo il paziente dopo 30 minuti; ↻ Rileggi subito)
+    const parz = !!e.tabella && Array.isArray(e.tabella.colonne) && e.tabella.colonne.some((c) => c && c.parziale);
+    const letti = e.tabella && e.letto ? `<small class="letti${Date.now() - e.letto > 60 * 60e3 ? " amb" : ""}">Letti sul PC ${alle(e.letto)}${parz ? " · parziale" : ""}</small>` : "";
     const stato = statoCopiaHtml(p.ep, e);
     // (come sul PC: quanti valori sono nuovi dall'ultima volta che il medico li ha guardati)
     const nuovi = e.tabella && Number(e.valoriNuovi) > 0 ? `<small class="nuovo">● ${e.valoriNuovi === 1 ? "1 nuovo" : `${Number(e.valoriNuovi)} nuovi`}</small>` : "";

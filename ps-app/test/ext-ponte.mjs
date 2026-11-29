@@ -1143,8 +1143,8 @@ const esitiDi = async (ep, re = /./) => {
   check(pagineB().length === prima && !/Apro sul PC/.test(await testoTel(tel)), "riaperto: già aperto in questo turno, niente scheda nuova");
   ALLERGIE_B = false;
 }
-// Cambiare PC dal telefono: i 10 minuti del tocco su un paziente sono del PC di prima. Sull'altro, lo stesso
-// paziente non aperto in questo turno si apre con un tocco (qui l'«altro PC» è lo stesso PC con un altro nome in lista).
+// Cambiare PC dal telefono: quando leggere lo decide il PC (il telefono non conta minuti suoi). Sull'altro, lo
+// stesso paziente non aperto in questo turno si apre con un tocco (qui l'«altro PC» è lo stesso PC con un altro nome in lista).
 {
   const c0 = await chiaveNota(tel);
   const clone = { ...c0, id: "ZZclone0001", nome: "Altro PC" };
@@ -1168,7 +1168,7 @@ const esitiDi = async (ep, re = /./) => {
   const n1 = aperteB();
   await tocca(tel, '.paz[data-ep="999002"]');
   check(await finche(() => aperteB() === n1 + 1, 60000),
-    `passato all'altro PC, lo stesso tocco sullo stesso paziente lo apre: i 10 minuti dell'«apri» erano dell'altro PC (${aperteB() - n1} aperture)`);
+    `passato all'altro PC, lo stesso tocco sullo stesso paziente lo apre: decide il PC che risponde, non un conto del telefono (${aperteB() - n1} aperture)`);
   await aspettaTel(tel, /Allergie: PENICILLINA/, 150000);
   await finche(async () => await dietroSu("999002") === 0, 30000);
   // La navigazione che si perde davvero (la scheda dietro resta vuota: il comando di andare alla pagina non ha portato da
@@ -1177,7 +1177,7 @@ const esitiDi = async (ep, re = /./) => {
   await tocca(tel, '[data-a="indietro"]'); await aspettaTel(tel, /BIANCHI ANNA/);
   await resetB();
   await tocca(tel, '[data-a="menu"]');
-  await tocca(tel, `[data-a="pc"][data-id="${c0.id}"]`);   // (di nuovo l'altro PC: i 10 minuti ripartono da capo)
+  await tocca(tel, `[data-a="pc"][data-id="${c0.id}"]`);   // (di nuovo l'altro PC)
   await aspettaTel(tel, /BIANCHI ANNA/, 30000);
   await sw.evaluate(() => {
     const vero = chrome.tabs.update.bind(chrome.tabs);
@@ -1422,7 +1422,10 @@ const es1 = await aspettaTel(tel, /Letti sul PC alle/, 90000);
 check(await tel.locator('.refw:has(.ref:has-text("TC ENCEFALO")) .pdf').count() === 1 && /Non focolai/.test(es1) && (!schedaValori || schedaValori.isClosed()),
   "«↻ Rileggi» carica anche i referti non ancora caricati, e il telefono li ha con la stessa risposta: la TC col suo PDF, il testo della radiografia; la scheda dei valori è già chiusa");
 check(/Hb/.test(es1) && /80↓/.test(es1), `la tabella arriva sul telefono: Hb 80↓ (got: ${(es1.match(/Hb[^\n]*/) || [""])[0]})`);
-check(/Letti sul PC alle \d\d:\d\d(?! ·)/.test(es1) && await tel.locator(".letti.amb").count() === 0, "con l'ora in cui il PC li ha letti: «Letti sul PC alle …»");
+check(/Letti sul PC alle \d\d:\d\d(?! · (?!parziale))/.test(es1) && await tel.locator(".letti.amb").count() === 0, "con l'ora in cui il PC li ha letti: «Letti sul PC alle …»");
+// (un laboratorio a metà lo dice accanto all'ora: «Letti sul PC alle 14:32 · parziale»)
+check((await tel.locator(".val thead th:has(small.parz)").count() >= 1) === /Letti sul PC alle \d\d:\d\d · parziale/.test(await tel.locator(".letti").first().innerText().catch(() => "")),
+  `con valori parziali in tabella: «· parziale» accanto all'ora, e solo allora (${await tel.locator(".letti").first().innerText().catch(() => "")})`);
 check(await tel.locator(".val thead th:has(small.parz)").count() >= 1 && /parziale/.test(await tel.locator(".val thead").innerText()),
   "una colonna con valori parziali lo dice nella sua testata: «parziale»");
 lentoRef = 0;
@@ -1460,13 +1463,13 @@ await aspettaTel(tel, /BIANCHI ANNA/);
 await tocca(tel, '.paz[data-ep="999001"]');
 await finche(async () => (await tel.locator(".letti.amb").count()) === 1, 20000);
 const es2 = await testoTel(tel);
-check(/Letti sul PC (?:ieri )?alle \d\d:\d\d(?! ·)/.test(es2) && await tel.locator(".letti.amb").count() === 1, "letti quattro ore fa: «Letti sul PC alle …» (niente «4 h fa»), in ambra (dopo un'ora)");
+check(/Letti sul PC (?:ieri )?alle \d\d:\d\d(?! · (?!parziale))/.test(es2) && await tel.locator(".letti.amb").count() === 1, "letti quattro ore fa: «Letti sul PC alle …» (niente «4 h fa»), in ambra (dopo un'ora)");
 // il gestionale passa prima da un'altra pagina, che porta da sé a quella del paziente: si aspetta, e si legge
 Object.assign(PASSA, { n: 1, tipo: "ponte" });
 await tocca(tel, '[data-a="valori"]');
 await finche(async () => (await tel.locator(".letti.amb").count()) === 0 || /niente letto/.test(await testoTel(tel)), 90000);
 const es3 = await testoTel(tel);
-check(/Letti sul PC alle \d\d:\d\d(?! ·)/.test(es3) && !/niente letto/.test(es3) && PASSA.n === 0,
+check(/Letti sul PC alle \d\d:\d\d(?! · (?!parziale))/.test(es3) && !/niente letto/.test(es3) && PASSA.n === 0,
   `la scheda dei valori passa da un'altra pagina prima di quella del paziente: aspetta, e legge (${(es3.match(/Letti[^\n]*|[^\n]*niente letto[^\n]*/) || [""])[0]})`);
 // …e se resta sulla lista: riapre l'indirizzo una volta, poi dice dov'è finita
 Object.assign(PASSA, { n: 2, tipo: "lista" });
@@ -1500,7 +1503,7 @@ sezione("la cartella dal telefono: leggere, scrivere col «Conferma» della pagi
   await tocca(tel, '[data-a="scheda"][data-s="cartella"]');
   const c0 = await aspettaTel(tel, /Letto sul PC alle/, 20000);
   check(await tel.locator(".seg button").evaluateAll((l) => l.map((b) => b.textContent).join("|")) === "Richieste|Esiti|Cartella|Terapia", "le schede nell'ordine del PC: Richieste · Esiti, «Cartella» e «Terapia» (il PC conosce la Terapia)");
-  check(["Anamnesi", "Anamnesi remota", "Farmaci", "Allergie", "Esame obiettivo"].every((x) => c0.includes(x)) && (c0.match(/Letto sul PC alle \d\d:\d\d(?! ·)/g) || []).length === 1,
+  check(["Anamnesi", "Anamnesi remota", "Farmaci", "Allergie", "Esame obiettivo"].every((x) => c0.includes(x)) && (c0.match(/Letto sul PC alle \d\d:\d\d(?! · (?!parziale))/g) || []).length === 1,
     `i cinque campi, e «Letto sul PC alle …» una volta (${c0.replace(/\s+/g, " ").slice(0, 160)})`);
   check(await valoreTel("ANAMNESI") === CART.campi.ANAMNESI && await valoreTel("FARMACI_ASSUNTI") === CART.campi.FARMACI_ASSUNTI && await valoreTel("ESAME_OBIETTIVO") === CART.campi.ESAME_OBIETTIVO,
     "con i testi della pagina del paziente sul PC");
@@ -2636,9 +2639,8 @@ sezione("l'app in sottofondo: la presa si chiude, al ritorno si riprende da sola
   const mostra = (t) => t.evaluate(() => { delete document.visibilityState; document.dispatchEvent(new Event("visibilitychange")); window.dispatchEvent(new Event("pageshow")); });
   const usciteTel = (da) => relay.eventi().filter((e) => e.ruolo === "tel" && e.tipo === "esce" && e.ts >= da);
   const eseguiti = () => sw.evaluate(() => self.__cmdPc.slice());
-  // (i tocchi della prova su ROSSI non leggono da sé: gli esiti senza `leggi`. Il «nuovi» al più ogni 10 minuti
-  // per paziente è del telefono, e quando cadono i 10 minuti dipende da quanto è durato il resto della prova —
-  // qui si guarda solo che il ritorno sull'app non faccia partire niente)
+  // (i tocchi della prova su ROSSI non leggono da sé: gli esiti senza `leggi` — quando leggere lo dice il PC
+  // — e qui si guarda solo che il ritorno sull'app non faccia partire niente)
   await sw.evaluate(() => {
     self.__cmdPc = []; self.__ritardoEsiti = 0; self.__senzaLeggi = true;
     if (!self.__suSchedaSf) {
