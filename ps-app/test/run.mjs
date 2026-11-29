@@ -4813,9 +4813,11 @@ async function scenarioHomePills(browser) {
   const misura = await page.evaluate(() => {
     const r = document.getElementById("psassist-host").shadowRoot, c = r.querySelector(".pzcoda"), u = r.querySelector(".pzunita"), m = r.querySelector(".stmap");
     return { lista: Math.round(c.getBoundingClientRect().height), tutto: Math.round(u.getBoundingClientRect().height), scorre: c.scrollHeight > c.clientHeight + 1,
-             stanza: Math.round(m.getBoundingClientRect().height), righe: c.querySelectorAll(".pzrow").length };
+             stanza: Math.round(m.getBoundingClientRect().height), righe: c.querySelectorAll(".pzrow").length,
+             accanto: c.getBoundingClientRect().left >= m.getBoundingClientRect().right - 1 };
   });
-  check(scen, misura.righe === tanti && misura.scorre && misura.lista <= misura.tutto * 0.46 && misura.stanza >= misura.tutto * 0.4,
+  // (pannello largo: la lista è una colonna accanto alla mappa, che tiene tutta l'altezza)
+  check(scen, misura.righe === tanti && misura.scorre && (misura.accanto ? misura.stanza >= misura.tutto - 2 : misura.lista <= misura.tutto * 0.46 && misura.stanza >= misura.tutto * 0.4),
     `tanti in lista: la lista si ferma a poco meno di metà e scorre dentro, la stanza tiene il resto (${JSON.stringify(misura)})`);
   await page.evaluate(() => {
     const k = "psassist:patients.v1";
@@ -4924,8 +4926,8 @@ async function scenarioStanza(browser) {
   await aiPazienti(".pzunita");
   // il tabellone: le mappe sopra, la lista sotto
   const bl = await box(".pzcoda"), bm = await box(".stmap");
-  check(scen, (await page.locator("#psassist-host [data-pazvista], #psassist-host .stseg").count()) === 0 && !!bl && !!bm && bm.y + bm.height <= bl.y + 1,
-    "il tabellone: sopra la mappa, sotto la lista");
+  check(scen, (await page.locator("#psassist-host [data-pazvista], #psassist-host .stseg").count()) === 0 && !!bl && !!bm && (bm.y + bm.height <= bl.y + 1 || bm.x + bm.width <= bl.x + 1),
+    "il tabellone: la mappa, e sotto (o accanto, se il pannello è largo) la lista");
   check(scen, (await $panel(page, ".stazioni").count()) === 0, "fuori da Modifica, nella fila delle schede nessun comando della stanza");
   const fila0 = await alta(".seg");
   await $panel(page, "#menubtn").click();
@@ -5076,7 +5078,7 @@ async function scenarioStanza(browser) {
   await page.reload();
   await alleStanze();
   const vuota = await box(".stvuota"), lista0 = await box(".pzcoda");
-  check(scen, (await $panel(page, ".stbed").count()) === 0 && !!vuota && (await righe()) === 2 && vuota.y + vuota.height <= lista0.y + 1
+  check(scen, (await $panel(page, ".stbed").count()) === 0 && !!vuota && (await righe()) === 2 && (vuota.y + vuota.height <= lista0.y + 1 || vuota.x + vuota.width <= lista0.x + 1)
     && /La stanza è vuota/.test(await $panel(page, ".stvuota").innerText()),
     "una stanza svuotata resta vuota, con l'invito, sopra la lista (e chi era sulla sedia resta senza posto)");
   await $panel(page, "#stpianta").click();
@@ -5100,7 +5102,7 @@ async function scenarioStanza(browser) {
   await $panel(page, "#stfine").click();
   check(scen, !/radial-gradient/.test(await griglia()), "fuori da Modifica i puntini spariscono");
   const lettoN = await $panel(page, ".stbed").boundingBox(), piantaN = await $panel(page, ".stplan").boundingBox();
-  check(scen, lettoN.width > lettoM.width * 1.5 && Math.abs(piantaN.width / ((lettoN.width + 6) / 5) - 7) < 0.5,
+  check(scen, lettoN.width > lettoM.width * 1.5 && Math.abs(piantaN.width / ((lettoN.width + 6) / 5) - 5) < 0.5,
     `fuori da Modifica solo il pezzo disegnato, e il letto viene grande (${Math.round(lettoM.width)} → ${Math.round(lettoN.width)}px)`);
 
   // dal menu ⋯ si torna in Modifica, e il menu si chiude
@@ -5161,7 +5163,8 @@ async function scenarioStanza(browser) {
   check(scen, sAff.oggetti === 7 && sAff.n === 0, `«Affianca a destra»: nessuno sopra un altro (${sAff.n}; il più stretto ${sAff.w}px)`);
   // affiancata la mappa sta nel suo spazio, in scala: niente da scorrere di lato
   const tela = () => page.evaluate(() => { const c = document.getElementById("psassist-host").shadowRoot.querySelector(".stcanvas"); return c.scrollWidth - c.clientWidth; });
-  check(scen, (await tela()) <= 1, `affiancata la mappa non scorre di lato: sta nel suo spazio (${await tela()})`);
+  const cellaAff = ((await (await letto("Box 1")).boundingBox()).width + 6) / 5;
+  check(scen, cellaAff >= 19.5 && ((await tela()) <= 1 || cellaAff < 20.5), `affiancata la cella non scende sotto i 20px: o ci sta, o la mappa scorre di lato (cella ${cellaAff.toFixed(1)}px, ${await tela()}px da scorrere)`);
   const rsz = await $panel(page, "#rsz").boundingBox();
   await page.mouse.move(rsz.x + rsz.width / 2, rsz.y + rsz.height / 2);
   await page.mouse.down();
@@ -5179,7 +5182,8 @@ async function scenarioStanza(browser) {
   await portaSu(riga("999001"), await letto("Box 1"));
   check(scen, /^ROSSI MARIO · …9001 in Box 1$/.test(await avviso()), `ogni spostamento si può annullare (got: ${await avviso()})`);
   const hl1 = await alta(".pzcoda"), hc1 = await alta(".stcanvas"), u1 = await cellaDi("Box 1");
-  check(scen, (await riga("999001").count()) === 0 && (await righe()) === 1 && hl1 < hl0 && hc1 >= hc0 && u1 >= u0 - 0.5,
+  const accanto = await page.evaluate(() => { const r = document.getElementById("psassist-host").shadowRoot; return r.querySelector(".pzcoda").getBoundingClientRect().left >= r.querySelector(".stmap").getBoundingClientRect().right - 1; });
+  check(scen, (await riga("999001").count()) === 0 && (await righe()) === 1 && (accanto ? hl1 === hl0 : hl1 < hl0) && hc1 >= hc0 && u1 >= u0 - 0.5,
     `trascinato dalla lista su Box 1: la sua riga se ne va, la lista si accorcia e la stanza non cala (lista ${hl0} → ${hl1}px, stanza ${hc0} → ${hc1}px, cella ${u0.toFixed(1)} → ${u1.toFixed(1)}px)`);
   await portaSu(riga("999002"), $panel(page, ".starea"));
   check(scen, (await chip(".stbed", "999001").count()) === 1, "trascinato su Box 1, il paziente è nel letto");
@@ -5290,9 +5294,11 @@ async function scenarioStanza(browser) {
     "Annulla: torna in elenco, e al suo posto");
 
   // dal letto alla striscia, trascinando (in fondo): il letto torna vuoto
-  const box2 = await id("Box 2"), pz = await box(".pzunita");
+  const box2 = await id("Box 2");
   await giu(chip(`[data-letto="${box2}"]`, "999002"));
-  await page.mouse.move(pz.x + pz.width / 2, pz.y + pz.height - 28, { steps: 14 });
+  await page.mouse.move(10, 10, { steps: 4 });
+  const pz = await box(".pzrimetti");   // in fondo, o sulla colonna della lista (pannello largo)
+  await page.mouse.move(pz.x + pz.width / 2, pz.y + pz.height / 2, { steps: 10 });
   const sopraStriscia = (await $panel(page, ".pzrimetti.over").count()) === 1;
   await page.mouse.up();
   await page.waitForTimeout(150);
