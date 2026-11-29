@@ -80,26 +80,56 @@ $("sric").addEventListener("click", controlla);
 chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && (ch.stampa || ch.stampaEsito)) { mostra(); mostraStazione(); } });
 controlla();
 
-// La stazione di stampa collegata (stazione-sw.js: la collega l'iPhone, col QR
-// della stazione): com'è, e «Scollega» (due tocchi). Dove stampano gli ordini
-// si sceglie nel menu ⋯ del pannello («Stampa su»), non qui.
+// Le stazioni di stampa collegate (stazione-sw.js: le collega l'iPhone, col QR
+// della stazione; fino a quattro): una riga ciascuna, com'è, «Rinomina» (il
+// nome solo su questo PC: vuoto, torna il suo) e «Scollega» (due tocchi). Dove
+// stampano gli ordini si sceglie nel menu ⋯ del pannello («Stampa su»), non qui.
 const hhmm = (ts) => { const d = new Date(ts); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
-let staArmata = false;
+let staArmata = "", staRinomina = "";
+const el = (tag, props = {}, ...figli) => { const e = Object.assign(document.createElement(tag), props); e.append(...figli); return e; };
 async function mostraStazione() {
   const sta = (await chrome.storage.session.get("stazione").catch(() => ({}))).stazione || null;
+  const av = (await chrome.storage.local.get("stazione.avviso").catch(() => ({})))["stazione.avviso"];
+  $("staavviso").hidden = !(av && Date.now() - (av.ts || 0) < 12 * 3600e3);
+  $("staavviso").textContent = av ? av.testo : "";
   $("stasi").hidden = !sta;
   $("stano").hidden = !!sta;
   if (!sta) return;
-  $("stast").textContent = `${sta.nome} · collegata ${sta.via === "telefono" ? "dal telefono " : ""}alle ${hhmm(sta.dal)}`;
-  $("stast").className = "stato " + (sta.presente ? "ok" : "warn");
-  $("stariga").textContent = `${sta.presente ? "Risponde adesso" : "Adesso non risponde (Chrome chiuso su quel PC, o la rete)"} · codice ${sta.codice}, lo stesso sulla stazione.`;
-  $("stavia").textContent = staArmata ? `Scollego? Gli ordini non stamperanno più in ${sta.nome}` : "Scollega";
+  const l = Array.isArray(sta.tutte) ? sta.tutte : [{ id: "", etichetta: sta.nome, nome: sta.nome, dal: sta.dal, via: sta.via, codice: sta.codice, presente: sta.presente }];
+  if (staRinomina && document.activeElement && document.activeElement.matches && document.activeElement.matches(".starig input") && !mostraStazione.forza) return;   // (mai sopra chi scrive)
+  $("stalista").replaceChildren(...l.map((x) => {
+    const nome = x.etichetta || x.nome;
+    const stato = el("span", { className: "stato " + (x.presente ? "ok" : "warn"), textContent: `${nome} · collegata ${x.via === "telefono" ? "dal telefono " : ""}alle ${hhmm(x.dal)}` });
+    const riga = el("p", { className: "hint", textContent: `${x.presente ? "Risponde adesso" : "Adesso non risponde (Chrome chiuso su quel PC, o la rete)"} · codice ${x.codice}, lo stesso sulla stazione.${x.alias ? ` Sulla sua pagina si chiama «${x.nome}».` : ""}` });
+    riga.style.marginTop = "8px";
+    const via = el("button", { className: "via", textContent: staArmata === (x.id || "uno") ? `Scollego? Gli ordini non stamperanno più in ${nome}` : "Scollega" });
+    via.style.marginLeft = "0";
+    via.addEventListener("click", async () => {
+      const k = x.id || "uno";
+      if (staArmata !== k) { staArmata = k; setTimeout(() => { if (staArmata === k) { staArmata = ""; mostraStazione(); } }, 5000); return mostraStazione(); }
+      staArmata = "";
+      await chrome.runtime.sendMessage({ t: "stazioneScollega", ruolo: "medico", ...(x.id ? { id: x.id } : {}) }).catch(() => null);
+      mostraStazione();
+    });
+    const box = el("div", { className: "starig" }, stato, riga);
+    if (x.id && staRinomina === x.id) {
+      const campo = el("input", { type: "text", maxLength: 40, value: x.alias || "", placeholder: x.nome, ariaLabel: `Il nome di «${nome}» su questo PC` });
+      const fatto = async (testo) => { staRinomina = ""; await chrome.runtime.sendMessage({ t: "stazioneRinomina", id: x.id, nome: testo }).catch(() => null); mostraStazione(); };
+      const salvaN = el("button", { className: "sec", textContent: "Salva" });
+      salvaN.addEventListener("click", () => fatto(campo.value));
+      campo.addEventListener("keydown", (e) => { if (e.key === "Enter") fatto(campo.value); if (e.key === "Escape") { staRinomina = ""; mostraStazione(); } });
+      const torna = el("button", { className: "sec", textContent: "Il suo nome" });
+      torna.addEventListener("click", () => fatto(""));
+      box.append(el("p", {}, campo), el("p", { className: "hint", textContent: "Il nome vale solo su questo PC e sul telefono: sulla stazione resta il suo. Vuoto, torna il suo." }), salvaN, torna);
+      setTimeout(() => campo.focus(), 0);
+    } else if (x.id) {
+      const rin = el("button", { className: "sec", textContent: "Rinomina" });
+      rin.addEventListener("click", () => { staRinomina = x.id; mostraStazione(); });
+      box.append(rin);
+    }
+    box.append(via);
+    return box;
+  }));
 }
-$("stavia").addEventListener("click", async () => {
-  if (!staArmata) { staArmata = true; setTimeout(() => { staArmata = false; mostraStazione(); }, 5000); return mostraStazione(); }
-  staArmata = false;
-  await chrome.runtime.sendMessage({ t: "stazioneScollega", ruolo: "medico" }).catch(() => null);
-  mostraStazione();
-});
-chrome.storage.onChanged.addListener((ch, area) => { if (area === "session" && ch.stazione) mostraStazione(); });
+chrome.storage.onChanged.addListener((ch, area) => { if ((area === "session" && ch.stazione) || (area === "local" && ch["stazione.avviso"])) mostraStazione(); });
 mostraStazione();
