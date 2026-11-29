@@ -144,8 +144,17 @@ async function finestraDiSempre(context) {
     try { if (!localStorage.getItem("psassist:forma.v1")) localStorage.setItem("psassist:forma.v1", JSON.stringify("affianca")); } catch { /* niente */ }
   });
 }
+// Questi scenari provano la vista «Classica» dei valori (tabellaStorico, le sue righe di sezione, la sua
+// legenda): la scelgono, come farebbe il medico con l'interruttore. La «Compatta» (il default) ha la sua
+// prova (test/nodo/esiti-compatta.mjs); `vista: "compatta"` la lascia a uno scenario che la voglia.
+async function vistaClassica(context) {
+  await context.addInitScript(() => {
+    try { if (!localStorage.getItem("psassist:esiti.vista.v1")) localStorage.setItem("psassist:esiti.vista.v1", JSON.stringify("classica")); } catch { /* niente */ }
+  });
+}
 async function newPage(browser, mock, opts = {}) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: opts.dsf || 1 });
+  if (opts.vista !== "compatta") await vistaClassica(context);
   if (opts.finestra !== "centro") await colonna(context);
   if (opts.forma !== "partenza") await finestraDiSempre(context);
   if (!opts.pill) await apertoDalPannello(context);

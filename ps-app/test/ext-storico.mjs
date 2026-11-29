@@ -95,9 +95,11 @@ const tab = await paziente.evaluate(() => {
   const r = document.getElementById("psassist-host").shadowRoot;
   return {
     righe: r.querySelectorAll(".sttab tbody tr:not(.stsez)").length,
-    colonne: r.querySelectorAll(".sttab thead th").length - 1,
+    // (le colonne dei prelievi: la riga d'intestazione — nella Compatta quella della prima sezione, che ha le stesse colonne di tutte)
+    colonne: (r.querySelector(".sttab thead tr")?.cells.length || 1) - 1,
     rosse: r.querySelectorAll(".sttab td.fuori").length,
-    sezioni: [...r.querySelectorAll(".sttab tr.stsez th.stn")].map((c) => c.textContent.trim()),
+    // (le sezioni: la riga di sezione della Classica, o il titolo di ogni blocco della Compatta)
+    sezioni: [...r.querySelectorAll(".sttab tr.stsez th.stn, .sttab.ctv th.cts")].map((c) => c.textContent.trim()),
     // l'emoglobina si cerca per nome: con le sezioni la sua riga non è più
     // la prima, ed è giusto così
     hb: [...r.querySelectorAll(".sttab tbody tr:not(.stsez)")]
@@ -214,7 +216,7 @@ await paziente.waitForTimeout(1200);
 // questo episodio: la scheda in archivio, che è di un altro, non entra.
 const senza = await paziente.evaluate(() => {
   const r = document.getElementById("psassist-host").shadowRoot;
-  return { colonne: r.querySelectorAll(".sttab thead th").length - 1,
+  return { colonne: (r.querySelector(".sttab thead tr")?.cells.length || 1) - 1,
            testo: r.querySelector(".sttab")?.textContent?.replace(/\s+/g, " ") || "",
            avviso: (/Storico del portale di [^.]{0,80}/.exec(r.textContent.replace(/\s+/g, " ")) || [""])[0] };
 });
