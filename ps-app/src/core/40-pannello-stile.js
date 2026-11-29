@@ -1362,9 +1362,15 @@
     .pzrimetti.over { border: 1.5px solid var(--azione); background: #E2EEFA; }
     /* PANNELLO LARGO: la lista di chi non ha un posto diventa una colonna accanto alla mappa,
        così la mappa ha tutta l'altezza. La colonna c'è anche vuota: è lì che si lascia chi perde
-       il posto (portando un paziente dalla stanza la copre «Togli dal posto», accanto ai letti) */
-    @container tdsec (min-width: 900px) {
-      .pzunita:not(.lista):not(.edit) { display: grid; grid-template-columns: minmax(0, 1fr) 288px; grid-template-rows: auto minmax(0, 1fr) auto; }
+       il posto (portando un paziente dalla stanza la copre «Togli dal posto», accanto ai letti).
+       Da 1180px c'è già la colonna del Da fare (300px): con tutt'e due la mappa resterebbe troppo
+       stretta per la pianta del PS (40 celle da 20px: la Sala attesa finiva nascosta a destra, e
+       chi c'era non si poteva prendere), quindi lì la lista torna sotto, finché il pannello non
+       ha posto per tutt'e due le colonne (1480px). */
+    @container tdsec ((min-width: 900px) and (max-width: 1179.98px)) or (min-width: 1480px) {
+      /* la colonna: 288px, meno (fino a 232) nel pannello di 1000-1250px, così la pianta del PS
+         (40 celle da 20px) ci sta ancora intera accanto: niente nascosto sotto la colonna */
+      .pzunita:not(.lista):not(.edit) { --rail: clamp(232px, 23cqw, 288px); display: grid; grid-template-columns: minmax(0, 1fr) var(--rail); grid-template-rows: auto minmax(0, 1fr) auto; }
       .pzunita:not(.lista):not(.edit) > .stmappe { grid-column: 1; grid-row: 1 / -1; min-height: 0; }
       .pzunita:not(.lista):not(.edit) > .stmappe > .stmappei { bottom: 0; }
       .pzunita:not(.lista):not(.edit) > :is(.pzfiltro, .pzcoda, .pzpiede) { grid-column: 2; min-width: 0; box-shadow: inset 1px 0 #E8EDF2; }
@@ -1373,7 +1379,7 @@
       .pzunita:not(.lista):not(.edit) > .pzcoda.vuota { display: grid; }
       .pzunita:not(.lista):not(.edit) > .pzcoda > .pzvuoto:not(.pzfnone) { padding: 16px 8px; }
       .pzunita:not(.lista):not(.edit) > .pzpiede { grid-row: 3; max-height: 40vh; background: #fff; border-top: 1px solid #E8EDF2; }
-      .pzunita:not(.lista):not(.edit) > .pzrimetti { left: auto; right: 8px; top: 8px; bottom: 8px; width: 272px; height: auto; flex-direction: column; text-align: center; box-shadow: none; }
+      .pzunita:not(.lista):not(.edit) > .pzrimetti { left: auto; right: 8px; top: 8px; bottom: 8px; width: calc(var(--rail) - 16px); height: auto; flex-direction: column; text-align: center; box-shadow: none; }
       .pzunita:not(.lista):not(.edit) > .pzrimetti svg { transform: rotate(90deg); }
     }
     /* in fondo, chiusi: gli archiviati e «Svuota l'elenco», sul grigio della stanza */
@@ -1427,7 +1433,7 @@
        (fino a 1,4 volte): la stanza resta riconoscibile e non restano margini
        morti. In Modifica, celle quadrate e la pianta intera. */
     .stcanvas { position: relative; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: auto; container-type: size;
-                display: grid; padding: 10px 12px; scrollbar-width: thin; }
+                display: grid; padding: 10px 8px; scrollbar-width: thin; }
     .stplan { position: relative; margin: auto;
               --u: max(22px, min(60px, 100cqw / var(--cols), 100cqh / var(--rows)));
               --ux: max(20px, min(100cqw / var(--cols), var(--u) * 1.4, 72px)); --uy: min(max(22px, 100cqh / var(--rows)), var(--u) * 1.4, 60px);
