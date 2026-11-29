@@ -72,7 +72,7 @@ function pc(rel) {
       crypto: webcrypto, TextEncoder, TextDecoder, btoa, atob, URL, AbortSignal, PSA_CASSA: new Map(), fetch: rel.fetch,
       pt: { coppia: { id: "c1" }, entra: entra() }, ponteStanza: () => "ab".repeat(16), ponteIndirizzo: async () => "https://ripetitore.finto",
       ponteSuScheda: async () => null, ponteNota: (t) => note.push(t), ponteScriviStato: async () => {}, sulGestionale: () => false,
-      corto: (s, n = 160) => String(s == null ? "" : s).slice(0, n),
+      corto: (s, n = 160) => String(s == null ? "" : s).slice(0, n), ponteOperatoreOra: async () => "", ponteChi: (n) => String(n || "").trim().toUpperCase(),
     }),
   });
   for (const f of ["ponte-cripto.js", "cassa.js", "appunti-sw.js"]) sw.carica("extension/" + f);

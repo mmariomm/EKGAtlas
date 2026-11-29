@@ -1591,7 +1591,7 @@ che non può leggere niente: cifrato da un capo all'altro, nessun dato su nessun
   Dentro: cognome e nome, codice fiscale e data di nascita (quando il PC li sa), l'indirizzo della pagina,
   la nota, la data. **Non scadono**: un pin si toglie col suo 🗑️, e **tutti**, anche lassù, con ⋯ → Da
   rivedere → «Elimina tutti i pin…» (due tocchi). Sul PC ne resta una copia in chiaro per vederli senza
-  rete (`appunti.copia`): «Dimentica i dati…» non la tocca (i pin non sono del turno); se ne va solo con «Elimina tutti i pin…». Dettagli: [`ponte/README.md`](ponte/README.md#i-pin-da-rivedere).
+  rete (`appunti.copia`): «Dimentica i dati…» non la tocca (i pin non sono del turno); se ne va solo con «Elimina tutti i pin…». Su un PC che usano in tanti, dal pannello i pin (e la copia) si aprono, cambiano e si eliminano solo con nel gestionale l'operatore che c'era quando la chiave è arrivata: un altro utente, il PC in pausa per il cambio turno o nessun nome letto → «I pin sono del medico che ha associato l'iPhone: con un altro utente del gestionale non si aprono», niente dati. Dettagli: [`ponte/README.md`](ponte/README.md#i-pin-da-rivedere).
 - **Il registro dei PC** (⋯ → Dispositivi sul telefono): ogni PS Assist si annuncia al ripetitore
   (`/ponte/registro`, un POST piccolo al più ogni 30 minuti di lavoro, mai a gestionale chiuso) con il
   nome del PC, il tipo, la versione e tre impronte opache — **nessun paziente**, nessun utente, nessuna
