@@ -3718,7 +3718,8 @@
       if (r && r.et > 0 && r.fo > 0) { S.ristApri = S.ristApri && S.ristApri.ep === ep && S.ristApri.id === r.id ? null : { ep, id: r.id }; render(); }
       else ristampa(ep, b.dataset.id);
     }
-    else if (a === "anagapri") { S.anag = { ep, n: 1, errore: "" }; render(); }
+    // (subito dopo una ristampa l'elenco si accorcia, e un secondo tocco nello stesso punto cadrebbe qui: non conta)
+    else if (a === "anagapri") { if (Date.now() - (S.ristampaTocco || 0) > 700) { S.anag = { ep, n: 1, errore: "" }; render(); } }
     else if (a === "anagn") { const v = Number(b.dataset.n); if (S.anag && Number.isInteger(v) && v >= 1 && v <= ANAG_MAX) { S.anag.n = v; S.anag.errore = ""; } render(); }
     else if (a === "anagchiudi") { S.anag = null; render(); }
     else if (a === "vedi") vediApri(ep, b.dataset.tok);
@@ -3727,7 +3728,7 @@
     else if (a === "esitiRiprova") caricaEsiti(ep);
     else if (a === "immricopia") { if (S.imm && S.imm.ep === ep) immCarica(S.imm, true); }
     else if (a === "anagstampa") anagStampa(ep);
-    else if (a === "ristampaQ") ristampa(ep, b.dataset.id, ["etichette", "foglio"].includes(b.dataset.q) ? b.dataset.q : "tutto");
+    else if (a === "ristampaQ") { S.ristampaTocco = Date.now(); ristampa(ep, b.dataset.id, ["etichette", "foglio"].includes(b.dataset.q) ? b.dataset.q : "tutto"); }
     else if (a === "ordQui") { if (!S.forse.has("qui" + b.dataset.id) || secondoTocco("qui" + b.dataset.id)) ordQui(b.dataset.id); }
     else if (a === "trileggi") { if (S.tf && !S.tf.stato) S.tf = null; caricaTerapie(ep, false, true); }
     else if (a === "tnuovo") apriFarmaco(ep);

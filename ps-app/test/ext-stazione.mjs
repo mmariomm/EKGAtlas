@@ -470,12 +470,12 @@ prima = await idsOra();
 const pcR = lavori("pc").length, staR = lavori("sta").length;
 await tocca('[data-a="ristampa"][data-id="699999"]');
 await tel.locator('[data-a="ristampaQ"][data-id="699999"][data-q="tutto"]').dblclick();
-// (il secondo tocco del doppio cade dove la lista, dopo il primo, si è accorciata: lì c'è «Etichetta anagrafica», e il suo foglio si apre
-// sopra la pagina. Com'è per chi tocca due volte: lo si chiude col suo «Chiudi», prima di andare avanti. La ristampa sola si controlla sotto.)
-if (await tel.locator('.foglio[aria-label="Etichetta anagrafica"]').count()) {
-  console.log("  (nota) il doppio tocco su «Entrambi» ha aperto anche il foglio «Etichetta anagrafica»: chiuso con «Chiudi»");
-  await tocca('.foglio[aria-label="Etichetta anagrafica"] .chiudi[data-a="anagchiudi"]');
-  check(await tel.locator('.foglio[aria-label="Etichetta anagrafica"]').count() === 0, "il foglio «Etichetta anagrafica» si chiude col suo «Chiudi»");
+// (il secondo tocco del doppio cade dove la lista, dopo il primo, si è accorciata: lì c'è «Etichetta anagrafica». Un tocco
+// lì subito dopo una ristampa non conta — public/ponte/app.js, `ristampaTocco` —: il suo foglio non si apre)
+{
+  const aperto = await tel.locator('.foglio[aria-label="Etichetta anagrafica"]').count();
+  check(aperto === 0, "il secondo tocco del doppio non apre «Etichetta anagrafica» (la lista si è accorciata sotto il dito)");
+  if (aperto) await tocca('.foglio[aria-label="Etichetta anagrafica"] .chiudi[data-a="anagchiudi"]');   // (per andare avanti lo stesso)
 }
 const risQui = await finche(async () => (await ristampati(prima)).find((x) => x.stato === "avviso" && /^Stampato/.test(stampaDi(x.pubblico) || "")), 60000);
 await sospendi(2500);
