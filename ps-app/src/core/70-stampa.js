@@ -505,7 +505,8 @@
         corpo.replaceChildren(f);
         // («🖨 Stampa» adesso ha un documento; un foglio che la stampa
         // automatica non ha fatto uscire dice perché passa dal dialogo)
-        comandi(job.motivo ? { avviso: `Stampa automatica non riuscita: ${job.motivo}. Dal dialogo, stavolta.` } : {});
+        // (l'etichetta del paziente non provata su questa etichettatrice non è un guasto: la sua frase, da sola)
+        comandi(job.motivo ? { avviso: String(job.motivo).startsWith("L'etichetta del paziente qui esce col dialogo") ? job.motivo : `Stampa automatica non riuscita: ${job.motivo}. Dal dialogo, stavolta.` } : {});
         wrap.dataset.stato = "pronto";
         vedi(true);
         stato(`Stampo ${cosaStampo(job)}`);
