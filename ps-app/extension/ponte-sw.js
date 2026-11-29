@@ -51,7 +51,7 @@
  * pagina d'accesso, quando una scheda si chiude o cambia indirizzo — mai
  * perché il service worker si sveglia, mai a una sveglia. Un PC lasciato
  * acceso, a gestionale chiuso, non apre connessioni. Caduta, la presa si
- * riprova sempre più di rado: da 1 secondo fino a 5 minuti (presa.js).
+ * riprova sempre più di rado: da 1 secondo fino a 1 minuto (presa.js).
  *
  * La sessione finisce dopo 3 minuti senza comandi del medico, con «Scollega»
  * sul PC, con la revoca, col riavvio
@@ -262,8 +262,9 @@ const ponteInCassa = (fn) => { const p = ponteFilaCassa.then(fn, fn); ponteFilaC
 // sta sul ponte se serve. Senza (il service worker che riparte) si rilegge la
 // chiave e basta: la presa, se c'è, è nel documento fuori schermo, e resta com'è.
 let ponteFilaAvvio = Promise.resolve();
-const ponteAvvia = (serve = true) => (ponteFilaAvvio = ponteFilaAvvio.then(() => ponteAvviaOra(serve), () => ponteAvviaOra(serve)));
-async function ponteAvviaOra(serve = true) {
+// (`subito`: come per ponteAssicura — "ora", una pagina del gestionale che si carica)
+const ponteAvvia = (serve = true, subito = false) => (ponteFilaAvvio = ponteFilaAvvio.then(() => ponteAvviaOra(serve, subito), () => ponteAvviaOra(serve, subito)));
+async function ponteAvviaOra(serve = true, subito = false) {
   pt.host = await ponteIndirizzo();
   // (nella fila della cassa: un rinnovo a metà non si mescola con quello che si rilegge qui)
   const c = await ponteInCassa(ponteLeggiCoppia);
@@ -271,7 +272,7 @@ async function ponteAvviaOra(serve = true) {
   else pt.coppia = c;
   if (!pt.host || !pt.coppia) await pt.presa.ferma();
   // (nel ripiego la presa sta qui, ed è morta col service worker di prima: si riapre, se serve)
-  else if (serve || fuoriRipiego()) await ponteAssicura();
+  else if (serve || fuoriRipiego()) await ponteAssicura(serve && subito);
   await ponteScriviStato();
 }
 // La coppia da disco e le sue chiavi dalla cassa, in `pt` (se sono cambiate). Ritorna la coppia, o null.
@@ -2753,11 +2754,14 @@ function ponteDaPagina(msg, sender, reply) {
   };
   // Una pagina del gestionale si è aperta (una volta, al suo caricamento: `login`, se è la pagina
   // d'accesso): il PC sta sul ponte finché serve. Nel ripiego anche ogni 30 secondi, come fino alla 3.86.
+  // Al caricamento (non la sveglia dei 30 secondi) il ponte serve adesso: la presa caduta non aspetta il
+  // tentativo in programma ("ora": un 4403 resta fermo), né quella della stazione di stampa.
   if (msg.t === "ponteSveglia" && (estensione || gestionale)) {
     return fai(async () => {
       if (gestionale && typeof msg.login === "boolean") await ponteSegnaAccesso(sender.tab.id, msg.login);
-      await ponteAvvia();
-      if (typeof staCambio === "function") staCambio();
+      const ora = gestionale && msg.login === false ? "ora" : false;
+      await ponteAvvia(true, ora);
+      if (typeof staCambio === "function") staCambio(ora);
       return { ok: true };
     });
   }

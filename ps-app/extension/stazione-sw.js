@@ -144,7 +144,7 @@ function staOffertaDa(testo) {
 // --------------------------------------------------------------- una presa
 // La presa verso il ripetitore è quella del ponte (Presa, fuori-sw.js): nel
 // documento fuori schermo, che sopravvive ai riavvii del service worker, col
-// battito ogni 30 secondi e i tentativi da 1 secondo a 5 minuti (presa.js).
+// battito ogni 30 secondi e i tentativi da 1 secondo a 1 minuto (presa.js).
 // `pari`: dall'altra parte della stanza c'è qualcuno (lo dice il ripetitore).
 // Una sola per ruolo: la vecchia si chiude prima di aprire la nuova. Si apre
 // quando serve (stmAssicura, stzAssicura: lo guarda un cambiamento — una
@@ -1026,10 +1026,11 @@ setInterval(() => {
 // Qualcosa è cambiato nelle schede (psaCambio, ponte-sw.js: una scheda chiusa, un indirizzo nuovo, una pagina
 // del gestionale aperta o alla pagina d'accesso): le prese servono ancora? (Un attimo dopo: una scheda che si
 // chiude può essere ancora fra le pagine aperte.)
-function staCambio() {
+// (`subito` "ora": una pagina del gestionale che si carica — la presa caduta non aspetta il tentativo in programma)
+function staCambio(subito = false) {
   setTimeout(() => {
     staCaricato.then(async () => {
-      for (const x of stm.stazioni.values()) await stmAssicura(x);
+      for (const x of stm.stazioni.values()) await stmAssicura(x, subito === "ora" ? "ora" : false);
       if (stz.qui) await stzAssicura();
     }).catch(() => {});
   }, 300);
