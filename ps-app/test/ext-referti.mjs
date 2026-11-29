@@ -637,8 +637,33 @@ for (const modo of ["prima", "solo"]) {
     check(!!r.testo && !r.rosso && !/BIANCHI|BNCNNA/.test(r.testo),
       `il portale mostra prima il referto di un altro paziente: si tiene il nostro (got: ${String(r.testo || r.rosso || "").slice(0, 90)})`);
   } else {
-    check(!r.testo && /un altro paziente/.test(r.rosso || ""),
-      `solo il referto di un altro paziente: niente testo, e il perché (got: ${String(r.testo || r.rosso).slice(0, 120)})`);
+    // Il testo di QUESTO referto letto prima (nella sua scheda clinica, verificato allora) resta, come
+    // copia con la sua ora: il portale che adesso mostra solo il PDF di un altro non dice niente contro
+    // di lui — di quel PDF non si tiene niente (regola 18: «se sono tutti di un altro, nessuno»), e la
+    // riga dice perché la lettura nuova non c'è.
+    const copia = await pA.evaluate(() => {
+      const it = [...document.getElementById("psassist-host").shadowRoot.querySelectorAll(".wuimg .wuitem")].find((x) => /RX TORACE/.test(x.querySelector(".rlab")?.textContent || ""));
+      return { ora: [...(it?.querySelectorAll(".wuver") || [])].map((x) => x.textContent).join(" "), id: it?.querySelector(".rrow[data-esito]")?.getAttribute("data-esito") || "" };
+    });
+    check(RIGHE_ESEMPIO.some((x) => String(r.testo).includes(x)) && !/BIANCHI|BNCNNA|focolai/i.test(r.testo) && /letto alle \d\d:\d\d/.test(copia.ora) && /un altro paziente/.test(r.rosso || ""),
+      `solo il referto di un altro paziente: il testo nostro salvato prima resta, come copia con la sua ora, e la riga dice perché la lettura nuova non c'è (got: ${String(r.testo || "niente").slice(0, 60)} · ${copia.ora || "senza ora"} · ${String(r.rosso || "niente").slice(0, 80)})`);
+    // …e senza un testo salvato prima: niente testo, e il perché
+    await ctx.serviceWorkers()[0].evaluate((id) => chrome.storage.local.get("storicoArch").then((o) => {
+      const a = o.storicoArch || {};
+      for (const x of Object.values(a)) x.referti = (x.referti || []).filter((y) => !y || y.id !== id);
+      return chrome.storage.local.set({ storicoArch: a });
+    }), copia.id);
+    await senzaCopie(pA);
+    await pA.reload();
+    await pA.waitForSelector("#psassist-host .wu", { state: "attached", timeout: 15000 });
+    await pA.waitForFunction(() => {
+      const it = [...document.getElementById("psassist-host").shadowRoot.querySelectorAll(".wuimg .wuitem")].find((x) => /RX TORACE/.test(x.querySelector(".rlab")?.textContent || ""));
+      return !!it?.querySelector(".rrow.err");
+    }, null, { timeout: 90000 }).catch(() => {});
+    await finito(pA);
+    const r2 = await rxRiga(pA);
+    check(!!copia.id && !r2.testo && /un altro paziente/.test(r2.rosso || ""),
+      `solo il referto di un altro paziente, e niente di nostro salvato prima: niente testo, e il perché (got: ${String(r2.testo || r2.rosso).slice(0, 120)})`);
   }
   await pA.close();
 }
@@ -835,6 +860,20 @@ check(/non si vede da qui/.test(rosso) && /portale \/clin-port\/loginPC\.jsp/.te
   }, [ep, fn]);
   await lab("ora");   // fallito adesso, la prima volta
   const s0 = storici();
+  // La tabella letta prima (in un'altra scheda, più sopra) c'è ancora: una scheda nuova la trova col
+  // codice fiscale che l'episodio ha segnato (cfNoto), e i valori sono lì — i referti del laboratorio
+  // non si ripetono sotto.
+  const q0 = await apri();
+  check(await q0.locator("#psassist-host .sttab").count() === 1 && await q0.locator("#psassist-host #reflab [data-esito]").count() === 0,
+    "la lettura nuova è fallita, ma la tabella letta prima c'è: i valori in tabella, i referti del laboratorio non si ripetono");
+  await q0.close();
+  // Lo storico di questo paziente il PC non l'ha mai avuto: la sua scheda clinica senza valori
+  const senzaValori = () => sw.evaluate((ep) => chrome.storage.local.get("storicoArch").then((o) => {
+    const a = o.storicoArch || {};
+    for (const r of Object.values(a)) if (String(r.ep || "") === ep || /ROSSI/.test(JSON.stringify(r.paziente || {}))) Object.assign(r, { righe: [], date: [] });
+    return chrome.storage.local.set({ storicoArch: a });
+  }), ep);
+  await senzaValori();
   const q1 = await apri();
   check(storici() === s0, `appena fallito, riaprire il paziente non rilegge i valori (storici ${storici() - s0})`);
   check(await q1.locator("#psassist-host #reflab [data-esito]").count() === 1,
