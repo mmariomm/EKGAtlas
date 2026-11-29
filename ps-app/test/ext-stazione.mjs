@@ -169,6 +169,8 @@ const statoSta = () => staSw.evaluate(() => chrome.storage.session.get("stazione
 const quiSta = () => staSw.evaluate(() => chrome.storage.local.get("stazione.qui").then((o) => o["stazione.qui"] || null));
 // le prove del ponte vanno verso il ripetitore di qui (solo http://localhost: ponte-sw.js)
 const versoRelay = (w) => w.evaluate((u) => chrome.storage.local.set({ "ponte.host": u }).then(() => Promise.all([ponteAvvia(), stmAvvia(), stzAvvia()])), relay.url);
+// (un PC con PS Assist intera che fa da stazione si chiama come quel PC — il nome della sua pagina iPhone —, non più «Infermeria» da sé: questo PC è «Infermeria»)
+await staSw.evaluate(() => chrome.storage.local.set({ "ponte.nomePc": "Infermeria" }));
 await versoRelay(sw);
 await versoRelay(staSw);
 // la stampa automatica del PC del medico: le sue due stampanti («Stampa qui», e la stampa di sempre)
@@ -194,7 +196,8 @@ await pSta.locator("#setic").selectOption("Zebra Infermeria");
 await finche(async () => (await staSw.evaluate(() => chrome.storage.local.get("stampa"))).stampa?.etichette === "Zebra Infermeria", 5000);
 await pSta.locator('[data-prova="etichette"]').click();
 await finche(async () => /Pagina di prova/.test(await pSta.locator("#sm").innerText()), 15000);
-check(lavori("sta").length === 1 && lavori("sta")[0].stampante === "Zebra Infermeria", "«Prova»: una pagina di prova sull'etichettatrice dell'infermeria");
+// («Prova» stampa sempre due etichette fisse: quella degli esami, larga, e quella del paziente, alta)
+check(lavori("sta").length === 2 && lavori("sta").every((x) => x.stampante === "Zebra Infermeria"), "«Prova»: due pagine di prova (esami e paziente) sull'etichettatrice dell'infermeria");
 check(await pSta.locator("#nome").inputValue() === "Infermeria", "il nome di partenza: «Infermeria»");
 await shot(pSta, "stazione-1-pagina-qr");
 rmSync(join(FINTO.sta, "lavori.jsonl"), { force: true });
@@ -235,6 +238,9 @@ const tel = await telCtx.newPage();
 const testoTel = (t = tel) => t.locator("#app").innerText().catch(() => "");
 const aspettaTel = async (re, timeout = 20000, t = tel) => ((await finche(async () => re.test(await testoTel(t)), timeout)) ? testoTel(t) : "");
 const tocca = (sel, t = tel) => t.locator(sel).first().click();
+// dove stampa il telefono: la stampantina («🖨 PC · locale», «🖨 Infermeria») apre il foglio «Dove stampa»; un tocco su una voce sceglie e chiude
+const scegliDove = async (d) => { await tocca('.dove [data-a="dovepop"]'); await tocca(`.foglio [data-a="dove"][data-d="${d}"]`); };
+const doveTel = async () => (await tel.locator(".dove .dovechip").first().innerText().catch(() => "")).replace(/^🖨\s*/, "").trim();
 await tel.goto(qrTel);
 check(/ROSSI MARIO/.test(await aspettaTel(/ROSSI MARIO/, 30000)), "il telefono associato al PC: l'elenco dei pazienti");
 const chiaveTel = await tel.evaluate(() => localStorage.getItem("psassist.ponte.v1"));
@@ -301,17 +307,17 @@ await tocca('[data-a="stachiudi"]');
 // (dopo «Collega» rilegge il catalogo del PC) — prima la scelta compariva solo
 // riaprendo l'app, e dal telefono non si poteva scegliere l'Infermeria
 await tocca('[data-a="menu"]');
-const menuSta = await finche(async () => { const t = await tel.locator('.menu [data-a="stampaPdf"]').innerText().catch(() => ""); return /· PC$/.test(t) ? t : ""; }, 10000) || "";
+const menuSta = await finche(async () => { const t = await tel.locator('.menu [data-a="stampaPdf"]').innerText().catch(() => ""); return /· PC · locale$/.test(t) ? t : ""; }, 10000) || "";
 check(!!menuSta && await tel.locator(".menu .stdove").count() === 0 && !/Stampa su/.test(await tel.locator(".menu").innerText()) && await tel.locator('.menu [data-a="stampaPdf"]').count() === 1,
-  `collegata, senza ricaricare: nel ⋯ del telefono una sola «📄 Stampa PDF · PC» (com'è sul PC), e niente riga «Stampa su» (got «${menuSta}»)`);
+  `collegata, senza ricaricare: nel ⋯ del telefono una sola «📄 Stampa PDF · PC · locale» (com'è sul PC), e niente riga «Stampa su» (got «${menuSta}»)`);
 await tocca('[data-a="menu"]');   // (lo richiude)
 const imp = await ctx.newPage();
 await imp.goto(EXTURL("portale.html"));
 await imp.waitForSelector("#stasi:not([hidden])", { timeout: 8000 });
-check(/^Infermeria · collegata dal telefono alle \d\d:\d\d$/.test((await imp.locator("#stast").innerText()).trim()) && await imp.locator("#stavia").innerText() === "Scollega",
-  `sul PC (⋯ → Stampanti): «Infermeria · collegata dal telefono alle HH:MM», con «Scollega» (got «${(await imp.locator("#stast").innerText()).trim()}»)`);
-check(await imp.locator("[data-dove]").count() === 0 && /menu ⋯ del pannello/.test(await imp.locator("#stasi").innerText()),
-  "nelle impostazioni la stazione e «Scollega», ma la scelta «Stampa su» no: sta nel menu ⋯ del pannello (un posto solo)");
+check(/^Infermeria · collegata dal telefono alle \d\d:\d\d$/.test((await imp.locator("#stalista .starig .stato").first().innerText()).trim()) && await imp.locator("#stalista .starig .via").first().innerText() === "Scollega",
+  `sul PC (⋯ → Stampanti): una riga per stazione, «Infermeria · collegata dal telefono alle HH:MM», con «Scollega» (got «${(await imp.locator("#stalista .starig .stato").first().innerText()).trim()}»)`);
+check(await imp.locator("[data-dove]").count() === 0 && /stampantina in alto nel pannello/.test(await imp.locator("#stasi").innerText()),
+  "nelle impostazioni la stazione e «Scollega», ma la scelta di dove stampare no: sta nella stampantina del pannello (un posto solo)");
 
 // ===========================================================================
 sezione("un ordine dal PC: prima qui, poi in Infermeria");
@@ -326,14 +332,15 @@ check(!!qui1 && /^Stampato su /.test(stampaDi(qui1.pubblico)) && locali.length >
 // «Stampa: Infermeria», dal menu ⋯ del pannello
 await doc.bringToFront();
 await apriPannello(doc);
-await $panel(doc, "#menubtn").dispatchEvent("click");
-check(await $panel(doc, '.menu [data-stdove="stazione"]').innerText() === "Infermeria" && await $panel(doc, '.menu [data-stdove="qui"]').getAttribute("aria-checked") === "true",
-  "nel menu ⋯ del pannello: «Stampa su: PC · Infermeria» (con una stazione collegata), su «PC», la scelta di partenza");
-check(/^Stampa su/.test((await $panel(doc, '.menu .mforma[aria-label="Dove stampano gli ordini"]').innerText()).trim()), "con la parola «Stampa su»");
-await $panel(doc, '.menu [data-stdove="stazione"]').dispatchEvent("click");
+// la stampantina in intestazione dice sempre dove stampa («Questo PC · locale»); un tocco apre la scelta
+await $panel(doc, "#stauto").dispatchEvent("click");
+const voceSta = $panel(doc, '.stapop [data-stsc]:not([data-stsc="qui"])');
+check(await voceSta.locator("b").innerText() === "Infermeria" && await $panel(doc, '.stapop [data-stsc="qui"]').getAttribute("aria-checked") === "true",
+  "sotto la stampantina del pannello: «Questo PC · locale» (la scelta di partenza) e «Infermeria» (con una stazione collegata)");
+check(/^Questo PC · locale/.test((await $panel(doc, "#stauto").innerText()).trim()), "e la stampantina in intestazione dice dove stampa: «Questo PC · locale»");
+await voceSta.dispatchEvent("click");
 await finche(async () => (await sw.evaluate(() => chrome.storage.local.get("stampa"))).stampa?.dove === "stazione", 5000);
 await shot(doc, "stazione-3-pc-scelta");
-await $panel(doc, "#menubtn").dispatchEvent("click");
 if (!(await $panel(doc, "#q").count())) console.log("  (debug) pannello: " + (await $panel(doc, ".card").innerText().catch(() => "—")).replace(/\s+/g, " ").slice(0, 400));
 await apriPannello(doc);
 await $panel(doc, "#q").fill("dolore toracico");
@@ -341,7 +348,7 @@ await $panel(doc, '.opt[title*="TROPONINA"]').click();
 const cta = (await $panel(doc, "#goconfirm").innerText()).trim();
 check(/→ Infermeria$/.test(cta), `il bottone dell'ordine lo dice: «${cta}»`);
 const chip = await doc.evaluate(() => document.getElementById("psassist-host")?.shadowRoot?.querySelector("#stauto")?.innerText.trim() || "");
-check(chip === "→ Infermeria", `e la stampantina in intestazione: «→ Infermeria» (got «${chip}»)`);
+check(chip === "Infermeria", `e la stampantina in intestazione: «Infermeria» (got «${chip}»)`);
 check((await sw.evaluate(() => chrome.storage.local.get("stampa"))).stampa?.dove === "stazione", "la scelta resta");
 prima = await idsOra();
 const pcPrima = lavori("pc").length;
@@ -375,8 +382,8 @@ await tocca('[data-a="paz"]:has-text("ROSSI MARIO")');
 await aspettaTel(/Richieste/, 10000);
 await tocca('[data-a="scheda"][data-s="richieste"]');
 await tocca('[data-a="esame"]:has-text("TROPONINA US")');
-await finche(async () => (await tel.locator('.cta .dove [data-d="stazione"]').count()) > 0, 10000);
-await tocca('.cta .dove [data-d="stazione"]');
+await finche(async () => (await tel.locator('.cta .dove [data-a="dovepop"]').count()) > 0, 10000);
+await scegliDove("stazione");
 await tocca('[data-a="esame"]:has-text("TROPONINA US")');   // (e niente ordine: l'esame tolto)
 await tocca('[data-a="indietro"]');
 await aspettaTel(/ROSSI MARIO/, 10000);
@@ -405,7 +412,6 @@ await tocca('[data-a="scheda"][data-s="richieste"]');
 await tocca('[data-a="esame"]:has-text("TROPONINA US")');
 await tel.locator("#quesito").fill("dolore toracico");
 await tel.locator("#quesito").press("Enter");
-const doveTel = async () => tel.locator(".cta .dove button.on").innerText().catch(() => "");
 check(await tel.locator(".cta .dove").count() === 1 && await doveTel() === "Infermeria" && /→ Infermeria$/.test(await tel.locator("#ordina").innerText()),
   `sul telefono, sopra «Conferma e stampa»: «Stampa: PC · Infermeria», com'è sul PC (Infermeria), e il bottone lo dice (got «${await tel.locator("#ordina").innerText()}»)`);
 await shot(tel, "stazione-5-telefono-ordine");
@@ -420,8 +426,8 @@ check(/Stampato in Infermeria/.test(await aspettaTel(/Stampato in Infermeria/, 1
 await tocca('[data-a="esame"]:has-text("TROPONINA US")');
 await tel.locator("#quesito").fill("dolore toracico");
 await tel.locator("#quesito").press("Enter");
-await tocca('.cta .dove [data-d="qui"]');
-check(await doveTel() === "PC" && !/→/.test(await tel.locator("#ordina").innerText()), "«PC» toccato: il bottone non dice più «→ Infermeria»");
+await scegliDove("qui");
+check(await doveTel() === "PC · locale" && !/→/.test(await tel.locator("#ordina").innerText()), "«PC» toccato: il bottone non dice più «→ Infermeria»");
 prima = await idsOra();
 await tocca("#ordina"); await sospendi(900); await tocca("#ordina");
 const qui2 = await finito(prima, (x) => x.id.startsWith("tel") && x.stato === "avviso" && /^Stampato/.test(stampaDi(x.pubblico) || ""));
@@ -435,8 +441,8 @@ await tocca('[data-a="paz"]:has-text("ROSSI MARIO")');
 await aspettaTel(/Richieste/, 10000);
 await tocca('[data-a="scheda"][data-s="richieste"]');
 await tocca('[data-a="esame"]:has-text("TROPONINA US")');
-check(await finche(async () => await doveTel() === "PC", 10000), "riaperta l'app, sopra «Conferma e stampa» c'è ancora «PC»: si ricorda l'ultima scelta");
-await tocca('.cta .dove [data-d="stazione"]');   // (di nuovo Infermeria, per le prove dopo)
+check(await finche(async () => await doveTel() === "PC · locale", 10000), "riaperta l'app, sopra «Conferma e stampa» c'è ancora «PC · locale»: si ricorda l'ultima scelta");
+await scegliDove("stazione");   // (di nuovo Infermeria, per le prove dopo)
 await tocca('[data-a="esame"]:has-text("TROPONINA US")');
 
 // ===========================================================================
@@ -451,13 +457,14 @@ await shot(tel, "stazione-5b-richieste-fatte");
 const ristampati = (pre) => ordini().then((l) => l.filter((x) => String(x.id).startsWith("ris") && !pre.has(x.id)));
 const deiRid = (x, rid) => !!x.stampa && x.stampa.jobs.length >= 2 && x.stampa.jobs.every((j) => new RegExp(`RICHIESTA_ID=${rid}(&|$)`).test(j.url));
 // la scelta «Stampa [PC] [Infermeria]» sopra «Richieste fatte» (fuori dalla barra dell'ordine): si vede quale è scelta
-const sceltaStile = () => tel.locator(".lbl + .dove button").evaluateAll((l) => l.map((b) => ({ d: b.dataset.d, on: b.classList.contains("on"), bg: getComputedStyle(b).backgroundColor, h: b.getBoundingClientRect().height })));
-const stile = (st, d) => st.length === 2 && st.filter((x) => x.on).length === 1 && st.find((x) => x.on).d === d && st.find((x) => x.on).bg !== st.find((x) => !x.on).bg && st.every((x) => x.h >= 44);
+// (la stampantina del telefono: una sola, che dice dove; la scelta sta nel foglio che apre, con la spunta sulla voce di adesso)
+const sceltaStile = () => tel.locator(".lbl + .dove .dovechip").evaluateAll((l) => l.map((b) => ({ testo: b.textContent.replace(/^🖨\s*/, "").trim(), h: b.getBoundingClientRect().height })));
+const stile = (st, t) => st.length === 1 && st[0].testo === t && st[0].h >= 44;
 const st0 = await sceltaStile();
-check(stile(st0, "stazione"), `«Stampa PC · Infermeria» sopra «Richieste fatte»: uno solo scelto (come il PC: Infermeria), con uno stile suo, diverso dall'altro, da 44 px (got ${JSON.stringify(st0)})`);
+check(stile(st0, "Infermeria"), `la stampantina sopra «Richieste fatte» dice dove stampa (come il PC: Infermeria), da 44 px (got ${JSON.stringify(st0)})`);
 // sul PC (la richiesta che non è del pannello), con un doppio tocco: una ristampa sola
-await tocca('.dove [data-d="qui"]');
-check(stile(await sceltaStile(), "qui"), "toccato «PC»: la scelta si sposta lì, e si vede");
+await scegliDove("qui");
+check(stile(await sceltaStile(), "PC · locale"), "scelto «PC · locale»: la stampantina lo dice");
 prima = await idsOra();
 const pcR = lavori("pc").length, staR = lavori("sta").length;
 await tocca('[data-a="ristampa"][data-id="699999"]');
@@ -471,8 +478,8 @@ check(lavori("pc").length === pcR + risQui.stampa.jobs.length && lavori("sta").l
 check(/Stampato su/.test(await aspettaTel(/Stampato su/, 15000)), "e il telefono dice «Stampato su …»");
 // in Infermeria (un'altra richiesta, quella di un ordine)
 const altra = confermate().find((r) => r !== "699999");
-await tocca('.dove [data-d="stazione"]');
-check(stile(await sceltaStile(), "stazione"), "toccato «Infermeria»: la scelta torna lì, e si vede");
+await scegliDove("stazione");
+check(stile(await sceltaStile(), "Infermeria"), "scelta «Infermeria»: la stampantina torna lì, e lo dice");
 prima = await idsOra();
 const pcR2 = lavori("pc").length, staR2 = lavori("sta").length;
 await tocca(`[data-a="ristampa"][data-id="${altra}"]`);
@@ -607,7 +614,8 @@ comportati("sta");
 sezione("la stazione fantasma: il ripetitore ha la presa, la stazione non riceve più niente");
 await sw.evaluate(() => chrome.storage.session.set({ ordini: [] }));   // (l'avviso di prima, letto)
 // un foglio piccolo, mandato dritto al motore della stazione (com'è per bg.js): stesso numero = stesso foglio
-const foglioProva = (rq) => sw.evaluate((r) => stazioneStampa("a4", btoa("%PDF-1.4\n1 0 obj << /Type /Page >> endobj\n%%EOF\n"), 1, r), rq);
+// (un foglio va sempre a UNA stazione, quella decisa quando l'ordine nasce: senza il suo id è «non più collegata», mai a un'altra)
+const foglioProva = (rq) => sw.evaluate((r) => stazioneStampa("a4", btoa("%PDF-1.4\n1 0 obj << /Type /Page >> endobj\n%%EOF\n"), 1, r, [...stm.stazioni.values()].find((x) => stmAttiva(x))?.id), rq);
 {
   // «fresco» corto: dopo un paio di secondi di silenzio la sessione è «vecchia», e prima di un foglio va messa alla prova
   await sw.evaluate(() => { STA_ATTESA.fresco = 1500; });
@@ -629,7 +637,7 @@ const foglioProva = (rq) => sw.evaluate((r) => stazioneStampa("a4", btoa("%PDF-1
 
   // ora la stazione resta lì, con la presa, ma non riceve più niente
   await sospendi(2200);
-  check(await sw.evaluate(() => !!stm.sessione && stm.presa.pari), "prima del guasto: il PC ha una sessione, e il ripetitore dice che la stazione c'è");
+  check(await sw.evaluate(() => { const x = [...stm.stazioni.values()].find((y) => stmAttiva(y)); return !!x && !!x.sessione && !!x.presa.pari; }), "prima del guasto: il PC ha una sessione, e il ripetitore dice che la stazione c'è");
   await staSw.evaluate(() => { globalThis.__daiDati = stz.presa.ascolta.dati; stz.presa.ascolta.dati = () => {}; });
   await suPagina(doc, A.patientUrl);
   prima = await idsOra();
@@ -724,7 +732,7 @@ await staCtx.close();
 check(!!(await finche(async () => (await pubblicoPc())?.presente === false, 10000)), "chiuso Chrome sulla stazione: il PC lo sa (non risponde)");
 // all'ordine che nasce la stazione si chiede SUBITO (in sola lettura): tace →
 // la striscia lo dice mentre l'ordine gira, e «Stampa qui» — un tocco — cambia strada
-check(await sw.evaluate(() => stazioneSonda()) === false, "la domanda alla stazione, quando un ordine nasce: spenta, non risponde");
+check(await sw.evaluate(() => stazioneSonda([...stm.stazioni.values()].find((x) => stmAttiva(x))?.id)) === false, "la domanda alla stazione, quando un ordine nasce: spenta, non risponde");
 await suPagina(doc, A.patientUrl);
 {
   const ora = Date.now();
@@ -787,7 +795,7 @@ sezione("«Ristampa» dal telefono con la stazione spenta: «Infermeria non risp
 await sw.evaluate(() => chrome.storage.session.set({ ordini: [] }));
 await tocca('[data-a="scheda"][data-s="esiti"]');
 await tocca('[data-a="scheda"][data-s="richieste"]');
-await tocca('.dove [data-d="stazione"]');
+await scegliDove("stazione");
 prima = await idsOra();
 const pcR3 = lavori("pc").length;
 await tocca('[data-a="ristampa"][data-id="699999"]');
@@ -903,7 +911,7 @@ check(await imp.locator("#stasi").isHidden(), "sul PC, le Stampanti: niente staz
 await doc.bringToFront();
 await suPagina(doc, A.patientUrl);
 await apriPannello(doc);
-check(!/→/.test(await $panel(doc, "#goconfirm").innerText().catch(() => "")) && !(await doc.evaluate(() => document.getElementById("psassist-host")?.shadowRoot?.querySelector("#stauto.sta"))),
+check(!/→/.test(await $panel(doc, "#goconfirm").innerText().catch(() => "")) && !(await doc.evaluate(() => document.getElementById("psassist-host")?.shadowRoot?.querySelector("#stauto.sta:not(.loc)"))),
   "e il pannello torna com'era: niente «→ Infermeria»");
 // di nuovo collegata (il QR nuovo, aperto sul telefono come un link), poi scollegata dal PC
 const nuovo = (await statoSta()).offerta;

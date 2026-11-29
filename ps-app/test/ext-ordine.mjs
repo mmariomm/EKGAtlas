@@ -1183,6 +1183,8 @@ if (prova("dopo l'ordine la pagina del paziente non si ricarica: «Ristampa» ve
   await azzeraStampe(doc);
   await $panel(doc, "#stultima").click();
   await doc.waitForSelector("#psassist-print", { state: "attached", timeout: 15000 }).catch(() => {});
+  // (la scheda della stampa compare prima del dialogo: si aspetta che il primo foglio arrivi al dialogo — i fogli dell'ordine vanno uno dopo l'altro)
+  await finche(async () => (await stampe(doc)).length >= 1, 15000);
   const nuove = A.state.requests.slice(prima).filter((q) => /RcsStampaEtichetteLISHMIMU|jasperservlet/.test(q.url));
   check(!pagina.includes(`RICHIESTA_ID=${rid}`) && (await $panel(doc, "#stultima").count()) <= 1 && /Ristampa/.test(await $panel(doc, ".rpiede").innerText().catch(() => "")),
     `la pagina non elenca la richiesta nuova, il pannello sì: in fondo alle Richieste «Ristampa» (got «${titolo}»)`);

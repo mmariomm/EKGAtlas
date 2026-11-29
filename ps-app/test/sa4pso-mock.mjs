@@ -215,7 +215,9 @@ export function createMock(opts = {}) {
   // one simulator per patient: the name lands in <title>, which is where the
   // panel reads it from (opts.name defaults to the single test patient)
   const NAME = opts.name || "ROSSI MARIO";
-  const HEAD = HEAD0.replace(">ROSSI MARIO<", ">" + esc(NAME) + "<");
+  // (`opts.operatore`: la testata del gestionale vero, «Salve! Sei connesso come Utente Medico: NOME» — da lì il PC legge chi è
+  // entrato, e i pin «Da rivedere» del PC si aprono solo per l'operatore della chiave. Senza: nessuna testata, nessun nome letto)
+  const HEAD = HEAD0.replace(">ROSSI MARIO<", ">" + esc(NAME) + "<") + (opts.operatore ? `<div class="SA4HeaderBarTDnoBold">Salve! Sei connesso come Utente Medico: ${esc(opts.operatore)}</div>` : "");
   const state = {
     nextRichiestaId: 700001,
     allocated: {},          // richiestaId -> {tipo:'lab'|'radio', risorse:[..]}
