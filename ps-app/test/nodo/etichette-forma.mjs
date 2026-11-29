@@ -185,5 +185,24 @@ console.log("\nl'etichetta del paziente non provata: dove arriva il perché");
   check(/&& !altaNo\(r\.why\)\) segnaErrore\("stampa"/.test(BG), "…e non è un guasto: niente nel registro degli errori");
 }
 
+console.log("\nla misura imparata (stampaMisura, per l'etichetta libera): mai una più alta che larga");
+{
+  const s = sw({ stampa: { etichette: ZEBRA, a4: "HP", provata: { nome: ZEBRA, alta: "gira" } }, risponde: (m) => ({ ok: true, esito: "stampato", stampante: m.stampante,
+    pagina: (/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/.exec(Buffer.from(m.pdf, "base64").toString("latin1")) || []).slice(1).map(Number) }) });   // (come Misura: la pagina vera)
+  await s.stampaPdf("etichette", pdfDi(142, 71), ZEBRA, "no", 1, "");
+  check(JSON.stringify(s.local.stampaMisura) === "[142,71]", "un'etichetta larga vera: la sua misura");
+  await s.stampaPdf("etichette", PAZIENTE, ZEBRA, "no", 1, "gira");
+  check(JSON.stringify(s.local.stampaMisura) === "[142,71]", "l'etichetta del paziente (105×142): ignorata, resta 142×71");
+  await s.chiedi({ t: "stampaProva", tipo: "etichette", stampante: ZEBRA });
+  check(JSON.stringify(s.local.stampaMisura) === "[142,71]", "la prova (misure fisse: 142×105, 105×142) non la cambia");
+  // l'etichetta libera e la sua anteprima: una più alta che larga, imparata da una versione di prima, non vale
+  const ETI = leggi("extension/etichetta-sw.js");
+  const misuraDi = (m) => (Array.isArray(m) && m.length === 2 ? m : [142, 71]);
+  const etichettaMisura = new Function("chrome", "PSEtichetta", `${pezzo(ETI, "async function etichettaMisura()", "// Dove può andare")}\nreturn etichettaMisura;`);
+  const con = (m) => etichettaMisura({ storage: { local: { get: async () => ({ stampaMisura: m }) } } }, { misuraDi })();
+  check(JSON.stringify(await con([105, 142])) === "[142,71]" && JSON.stringify(await con([142, 105])) === "[142,105]",
+    "etichetta-sw.js: imparata 105×142 → la misura di partenza; 142×105 → quella");
+}
+
 console.log(`\n${ko ? "ETICHETTE-FORMA: " + ko + " NON VANNO" : "ETICHETTE-FORMA: TUTTO OK"} (${ok} controlli)`);
 process.exit(ko ? 1 : 0);
