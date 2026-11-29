@@ -164,8 +164,19 @@ console.log("\nla regola sta in un posto solo: gli altri la leggono");
   const alla = pezzo(F.stampa, "  async function allaStazione()", "  // I fogli al service worker.");
   check(/"stampa\.scelta"/.test(alla) && !/\.dove\b|get\("stazione"\)/.test(alla), "70-stampa.js: allaStazione legge la scelta pubblicata");
   const tel = pezzo(F.app, "  // La stazione di stampa collegata al PC (il suo nome) e dove vanno i fogli:", "  function ctaHtml(p) {");
-  check((tel.match(/st\.doveSta/g) || []).length === 1 && !/\|\| l\[0\]/.test(tel) && /function doveRisolta\(\)/.test(tel),
-    "app.js: il telefono cerca la sua nell'elenco del PC, se no prende quella del PC (doveRisolta) — niente «o la prima» rifatto qui");
+  check((tel.match(/st\.doveSta/g) || []).length === 1 && /s\.nome === st\.stazione/.test(tel) && /function doveRisolta\(\)/.test(tel),
+    "app.js: il telefono cerca la sua nell'elenco del PC, se no prende quella del PC (doveRisolta): la sua scelta, o quella che il PC mostra");
+  // (l'etichetta libera ha la sua destinazione: verso la stazione anche quando i fogli vanno al PC — con più
+  // stazioni il numero serve sempre, se no il PC non indovina e non stampa)
+  for (const mem of ["", "qui", "sta:non-c-e-piu"]) {
+    const S = { catalogo: { stampa: { stazione: "Infermeria", dove: "qui", doveSta: "", auto: true, anag: true,
+      stazioni: [{ id: "s1", nome: "Infermeria", presente: true }, { id: "s2", nome: "OBI", presente: true }] } }, coppia: { id: "pc1" } };
+    const ls = { getItem: () => JSON.stringify({ pc1: mem }), setItem() {} };
+    const f = new Function("S", "localStorage", "esc", "render", "DISP", `${tel}
+      return { doveDi, staArg, staDi };`)(S, ls, (x) => String(x), () => {}, new Map());
+    check(f.doveDi("77") === "qui" && f.staArg().sta === "s1" && f.staDi() === "Infermeria",
+      `due stazioni, i fogli al PC (memoria «${mem || "niente"}»): la stazione ha comunque il suo numero (${JSON.stringify(f.staArg())})`);
+  }
 }
 
 console.log("\nla scelta pubblicata segue il tocco del medico (bg.js, stampaPubblica)");
