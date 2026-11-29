@@ -13,7 +13,10 @@
  *         stanza, si riconosce; chi legge senza conoscerla vede solo «associato a un altro telefono».
  *         È la stanza che nasce dalla chiave di adesso (ponte-sw.js, ponteStanzaDellaChiave): rinnovata la
  *         chiave, il telefono conosce solo lei. Quella del QR solo se il ponte non la sa dire.
- *   sta   { nome, tag }: la stazione di stampa dove stampa questo PC (tag: dal codice di sei cifre della coppia)
+ *   sta   { nome, tag }: la stazione di stampa dove stampa questo PC (tag: dal codice di sei cifre della coppia) — con più
+ *         stazioni, quella scelta («Stampa su»), o la prima
+ *   stas  [{ nome, tag }]: solo con due o più stazioni, tutte (fino a 4). Un ripetitore che non lo conosce risponde 400:
+ *         si rimanda senza (come prima)
  *   stz   { nome, tag? }: questo PC È una stazione di stampa (lo stesso tag, se è collegata a un PC del medico)
  * Mai pazienti, mai chi è nel gestionale, mai chiavi, mai il numero della stanza.
  *
@@ -37,7 +40,7 @@ const ANN = {
 const ANN_OGNI = 30 * 60e3;     // al più un annuncio ogni tanto (se non cambia niente)
 const ANN_MIN = 15e3;           // e, se qualcosa cambia, al più uno ogni 15 secondi (un'associazione scrive più volte di fila)
 const ANN_RIPROVA = 5 * 60e3;   // non partito (la rete): si riprova al prossimo gesto, dopo tanto
-const ANN_CHIAVI = ["ponte.nomePc", "ponte.coppia", "stazione.coppia", "stazione.qui", "stazione.nome", ANN.no];
+const ANN_CHIAVI = ["ponte.nomePc", "ponte.coppia", PsaArchivio.CHIAVE.stazioneCoppia, PsaArchivio.CHIAVE.stazioneCoppie, "stazione.qui", "stazione.nome", "stampa", ANN.no];
 const annOra = () => Date.now();
 // La build «Stampa Infermeria» (solo stazione, self.PSA_SOLO_STAZIONE): si annuncia come `stazione`. Lì non
 // c'è gestionale né pagina iPhone: la stazione è sempre sul ponte finché Chrome è aperto (stazione-sw.js,
@@ -78,8 +81,10 @@ async function annAnnuncio() {
     a.tel = await annImpronta("tel", ora || c.stanza);
   }
   const codice = (x) => String(x || "").replace(/\D/g, "");
-  const sc = o["stazione.coppia"];
-  if (sc && !sc.revoca && codice(sc.codice).length === 6) a.sta = { nome: String(sc.nome || "Infermeria").slice(0, 40), tag: await annImpronta("sta", codice(sc.codice)) };
+  const l = PsaArchivio.staNomi(PsaArchivio.stazioni(o)).filter((c) => codice(c.codice).length === 6);
+  const riga = async (c) => ({ nome: String(c.etichetta).slice(0, 40), tag: await annImpronta("sta", codice(c.codice)) });
+  if (l.length) a.sta = await riga(PsaArchivio.staScelta(o.stampa, l) || l[0]);
+  if (l.length > 1) a.stas = await Promise.all(l.slice(0, PsaArchivio.STA_MAX).map(riga));
   const q = o["stazione.qui"];
   if (q && !q.revoca) {
     a.stz = { nome: String(o["stazione.nome"] || "Infermeria").replace(/\s+/g, " ").trim().slice(0, 40) || "Infermeria",
@@ -90,6 +95,8 @@ async function annAnnuncio() {
 async function annManda(host, corpo) {
   const r = await fetch(`${host}/ponte/registro`, { method: "POST", body: JSON.stringify(corpo), headers: { "content-type": "text/plain" },
     credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer" });
+  // (un ripetitore di prima non conosce `stas`, e dice di no a tutto l'annuncio: lo si rimanda senza)
+  if (r.status === 400 && corpo && corpo.stas) { const { stas, ...senza } = corpo; return annManda(host, senza); }
   return r.ok;
 }
 // `evento`: install, aggiornamento, associazione o nome cambiati — non aspetta i 30 minuti né una pagina aperta.
