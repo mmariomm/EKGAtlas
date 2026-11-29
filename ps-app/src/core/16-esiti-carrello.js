@@ -159,6 +159,20 @@
     ask({ t: "errore", tipo, dati, pagina }).catch(() => {});
   }
   const PARZ_MS = 10 * 60e3;
+  // Una lettura dei valori riuscita (da qualunque parte: l'apertura, ↻ Rileggi, il telefono): la firma
+  // del laboratorio della pagina com'era quando la lettura è partita. Così nessuno la rilegge da solo, e
+  // «Nuovi risultati nella pagina» si spegne.
+  function labLetto(ep, firma, ora = Date.now()) {
+    if (!ep || typeof firma !== "string") return;
+    const t = store.get(AUTO_CARICA, {}) || {};
+    t[ep] = { ...(t[ep] || {}), ts: ora, lab: firma, parz: ora };
+    store.set(AUTO_CARICA, t);
+  }
+  // La pagina dice del laboratorio qualcosa che nessuna lettura riuscita ha ancora visto: la sua firma
+  // non è quella dell'ultima lettura (mai letto, o cambiata). La copia mostrata NON è aggiornata, e lo si
+  // dice — mai una tabella vecchia che sembra completa. (Un laboratorio a metà con la stessa firma non conta:
+  // lì la pagina non dice niente di nuovo, lo dice «parziale».)
+  const labNuovoInPagina = (labInPagina, firma, prima) => !!labInPagina && typeof firma === "string" && (!prima || prima.lab !== firma);
   // Che cosa la pagina dice del laboratorio, in una riga: cambia quando cambia
   // qualcosa. Nelle pagine vere una richiesta di laboratorio passa da
   // «Prenotata» a «Erogata» (con le finestre «Visualizza Risultati», un

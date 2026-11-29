@@ -541,6 +541,9 @@
     .wuh { display: flow-root; }   /* i bottoni a destra restano nella riga del titolo */
     .wuh .wut { color: var(--wu-c); font-weight: 800; }
     .wucnt { color: var(--neutro); font-weight: 600; letter-spacing: 0; }
+    .wuletti { margin-left: 6px; color: var(--neutro); font-size: 11px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+    .wuletti.amb, .wunuovi { color: var(--att); }
+    .wunuovi { font-size: 12px; font-weight: 700; margin: 2px 0 6px; }
     .wuvuoto { font-size: 12px; color: var(--neutro); }
     .wuwaits { display: flex; flex-direction: column; gap: 3px; margin-bottom: 6px; }
     /* una riga per attesa: niente fascia gialla, un segno ambra a sinistra */

@@ -438,6 +438,8 @@
     // (un episodio precedente si guarda e basta: niente si legge da sé)
     const riga = pontePazienti().find((x) => x.ep === p.ep) || null;   // (le allergie, lo stato: dopo una lettura sono nuovi)
     let leggi = "";
+    // (la pagina dice del laboratorio qualcosa che nessuna lettura ha visto: la tabella mandata non è aggiornata, e il telefono lo dice)
+    const daLeggere = !!pagina && labNuovoInPagina(pagina.lab, pagina.firma, (store.get(AUTO_CARICA, {}) || {})[p.ep]);
     if (pagina && !riga?.prec) {
       const prima = (store.get(AUTO_CARICA, {}) || {})[p.ep] || {};
       const lab = pagina.lab && (pagina.firma !== prima.lab || (pagina.aMeta && Date.now() - (prima.parz || 0) >= PARZ_MS)) && riprovaDaSolo(p.ep, "lab", pagina.firma);
@@ -450,7 +452,7 @@
     // `nuovo`: il pallino del tabellone — qualcosa è tornato da quando qualcuno ha guardato i suoi Esiti)
     const nuoviVal = tabella ? Number(statoDi(p.ep)?.valori?.nuovi) || 0 : 0;
     return { ok: true, dati: { ep: p.ep, paziente: p.name, tabella, letto: tabella ? Number(st.letto) || 0 : 0, referti: lista, nota, ...(nuoviVal ? { valoriNuovi: nuoviVal } : {}),
-      ...(url ? {} : { mai: true, smart: ponteSmart(p) }), ...(pagina ? { lab: pagina.lab } : {}), ...(immagini.length ? { immagini } : {}), ...(leggi ? { leggi } : {}), ...(leggi && motoreOvunque() ? { dopoOrdine: true } : {}),
+      ...(url ? {} : { mai: true, smart: ponteSmart(p) }), ...(pagina ? { lab: pagina.lab } : {}), ...(daLeggere ? { daLeggere: true } : {}), ...(immagini.length ? { immagini } : {}), ...(leggi ? { leggi } : {}), ...(leggi && motoreOvunque() ? { dopoOrdine: true } : {}),
       ...(statoEsami(statoDi(p.ep))?.nuovo ? { nuovo: true } : {}), ...(riga ? { riga } : {}) }, registro: `esiti di ${p.name}` };
   }
   // L'ordine: lo stesso giro di «Conferma e stampa», dato alla scheda di

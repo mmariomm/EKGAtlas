@@ -71,7 +71,17 @@
     // Risultati — una richiesta per prelievo — si leggono solo se il portale
     // non si può leggere: senza estensione, senza link, o se non ha risposto.
     // Dice se i valori sono arrivati (lo storico, o almeno un prelievo).
+    // (riuscita: la firma del laboratorio di quando è partita — labLetto —, e l'ora della lettura)
     async caricaValori(opts = {}) {
+      const ep = this.epDiQuesta(), firma = hasExt() && ep && this.pageType === "patient" ? firmaLab(document, location.href) : null;
+      const letto = await this.leggiValori(opts);
+      if (letto) {
+        this._labLetto = Date.now();
+        if (firma != null && this.epDiQuesta() === ep) labLetto(ep, firma);
+      }
+      return letto;
+    }
+    async leggiValori(opts) {
       if (!this.conPortale()) return !!(await this.reloadTuttiValori(opts));
       const letto = await this.storicoInSottofondo();
       if (!letto && !(opts.ferma && opts.ferma())) {
@@ -402,9 +412,7 @@
           await aspetta();
           if (!ferma()) letto = await this.caricaValori({ ferma, aspetta }).catch(() => false);
           if (letto) {
-            const t = store.get(AUTO_CARICA, {}) || {};
-            t[ep] = { ...(t[ep] || {}), ts: Date.now(), lab: firma };
-            store.set(AUTO_CARICA, t);
+            labLetto(ep, firma);
             togliFallito(ep, "lab");
           } else if (!ferma()) {
             if (fallito(ep, "lab")?.firma !== firma) togliFallito(ep, "lab");   // (una pagina cambiata: si riconta da uno)

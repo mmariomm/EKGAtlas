@@ -82,5 +82,33 @@ console.log("\nC2 · il testo salvato di un referto, subito, con la sua ora");
   check(/Letto sul PC \$\{alle\(Number\(r\.letto\)\)\}/.test(leggi("public/ponte/app.js")), "il telefono scrive «Letto sul PC alle HH:MM» sul testo");
 }
 
+// ---------------------------------------------------------------- C3
+console.log("\nC3 · «Letti alle HH:MM» e «Nuovi risultati nella pagina, non ancora letti»");
+{
+  const EC = leggi("ps-app/src/core/16-esiti-carrello.js");
+  const mem = {};
+  const store = { get: (k, d) => (k in mem ? JSON.parse(mem[k]) : d), set: (k, v) => { mem[k] = JSON.stringify(v); } };
+  const { labLetto, labNuovoInPagina } = new Function("store", "AUTO_CARICA", taglia(EC, "  function labLetto(", "  // Che cosa la pagina dice del laboratorio") + "\nreturn { labLetto, labNuovoInPagina };")(store, "autoCarica.v1");
+  check(labNuovoInPagina(true, "F1", undefined) === true, "mai letto, e la pagina ha il laboratorio: nuovi, non letti");
+  check(labNuovoInPagina(true, "F2", { lab: "F1" }) === true, "la firma della pagina è cambiata: nuovi, non letti");
+  check(labNuovoInPagina(true, "F1", { lab: "F1" }) === false, "la stessa firma dell'ultima lettura: niente da dire");
+  check(labNuovoInPagina(false, "F1", undefined) === false, "nella pagina niente laboratorio: niente da dire");
+  labLetto("ep9", "F7", 1234);
+  const r = store.get("autoCarica.v1", {}).ep9;
+  check(r && r.lab === "F7" && r.ts === 1234 && r.parz === 1234 && labNuovoInPagina(true, "F7", r) === false, "una lettura riuscita scrive la firma: il «nuovi» si spegne");
+  labLetto("", "F7"); labLetto("ep8", undefined);
+  check(!("" in store.get("autoCarica.v1", {})) && !("ep8" in store.get("autoCarica.v1", {})), "senza episodio o senza firma: niente scritto (mai una firma vuota per «letto»)");
+  const P50 = leggi("ps-app/src/core/50-panel-referti.js");
+  const cv = taglia(P50, "    async caricaValori(", "    async leggiValori(");
+  check(/firmaLab\(document, location\.href\)[\s\S]*await this\.leggiValori\(opts\)[\s\S]*if \(letto\)[\s\S]*labLetto\(ep, firma\)/.test(cv), "caricaValori (↻ Rileggi compreso): la firma di PRIMA della lettura, scritta solo se la lettura è riuscita");
+  check(/this\.epDiQuesta\(\) === ep\) labLetto/.test(cv), "…e solo se il pannello è ancora su quel paziente");
+  const P48 = leggi("ps-app/src/core/48-panel-esiti.js");
+  check(/Letti alle \$\{hhmm\(lettiAlle\)\}/.test(P48) && /lettiAlle > 3600e3 \? " amb"/.test(P48), "pannello: «Letti alle HH:MM» sulla tabella, ambra dopo un'ora");
+  check(/!legge && !\(au && !au\.labFatto\)\s*\n?\s*&& labNuovoInPagina\(/.test(P48) && /Nuovi risultati nella pagina, non ancora letti · \$\{rilegge\}Rileggi/.test(P48), "pannello: «Nuovi risultati nella pagina, non ancora letti · ↻ Rileggi» quando non si sta leggendo");
+  const P75 = leggi("ps-app/src/core/75-ponte.js");
+  check(/const daLeggere = !!pagina && labNuovoInPagina\(pagina\.lab, pagina\.firma,/.test(P75) && /daLeggere \? \{ daLeggere: true \}/.test(P75), "telefono: gli esiti portano `daLeggere` con la stessa regola");
+  check(/!legge && e\.daLeggere \? `<small class="amb daleggere">Nuovi risultati nella pagina, non ancora letti · ↻ Rileggi/.test(leggi("public/ponte/app.js")), "telefono: la stessa riga, in ambra");
+}
+
 console.log(`\nesiti-copia: ${ok} ✓, ${ko} ✗`);
 process.exit(ko ? 1 : 0);
