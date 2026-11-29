@@ -23,7 +23,7 @@ const TRIAGE = { ROSSO: "rosso", ARANCIONE: "arancione", AZZURRO: "azzurro", VER
 
 const NOW = Date.UTC(2026, 10, 29, 12, 0, 0);
 const S = { triage: null, scarto: 0, acc: new Map(), accArma: null, occupato: new Set(), modo: "lista", mappa: null, pazienti: [], avviso: null, precAperti: false };
-const stub = { stampaHtml: () => "", codaDi: () => "", nPin: () => 0, barraOrdini: () => "", dafareHtml: () => "DAFARE", rigaPaz: (p) => `<paz ${p.ep}>`, mappaHtml: () => "", postoSuMappa: () => null, mappaScelta: () => null };
+const stub = { stampaHtml: () => "", codaDi: () => "", nPin: () => 0, barraOrdini: () => "", dafareHtml: () => "DAFARE", triLettera: () => "", rigaPaz: (p) => `<paz ${p.ep}>`, mappaHtml: () => "", postoSuMappa: () => null, mappaScelta: () => null };
 const nomi = Object.keys(stub);
 
 // ---- il codice nuovo: triageHtml & co. (da TRIAGE_ORDINE ad accPazHtml), commutatore, vistaLista

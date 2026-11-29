@@ -49,7 +49,7 @@
   .cornice body { background: #fff; padding: 14px 24px 18px; }
   .cornice .box { max-width: 720px; margin: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none; }
   .cornice h1, .cornice .sub { display: none; }
-  .cornice #scollega { display: none; }   /* nel pannello, «Scollega» sta già nella testata */
+  .cornice #scollega { display: none; }   /* nel pannello, «Chiudi la sessione» sta già nella testata */
 </style></head><body>
 <main class="box">
   <h1><svg width="22" height="22" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><rect x="4.4" y="1.4" width="7.2" height="13.2" rx="1.7"/><path d="M7 12.1h2"/></svg>Il pannello sull'iPhone</h1>
@@ -67,7 +67,7 @@
     <div>
       <p><b>Dall'app PS Assist: ⋯ → Scansiona il QR</b> (o la Fotocamera, se non hai l'app sulla Home).</p>
       <p>Codice <span class="codice" id="qrcodice"></span> — lo stesso compare sul telefono.</p>
-      <p>Si vede fino alle <b id="qrscade"></b>, e vale solo per il primo telefono che entra. Basta una volta: poi il telefono resta associato finché non lo scolleghi (Revoca qui, o «Scollega» nel ⋯ del telefono).</p>
+      <p>Si vede fino alle <b id="qrscade"></b>, e vale solo per il primo telefono che entra. Basta una volta: poi il telefono resta associato finché non lo scolleghi («Scollega l'iPhone» qui, o «Scollega» nel ⋯ del telefono).</p>
       <p class="hint">Il QR si può rivedere solo nei primi due minuti, prima che un telefono entri: dopo, «Associa» ne fa uno nuovo.</p>
       <button class="quiet" id="qrvia" type="button">Nascondi il QR</button>
     </div>
@@ -75,8 +75,8 @@
 
   <div class="azioni">
     <button id="associa" type="button">Associa l'iPhone</button>
-    <button id="scollega" class="quiet" type="button" hidden>Scollega</button>
-    <button id="revoca" class="via" type="button" hidden>Revoca l'iPhone</button>
+    <button id="scollega" class="quiet" type="button" hidden title="L'iPhone resta associato">Chiudi la sessione</button>
+    <button id="revoca" class="via" type="button" hidden>Scollega l'iPhone</button>
   </div>
   <div id="m" class="msg"></div>
 

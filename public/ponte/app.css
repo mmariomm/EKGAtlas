@@ -46,12 +46,12 @@ button { cursor: pointer; touch-action: manipulation; }
 .top button.tit:active { opacity: .6; }
 /* il nome non si taglia mai: va a capo */
 .top .tit b { display: block; font-size: 17px; font-weight: 650; line-height: 1.25; overflow-wrap: anywhere; }
-.top .tit small { display: block; font-size: 12px; color: var(--grigio); margin-top: 1px; }
+.top .tit small { display: block; font-size: 13px; color: var(--grigio); margin-top: 1px; }
 .ico { display: inline-grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 10px; background: transparent; color: var(--testo); padding: 0; flex: none; }
 .ico:active { background: var(--fondo); }
 .om { color: var(--ambra); font-weight: 700; }
 .statopc { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 999px; background: var(--ambraf);
-           color: var(--ambra); font-size: 12.5px; font-weight: 650; border: 0; }
+           color: var(--ambra); font-size: 13px; font-weight: 650; border: 0; }
 .statopc i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .menu { position: absolute; right: var(--dx); top: calc(52px + env(safe-area-inset-top)); z-index: 20; min-width: 236px; max-width: calc(100vw - 32px); background: var(--carta);
         border: 1px solid var(--bordo); border-radius: 14px; box-shadow: 0 16px 40px var(--ombra); padding: 6px; }
@@ -99,7 +99,7 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .cambio .errcod { margin: 12px 0 0; color: var(--rosso); font-weight: 650; }
 
 /* --- la lista dei pazienti --------------------------------------------- */
-.lbl { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--grigio); margin: 18px 4px 8px; }
+.lbl { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--grigio); margin: 18px 4px 8px; }
 .lbl:first-child { margin-top: 6px; }
 .carta { background: var(--carta); border: 1px solid var(--bordo); border-radius: 16px; overflow: hidden; }
 .paz { display: flex; width: 100%; align-items: stretch; gap: 12px; text-align: left; border: 0; background: none; padding: 12px 16px 12px 0; min-height: 60px; }
@@ -109,15 +109,16 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .paz .cor { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; justify-content: center; }
 /* il nome tutto intero; il posto e il promemoria vanno a capo, sotto */
 .paz .r1 { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.paz .tl { flex: none; font-size: 13px; font-weight: 700; color: var(--testo2); }
 .paz .nome { font-weight: 650; font-size: 16.5px; overflow-wrap: anywhere; }
 .paz .eta { flex: none; font-size: 14px; color: var(--grigio); font-variant-numeric: tabular-nums; }
-.paz .posto { flex: none; font-size: 12px; font-weight: 650; color: var(--blu); background: var(--blu-chiaro); border-radius: 6px; padding: 1px 7px; }
+.paz .posto { flex: none; font-size: 13px; font-weight: 650; color: var(--blu); background: var(--blu-chiaro); border-radius: 6px; padding: 1px 7px; }
 /* lo stato, come sulla riga del tabellone del PC: il cuore, quello che aspetta (o ✓), il pallino del letto */
-.paz .st { flex: none; display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 600; color: var(--testo2); font-variant-numeric: tabular-nums; }
+.paz .st { flex: none; display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; color: var(--testo2); font-variant-numeric: tabular-nums; }
 .paz .st .esp b { font-weight: 700; }
 .paz .st .esp i { font-style: normal; } .paz .st .esp i.amb { color: var(--ambra); } .paz .st .esp i.ros { color: var(--rosso); }
 .paz .st.vecchio .esp, .paz .st.vecchio .esp b, .paz .st.vecchio .esp i, .paz .st .letto { color: var(--grigio); }
-.paz .st .letto { font-weight: 500; font-size: 12px; }
+.paz .st .letto { font-weight: 500; font-size: 13px; }
 .paz .st .cuore { font-size: 14px; line-height: 1; } .paz .st .cuore.ros { color: var(--rosso); } .paz .st .cuore.amb { color: var(--ambra); }
 .paz .st .cuore.vecchio { color: var(--grigio); }
 .paz .st .segno { width: 8px; height: 8px; border-radius: 50%; }
@@ -130,19 +131,19 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .paz.trg + .paz.trg { border-top: 0; }
 .paz.trg .tr { width: 4px; }
 .paz.trg .nome { font-size: 14px; font-weight: 500; color: var(--grigio); }
-.paz.trg .eta, .paz.trg .att, .paz.trg .ar { font-size: 12.5px; color: var(--grigio); }
+.paz.trg .eta, .paz.trg .att, .paz.trg .ar { font-size: 13px; color: var(--grigio); }
 .paz .att { flex: none; font-size: 14px; font-weight: 600; color: var(--testo2); font-variant-numeric: tabular-nums; }
-.paz .ar { flex: none; font-size: 12.5px; color: var(--grigio); }
+.paz .ar { flex: none; font-size: 13px; color: var(--grigio); }
 .paz .nota { font-size: 13.5px; color: var(--grigio); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
 .paz.spento .nome { color: var(--grigio); font-weight: 600; }
 .t-rosso { --tr: var(--t-rosso); } .t-arancione { --tr: var(--t-arancione); } .t-azzurro { --tr: var(--t-azzurro); }
 .t-verde { --tr: var(--t-verde); } .t-bianco { --tr: var(--t-bianco); }
-.prom { display: inline-flex; align-items: baseline; gap: 4px; font-size: 12.5px; font-weight: 600; padding: 1px 8px; border-radius: 999px;
+.prom { display: inline-flex; align-items: baseline; gap: 4px; font-size: 13px; font-weight: 600; padding: 1px 8px; border-radius: 999px;
         background: var(--pill); color: var(--testo2); font-variant-numeric: tabular-nums; max-width: 100%; overflow-wrap: anywhere; }
 .prom.amb { background: var(--ambraf); color: var(--ambra); } .prom.ros { background: var(--rossof); color: var(--rosso); }
 .vuoto { text-align: center; color: var(--grigio); padding: 28px 16px; font-size: 15px; }
 .vuoto.stretto { padding: 4px 16px 18px; }
-.piede { text-align: center; font-size: 12.5px; color: var(--grigio); margin: 22px 8px 0; }
+.piede { text-align: center; font-size: 13px; color: var(--grigio); margin: 22px 8px 0; }
 
 /* --- il paziente ------------------------------------------------------- */
 .seg { display: flex; gap: 2px; margin: 2px 0 12px; border-bottom: 1px solid var(--bordo); }
@@ -188,7 +189,7 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 
 .sezt { display: flex; align-items: center; gap: 8px; padding: 10px 14px 10px; }
 .sezt .tv { flex: 1; min-width: 0; }
-.sezt small { display: block; color: var(--grigio); font-size: 12.5px; }
+.sezt small { display: block; color: var(--grigio); font-size: 13px; }
 .sezt small.amb { color: var(--ambra); font-weight: 650; }
 .sezt small.leggo { color: var(--blu); font-weight: 650; }
 .agg { min-height: 44px; border: 1px solid var(--campo); background: var(--carta); color: var(--blu); border-radius: 999px; padding: 0 14px; font-size: 13.5px; font-weight: 700; white-space: nowrap; }
@@ -199,19 +200,19 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .tabw { overflow-x: auto; -webkit-overflow-scrolling: touch; border-top: 1px solid var(--linea); }
 .val { border-collapse: separate; border-spacing: 0; font-size: 14px; font-variant-numeric: tabular-nums; min-width: 100%; }
 .val th, .val td { padding: 7px 10px; white-space: nowrap; text-align: left; border-bottom: 1px solid var(--linea); }
-.val thead th { font-size: 12.5px; color: var(--grigio); font-weight: 650; background: var(--carta2); vertical-align: bottom; }
-.val thead th small { display: block; font-weight: 500; font-size: 11px; }
+.val thead th { font-size: 13px; color: var(--grigio); font-weight: 650; background: var(--carta2); vertical-align: bottom; }
+.val thead th small { display: block; font-weight: 500; font-size: 13px; }
 .val thead th small.parz { color: var(--ambra); font-weight: 700; }
 .val thead th.ult { color: var(--blu); }
 .val .nm { position: sticky; left: 0; background: var(--carta); z-index: 1; font-weight: 600; width: 150px; min-width: 150px; max-width: 150px; white-space: normal; overflow-wrap: anywhere; box-shadow: 1px 0 0 var(--linea); }
 .val thead .nm { background: var(--carta2); z-index: 2; }
-.val .nm small { font-weight: 500; color: var(--grigio); font-size: 11.5px; }
-.val tr.sez th { position: sticky; left: 0; background: var(--fondo); font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--grigio); padding-top: 9px; }
+.val .nm small { font-weight: 500; color: var(--grigio); font-size: 13px; }
+.val tr.sez th { position: sticky; left: 0; background: var(--fondo); font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--grigio); padding-top: 9px; }
 .val tr.sez td { background: var(--fondo); }
 .val td.fuori { color: var(--rosso); font-weight: 700; }
 .val td.parz { font-style: italic; }
 .val td.vuota { color: var(--campo); }
-.val .pct { color: var(--grigio); font-weight: 500; font-size: 12px; }
+.val .pct { color: var(--grigio); font-weight: 500; font-size: 13px; }
 
 .refw { position: relative; border-top: 1px solid var(--linea); }
 .refw:first-child { border-top: 0; }
@@ -220,7 +221,7 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .rxpronte b { color: var(--img); } .rxpronte i { font-style: normal; } .rxpronte i.amb { color: var(--ambra); } .rxpronte i.ros { color: var(--rosso); }
 .paz .st .esp.k-lab b { color: var(--lab); } .paz .st .esp.k-ecg b { color: var(--ecg); } .paz .st .esp.k-img b { color: var(--img); }
 .agg.lab { color: var(--lab); }
-.nuovo { flex: none; font-size: 11px; font-weight: 700; color: var(--blu); background: var(--blu-chiaro); border-radius: 999px; padding: 0 7px; }
+.nuovo { flex: none; font-size: 13px; font-weight: 700; color: var(--blu); background: var(--blu-chiaro); border-radius: 999px; padding: 0 7px; }
 .sezt small.nuovo { display: inline-block; margin-left: 6px; }
 .ref { display: block; width: 100%; min-height: 44px; text-align: left; border: 0; background: none; padding: 12px 14px; }
 .ref.conpdf { padding-right: 118px; }
@@ -242,7 +243,7 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .zip .z1 { display: flex; align-items: center; gap: 8px; }
 .zip .z1 b { font-variant-numeric: tabular-nums; }
 .zip .zkb { margin-left: auto; color: var(--grigio); font-size: 13.5px; font-variant-numeric: tabular-nums; }
-.ztag { font-size: 12px; font-weight: 650; padding: 1px 8px; border-radius: 999px; background: var(--pill); color: var(--testo2); }
+.ztag { font-size: 13px; font-weight: 650; padding: 1px 8px; border-radius: 999px; background: var(--pill); color: var(--testo2); }
 .zip .z2 { margin-top: 4px; font-size: 14px; overflow-wrap: anywhere; }
 .zip .z3 { margin-top: 3px; font-size: 13px; font-weight: 600; color: var(--verde); }
 .zip .z3.ko { color: var(--rosso); }
@@ -268,13 +269,13 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .dsp .d3 .err { color: var(--rosso); font-weight: 600; }
 /* lo stato dell'associazione: la prima cosa di ogni riga */
 .dsp .d2:has(.dpar) { flex-wrap: wrap; row-gap: 4px; }
-.dsp .dpar { flex: none; margin-right: 2px; font-size: 12.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.dsp .dpar { flex: none; margin-right: 2px; font-size: 13px; font-weight: 700; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
 .dsp .dpar.qui { background: var(--verde); color: #fff; }
 .dsp .dpar.altro { background: var(--pill); color: var(--ambra); }
 .dsp .dpar.no { background: var(--pill); color: var(--grigio); }
 .dsp .dvisto { font-variant-numeric: tabular-nums; }
 .dsp.tocca { cursor: pointer; }
-.dgruppo { padding: 12px 14px 4px; font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--grigio); }
+.dgruppo { padding: 12px 14px 4px; font-size: 13px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--grigio); }
 .dgruppo + .dsp { border-top: 0; }
 .btnmini.pri { background: var(--azione); border-color: var(--azione); color: #fff; }
 .btnmini.via { color: var(--rosso); border-color: transparent; background: transparent; font-weight: 500; }
@@ -297,7 +298,7 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .chip.prof .pila { flex: none; opacity: .8; }
 .gruppo { padding: 0 12px 8px; }
 .gruppo + .gruppo { border-top: 1px solid var(--linea); }
-.gruppo h3 { font-size: 11.5px; font-weight: 650; text-transform: uppercase; letter-spacing: .06em; color: var(--grigio); margin: 8px 0 0; }
+.gruppo h3 { font-size: 13px; font-weight: 650; text-transform: uppercase; letter-spacing: .06em; color: var(--grigio); margin: 8px 0 0; }
 /* gli esami: chip fitti larghi quanto il nome, che vanno a capo da soli */
 .griglia { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .esame { min-height: 38px; min-width: 38px; max-width: 100%; border: 1px solid var(--bordo); background: var(--carta2); border-radius: 8px; padding: 4px 10px; font-size: 13.5px; font-weight: 600; line-height: 1.15; overflow-wrap: anywhere; }
@@ -306,26 +307,26 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .q-w .chip::before, .gruppo .chip::before, .esame::before { content: ""; position: absolute; left: 0; right: 0; top: -3px; bottom: -3px; }
 .esame.on { background: var(--azione); border-color: var(--azione); color: #fff; }
 /* accanto al nome, come sul PC: «✓ 11:40» fatto, «40′» in attesa (rosso oltre la seconda soglia); vecchio, grigio */
-.esame .ult { font-size: 11.5px; font-weight: 650; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--grigio); }
+.esame .ult { font-size: 13px; font-weight: 650; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--grigio); }
 .ult .uok { color: var(--verde); } .ult .uatt { color: var(--ambra); } .ult .uros { color: var(--rosso); font-weight: 750; }
 .esame.on .ult, .esame.on .ult span { color: #fff; }
 
 .cta { position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; padding: 8px var(--dx) calc(8px + env(safe-area-inset-bottom)) var(--sx);
        background: var(--vetro); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border-top: 1px solid var(--bordo); }
-.cta .sel { font-size: 12.5px; color: var(--grigio); margin: 0 2px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cta .sel { font-size: 13px; color: var(--grigio); margin: 0 2px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cta button { width: 100%; min-height: 48px; border: 0; border-radius: 12px; background: var(--azione); color: #fff; font-weight: 700; font-size: 16px; padding: 10px; overflow-wrap: anywhere; }
 .cta button:disabled, .cta button[aria-disabled="true"] { background: var(--spento); color: var(--grigio); }
 .cta button.arma { background: var(--armato); color: var(--armato-t); }
 .cta button .l1, .cta button .l2 { display: block; }
 .cta button .l1 { font-size: 15px; }
 .cta button .l2 { font-size: 13.5px; font-weight: 600; opacity: .95; margin-top: 2px; }
-.cta .perche { font-size: 12.5px; color: var(--grigio); text-align: center; margin-top: 6px; }
+.cta .perche { font-size: 13px; color: var(--grigio); text-align: center; margin-top: 6px; }
 .cta .perche.err { color: var(--rosso); font-weight: 650; font-size: 14px; }
 .cta .perche.err:first-child { margin-top: 0; }
 
 /* --- la cartella: un campo sotto l'altro, alto quanto il suo testo ---- */
 .cc { display: block; padding: 8px 14px 10px; border-top: 1px solid var(--linea); }
-.cc > span { display: block; font-size: 12.5px; font-weight: 650; color: var(--grigio); margin-bottom: 4px; }
+.cc > span { display: block; font-size: 13px; font-weight: 650; color: var(--grigio); margin-bottom: 4px; }
 .cc textarea { display: block; width: 100%; min-height: 44px; resize: none; overflow: hidden; border: 1px solid var(--campo); border-radius: 10px; background: var(--carta);
                font-size: 16px; line-height: 1.45; padding: 9px 11px; outline: none; }
 .cc textarea:focus { border-color: var(--blu); }
@@ -345,9 +346,9 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .ord.ok.quieto .seg-o { width: 12px; height: 12px; margin-top: 6px; background: var(--ambra); animation: none; }
 .ord .c { flex: 1; min-width: 0; }
 .ord .c b { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 15px; }
-.ord .c b time { flex: none; font-size: 12.5px; font-weight: 500; color: var(--grigio); font-variant-numeric: tabular-nums; }
+.ord .c b time { flex: none; font-size: 13px; font-weight: 500; color: var(--grigio); font-variant-numeric: tabular-nums; }
 .ord .c span { display: block; font-size: 14px; color: var(--testo2); margin-top: 1px; }
-.ord .c small { display: block; font-size: 12.5px; color: var(--grigio); margin-top: 3px; }
+.ord .c small { display: block; font-size: 13px; color: var(--grigio); margin-top: 3px; }
 .ord .x { flex: none; border: 0; background: none; color: var(--grigio); font-size: 18px; width: 44px; height: 44px; margin: -10px -12px -10px 0; border-radius: 10px; }
 .ordbar { position: fixed; left: var(--sx); right: var(--dx); bottom: calc(14px + env(safe-area-inset-bottom)); z-index: 14; margin: 0; box-shadow: 0 10px 30px var(--ombra); }
 /* sulla pagina di un paziente sta in testa: in fondo c'è il bottone dell'ordine */
@@ -385,7 +386,7 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .vit .vitst { border-top: 1px solid var(--bordo); padding-top: 4px; }
 .vit .vitst > div { padding: 2px 0; line-height: 1.4; }
 .vit.vecchio, .vit.vecchio b, .vit.vecchio .ros, .vit.vecchio .amb { color: var(--grigio); }
-.paz .st .cuorev { font-size: 12.5px; font-weight: 600; margin-left: 2px; }
+.paz .st .cuorev { font-size: 13px; font-weight: 600; margin-left: 2px; }
 .vit span { white-space: nowrap; }
 
 /* --- la mappa (sola lettura) -------------------------------------------- */
@@ -481,7 +482,7 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .stcarta { padding: 18px 16px; text-align: center; }
 .stnome { font-size: 20px; font-weight: 700; letter-spacing: -.2px; }
 .stcod { font: 700 26px/1.2 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: .06em; margin-top: 8px; font-variant-numeric: tabular-nums; }
-.stpiano { font-size: 12.5px; color: var(--grigio); }
+.stpiano { font-size: 13px; color: var(--grigio); }
 .stdesc { color: var(--testo2); margin: 14px auto 0; max-width: 340px; }
 .stdesc.err { color: var(--rosso); font-weight: 650; }
 .stok { display: inline-block; margin-top: 14px; padding: 6px 14px; border-radius: 999px; background: var(--verdef); color: var(--verde); font-weight: 700; }
@@ -511,7 +512,7 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .carta.note > .proms { padding-left: 0; }
 .dfg + .dfg { margin-top: 10px; }
 .dfhd { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; border: 0; border-bottom: 1px solid var(--linea); background: none; text-align: left; padding: 0 14px; font-size: 15.5px; }
-.dfhd .posto { font-size: 12px; font-weight: 650; color: var(--blu); background: var(--blu-chiaro); border-radius: 6px; padding: 1px 7px; }
+.dfhd .posto { font-size: 13px; font-weight: 650; color: var(--blu); background: var(--blu-chiaro); border-radius: 6px; padding: 1px 7px; }
 /* Mappa che si modifica: sempre in alto mentre la lista sotto scorre; il nome trascinato, il bersaglio acceso */
 .mappa { position: sticky; top: calc(56px + env(safe-area-inset-top)); z-index: 6; max-height: 56vh; }
 .letto.occ, .pa, .paz[data-ep] { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
@@ -550,7 +551,7 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .rist .c { flex: 1; min-width: 0; }
 .rist .c b { display: block; font-variant-numeric: tabular-nums; }
 .rist .c span { display: block; font-size: 14px; color: var(--testo2); margin-top: 1px; }
-.rist .c small { display: block; font-size: 12.5px; color: var(--grigio); margin-top: 2px; }
+.rist .c small { display: block; font-size: 13px; color: var(--grigio); margin-top: 2px; }
 .rist.apri { flex-wrap: wrap; }
 .rist .quali { flex: 1 1 100%; display: flex; gap: 6px; }
 .rist .quali .btnmini { flex: 1; min-height: 44px; }
@@ -560,7 +561,7 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .eti textarea { width: 100%; box-sizing: border-box; font: 17px/1.35 ui-monospace, Menlo, monospace; padding: 10px 12px; border: 1px solid var(--campo); border-radius: 12px; background: var(--carta); color: inherit; resize: vertical; }
 .etiant { margin: 12px 0; padding: 14px; background: var(--linea); border-radius: 14px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .etiant svg { max-width: 100%; height: auto; box-shadow: 0 0 0 1px var(--campo), 0 1px 4px rgba(0,0,0,.18); border-radius: 2px; }
-.etiant small { color: var(--grigio); font-size: 12px; }
+.etiant small { color: var(--grigio); font-size: 13px; }
 .etierr { color: #B3261E; font-weight: 650; font-size: 14px; margin: 0; }
 .etirow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 15px; }
 .etirow input { width: 64px; min-height: 40px; font-size: 17px; padding: 4px 8px; border: 1px solid var(--campo); border-radius: 10px; background: var(--carta); color: inherit; }

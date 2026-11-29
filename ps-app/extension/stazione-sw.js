@@ -521,7 +521,7 @@ function stazioneCollega(d) {
 // adesso si aggiunge, e non c'è niente da confermare — la pagina iPhone non chiede più)
 const stazioneChiesta = () => null;
 const stazioneConferma = async () => ({ ok: false, errore: "La richiesta è scaduta: inquadra di nuovo il QR della stazione" });
-// le stazioni collegate dal telefono (per «Revoca l'iPhone»: la pagina chiede se scollegare anche loro)
+// le stazioni collegate dal telefono (per «Scollega l'iPhone»: la pagina chiede se scollegare anche loro)
 const stazioneDelTelefono = () => stmAttive().filter((c) => c.via === "telefono").map((c) => c.etichetta).join("» e «");
 async function stazioneCollegaOra(testo, nomeQr) {
   const o = staOffertaDa(testo);
@@ -629,7 +629,7 @@ async function stmScollega(id) {
   return true;
 }
 // Le stazioni da scollegare, dal messaggio di una pagina: quella dell'`id`; quelle collegate dal telefono
-// (`telefono`, dopo «Revoca l'iPhone»); senza niente, solo se ce n'è una sola (com'era).
+// (`telefono`, dopo «Scollega l'iPhone»); senza niente, solo se ce n'è una sola (com'era).
 async function stmScollegaDa(msg) {
   const l = stmAttive();
   const ids = typeof msg.id === "string" && msg.id ? [msg.id] : msg.telefono ? l.filter((c) => c.via === "telefono").map((c) => c.id) : l.length === 1 ? [l[0].id] : [];
@@ -1059,7 +1059,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       return { ok: true, stazione: await stzScriviStato() };
     });
   }
-  // (sul PC: `id`, la stazione di quella riga; `telefono`, quelle collegate dal telefono — dopo «Revoca l'iPhone»)
+  // (sul PC: `id`, la stazione di quella riga; `telefono`, quelle collegate dal telefono — dopo «Scollega l'iPhone»)
   if (msg.t === "stazioneRinomina") return fai(() => stazioneRinomina(msg.id, msg.nome));
   if (msg.t === "stazioneScollega") return fai(async () => { if (msg.ruolo === "stazione") { await stzScollega(); return { ok: true }; } return stmScollegaDa(msg); });
   reply({ ok: false, why: "richiesta sconosciuta" });

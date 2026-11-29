@@ -186,7 +186,7 @@ semina(disco, "ponte.accetta.rq", "acc-inviato-1", { fase: "inviato", ep: "1" })
 semina(disco, "ponte.accetta.rq", "acc-fatto-001", { fase: "fatto", esito: { ok: true, dati: { nome: "ROSSI MARIO", area: "A" } } });
 const n0 = pc.mandati.length;
 r = await pc.ev(`ponteAccetta({ ep: "1", rq: "acc-inviato-1" })`);
-check(r && r.incerto === true && pc.mandati.length === n0, "accetta: «inviato» → «Incerto: controlla sul PC», niente cliccato");
+check(r && r.incerto === true && pc.mandati.length === n0, "accetta: «inviato» → «Non so se l'accettazione è andata a buon fine», niente cliccato");
 r = await pc.ev(`ponteAccetta({ ep: "1", rq: "acc-fatto-001" })`);
 check(r && r.ok === true && r.dati.area === "A" && pc.mandati.length === n0, "accetta: già fatta → la stessa risposta");
 guasti.add("get");
