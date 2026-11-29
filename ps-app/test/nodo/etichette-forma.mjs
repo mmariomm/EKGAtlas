@@ -204,5 +204,22 @@ console.log("\nla misura imparata (stampaMisura, per l'etichetta libera): mai un
     "etichetta-sw.js: imparata 105×142 → la misura di partenza; 142×105 → quella");
 }
 
+console.log("\nl'etichetta del paziente ×1, e ×2 mentre la prima stampa: due stampe (bg.js, ordineFogli)");
+{
+  const i = BG.indexOf("    const firma = (xs) =>"), j = BG.indexOf("    if (stessi) return", i);
+  const stessiDi = new Function("l", "jobs", "dove", "soloBracciale", "braccialeUrl", `${BG.slice(i, j)}\nreturn stessi;`);
+  const SA4 = "https://smarthealth.multimedica.it";
+  const f = new Function("SA4", `${pezzo(BG, "const braccialeUrl = ", "// (le copie in un lavoro solo")}\nreturn { braccialeUrl, soloBracciale };`)(SA4);
+  const link = `${SA4}/sa4pso/jasperservlet?REPORT=PsoBraccialettoHMIMU&EPISODIO_ID=E7&FORMATO=PDF`;
+  const copie = (n) => Array.from({ length: n }, () => ({ name: "Etichetta anagrafica", printer: "etichettatrice", url: link }));
+  const uno = { id: "anag1", stato: "stampo", stampa: { jobs: copie(1) } };
+  const di = (n) => stessiDi([uno], copie(n), { dest: "qui" }, f.soloBracciale, f.braccialeUrl);
+  check(!di(2) && !di(3), "×2 (o ×3) chieste mentre ×1 stampa: un'altra stampa, con le sue copie");
+  check(di(1) === uno, "×1 di nuovo (un doppio clic): la stessa stampa");
+  const due = { id: "anag2", stato: "stampo", stampa: { jobs: copie(2) } };
+  check(stessiDi([due], copie(2), { dest: "qui" }, f.soloBracciale, f.braccialeUrl) === due && !stessiDi([due], copie(1), { dest: "qui" }, f.soloBracciale, f.braccialeUrl),
+    "×2 e ×2: una; ×2 e poi ×1: due");
+}
+
 console.log(`\n${ko ? "ETICHETTE-FORMA: " + ko + " NON VANNO" : "ETICHETTE-FORMA: TUTTO OK"} (${ok} controlli)`);
 process.exit(ko ? 1 : 0);
