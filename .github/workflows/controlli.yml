@@ -1,0 +1,49 @@
+# PS Assist: i controlli senza browser, a ogni push. Non fermano niente (i PC si aggiornano da main):
+# dicono in due minuti, con un segno rosso e una mail di GitHub, se è uscito qualcosa di rotto —
+# un file dell'estensione che non si carica, una build che non è quella dei sorgenti, una prova che non passa.
+name: Controlli PS Assist
+on:
+  push:
+    branches: [main, "claude/**"]
+    paths: ["ps-app/**", "public/ponte/**", ".github/workflows/controlli.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: controlli-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  controlli:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ps-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Dipendenze (senza scaricare il browser)
+        run: PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci --no-audit --no-fund
+      - name: Ogni file dell'estensione e dell'app del telefono si carica
+        run: |
+          for f in extension/*.js ../public/ponte/*.js; do node --check "$f" || exit 1; done
+      - name: La build in archivio è quella dei sorgenti
+        run: |
+          node tools/build.mjs
+          git diff --exit-code -- extension/content.js bookmarklet
+      - name: Prove senza browser (test/nodo)
+        run: npm run test:nodo
+      - name: Cifratura, ripetitore, prese, anonimizzazione
+        run: |
+          node test/ponte-cripto.mjs
+          node test/ponte-sicurezza.mjs
+          node test/presa.mjs
+          node test/registra-anonimo.mjs
+      - name: L'aiutante di stampa (PowerShell 7; 77 = saltato)
+        run: |
+          node test/stampa-host.mjs || { c=$?; [ "$c" = 77 ] || exit "$c"; }
+      - name: I pacchetti sono quelli della build
+        if: github.ref == 'refs/heads/main'
+        run: npm run verifica-build
