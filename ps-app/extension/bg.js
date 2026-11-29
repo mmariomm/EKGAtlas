@@ -18,7 +18,7 @@
 // La bandiera della build (self.PSA_SOLA_LETTURA): per prima, così la vedono
 // bg.js e tutto quello che importa dopo (ponte-sw.js, aggiorna.js). La build
 // mini (sola lettura) la mette a `true`; la normale a `false`.
-try { importScripts("sola-lettura.js"); } catch (e) { self.PSA_SOLA_LETTURA = false; queueMicrotask(() => { try { segnaErrore("avvio", { modulo: "sola-lettura.js", perche: String(e && e.message || e).slice(0, 200) }); } catch { /* niente */ } }); }
+try { importScripts("sola-lettura.js"); } catch (e) { self.PSA_SOLA_LETTURA = false; Promise.resolve().then(() => { try { segnaErrore("avvio", { modulo: "sola-lettura.js", perche: String(e && e.message || e).slice(0, 200) }); } catch { /* niente */ } }); }
 
 const PDF_SMELL = /uploaddownloadservlet|mimetype=application\/pdf|get_pdf|jasperservlet|refertostream|report|\.pdf(?:[?&"']|$)/i;
 
