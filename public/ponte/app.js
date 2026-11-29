@@ -43,6 +43,9 @@
   const CARTELLA = [["ANAMNESI", "Anamnesi"], ["MALATTIE_PREGRESSE", "Anamnesi remota"], ["FARMACI_ASSUNTI", "Farmaci"], ["ALLERGIE", "Allergie"], ["ESAME_OBIETTIVO", "Esame obiettivo"]];
   const uguale = (a, b) => String(a ?? "").replace(/\s+/g, " ").trim() === String(b ?? "").replace(/\s+/g, " ").trim();
   const TRIAGE = { ROSSO: "rosso", ARANCIONE: "arancione", AZZURRO: "azzurro", VERDE: "verde", BIANCO: "bianco" };
+  // il colore del triage non sta solo nella striscia: una lettera accanto (R, A, Z per azzurro, V, B) e la parola intera per chi non vede i colori
+  const TRIAGE_LETTERA = { rosso: "R", arancione: "A", azzurro: "Z", verde: "V", bianco: "B" };
+  const triLettera = (t) => { const c = TRIAGE[t]; return c ? `<span class="tl" role="img" aria-label="Triage ${c}">${TRIAGE_LETTERA[c]}</span>` : ""; };
   // Le chiusure decise qui; quelle del PC portano la loro frase.
   const PERCHE = { inattivo: "3 minuti senza comandi" };
   // dopo queste la chiave di questo telefono non apre più niente
@@ -2492,7 +2495,7 @@
       ? x.esami.map((e) => `<span class="esp ${KTIPO[e.nome] || ""}"><b>${esc(e.nome)}</b>${e.t ? ` <i class="${esc(e.banda)}">${esc(e.t)}</i>` : ""}</span>`).join("") : `<span class="esp">✓</span>`;
     const letto = x.vecchio ? (/letto alle (\d{1,2}:\d{2})/.exec(x.titolo || "") || [])[1] : "";
     const segno = x.segno ? `<i class="segno ${esc(x.segno)}"></i>` : "";
-    return cuore || esami || segno ? `<span class="st${x.vecchio ? " vecchio" : ""}" title="${esc(x.titolo || "")}">${cuore}${esami}${letto ? `<span class="letto">letto ${letto}</span>` : ""}${segno}</span>` : "";
+    return cuore || esami || segno ? `<span class="st${x.vecchio ? " vecchio" : ""}" title="${esc(x.titolo || "")}"${x.titolo ? ` role="group" aria-label="${esc(x.titolo)}"` : ""}>${cuore}${esami}${letto ? `<span class="letto">letto ${letto}</span>` : ""}${segno}</span>` : "";
   }
   // I parametri vitali che il PC ha già letto: una riga sotto il nome, i valori
   // fuori norma coloriti; un tocco apre le righe di prima (la più recente in
@@ -2510,7 +2513,7 @@
   }
   function rigaPaz(p) {
     return `<button class="paz t-${TRIAGE[p.triage] || "nessuno"}${p.spento ? " spento" : ""}" data-a="paz" data-ep="${esc(p.ep)}">
-      <span class="tr"></span><span class="cor"><span class="r1"><span class="nome">${p.omonimo ? '<span class="om">⚠ </span>' : ""}${esc(p.nome || p.breve)}</span>${Number.isInteger(p.eta) ? `<span class="eta">${p.eta} anni</span>` : ""}${
+      <span class="tr"></span><span class="cor"><span class="r1">${triLettera(p.triage)}<span class="nome">${p.omonimo ? '<span class="om">⚠ </span>' : ""}${esc(p.nome || p.breve)}</span>${Number.isInteger(p.eta) ? `<span class="eta">${p.eta} anni</span>` : ""}${
         p.posto ? `<span class="posto">${esc(p.posto)}</span>` : ""}${statoPaz(p.stato)}${promPill(p)}</span>${p.nota ? `<span class="nota">${esc(p.nota)}</span>` : ""}</span></button>`;
   }
   // Un ordine, con le parole del PC: il titolo è com'è andata — Confermata,
@@ -2599,7 +2602,7 @@
     const att = (r) => (r.arrivo > 0 ? Math.max(0, Math.round((ora - r.arrivo) / 60e3)) : null);
     const testo = (m) => (m == null ? "" : durata(m));
     const righe = [...t.righe].sort((a, b) => prio(a) - prio(b) || (att(b) ?? -1) - (att(a) ?? -1)).map((r) =>
-      `<div class="paz trg t-${TRIAGE[r.triage] || "nessuno"}${r.k && S.accArma && S.accArma.id === r.k ? " armata" : ""}"><span class="tr"></span><span class="cor"><span class="r1"><span class="nome">${esc(r.nome || r.breve)}</span>${
+      `<div class="paz trg t-${TRIAGE[r.triage] || "nessuno"}${r.k && S.accArma && S.accArma.id === r.k ? " armata" : ""}"><span class="tr"></span><span class="cor"><span class="r1">${triLettera(r.triage)}<span class="nome">${esc(r.nome || r.breve)}</span>${
         Number.isInteger(r.eta) ? `<span class="eta">${r.eta} anni</span>` : ""}${att(r) != null ? `<span class="att">${testo(att(r))}</span>` : ""}${
         r.area ? `<span class="ar">${esc(r.area)}</span>` : ""}</span>${r.k ? accEsito(r.k) : ""}</span>${r.k ? accBtn(r.k, r.breve || r.nome, "Accetta") : ""}</div>`).join("");
     return `<div class="lbl">Triage <span class="ora">· alle ${hhmm(t.ts - (S.scarto || 0))}</span></div><div class="carta">${righe}</div>`;
