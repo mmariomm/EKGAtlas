@@ -1285,8 +1285,13 @@
     .stmappe { position: relative; flex: 1 1 0; min-height: 120px; container: stmappe / size; }
     .stmappei { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: minmax(0, 1fr); }
     .stmappei.due > .stmap + .stmap { border-top: 1px solid #E8EDF2; }
+    /* Entrambe: le due mappe si dividono lo spazio in proporzione alle loro celle (una sopra
+       l'altra, le righe; affiancate, le colonne): le celle vengono simili nelle due */
+    .stmappei.due { display: flex; flex-direction: column; }
+    .stmappei.due > .stmap { flex: var(--fr-r, 1) 1 0; }
     @container stmappe (min-aspect-ratio: 9 / 5) {
-      .stmappei.due { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+      .stmappei.due { flex-direction: row; }
+      .stmappei.due > .stmap { flex: var(--fr-c, 1) 1 0; }
       .stmappei.due > .stmap + .stmap { border-top: 0; border-left: 1px solid #E8EDF2; }
     }
     .stmap { position: relative; min-height: 0; min-width: 0; display: flex; flex-direction: column; background: #F7F9FB; }
@@ -1305,6 +1310,10 @@
               --u: max(22px, min(60px, 100cqw / var(--cols), 100cqh / var(--rows)));
               --ux: max(20px, min(100cqw / var(--cols), var(--u) * 1.4, 72px)); --uy: min(max(22px, 100cqh / var(--rows)), var(--u) * 1.4, 60px);
               width: calc(var(--cols) * var(--ux)); height: calc(var(--rows) * var(--uy)); }
+    /* Entrambe: due piante nello spazio di una. Qui nessun minimo: stanno sempre intere tutte e
+       due, senza scorrere (per leggere da vicino c'è l'area da sola, Alta o Bassa) */
+    .stmappei.due .stplan { --u: min(60px, 100cqw / var(--cols), 100cqh / var(--rows));
+                            --ux: min(100cqw / var(--cols), var(--u) * 1.4, 72px); --uy: min(100cqh / var(--rows), var(--u) * 1.4, 60px); }
     .stmap.edit .stplan { --u: min(44px, 100cqw / var(--cols), 100cqh / var(--rows)); --ux: var(--u); --uy: var(--u); }
     /* in Modifica la pianta intera, coi puntini agli angoli delle celle (e un
        margine per la × degli oggetti sul bordo) */
@@ -1369,15 +1378,29 @@
     @container stbed (max-width: 132px) { .stbed .stp1 .stpn { font-size: 13px; } }
     @container stbed (max-width: 112px) { .stbed .stp1 .stpn { font-size: 12px; } }
     @container stbed (max-width: 98px) { .stbed .stp1 .stpn { font-size: 11px; letter-spacing: -.01em; } }
-    @container stbed (max-width: 92px) { .stmap:not(.edit) .stbed.occ:not(.barella):has(.stsegni :is(.cuore, .stseg)) .stname { display: none; } }
+    @container stbed (max-width: 80px) { .stbed .stp1 .stpn { font-size: 10px; } }
+    @container stbed (max-width: 92px) {
+      .stmap:not(.edit) .stbed.occ:has(.stsegni :is(.cuore, .stseg)) .stname { display: none; }
+      .stmap:not(.edit) .stbed.occ:has(.stsegni :is(.cuore, .stseg)) .stp1::before { content: ""; float: right; width: 24px; height: 14px; }
+    }
+    /* il posto per il cuore e il pallino, sulla riga del nome (senza il nome del letto): solo il pallino, poco */
+    .stmap:not(.edit) .stbed.occ:has(.stsegni .stseg):not(:has(.stsegni .cuore)) .stp1::before { width: 12px !important; }
     @container stbed (max-width: 60px) { .stmap:not(.edit) .stbed:not(.occ):not(.sedia) .stname { display: none; } }
     .stbed.occ .stbedhd { padding-right: 34px; }   /* il posto del cuore e del pallino */
     .stglifo { flex: none; margin: auto; }
     .stbed .stp { position: static; flex: 1 1 auto; min-height: 0; gap: 0; padding: 0; border: 0; border-radius: 0; background: none; }
-    /* due righe al massimo, tagliate e basta: mai i puntini (l'età, se non ci sta, resta nel passaggio del mouse) */
-    /* il cognome intero e l'iniziale: prima cala il carattere (fino a 11px), poi va a capo; una
-       parola che non ci sta nemmeno così si spezza, piuttosto che perdere le lettere */
-    .stbed .stp1 { display: block; max-height: 54px; overflow: hidden; line-height: 18px; overflow-wrap: break-word; }
+    /* il cognome intero e l'iniziale, tre righe al più: stretto, l'iniziale va a capo, poi il
+       carattere cala (fino a 10px); una parola mai spezzata a metà: se nemmeno così ci sta,
+       finisce in «…» (ogni parola è un pezzo, .stw; intera nel passaggio del mouse) */
+    .stbed .stp1 { display: block; max-height: 54px; overflow: hidden; line-height: 18px; overflow-wrap: normal; word-break: normal; }
+    .stbed .stw { display: inline-block; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; vertical-align: top; }
+    /* sotto il nome, se l'altezza lo permette: Lab · ECG · RX e quante cose da fare, come nella
+       lista; quelli che non ci stanno in larghezza vanno a capo, cioè fuori vista */
+    .stbed .stmarchi { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: auto; max-height: 20px; overflow: hidden; }
+    .stbed .stmarchi .esm { height: 20px; padding: 0 6px; font-size: 11.5px; }
+    .stbed .stmarchi .dfslot { display: inline-flex; }
+    .stbed .stmarchi:not(:has(.esm, .dfic:not(.vuota))) { display: none; }
+    @container stbed (max-height: 95px) { .stbed .stmarchi { display: none; } }
     .stbed .stpn { display: inline; overflow: visible; white-space: normal; font-size: 14px; }
     .stbed.barella .stp1 { max-height: 54px; line-height: 16px; }
     .stbed .steta { font-size: 12px; font-weight: 400; color: var(--neutro); white-space: nowrap; font-variant-numeric: tabular-nums; }

@@ -335,13 +335,19 @@
       // letto, il cuore (solo l'icona) e un pallino solo, se c'è qualcosa;
       // tutto il resto nel passaggio del mouse e nella riga della lista.
       if (inLetto) {
-        // DELL'ACQUA va a capo dopo l'apostrofo; stretto, l'iniziale scende sotto il cognome
-        // (mai il cognome spezzato per tenerla attaccata: «COLOMBO P» e «.» sotto)
-        const nome = esc(i.breve).replace(/&#39;/g, "&#39;<wbr>");
+        // Una parola non si spezza mai a metà: ognuna sta in un pezzo suo. Stretto,
+        // l'iniziale scende sotto il cognome, poi il carattere cala (fino a 10px), e
+        // solo allora il cognome finisce in «…» (intero nel passaggio del mouse).
+        // DELL'ACQUA può andare a capo dopo l'apostrofo.
+        const nome = String(i.breve).split(" ").filter(Boolean)
+          .map((w) => w.split(/(?<=')/).map((x) => `<span class="stw">${esc(x)}</span>`).join("<wbr>")).join(" ");
         const segni = i.prec ? "" : `<span class="stsegni">${this.cuoreHtml(p.ep, undefined, true)}<span class="stsegslot" data-dfseg="${esc(p.ep)}">${this.segnaleHtml(p.ep, m.df)}</span></span>`;
+        // Con l'altezza per una riga in più: gli stessi segni della riga della lista
+        // (Lab · ECG · RX, quante cose da fare). Senza posto, non ci sono (vedi .stmarchi)
+        const marchi = i.prec ? "" : marchiEsami(statoEsami(statoDi(p.ep))) + this.dfSlot(p.ep, m.df, "letto");
         return `<div class="${cls}" data-stp="${esc(p.ep)}" data-cerca="${esc(normNome(i.lungo))}" role="button" tabindex="${edit ? -1 : 0}"${i.prec ? "" : ' aria-haspopup="menu"'} aria-label="${etichetta}">
         <span class="stp1">${i.omonimo ? `<b class="stom" aria-hidden="true">⚠</b>` : ""}<b class="stpn">${nome}${i.coda ? `<span class="stcoda">${esc(i.coda)}</span>` : ""}</b>${
-          Number.isInteger(p.eta) ? ` <span class="steta">${p.eta}</span>` : ""}</span>${segni}</div>`;
+          Number.isInteger(p.eta) ? ` <span class="steta">${p.eta}</span>` : ""}</span>${segni}${marchi ? `<span class="stmarchi">${marchi}</span>` : ""}</div>`;
       }
       // nell'area: sotto il nome il cuore, gli esami in breve (un pezzetto per
       // tipo, solo quello che aspetta) e il post-it, che cede per primo
@@ -431,7 +437,7 @@
       };
       // chi non ha un posto sta nella lista, sopra (viewLista)
       return `
-        <div class="stmap${edit ? " edit" : ""}" data-mappa="${esc(this.mappa().k)}" role="region" aria-label="Mappa ${esc(NOME_VISTA[this.mappa().vista] || "")}">
+        <div class="stmap${edit ? " edit" : ""}" data-mappa="${esc(this.mappa().k)}" style="--fr-c:${cols};--fr-r:${rows}" role="region" aria-label="Mappa ${esc(NOME_VISTA[this.mappa().vista] || "")}">
           <div class="stcanvas">
             <div class="stplan" style="--cols:${cols};--rows:${rows}">${sala.letti.map(letto).join("")}${sala.aree.map(area).join("")}</div>
             ${sala.letti.length + sala.aree.length ? "" : edit
