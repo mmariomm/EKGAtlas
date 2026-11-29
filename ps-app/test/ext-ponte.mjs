@@ -1658,7 +1658,7 @@ sezione("la cartella dal telefono: leggere, scrivere col «Conferma» della pagi
   await segnaPagina();
   await tel.locator("#cc-ANAMNESI").fill("Dolore toracico DUBBIOZETA");
   await salvaTel();
-  check(!!(await aspettaTel(tel, /Non so se è salvato: guarda la cartella sul PC prima di rifarlo/, 90000)), "dopo «Conferma» un'altra pagina: «Non so se è salvato: guarda la cartella sul PC prima di rifarlo»");
+  check(!!(await aspettaTel(tel, /Non so se il salvataggio della cartella è andato a buon fine: il PC non ha risposto\. Guardalo sul PC prima di rifarlo/, 90000)), "dopo «Conferma» un'altra pagina: «Non so se il salvataggio della cartella è andato a buon fine…»");
   CART.altrove = false;
   check(await ricaricata("DUBBIOZETA"), "…e la pagina di ROSSI sul PC, pulita, si ricarica: il gestionale aveva salvato");
   await doc.waitForSelector("#psassist-host", { state: "attached", timeout: 15000 });

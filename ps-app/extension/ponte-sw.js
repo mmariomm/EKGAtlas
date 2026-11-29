@@ -1216,7 +1216,7 @@ async function ponteRisposta(s, d) {
     return { ok: false, errore: "Comando sconosciuto" };
   } catch (e) {
     if (typeof segnaErrore === "function") segnaErrore("ponte", { comando: String(d && d.cmd || "").slice(0, 30), messaggio: corto(e && e.message || e, 120) });
-    return { ok: false, errore: "Errore sul PC: " + corto(e && e.message || e, 80) };
+    return { ok: false, errore: PONTE_ERRORE_SW };   // il tecnico sta già nel Registro (segnaErrore)
   }
 }
 
@@ -1893,7 +1893,7 @@ async function ponteCartellaSalva(d) {
   const errore = e.cambiati ? "Cambiato sul PC: ricarica"
     : e.chiusi ? `Sul PC non è più modificabile: ${ponteCartellaNomi(e.chiusi)}`
     : e.verificati ? `${salvati.length ? `Salvato: ${ponteCartellaNomi(salvati)} · ` : ""}Non salvato sul PC: ${ponteCartellaNomi(mancano)}`
-    : e.incerto ? "Non so se è salvato: guarda la cartella sul PC prima di rifarlo"
+    : e.incerto ? ponteNonSo("il salvataggio della cartella")
     : `Non salvato: ${e.testo || "la pagina del paziente sul PC non risponde"}`;
   ponteCartellaErrore(e.cambiati ? "cambiato sul PC" : e.chiusi ? "non più modificabile" : e.verificati ? "verifica: testo diverso" : e.testo || "?",
     e.cambiati || e.chiusi || (e.verificati ? mancano : nomi));
@@ -1980,7 +1980,7 @@ async function ponteCartellaFine(id, esito) {
 // numero (rq), anche dopo un riavvio del service worker o una scheda che si
 // ricarica — il numero e la sua fase stanno in storage.session, e «inviato»
 // si annota PRIMA del clic. Dopo «Conferma» si guarda e basta: vista fra le
-// confermate è «Confermata»; se no «Incerto: controlla sul PC», mai di nuovo.
+// confermate è «Confermata»; se no «Non so se la terapia è andata a buon fine…», mai di nuovo.
 const ponteTerapieMemo = async () => (await chrome.storage.session.get(PONTE_TERAPIA))[PONTE_TERAPIA] || {};
 const ponteTerapieTutte = async () => (await chrome.storage.session.get(PONTE_TERAPIE))[PONTE_TERAPIE] || {};
 // (il registro dei numeri: archivio.js — la sua fila, 14 ore, i 60 più recenti)
@@ -2059,6 +2059,9 @@ const ponteTerapiaRqScrivi = (rq, x) => ponteTerapiaRq.scrivi(rq, x);
 function ponteTerapiaErrore(perche, grave = false) {
   if (typeof segnaErrore === "function") segnaErrore("terapia telefono", { perche: corto(perche, 60) || "?", ...(grave ? { grave: true } : {}) });
 }
+// Le frasi del PC per il telefono (le stesse di nonSo in public/ponte/app.js e di PONTE_ERRORE in 75-ponte.js): solo parole.
+const ponteNonSo = (cosa, f = false) => `Non so se ${cosa} è andat${f ? "a" : "o"} a buon fine: il PC non ha risposto. Guarda${f ? "la" : "lo"} sul PC prima di rifar${f ? "la" : "lo"}.`;
+const PONTE_ERRORE_SW = "Il PC ha avuto un errore. Guarda sul PC com'è andata prima di rifarlo; se continua, ricarica la pagina del gestionale sul PC.";
 const PONTE_TERAPIA_GRAVE = "Errore grave: la pagina delle terapie sul PC è di un altro paziente";
 // una lettura o una ricerca non riuscite, in parole
 function ponteTerapiaNo(e, cosa) {
@@ -2103,7 +2106,7 @@ function ponteTerapiaAggiungi(d) {
     const prima = (await ponteTerapiaRqTutti())[rq];
     if (prima && prima.esito) return prima.esito;   // com'è andata
     // (il service worker è ripartito dopo «Conferma»: non si sa, e non si rifà)
-    if (prima && prima.fase === "inviato") return { ok: false, incerto: true, errore: "Incerto: controlla sul PC" };
+    if (prima && prima.fase === "inviato") return { ok: false, incerto: true, errore: ponteNonSo("la terapia", true) };
     return ponteTerapiaAggiungiOra(a.ep, rq, v, visti);
   })();
   pt.terapiaRq.set(rq, p);
@@ -2134,7 +2137,7 @@ async function ponteTerapiaAggiungiOra(ep, rq, v, visti) {
     for (const t of await ponteSchede()) chrome.tabs.sendMessage(t.id, { t: "ponteTerapiaAggiornata", ep, descr: v.descr }).catch(() => {});
     return fatto({ ok: true, dati: { ...(e.lettura || {}), riga: e.riga } });
   }
-  if (e.incerto || e.ok) return fatto({ ok: false, incerto: true, errore: e.grave ? `${PONTE_TERAPIA_GRAVE}: controlla sul PC` : "Incerto: controlla sul PC", ...dati }, e.grave || "conferma non vista", !!e.grave);
+  if (e.incerto || e.ok) return fatto({ ok: false, incerto: true, errore: e.grave ? `${PONTE_TERAPIA_GRAVE}. ${ponteNonSo("la terapia", true)}` : ponteNonSo("la terapia", true), ...dati }, e.grave || "conferma non vista", !!e.grave);
   if (e.grave) return fatto({ ok: false, errore: `${PONTE_TERAPIA_GRAVE} — niente confermato`, ...dati }, e.grave, true);
   return fatto({ ok: false, errore: `Non confermata: ${e.testo || "la pagina Terapia sul PC non risponde"}`, ...dati }, e.gia ? "già confermata" : e.perche || e.testo);
 }
@@ -2296,7 +2299,7 @@ chrome.windows?.onFocusChanged?.addListener((win) => {
 // storage.session) PRIMA che la scheda clicchi la freccia. Dopo si guarda e
 // basta (ponteAccettaQui, core.js): «In ambulatorio» solo con la pagina del
 // paziente in ambulatorio, o la lista dell'ambulatorio che lo mostra; se no
-// «Incerto: controlla sul PC». Lo stesso rq non si rifà mai; un nome diverso
+// «Non so se l'accettazione è andata a buon fine…». Lo stesso rq non si rifà mai; un nome diverso
 // è «Errore grave», e niente si clicca.
 const PONTE_ACCETTE = "ponte.accette";       // storage.session: le schede aperte per accettare (solo { ts })
 const PONTE_ACCETTA_RQ = "ponte.accetta.rq"; // storage.session: le accettazioni dal telefono, per numero: { fase, esito }
@@ -2335,7 +2338,7 @@ function ponteAccetta(d) {
     const prima = (await ponteAccettaRqTutti())[rq];
     if (prima && prima.esito) return prima.esito;   // com'è andata
     // (il service worker è ripartito dopo il clic: non si sa, e non si rifà)
-    if (prima && prima.fase === "inviato") return { ok: false, incerto: true, errore: "Incerto: controlla sul PC" };
+    if (prima && prima.fase === "inviato") return { ok: false, incerto: true, errore: ponteNonSo("l'accettazione", true) };
     return ponteAccettaOra(a.ep ? { ep: a.ep } : { k }, rq);
   })();
   pt.accettaRq.set(rq, p);
@@ -2363,7 +2366,7 @@ async function ponteAccettaOra(chi, rq) {
     return fatto({ ok: true, dati: { ep: e.ep, nome: r.dati.nome, area: e.area } });
   }
   if (e.incerto) {
-    return fatto({ ok: false, incerto: true, errore: e.grave ? `${PONTE_ACCETTA_GRAVE}: controlla sul PC` : `Incerto: controlla sul PC${e.testo ? ` — ${e.testo}` : ""}` },
+    return fatto({ ok: false, incerto: true, errore: e.grave ? `${PONTE_ACCETTA_GRAVE}. ${ponteNonSo("l'accettazione", true)}` : ponteNonSo("l'accettazione", true) },
       e.grave || e.testo || "non visto", !!e.grave);
   }
   if (e.grave) return fatto({ ok: false, errore: `${PONTE_ACCETTA_GRAVE} — niente fatto` }, e.grave, true);
@@ -2580,7 +2583,7 @@ function ponteAreaApri(d) {
     const prima = (await ponteAreaRqTutti())[rq];
     if (prima && prima.esito) return prima.esito;   // com'è andata
     // (il service worker è ripartito dopo averlo dato alla scheda: non si sa, e non si rifà)
-    if (prima && prima.fase === "inviato") return { ok: false, incerto: true, errore: "Incerto: guarda sul PC su che area è il gestionale" };
+    if (prima && prima.fase === "inviato") return { ok: false, incerto: true, errore: ponteNonSo("il cambio d'area") };
     // Come un ordine: più di 30 secondi dopo il tocco (rimasto in una presa morta, rimandato tardi) non si
     // fa — il medico intanto fa altro. `nato`: l'ora del tocco, sull'orologio del PC. (Annotato: rimandato, lo stesso.)
     const eta = ponteOra() - d.nato;

@@ -267,7 +267,7 @@ try {
   const r6 = accetti().length;
   await accettaDalTelefono(ROSA);
 
-  check(await finche(async () => /Incerto: controlla sul PC/.test(await esitoRiga(ROSA)), 45000), `la pagina di passaggio ferma: «${await esitoRiga(ROSA)}»`);
+  check(await finche(async () => /Non so se l'accettazione è andata a buon fine: il PC non ha risposto/.test(await esitoRiga(ROSA)), 45000), `la pagina di passaggio ferma: «${await esitoRiga(ROSA)}»`);
   check(accetti(ROSA.ep).length === 1 && accetti().length === r6 + 1 && await bottone(ROSA).count() === 0, "…una freccia sola, e sul telefono niente bottone: non si ripreme");
   const rqInc = await sw.evaluate(() => chrome.storage.session.get("ponte.accetta.rq").then((o) => Object.entries(o["ponte.accetta.rq"] || {}).filter(([, x]) => x.esito && x.esito.incerto).map(([k]) => k)));
   const ri = await sw.evaluate(({ k, rq }) => ponteAccetta({ k, rq }), { k: chiave(ROSA), rq: rqInc[0] });
