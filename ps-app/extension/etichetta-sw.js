@@ -20,7 +20,8 @@ const ETI_RID = /^[\w-]{8,20}$/;
 
 async function etichettaMisura() {
   const o = await chrome.storage.local.get("stampaMisura").catch(() => ({}));
-  return PSEtichetta.misuraDi(o.stampaMisura);
+  const m = o.stampaMisura;   // (una più alta che larga, imparata prima di questa versione dall'etichetta del paziente: no)
+  return PSEtichetta.misuraDi(Array.isArray(m) && Number(m[1]) > Number(m[0]) ? null : m);
 }
 // Dove può andare: l'etichettatrice di questo PC (la stampa automatica impostata) e/o una stazione collegata —
 // quella scelta sul PC («Stampa su»), o la prima (`staId`: il suo numero, che il pannello rimanda con «Stampa»)

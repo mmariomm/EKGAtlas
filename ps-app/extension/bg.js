@@ -2588,7 +2588,8 @@ async function stampaPdf(tipo, pdf, stampante, ruota = "auto", copie = 1, alta =
   const e = { ok: !!r.ok, esito, stampante: corto(r.stampante || stampante, 80), ts: Date.now(),
     ...(r.ok ? {} : { why: corto(r.why || "non riuscita", 200) }), ...(r.nonInstallata ? { nonInstallata: true } : {}) };
   const pagina = Array.isArray(r.pagina) && r.pagina.length === 2 && r.pagina.every((x) => Number(x) >= 40 && Number(x) <= 1200) ? r.pagina.map(Number) : null;
-  await chrome.storage.local.set({ stampaEsito: e, ...(r.ok && tipo === "etichette" && pagina ? { stampaMisura: pagina } : {}) }).catch(() => {});
+  // (la misura delle etichette, per l'etichetta libera: mai quella di un'etichetta più alta che larga — il paziente)
+  await chrome.storage.local.set({ stampaEsito: e, ...(r.ok && tipo === "etichette" && pagina && !piuAlta(pagina) ? { stampaMisura: pagina } : {}) }).catch(() => {});
   // (e le copie che l'aiutante dice di aver mandato: una, se non lo dice)
   return { ...e, copie: Number.isInteger(r.copie) ? r.copie : 1 };
 }
@@ -2707,7 +2708,10 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     const s = (await chrome.storage.local.get("stampa")).stampa || {};
     const ruota = ruotaDi(s, stampante);
     if (tipo !== "etichette") return reply(await stampaPdf(tipo, paginaDiProva(tipo, stampante), stampante, ruota));
+    // (la misura imparata dalle etichette vere resta quella: la prova ha la sua, fissa)
+    const { stampaMisura } = await chrome.storage.local.get("stampaMisura");
     const a = await stampaPdf(tipo, paginaDiProva(tipo, stampante, "larga"), stampante, ruota);
+    await (stampaMisura ? chrome.storage.local.set({ stampaMisura }) : chrome.storage.local.remove("stampaMisura"));
     if (!a.ok) return reply({ ...a, why: `la prima (esami): ${a.why}` });
     const b = await stampaPdf(tipo, paginaDiProva(tipo, stampante, "alta"), stampante, ruota, 1, "gira");
     reply(b.ok ? { ...b, esito: a.esito === "stampato" && b.esito === "stampato" ? "stampato" : "mandato", due: true } : { ...b, why: `la seconda (paziente): ${b.why}` });
