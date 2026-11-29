@@ -39,6 +39,8 @@
  * nell'elenco vale come la prima dell'elenco. `staNomi`: il nome che si mostra
  * (due col nome uguale: «Infermeria 482», le ultime tre cifre del codice).
  * `staScelta`: la stazione che il medico ha scelto («Stampa su»), o null.
+ * `staDecidi`: DOVE STAMPANO GLI ORDINI, la regola sola (la scelta, il ripiego, i nomi, chi risponde, l'avviso),
+ * che il service worker pubblica per il pannello e per il telefono.
  */
 globalThis.PsaArchivio = globalThis.PsaArchivio || (function () {
   // Le chiavi lette fuori dal file che le scrive. (area: dove stanno; chi: chi le scrive)
@@ -48,6 +50,7 @@ globalThis.PsaArchivio = globalThis.PsaArchivio || (function () {
     stazioneAvviso: "stazione.avviso",   // local · stazione-sw.js (STA.avviso): { ts, testo } una stazione tolta da sé — letta dal pannello, stampanti.js
     stazionePubblico: "stazione",        // session · stazione-sw.js (STA.pubblico) — letta da ponte-sw.js, stampanti.js
     stampa: "stampa",                    // local · stampanti.js — le scelte di stampa, lette da bg.js, ponte-sw.js, etichetta-sw.js
+    stampaScelta: "stampa.scelta",       // session · bg.js (stampaPubblica): dove stampano gli ordini, deciso (staDecidi) — letta dal pannello
     aggiornaUltima: "aggiornaUltima",    // local · aggiorna.js — letta da ponte-sw.js, ponte.js
     ponteOrdini: "ponte.ordini",         // session · ponte-sw.js — ripulita da bg.js
     ponteValori: "ponte.valori",         // session · ponte-sw.js — letta da bg.js
@@ -155,6 +158,31 @@ globalThis.PsaArchivio = globalThis.PsaArchivio || (function () {
     if (typeof s.doveSta === "string" && s.doveSta) return l.find((c) => c.id === s.doveSta) || null;
     return l.length === 1 ? l[0] : null;
   }
+  // DOVE STAMPANO GLI ORDINI, deciso qui e solo qui: la scelta del medico (`stampa.dove`, `stampa.doveSta`) fra le
+  // stazioni che ci sono adesso (non scollegate, non oltre `fino`), il ripiego su questo PC, i nomi (l'alias, le tre
+  // cifre di due nomi uguali), chi risponde, se questo PC stampa da solo o col dialogo, e l'avviso «si è tolta».
+  // Il service worker la pubblica com'è — `stampa.scelta` in storage.session (bg.js, stampaPubblica) per il pannello
+  // e 70-stampa.js, il `stampa` del catalogo per il telefono (ponte-sw.js) — e la segue lui (bg.js stampaDove,
+  // etichetta-sw.js): le pagine la mostrano e rimandano solo la scelta del medico (un numero, o «qui»).
+  // `o`: quello che storage.local ha dato (stampa, le stazioni, l'avviso); `presenti`: { id: vero } chi risponde
+  // adesso (la sessione delle stazioni, stazione-sw.js).
+  //   dest «stazione» | «qui» · sta: il numero della scelta · nome: il suo nome mostrato (o, su questo PC, quello
+  //   della prima stazione: il catalogo lo dice così) · vista: il numero di quel nome · presente · pronta: questo PC
+  //   ha le due stampanti · dialogo: si stampa qui, col dialogo · avviso: { testo, ts, fino } · tutte: le stazioni
+  const STA_AVVISO_DURA = 12 * 3600e3;   // l'avviso «si è tolta da sola» si dice mezza giornata
+  function staDecidi(o, { presenti = null, ora = Date.now() } = {}) {
+    const s = (o && o[CHIAVE.stampa]) || {};
+    const tutte = staNomi(stazioni(o, { ora })).map((c) => ({ id: c.id, nome: c.nome, etichetta: c.etichetta,
+      presente: !!(presenti && presenti[c.id]), ...(Number.isFinite(c.fino) ? { fino: c.fino } : {}) }));
+    const c = staScelta(s, tutte), v = c || tutte[0] || null;
+    const pronta = !!(s.etichette && s.a4);
+    const av = o && o[CHIAVE.stazioneAvviso], avTs = Number(av && av.ts) || 0;
+    const avviso = av && typeof av.testo === "string" && av.testo && ora - avTs < STA_AVVISO_DURA ? { testo: av.testo, ts: avTs, fino: avTs + STA_AVVISO_DURA } : null;
+    return { dest: c ? "stazione" : "qui", sta: c ? c.id : "", nome: v ? v.etichetta : "", vista: v ? v.id : "", presente: !!(c && c.presente),
+      pronta, dialogo: !c && !pronta, avviso, tutte };
+  }
+  // le chiavi di storage.local da cui dipende (chi la legge da sé, chi la ripubblica quando cambiano)
+  const STA_DECIDI_CHIAVI = Object.freeze([CHIAVE.stampa, CHIAVE.stazioneCoppie, CHIAVE.stazioneCoppia, CHIAVE.stazioneAvviso]);
 
-  return Object.freeze({ CHIAVE, registro, cambia, STA_MAX, STA_FINO_MARGINE, staScaduta, stazioni, stazioniLeggi, staNomi, staScelta, staPulito });
+  return Object.freeze({ CHIAVE, registro, cambia, STA_MAX, STA_FINO_MARGINE, staScaduta, stazioni, stazioniLeggi, staNomi, staScelta, staPulito, staDecidi, STA_DECIDI_CHIAVI });
 })();
