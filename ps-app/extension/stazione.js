@@ -147,6 +147,19 @@ for (const b of document.querySelectorAll("[data-prova]")) {
   });
 }
 
+// La Stampa Infermeria vale 12 ore dall'installazione, poi si toglie da sola (infermeria-sw.js): una riga, l'ora.
+async function tempo() {
+  if (!SOLO) return;
+  const o = ((await chrome.storage.local.get("infermeria.orologio").catch(() => ({})))["infermeria.orologio"]) || null;
+  const scade = o && Number.isFinite(o.scade) ? o.scade : 0;
+  const domani = scade && new Date(scade).toDateString() !== new Date().toDateString() ? " di domani" : "";
+  $("tempo").hidden = !scade;
+  $("tempo").textContent = !scade ? "" : scade <= Date.now() ? "Questa installazione si sta togliendo da sola (12 ore dall'installazione)."
+    : `Questa installazione si toglie da sola alle ${hhmm(scade)}${domani} (12 ore dall'installazione).`;
+}
+chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch["infermeria.orologio"]) tempo(); });
+
 document.addEventListener("visibilitychange", () => { if (!document.hidden) chiedi({ t: "stazioneVisto" }); });
 aggiorna();
 stampanti();
+tempo();

@@ -17,7 +17,7 @@
  * (`PSA_CASSA`, se il test la dà, così due service worker finti la
  * condividono come il disco).
  */
-/* exported cassaLeggi, cassaScrivi, cassaTogli */
+/* exported cassaLeggi, cassaScrivi, cassaTogli, cassaSvuota */
 
 const CASSA_DB = "psassist-cassa", CASSA_TAB = "chiavi";
 let cassaAperta = null;
@@ -66,4 +66,12 @@ async function cassaTogli(nome) {
   const db = await cassaDb();
   if (!db) { cassaMemoria().delete(nome); return; }
   await cassaFai("readwrite", (s) => { s.delete(nome); return null; });
+}
+// Tutta la cassa via (la Stampa Infermeria alla fine delle sue 12 ore, infermeria-sw.js): chiusa, e cancellata.
+async function cassaSvuota() {
+  const db = await cassaDb().catch(() => null);
+  if (!db) { cassaMemoria().clear(); return; }
+  try { db.close(); } catch { /* già chiusa */ }
+  cassaAperta = null;
+  await new Promise((ok) => { const r = indexedDB.deleteDatabase(CASSA_DB); r.onsuccess = r.onerror = r.onblocked = () => ok(); });
 }

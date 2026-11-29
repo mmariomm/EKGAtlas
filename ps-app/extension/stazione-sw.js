@@ -508,6 +508,7 @@ const stz = {
   offerta: null,                  // { pub, s, scade, priv, ab, usata? }
   inCorso: new Map(),             // rq → i pezzi arrivati (in memoria, solo finché il foglio non parte)
   stampa: new Map(),              // rq → il foglio che sta stampando adesso
+  chiusa: "",                     // il perché, se non prende più fogli nuovi (la Stampa Infermeria che si toglie: infermeria-sw.js)
   ripartito: 0,
   fila: Promise.resolve(),
 };
@@ -760,6 +761,7 @@ async function stzStampa(d) {
     let testa = "";
     try { testa = atob(b.slice(0, 8)); } catch { /* sotto */ }
     if (!testa.startsWith("%PDF")) return { ok: false, errore: "non è un PDF: niente stampato" };
+    if (stz.chiusa) return { ok: false, errore: stz.chiusa };
     const s = await stzStampanti();
     if (!s[tipo]) return { ok: false, errore: `qui manca la stampante ${tipo === "etichette" ? "delle etichette" : "A4"}: sceglila nella pagina della stazione` };
     stz.inCorso.set(rq, { n, size, tipo, copie, parti: [], lun: 0 });
