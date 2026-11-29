@@ -91,7 +91,7 @@
     imm: null,           // «Vedi», il foglio dell'immagine: { ep, tok, titolo, stato, errore, url (blob:, solo in memoria), z: { s, x, y } }
     sel: new Map(), bloccati: new Map(), aperti: new Set(),
     riprendi: null,      // dopo i 3 minuti (o il riavvio del PC): { ep, scheda } dell'ultimo paziente — solo in memoria, mai su disco, e solo finché il PC non risponde
-    occupato: new Set(), vitAperti: "", promTesto: "", menu: false, arma: null, viaArma: null, avviso: null,
+    occupato: new Set(), vitAperti: "", promTesto: "", menu: false, arma: null, viaArma: null, avviso: null, forse: new Map(), forseArma: null,
     inviati: new Map(),  // ep → oid dell'ordine che sta andando al PC (il bottone aspetta)
     cartelle: new Map(), // ep → la cartella letta sul PC: { ep, letto, campi: [{ nome, v, ro }] }
     cbozze: new Map(),   // ep → Map(nome → { base, testo }): quello che il medico ha scritto, e su che cosa
@@ -158,7 +158,7 @@
     S.esitiTs.clear();
     S.pazienti = null; S.triage = null; S.mappa = null; S.mappaSel = ""; S.zoom = 1; S.eo = null; S.eoVecchio = false; S.eoSheet = false; S.eoQ = ""; if (S.eoAnnulla) clearTimeout(S.eoAnnulla.t); S.eoAnnulla = null; S.aggiornato = 0; S.erroreLista = ""; S.catalogo = null; S.esiti.clear(); S.ristampe.clear(); S.ordini.clear(); S.nascosti.clear();
     S.legge.clear(); S.nonLetti.clear();   // (S.daSolo resta: i 10 minuti valgono anche dopo una sessione ricollegata allo stesso PC; cambiando PC lo svuota attivaPc)
-    S.sel.clear(); S.bloccati.clear(); S.aperti.clear(); S.occupato.clear(); S.inviati.clear(); S.promTesto = ""; S.arma = null;
+    S.sel.clear(); S.bloccati.clear(); S.aperti.clear(); S.occupato.clear(); S.inviati.clear(); S.promTesto = ""; S.arma = null; S.forse.clear(); S.forseArma = null;
     S.dfFoglio = false; S.precAperti = false; S.riprendi = null; S.anag = null;
     S.stampa = null; S.cartelle.clear(); S.cbozze.clear(); S.cstato.clear(); S.coda.clear();
     S.terapiaSi = null; S.terapie.clear(); S.tf = null; S.acc.clear(); S.accArma = null; S.areaTel.clear();
@@ -1014,6 +1014,7 @@
     // l'ordine vero prende il posto della carta «in preparazione» che il PC aveva dato
     for (const [id, x] of S.ordini) if (x.segnaposto && id !== o.id && o.id.startsWith(id)) S.ordini.delete(id);
     const prima = S.ordini.get(o.id);
+    if (!o.qui) S.forse.delete("qui" + o.id);   // (il PC ha detto la sua: «Stampa sul PC» non c'è più, e con lui il dubbio)
     o.finito = (prima && prima.finito) || (o.fine && o.tono === "ok" ? Date.now() : 0);   // (quando il telefono l'ha visto finire bene)
     S.ordini.set(o.id, o);
     for (const [ep, s] of S.sel) if (s.oid && o.id.startsWith("tel" + s.oid)) { S.sel.delete(ep); if (S.arma && S.arma.ep === ep) S.arma = null; }
@@ -1132,7 +1133,7 @@
         { rq: nuovoRq(), tardi: (d) => { if (d.ok) { salvata(d.dati); avviso("Salvato"); } else no(errDa(d)); render(); } }));
       avviso("Salvato");
     } catch (e) {
-      no(e.inviata ? Object.assign(new Error("Non so se è salvato: aspetto il PC"), { ricarica: null }) : e);
+      no(e.inviata ? Object.assign(new Error(nonSo("il salvataggio")), { ricarica: null }) : e);
     }
     S.occupato.delete("csalva" + ep); render();
   }
@@ -1219,7 +1220,7 @@
         { rq: f.rq, scade: Date.now() + 30e3, tardi: (d) => { if (d.ok) { si(d.dati); detto(null); } else { const e = errDa(d); no(e); detto(e); } } }));
       detto(null);
     } catch (e) {
-      const x = e.inviata ? Object.assign(new Error("Incerto: il PC non ha ancora risposto — controlla sul PC"), { incerto: true }) : e;
+      const x = e.inviata ? Object.assign(new Error(nonSo("la terapia", true)), { incerto: true }) : e;
       no(x);
       detto(x);
     }
@@ -1341,6 +1342,11 @@
     S.occupato.delete("ristampe" + ep);
     if (JSON.stringify(S.ristampe.get(ep) || null) !== prima) render();   // (uguale a prima: niente da ridisegnare)
   }
+  // L'unica frase per un invio di cui il PC non ha risposto in tempo: «Non so se <cosa> è andato a buon fine: il PC
+  // non ha risposto. Guardalo sul PC prima di rifarlo.» `cosa`: a parole, con l'articolo («l'ordine»); `f`: femminile
+  // («la ristampa» → andata, Guardala, rifarla). `nonSoParti`: titolo e testo, per le carte che li hanno separati.
+  const nonSoParti = (cosa, f = false) => ({ titolo: `Non so se ${cosa} è andat${f ? "a" : "o"} a buon fine`, testo: `il PC non ha risposto. Guarda${f ? "la" : "lo"} sul PC prima di rifar${f ? "la" : "lo"}.` });
+  const nonSo = (cosa, f = false) => { const x = nonSoParti(cosa, f); return `${x.titolo}: ${x.testo}`; };
   // «Stampa sul PC» sulla carta di un ordine la cui stazione di stampa non
   // risponde: il PC fa quello che fa il suo «Stampa qui» (una volta; il tocco è
   // il consenso). Com'è andata la dice la carta, con le parole del PC.
@@ -1348,13 +1354,30 @@
     const k = "qui" + id;
     if (S.occupato.has(k)) return;
     S.occupato.add(k); render();
+    S.forse.delete(k); S.forseArma = null;
     try { await chiedi("ordineQui", { id }, 30e3); }
     catch (e) {
-      if (e.tempo || e.incerto) avviso("Non so se la stampa sul PC è partita: guarda la stampante prima di rifarla", "err", true);
+      if (e.tempo || e.incerto) S.forse.set(k, nonSo("la stampa", true));   // (resta sulla carta finché non si chiude o il PC non risponde)
       else errore(e);
     }
     S.occupato.delete(k); render();
   }
+  // Un invio di cui non si sa l'esito (il PC non ha risposto in tempo) resta scritto sulla sua riga, e il bottone di
+  // quella riga chiede un secondo tocco: come per «Scollega», il primo arma per 6 secondi, il secondo conta (non
+  // prima di 800 ms: un doppio tocco per sbaglio è un tocco solo). `k`: la chiave della riga in S.forse.
+  function secondoTocco(k) {
+    const ora = Date.now(), a = S.forseArma;
+    if (!a || a.k !== k || ora - a.ts > 6000) {
+      S.forseArma = { k, ts: ora };
+      setTimeout(() => { if (S.forseArma && S.forseArma.k === k && Date.now() - S.forseArma.ts >= 6000) { S.forseArma = null; render(); } }, 6100);
+      render();
+      return false;
+    }
+    if (ora - a.ts < 800) return false;
+    S.forseArma = null;
+    return true;
+  }
+  const forseHtml = (k) => S.forse.has(k) ? `<small class="forse" role="alert">${esc(S.forse.get(k))}<button type="button" class="x" data-a="forseVia" data-k="${esc(k)}" aria-label="Chiudi">✕</button></small>` : "";
   // «Ristampa»: le etichette e il foglio di quella richiesta, sulle stampanti scelte
   // (PC o stazione, come per un ordine). Una alla volta: un doppio tocco è un tocco
   // solo; il numero (`oid`) è della ristampa, rimandata il PC la fa una volta sola.
@@ -1362,7 +1385,7 @@
   async function ristampa(ep, rid, quali = "tutto") {
     const k = "ris" + ep + "." + rid;
     if (S.occupato.has(k)) return;
-    S.ristApri = null;
+    S.ristApri = null; S.forse.delete(k); S.forseArma = null;
     S.occupato.add(k); render();
     const nuovi = (d) => {
       for (const o of (d && d.ordini) || []) {
@@ -1373,10 +1396,10 @@
       const quando = Date.now();   // (come un ordine: oltre 30 secondi dal tocco non parte più)
       nuovi(await chiedi("ristampa", { ep, rid, oid: P.b64u(P.casuale(12)), nato: Math.round(quando + S.scarto), quali, ...(staDi() ? { dest: doveDi(ep), ...(doveDi(ep) === "stazione" ? staArg() : {}) } : {}) }, 60e3, false, {
         rq: nuovoRq(), scade: quando + CODA_MAX,
-        tardi: (r) => { if (r.ok) nuovi(r.dati); else avviso(r.errore || "Ristampa non partita", "err"); render(); } }));
+        tardi: (r) => { S.forse.delete(k); if (r.ok) nuovi(r.dati); else avviso(r.errore || "Ristampa non partita", "err"); render(); } }));   // (la risposta tardiva del PC chiude il dubbio)
       window.scrollTo(0, 0);
     } catch (e) {
-      if (e.tempo || e.incerto) avviso("Non so se la ristampa è partita: guarda la stampante prima di rifarla", "err", true);
+      if (e.tempo || e.incerto) S.forse.set(k, nonSo("la ristampa", true));   // (resta sulla sua riga finché non si chiude o il PC non risponde)
       else errore(e);
     }
     S.occupato.delete(k); render();
@@ -1391,8 +1414,8 @@
     const q = (r, k, t) => `<button class="btnmini" data-a="ristampaQ" data-id="${esc(r.id)}" data-q="${k}">${t}</button>`;
     const no = stampaNo(staDi() ? doveDi(p.ep) : "qui");   // (il PC non stampa da solo: si ristampa da lì)
     return `<div class="lbl">Richieste fatte</div>${doveHtml(p)}<div class="carta ristampe">${l.map((r) => `<div class="rist${apri === r.id ? " apri" : ""}"><span class="c"><b>${esc(r.quando || "Richiesta")}</b>${
-      r.esami ? `<span>${esc(r.esami)}</span>` : ""}<small>${esc(r.cosa || "")}</small></span><button class="btnmini pri" data-a="ristampa" data-id="${esc(r.id)}" aria-expanded="${apri === r.id}" ${
-      S.occupato.has("ris" + p.ep + "." + r.id) || no ? "disabled" : ""}>Ristampa</button>${
+      r.esami ? `<span>${esc(r.esami)}</span>` : ""}<small>${esc(r.cosa || "")}</small>${forseHtml("ris" + p.ep + "." + r.id)}</span><button class="btnmini pri${S.forse.has("ris" + p.ep + "." + r.id) ? " forsebtn" : ""}" data-a="ristampa" data-id="${esc(r.id)}" aria-expanded="${apri === r.id}" ${
+      S.occupato.has("ris" + p.ep + "." + r.id) || no ? "disabled" : ""}>${S.forse.has("ris" + p.ep + "." + r.id) ? "Tocca di nuovo per ristampare lo stesso" : "Ristampa"}</button>${
       apri === r.id && !no ? `<div class="quali" role="group" aria-label="Che cosa ristampare">${q(r, "etichette", "🏷️ Etichette")}${q(r, "foglio", "📄 Foglio")}${q(r, "tutto", "Entrambi")}</div>` : ""}</div>`).join("")}</div>${
       no ? `<p class="piede">${esc(no)}: si ristampa dal PC</p>` : ""}`;
   }
@@ -1430,7 +1453,7 @@
           testo: n === 1 ? "Mando l'etichetta anagrafica al PC…" : `Mando ${n} etichette anagrafiche al PC…`, fine: false, ts: Date.now() });
       }
     };
-    const forse = () => carta({ stato: "forse", tono: "warn", titolo: "Etichetta anagrafica: non so se è stampata", testo: "guarda la stampante prima di rifarla" });
+    const forse = () => carta({ stato: "forse", tono: "warn", ...nonSoParti("l'etichetta anagrafica", true) });
     const fine = () => { if (S.anag === x) S.anag = null; window.scrollTo(0, 0); };
     const di = (t) => { if (S.anag === x) x.errore = t; else avviso(t, "err"); };
     try {
@@ -1644,7 +1667,7 @@
       fine(d.tono || "warn", d.titolo || "Mandato al PC", d.testo);
     } catch (e) {
       if (!S.canale) { S.stampa = null; return; }
-      if (e.tempo && ultimo) fine("warn", "Non so se è stampato", `guarda la stampante ${dove === "stazione" ? "in " + sta : "del PC"} prima di rifarlo`);
+      if (e.tempo && ultimo) fine("warn", nonSoParti("la stampa", true).titolo, nonSoParti("la stampa", true).testo);
       else if (e.tempo || e.nonInviata) fine("err", "PDF NON stampato", "la rete non ha retto: riprova");
       else fine("err", e.message);
     }
@@ -1667,7 +1690,7 @@
       fine(d.tono || "warn", d.titolo || "Mandato al PC", d.testo);
     } catch (e) {
       if (!S.canale) { S.stampa = null; return; }
-      if (e.tempo) fine("warn", "Non so se è stampato", `guarda la stampante ${dove === "stazione" ? "in " + sta : "del PC"} prima di rifarlo`);
+      if (e.tempo) fine("warn", nonSoParti("la stampa", true).titolo, nonSoParti("la stampa", true).testo);
       else if (e.nonInviata) fine("err", "Referto NON stampato", "la rete non ha retto: riprova");
       else fine("err", e.message);
     }
@@ -1752,7 +1775,7 @@
     };
     S.occupato.add("zipvia" + id); render();
     scrivi("registrazioneVia", { zip: id }, TEMPO, via, "Cancellata dal PC")
-      .then(() => { via(); avviso("Cancellata dal PC"); }, (e) => { if (e.inviata) avviso("Non so se è cancellata: aspetto il PC", "err", true); else errore(e); })
+      .then(() => { via(); avviso("Cancellata dal PC"); }, (e) => { if (e.inviata) avviso(nonSo("la cancellazione", true), "err", true); else errore(e); })
       .finally(() => { S.occupato.delete("zipvia" + id); render(); });
   }
 
@@ -1773,7 +1796,7 @@
     };
     S.occupato.add("zipvia*"); render();
     scrivi("registrazioneVia", { zip: "*" }, TEMPO, via, "Cancellate dal PC")
-      .then(() => { via(); avviso("Cancellate dal PC"); }, (e) => { if (e.inviata) avviso("Non so se sono cancellate: aspetto il PC", "err", true); else errore(e); })
+      .then(() => { via(); avviso("Cancellate dal PC"); }, (e) => { if (e.inviata) avviso(nonSo("la cancellazione", true), "err", true); else errore(e); })
       .finally(() => { S.occupato.delete("zipvia*"); render(); });
   }
 
@@ -2016,7 +2039,7 @@
       chiedi("richieste", {}, TEMPO, true).then((c) => { if (c) { S.catalogo = c; render(); } }, () => {});
     };
     scrivi("stazioneRinomina", { ...(x.sta ? { sta: x.sta } : {}), nome: String(x.testo || "").slice(0, 40) }, TEMPO, fatto, "")
-      .then(fatto, (e) => { if (S.rinomina === x) { x.invio = false; x.errore = e.inviata ? "Non so se è rinominata: guarda sul PC" : e.message; render(); } });
+      .then(fatto, (e) => { if (S.rinomina === x) { x.invio = false; x.errore = e.inviata ? nonSo("il cambio di nome") : e.message; render(); } });
   }
   function vistaDispositivi() {
     const qui = S.coppia && S.coppia.id;
@@ -2090,7 +2113,7 @@
       if (!prima) chiedi("richieste", {}, TEMPO, true).then((c) => { if (c) { S.catalogo = c; render(); } }, () => {});
     };
     try { fatto(await scrivi("stazioneCollega", { sta: st.sta, nome: st.nome }, 60e3, fatto, "")); }
-    catch (e) { if (S.stazione === st) { st.fase = "errore"; st.testo = e.inviata ? "Non so se è collegata: guarda sul PC, ⋯ → Impostazioni" : e.message; render(); } }
+    catch (e) { if (S.stazione === st) { st.fase = "errore"; st.testo = e.inviata ? nonSo("il collegamento della stazione") : e.message; render(); } }
   }
   function foglioStazione() {
     const st = S.stazione;
@@ -2175,7 +2198,7 @@
     S.occupato.add("prom" + ep); render();
     const salvato = (riga) => { aggiornaRiga(riga); if (S.promTesto.trim() === testo) S.promTesto = ""; };
     try { salvato(await scrivi("dfAggiungi", { ep, testo }, TEMPO, salvato, "Da fare salvato sul PC")); }
-    catch (e) { if (e.inviata) avviso("Non so se il Da fare è salvato: aspetto il PC", "err", true); else errore(e); }
+    catch (e) { if (e.inviata) avviso(nonSo("il salvataggio del Da fare"), "err", true); else errore(e); }
     S.occupato.delete("prom" + ep); render();
     fuocoSu("promin");
   }
@@ -2185,7 +2208,7 @@
     if (S.occupato.has(k)) return;
     S.occupato.add(k); render();
     try { aggiornaRiga(await scrivi(cmd, { ep, pid, ...args }, TEMPO, aggiornaRiga)); }
-    catch (e) { if (e.dati) aggiornaRiga(e.dati); if (e.inviata) avviso("Non so se è salvato: aspetto il PC", "err", true); else errore(e); }
+    catch (e) { if (e.dati) aggiornaRiga(e.dati); if (e.inviata) avviso(nonSo("il salvataggio"), "err", true); else errore(e); }
     S.occupato.delete(k); render();
   }
 
@@ -2285,7 +2308,7 @@
         // la lista degli ordini dal PC. Mai un secondo ordine alla cieca.
         S.sel.delete(ep);
         S.bloccati.set(ep, oid);
-        avviso("Non so se l'ordine è partito: controlla qui sopra prima di rifarlo", "err", true);
+        avviso(nonSo("l'ordine"), "err", true);
         window.scrollTo(0, 0);
         aggiornaOrdini();
       } else errore(e);
@@ -2499,11 +2522,11 @@
     const esami = Array.isArray(o.esami) && o.esami.length ? o.esami.slice(0, 4).join(", ") + (o.esami.length > 4 ? ` +${o.esami.length - 4}` : "") : "";
     const testo = [barra ? "" : esami, o.testo].filter(Boolean).join(" · ");
     // la stazione di stampa non risponde: «Stampa sul PC», un tocco (lo stesso di «Stampa qui» sul PC); senza la stampa automatica, al PC
-    const qui = o.qui && !barra && stampaNo("qui") === "" ? `<button class="btnmini" data-a="ordQui" data-id="${esc(o.id)}" ${S.occupato.has("qui" + o.id) ? "disabled" : ""}>Stampa sul PC</button>` : "";
+    const qui = o.qui && !barra && stampaNo("qui") === "" ? `<button class="btnmini" data-a="ordQui" data-id="${esc(o.id)}" ${S.occupato.has("qui" + o.id) ? "disabled" : ""}>${S.forse.has("qui" + o.id) ? "Tocca di nuovo per stampare lo stesso" : "Stampa sul PC"}</button>` : "";
     const meta = barra || /\balle \d/.test(`${o.titolo} ${o.testo}`) ? "" : hhmm(o.ts || Date.now());
     return `<div class="ord ${esc(o.tono || "run")}${quieto ? " quieto" : ""}${barra ? " ordbar" : ""}${sopra ? " sopra" : ""}" role="status"${barra ? ` data-a="paz" data-ep="${esc(o.ep)}"` : ""}>
       <span class="seg-o">${segno}</span>
-      <span class="c"><b><span>${esc(titolo)}</span>${meta ? `<time>${esc(meta)}</time>` : ""}</b>${testo ? `<span>${esc(testo)}</span>` : ""}${!barra && o.dettaglio && !`${titolo} ${testo}`.includes(o.dettaglio) ? `<small>${esc(o.dettaglio)}</small>` : ""}</span>
+      <span class="c"><b><span>${esc(titolo)}</span>${meta ? `<time>${esc(meta)}</time>` : ""}</b>${testo ? `<span>${esc(testo)}</span>` : ""}${!barra && o.dettaglio && !`${titolo} ${testo}`.includes(o.dettaglio) ? `<small>${esc(o.dettaglio)}</small>` : ""}${!barra && o.qui ? forseHtml("qui" + o.id) : ""}</span>
       ${qui}${o.fine ? `<button class="x" data-a="nascondi" data-id="${esc(o.id)}" aria-label="Chiudi">✕</button>` : ""}</div>`;
   }
   // (un ordine finito bene se ne va da solo dopo due minuti: le carte non si ammucchiano)
@@ -2583,7 +2606,7 @@
   // niente bottone) o su un paziente che il PC sa ancora al triage. Due tocchi col nome, come l'ordine;
   // poi il PC — una scheda di sottofondo, la lista del triage del gestionale, la freccia della sua riga,
   // una volta — e l'esito com'è: «In ambulatorio» (e il paziente si apre, sulla Cartella), «Non
-  // accettato: …», o «Incerto: controlla sul PC» (allora niente bottone: non si ripreme).
+  // accettato: …», o «Non so se l'accettazione è andata a buon fine…» (allora niente bottone: non si ripreme).
   function accBtn(id, breve, etichetta) {
     const x = S.acc.get(id), armata = S.accArma && S.accArma.id === id;
     if (x && x.esito && x.esito.tono !== "err") return "";   // (accettato, o incerto: non si ripreme)
@@ -2633,7 +2656,7 @@
       si(await chiedi("accetta", c.args, ATTESA_ACCETTA, false, { rq: x.rq, scade: Date.now() + 30e3,
         tardi: (d) => { if (d.ok) si(d.dati); else no(errDa(d)); render(); } }));
     } catch (e) {
-      no(e.inviata ? Object.assign(new Error("Incerto: il PC non ha ancora risposto — controlla sul PC"), { incerto: true }) : e);
+      no(e.inviata ? Object.assign(new Error(nonSo("l'accettazione", true)), { incerto: true }) : e);
     }
     render();
   }
@@ -2668,7 +2691,7 @@
         tardi: (d) => { if (d.ok) si(d.dati); else no(errDa(d)); render(); } }));
     } catch (e) {
       // (il medico può essere lontano dal PC: la risposta, quando arriva, la dice qui `tardi`)
-      no(e.inviata ? Object.assign(new Error("Aspetto il PC: ti dico qui su che area è appena risponde"), { incerto: true }) : e);
+      no(e.inviata ? Object.assign(new Error(nonSo("lo spostamento")), { incerto: true }) : e);
     }
     render();
   }
@@ -2726,7 +2749,7 @@
     const si = (d) => { e.stato = ""; e.rq = ""; e.esito = d || { tono: "warn", titolo: "Mandata al PC", testo: "" }; };
     const no = (err) => {
       e.stato = "";
-      if (err.incerto) e.esito = { tono: "warn", titolo: "Non so se è stampata", testo: "guarda la stampante prima di rifarla" };
+      if (err.incerto) e.esito = { tono: "warn", ...nonSoParti("l'etichetta", true) };
       else { e.esito = { tono: "err", titolo: err.message || "Etichetta NON stampata", testo: "" }; e.rq = ""; }
     };
     try {
@@ -2734,7 +2757,7 @@
       si(await chiedi("etichetta", { testo: e.testo, copie: e.copie, dest: e.dest, ...(e.dest === "stazione" || e.dest === "entrambi" ? staArg() : {}), rid: e.rid, misura: mis, nato: Math.round(quando + S.scarto) }, ATTESA_STAMPA, false,
         { rq: e.rq, scade: quando + 30e3, tardi: (d) => { if (d.ok) si(d.dati); else no(errDa(d)); render(); } }));
     } catch (err) {
-      no(err.inviata ? Object.assign(new Error("Incerto"), { incerto: true }) : err);
+      no(err.inviata ? Object.assign(new Error(nonSo("l'etichetta", true)), { incerto: true }) : err);
     }
     render();
   }
@@ -2977,7 +3000,7 @@
   const smartDi = (p) => { const e = S.esiti.get(p.ep); return (e && e.mai && e.smart) || p.smart || null; };
   // Un'altra area: un bottone, «Passa il PC all'area Bassa e apri ROSSI M.» — un tocco è il clic sulla
   // sua riga della lista smart, sul PC (ponteAreaApri): il PC passa a quell'area e lo apre dalla sua lista.
-  // Cambia l'area del gestionale sul PC (è una scrittura). Incerto: niente bottone.
+  // Cambia l'area del gestionale sul PC (è una scrittura). Se non si sa com'è andata: niente bottone.
   function soloSmartHtml(p, per = "") {
     const s = smartDi(p) || {}, x = S.areaTel.get(p.ep);
     const perche = s.perche ? `<br><small>${esc(s.perche)}</small>` : "";
@@ -3001,12 +3024,18 @@
     const vedi = att.length ? `<div class="rxvedi">${att.map((y) => vediHtml(y, "btnmini pri", att.length > 1 ? `Vedi · ${y.titolo || "RX"}` : "Vedi")).join("")}</div>` : "";
     return `<div class="carta"><div class="rxpronte k-img" role="status"><b>RX</b>${x && x.t ? ` <i class="${esc(x.banda || "")}">${esc(x.t)}</i>` : ""} · immagini pronte · referto non ancora</div>${vedi}</div>`;
   }
+  // «Non riesco a leggere … dal PC», col perché se l'app lo sa, e «Riprova» (la stessa richiesta della prima lettura):
+  // senza, la riga grigia era un vicolo cieco — si usciva e si riapriva il paziente.
+  function nonLettoHtml(cosa, azione) {
+    const perche = !inLinea() ? "Senza rete." : S.pari === false ? "PC non raggiungibile." : "";
+    return `<div class="vuoto">Non riesco a leggere ${cosa} dal PC.${perche ? ` ${perche}` : ""}</div><button type="button" class="grande" data-a="${azione}">Riprova</button>`;
+  }
   function vistaEsiti(p) {
     const c = S.esiti.has(p.ep) ? null : copiaDi(p.ep);
     if (c) return vistaCopia(p, c);
     const e = S.esiti.get(p.ep);
     const carica = S.occupato.has("esiti" + p.ep), legge = S.occupato.has("valori" + p.ep), lg = S.legge.get(p.ep);
-    if (!e) return carica ? `<div class="carica"><div class="giro"></div></div>` : `<div class="vuoto">Esiti non caricati.</div>`;
+    if (!e) return carica ? `<div class="carica"><div class="giro"></div></div>` : nonLettoHtml("gli esiti", "esitiRiprova");
     // senza la sua pagina sul PC: niente di salvato, e niente da leggere — una riga, che dice cosa fare
     if (e.mai && !e.tabella) return soloSmartHtml(p);
     // quando li ha letti il PC: dopo un'ora, in ambra
@@ -3278,7 +3307,7 @@
   function vistaCartella(p) {
     const c = S.cartelle.get(p.ep);
     const legge = S.occupato.has("cartella" + p.ep), salva = S.occupato.has("csalva" + p.ep);
-    if (!c) return legge ? `<div class="carica"><div class="giro"></div></div>` : (smartDi(p) || {}).altra ? soloSmartHtml(p) : `<div class="vuoto">Cartella non letta.</div>`;
+    if (!c) return legge ? `<div class="carica"><div class="giro"></div></div>` : (smartDi(p) || {}).altra ? soloSmartHtml(p) : nonLettoHtml("la cartella", "cartellaRiprova");
     const b = S.cbozze.get(p.ep) || new Map();
     const letto = c.letto ? `<small class="letti${Date.now() - c.letto > 60 * 60e3 ? " amb" : ""}">Letto sul PC ${alle(c.letto)}</small>` : "";
     const campi = CARTELLA.map(([nome, etichetta]) => {
@@ -3384,7 +3413,7 @@
   // le azioni che senza il PC non vanno
   // (l'ordine no: senza collegamento va in coda)
   const SERVE_PC = new Set(["pin", "pinsalva", "valori", "pdf", "aggiornaLista", "stampaPdf", "stampaRef", "ordQui", "dfck", "dftogli", "csalva", "cricarica", "crileggi", "registrazioni", "zipLista", "zipScarica", "zipVia",
-    "trileggi", "tconferma", "accetta", "areaApri", "etistampa", "vedi", "immriprova", "immricopia", "esitiRiprova"]);
+    "trileggi", "tconferma", "accetta", "areaApri", "etistampa", "vedi", "immriprova", "immricopia", "esitiRiprova", "cartellaRiprova"]);
   function render() {
     if (premuto || trascino) { rinviato = true; return; }
     // «Vedi»: un foglio che non si vede più (altro paziente, altra scheda, l'elenco) è chiuso — l'immagine va
@@ -3651,7 +3680,9 @@
       if (S.scheda === "richieste") caricaRistampe(ep);
       if (S.scheda === "richieste") caricaCatalogo();
     }
+    else if (a === "forseVia") { S.forse.delete(b.dataset.k); render(); }
     else if (a === "ristampa") {
+      if (S.forse.has("ris" + ep + "." + b.dataset.id) && !secondoTocco("ris" + ep + "." + b.dataset.id)) return;   // (non si sa se l'altra è partita: due tocchi)
       const l = S.ristampe.get(ep), r = Array.isArray(l) ? l.find((x) => x.id === b.dataset.id) : null;
       if (r && r.et > 0 && r.fo > 0) { S.ristApri = S.ristApri && S.ristApri.ep === ep && S.ristApri.id === r.id ? null : { ep, id: r.id }; render(); }
       else ristampa(ep, b.dataset.id);
@@ -3666,7 +3697,7 @@
     else if (a === "immricopia") { if (S.imm && S.imm.ep === ep) immCarica(S.imm, true); }
     else if (a === "anagstampa") anagStampa(ep);
     else if (a === "ristampaQ") ristampa(ep, b.dataset.id, ["etichette", "foglio"].includes(b.dataset.q) ? b.dataset.q : "tutto");
-    else if (a === "ordQui") ordQui(b.dataset.id);
+    else if (a === "ordQui") { if (!S.forse.has("qui" + b.dataset.id) || secondoTocco("qui" + b.dataset.id)) ordQui(b.dataset.id); }
     else if (a === "trileggi") { if (S.tf && !S.tf.stato) S.tf = null; caricaTerapie(ep, false, true); }
     else if (a === "tnuovo") apriFarmaco(ep);
     // (chiuso il foglio: la scheda della Terapia che il PC teneva aperta per la ricerca non serve più)
@@ -3683,6 +3714,7 @@
     else if (a === "eoannulla") annullaEo();
     else if (a === "cricarica") ricaricaCartella(ep);
     else if (a === "crileggi") caricaCartella(ep, false, true);
+    else if (a === "cartellaRiprova") caricaCartella(ep);
     else if (a === "valori") aggiornaValori(ep);
     else if (a === "referto") { if (S.aperti.has(b.dataset.id)) S.aperti.delete(b.dataset.id); else { S.aperti.add(b.dataset.id); refertoVisto(ep, b.dataset.id); } render(); }
     else if (a === "pdf") apriPdf(ep, b.dataset.id, Number(b.dataset.n));

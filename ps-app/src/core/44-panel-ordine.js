@@ -304,7 +304,7 @@
         return false;
       }
       // niente scheda di sottofondo (non si apre, o la pagina non va): l'ordine lo manda questa pagina, come sempre
-      this.log(`${now()}  scheda di sottofondo non disponibile (${r.why || "?"}): mando da questa pagina`);
+      this.log(`${now()}  scheda di sottofondo non disponibile (${r.tecnico || r.why || "?"}): mando da questa pagina`);
       if (this.striscia && this.striscia.daOrdine) this.segnala(null);
       ripiego();
       return false;

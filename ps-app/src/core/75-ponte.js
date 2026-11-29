@@ -504,6 +504,9 @@
   // laboratorio e la radiologia si confermano da soli, due ordini in fila,
   // come dal pannello. Il numero dell'ordine
   // lo dà il service worker: chiesto due volte, l'ordine è uno.
+  // Un errore del PC al telefono, in parole, quando niente può essere partito. Il messaggio tecnico va solo nel
+  // Registro del PC (`registro`), mai al telefono. (Quando qualcosa può essere partito: «Non so se … è andato a buon fine».)
+  const PONTE_NIENTE = "Niente inviato: il PC ha avuto un errore. Riprova; se continua, ricarica la pagina del gestionale sul PC.";
   async function ponteOrdina(p, a) {
     const url = ponteUrlPaziente(p);
     if (!url) return nonQui(p);
@@ -530,9 +533,13 @@
       let r = { ok: false };
       for (let k = 0; k < 3 && !r.ok && !r.no; k++) r = await ask({ t: "ordineNuovo", job });
       if (!r.ok) {
-        const perche = r.no ? r.why || "rifiutato" : "PS Assist non ha risposto: guarda il carrello prima di rifarlo";
+        // (un motivo già in parole — sola lettura, aggiornamento in corso — si dice com'è; uno tecnico o assente va solo nel Registro)
+        const chiaro = r.no && r.why && !r.tecnico;
+        const perche = r.no ? (chiaro ? r.why : "il PC ha avuto un errore") : "il PC non ha risposto: guardalo sul PC prima di rifarlo";
         // (senza risposta non si sa se è partito: «Da controllare» sul telefono, come sul PC — mai «niente inviato»)
-        if (!ordini.length) return { ok: false, ...(r.no ? {} : { incerto: true }), errore: r.no ? `Ordine non partito: ${perche}` : `Non so se l'ordine è partito: ${perche}` };
+        if (!ordini.length) return { ok: false, ...(r.no ? {} : { incerto: true }),
+          errore: !r.no ? "Non so se l'ordine è andato a buon fine: il PC non ha risposto. Guardalo sul PC prima di rifarlo." : chiaro ? `Ordine non partito: ${r.why}` : PONTE_NIENTE,
+          ...(r.no && !chiaro ? { registro: `ordine non partito: ${r.tecnico || r.why || "rifiutato"}` } : {}) };
         // (una gamba dopo la prima senza risposta: anche lei può essere partita — da controllare; quelle dopo, non mandate)
         const dubbio = r.no ? "" : gambe[g][2], fuori = gambe.slice(r.no ? g : g + 1).map(([, , nome]) => nome).join(", ");
         const avviso = [dubbio ? `Da controllare: ${dubbio} (${perche})` : "", fuori ? `Non partiti: ${fuori}${dubbio ? "" : ` (${perche})`}` : ""].filter(Boolean).join(" · ");
@@ -600,7 +607,7 @@
     let r = { ok: false };
     for (let k = 0; k < 3 && !r.ok && !r.no; k++) r = await ask({ t: "ordineFogli", job });
     if (r.no) return { ok: false, errore: r.aggiorna ? `${cosa} non partita: PS Assist si sta aggiornando, riprova fra un minuto` : `${cosa} non partita: la stampa automatica non è impostata sul PC` };
-    if (!r.ok) return { ok: false, incerto: true, errore: "Non so se la stampa è partita: guarda la stampante prima di rifarla" };
+    if (!r.ok) return { ok: false, incerto: true, errore: "Non so se la stampa è andata a buon fine: il PC non ha risposto. Guardala sul PC prima di rifarla." };
     return { ok: true, id: r.id || job.id };
   }
   // L'etichetta anagrafica dal telefono, `n` copie scelte lì: il «Stampa
@@ -840,7 +847,8 @@
           return;
         }
         if (m.t !== "ponteEsegui") return;
-        ponteEsegui(m).then(reply, (e) => reply({ ok: false, errore: `Errore sul PC: ${e?.head || e?.message || e}` }));
+        // (l'errore tecnico resta nel Registro del PC; al telefono, parole — il codice non lo dava per «forse partito», e non lo fa ora)
+        ponteEsegui(m).then(reply, (e) => { try { PANNELLO && PANNELLO.log(`${now()}  iPhone · errore (${m.cmd}): ${e?.head || e?.message || e}`); } catch { /* il Registro non c'è */ } reply({ ok: false, errore: PONTE_NIENTE }); });
         return true;
       });
       const segui = (s, primo = false) => {

@@ -2082,8 +2082,8 @@ check(await tel.locator(".top .tit").innerText() === `BIANCHI ANNA · ${ETA_B} a
 await tocca(tel, '[data-a="esame"]:has-text("TROPONINA US")');
 await tel.locator("#quesito").fill("controllo");
 await tocca(tel, "#ordina"); await sospendi(900); await tocca(tel, "#ordina");
-const incerto = await aspettaTel(tel, /Non so se l'ordine è partito/, 20000);
-check(/Non so se l'ordine è partito: controlla qui sopra prima di rifarlo/.test(incerto), "la scheda tarda: «Non so se l'ordine è partito: controlla qui sopra prima di rifarlo»");
+const incerto = await aspettaTel(tel, /Non so se l'ordine è andato a buon fine/, 20000);
+check(/Non so se l'ordine è andato a buon fine: il PC non ha risposto. Guardalo sul PC prima di rifarlo/.test(incerto), "la scheda tarda: «Non so se l'ordine è andato a buon fine: il PC non ha risposto. Guardalo sul PC prima di rifarlo»");
 check(await tel.evaluate(() => { const a = document.querySelector(".avviso.alto"); if (!a) return false; const r = a.getBoundingClientRect();
   return [...document.querySelectorAll(".esame")].every((e) => { const q = e.getBoundingClientRect(); return q.bottom <= r.top || q.top >= r.bottom; }); }),
   "il «non so se» sta in cima: non copre nemmeno un esame della griglia che chiede di guardare");
@@ -2099,8 +2099,8 @@ await tel.locator("#quesito").fill("anemia");
 const prese0 = relay.entrate().tel;
 rete.perdi = rete.ultima;
 await tocca(tel, "#ordina"); await sospendi(900); await tocca(tel, "#ordina");
-const perso = await aspettaTel(tel, /Non so se l'ordine è partito/, 75000);
-check(/Non so se l'ordine è partito/.test(perso), "risposta persa: dopo l'attesa, «Non so se l'ordine è partito…»");
+const perso = await aspettaTel(tel, /Non so se l'ordine è andato a buon fine/, 75000);
+check(/Non so se l'ordine è andato a buon fine/.test(perso), "risposta persa: dopo l'attesa, «Non so se l'ordine è andato a buon fine…»");
 check(await finche(async () => relay.entrate().tel > prese0, 5000), "e la presa che non risponde si rifà");
 check(await tel.locator(".esame.on").count() === 0, "la selezione se ne va anche qui");
 check(await finche(async () => Object.keys(B.state.richieste).length === 2 && (await tel.locator(".ord").count()) >= 2, 30000),
@@ -2571,7 +2571,7 @@ check(/ROSSI MARIO/.test(await aspettaTel(tel, /ROSSI MARIO/, 10000)) && !/Sessi
 // (passato il tempo in cui la risposta persa sarebbe scaduta: nessun allarme)
 await sospendi(Math.max(0, tPerso + 63e3 - Date.now()));
 const avvisi = await tel.evaluate(() => window.__avvisi || []);
-check(!avvisi.some((x) => /Non so se l'ordine/.test(x)), `e la risposta persa di un ordine già visto non accende mai «Non so se l'ordine è partito» (${JSON.stringify(avvisi)})`);
+check(!avvisi.some((x) => /Non so se l'ordine/.test(x)), `e la risposta persa di un ordine già visto non accende mai «Non so se l'ordine è andato a buon fine» (${JSON.stringify(avvisi)})`);
 
 // ===========================================================================
 sezione("la pagina del telefono si ricarica (iOS la butta via in sottofondo)");
@@ -3678,7 +3678,7 @@ sezione("il PC muto (addormentato, rete caduta senza dirlo): per il telefono è 
   const inCoda = await finche(async () => /In coda/.test(await coda()), 5000);
   const scaduta = await finche(async () => /Scaduta: non inviata/.test(await coda()), 45000);
   check(inCoda && scaduta && !/Non so se l'ordine/.test(await testoTel(tel)),
-    `l'ordine verso il PC muto: «In coda», poi «Scaduta: non inviata» — mai «Non so se l'ordine è partito» (${(await coda()).replace(/\s+/g, " ").slice(0, 80)})`);
+    `l'ordine verso il PC muto: «In coda», poi «Scaduta: non inviata» — mai «Non so se l'ordine è andato a buon fine» (${(await coda()).replace(/\s+/g, " ").slice(0, 80)})`);
   const ancora = await finche(async () => /PC non raggiungibile/.test(await pill()), 15000);
   check(relay.entrate().tel - e1 >= 2 && ancora, `col PC assente il telefono rientra da sé, di tanto in tanto, e il PC resta assente (prese: +${relay.entrate().tel - e1})`);
   // il PC si risveglia: la sua presa cade e si rifà; il telefono lo ritrova
