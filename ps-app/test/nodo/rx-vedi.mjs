@@ -341,7 +341,7 @@ console.log("\nla finestra si chiude su ogni strada");
   let g = await gettoni(pc);
   pc.ev("ponteImmGuarda = async () => { throw new Error('rotto a metà'); }");
   let r = await comando(pc, "immagine", { ep: "E7", tok: g[0].tok, nato: Date.now() }, "rq-imm-rotto-001");
-  check(r && !r.ok && /rotto a metà/.test(r.errore) && pc.ff.chiamate.create.length === 1 && finestraChiusa(pc), `un'eccezione a metà: «${r && r.errore}», finestra chiusa`);
+  check(r && !r.ok && /^Il PC ha avuto un errore\. Guarda sul PC/.test(r.errore) && !/rotto a metà/.test(r.errore) && pc.ff.chiamate.create.length === 1 && finestraChiusa(pc), `un'eccezione a metà: «${r && r.errore}», finestra chiusa`);
   check(pc.ev("ponteImmLavoro") === null, "…e il prossimo può partire");
   // la scheda della finestra chiusa a mano sul PC
   pc = await avvia(pcFinto({ pg: pagine({ canvas: () => [] }) }));
