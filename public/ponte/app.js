@@ -1475,13 +1475,15 @@
     S.imm = { ep, tok, titolo: x.titolo || "Immagini", stato: "apro", errore: "", url: "", z: { s: 1, x: 0, y: 0 } };
     immCarica(S.imm);
   }
-  async function immCarica(x) {
+  // (`nuova`: «Ricopia» — il PC rifà la copia dallo schermo, anche se ne ha una di meno di 2 ore)
+  async function immCarica(x, nuova = false) {
     if (S.occupato.has("imm") || S.imm !== x) return;
-    S.occupato.add("imm"); x.stato = "apro"; x.errore = ""; render();
+    if (x.url) { try { URL.revokeObjectURL(x.url); } catch { /* già via */ } x.url = ""; }
+    S.occupato.add("imm"); x.stato = "apro"; x.errore = ""; x.quando = 0; render();
     const qui = () => S.imm === x;   // (chiuso intanto: quello che arriva si butta)
     try {
       const quando = Date.now();
-      const d = await chiedi("immagine", { ep: x.ep, tok: x.tok, nato: Math.round(quando + S.scarto) }, IMM_ATTESA, false, { rq: nuovoRq(), scade: quando + CODA_MAX });
+      const d = await chiedi("immagine", { ep: x.ep, tok: x.tok, nato: Math.round(quando + S.scarto), ...(nuova ? { nuova: true } : {}) }, IMM_ATTESA, false, { rq: nuovoRq(), scade: quando + CODA_MAX });
       if (!qui()) return;
       if (!d || !Number.isSafeInteger(d.size) || d.size < 1 || !Number.isSafeInteger(d.n) || d.n < 1 || d.n > 16) throw new Error("Immagine non arrivata bene: riprova");
       if (d.size > IMM_MAX) throw new Error("Immagine troppo grande");
@@ -1499,6 +1501,8 @@
       if (tot !== d.size || parti[0][0] !== 0xff || parti[0][1] !== 0xd8 || parti[0][2] !== 0xff) throw new Error("Immagine non arrivata bene: riprova");
       if (!qui()) return;
       x.url = URL.createObjectURL(new Blob(parti, { type: "image/jpeg" }));
+      // quando il PC l'ha copiata (l'ora del PC, riportata a quella del telefono); un PC che non lo dice: adesso
+      x.quando = Number.isFinite(d.quando) && d.quando > 0 ? d.quando - (S.scarto || 0) : Date.now();
       x.stato = "pronta";
     } catch (e) {
       if (qui()) {
@@ -1516,6 +1520,7 @@
     const x = S.imm, z = x.z;
     const corpo = x.stato === "pronta" && x.url
       ? `<div class="immvista"><img src="${esc(x.url)}" alt="${esc(x.titolo)}" draggable="false" style="transform: translate(${z.x}px, ${z.y}px) scale(${z.s})"></div>
+        <p class="immnota">Copiata dal PC ${esc(alle(x.quando || Date.now()))} · <button type="button" class="btnmini" data-a="immricopia"${S.occupato.has("imm") ? " disabled" : ""}>Ricopia</button></p>
         <p class="immnota">Copia dallo schermo del PC: la prima immagine dello studio. Non per la diagnosi.</p>`
       : x.stato === "errore"
         ? `<p class="etierr" role="alert">${esc(x.errore)}</p><button type="button" class="grande immriprova" data-a="immriprova">Riprova</button>`
@@ -3203,7 +3208,7 @@
   // le azioni che senza il PC non vanno
   // (l'ordine no: senza collegamento va in coda)
   const SERVE_PC = new Set(["pin", "pinsalva", "valori", "pdf", "aggiornaLista", "stampaPdf", "stampaRef", "ordQui", "dfck", "dftogli", "csalva", "cricarica", "crileggi", "registrazioni", "zipLista", "zipScarica", "zipVia",
-    "trileggi", "tconferma", "accetta", "areaApri", "etistampa", "vedi", "immriprova"]);
+    "trileggi", "tconferma", "accetta", "areaApri", "etistampa", "vedi", "immriprova", "immricopia"]);
   function render() {
     if (premuto || trascino) { rinviato = true; return; }
     // «Vedi»: un foglio che non si vede più (altro paziente, altra scheda, l'elenco) è chiuso — l'immagine va
@@ -3476,6 +3481,7 @@
     else if (a === "vedi") vediApri(ep, b.dataset.tok);
     else if (a === "immchiudi") immChiudi();
     else if (a === "immriprova") { if (S.imm && S.imm.ep === ep) immCarica(S.imm); }
+    else if (a === "immricopia") { if (S.imm && S.imm.ep === ep) immCarica(S.imm, true); }
     else if (a === "anagstampa") anagStampa(ep);
     else if (a === "ristampaQ") ristampa(ep, b.dataset.id, ["etichette", "foglio"].includes(b.dataset.q) ? b.dataset.q : "tutto");
     else if (a === "ordQui") ordQui(b.dataset.id);

@@ -1897,6 +1897,7 @@ async function ponteDimentica() {
   // (3.87) la sessione col telefono, se c'è, finisce: l'associazione resta (la scelta del medico)
   await ponteCaricato;
   await ponteFine("dimentica").catch(() => {});
+  if (typeof ponteImmDimentica === "function") await ponteImmDimentica();   // (le copie delle immagini)
   ponteFilaCartella = ponteFilaCartella.then(() => chrome.storage.session.remove(PONTE_CARTELLA)).catch(() => {});
   ponteFilaTerapiaMemo = ponteFilaTerapiaMemo.then(() => chrome.storage.session.remove(PONTE_TERAPIA)).catch(() => {});
   // I numeri delle terapie e delle accettazioni mandate dal telefono RESTANO: un
@@ -2644,6 +2645,7 @@ function ponteDaPagina(msg, sender, reply) {
     return fai(async () => {
       await ponteSegnaAccesso(sender.tab.id, true);
       await ponteFine("login");
+      if (typeof ponteImmDimentica === "function") await ponteImmDimentica();   // (le copie delle immagini: col turno)
       await ponteAssicura();
       if (typeof staCambio === "function") staCambio();
       return { ok: true };
