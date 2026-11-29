@@ -322,8 +322,10 @@ await p2.waitForSelector("#psassist-host", { state: "attached", timeout: 15000 }
 await p2.locator('#psassist-host [data-seg="esiti"]').click();
 await p2.waitForTimeout(1200);
 const via = await p2.locator("#psassist-host .bd").innerText().catch(() => "");
+// (per capire, se non torna: le schede in memoria, quali hanno l'episodio e quale il codice fiscale — mai i nomi)
+const schedeInMemoria = await ctx.serviceWorkers()[0].evaluate(() => chrome.storage.local.get("storicoArch").then((o) => Object.values(o.storicoArch || {}).map((r) => ({ ep: r.ep || "", cf: !!r.cf, referti: (r.referti || []).length, righe: (r.righe || []).length })))).catch(() => []);
 check(/paziente da cui l'hai aperta/.test(via),
-  `l'identità è il paziente da cui hai aperto il portale (got ${(/identità confermata dal ([^.]*)/.exec(via) || [])[1] || "niente"})`);
+  `l'identità è il paziente da cui hai aperto il portale (got ${(/identità confermata dal ([^.]*)/.exec(via) || [])[1] || "niente"} · schede ${JSON.stringify(schedeInMemoria)})`);
 
 // ---- «⭳ Carica i valori» apre da solo lo storico, in sottofondo ----------
 // Lo stesso link che il medico clicca, aperto in una scheda che non ruba la

@@ -1260,7 +1260,7 @@ if (prova("dal telefono, la radiologia senza risposta del service worker: da con
   const r = await sw.evaluate((e) => ponteSuScheda("ordina", { ep: "999001", quesito: "dolore toracico", esami: e, id: "telgambe0001" }), [`${RES.POC}:324`, `${RES.RX}:35`]);
   await sw.evaluate(() => { chrome.runtime.onMessage.removeListener(self.__senzaRx); chrome.runtime.onMessage.addListener(ordMessaggio); });
   const av = (r && r.dati && r.dati.avviso) || "";
-  check(!!r && r.ok && (r.dati.ordini || []).length === 1 && /^Da controllare: radiologia \(PS Assist non ha risposto/.test(av) && !/Non partiti/.test(av),
+  check(!!r && r.ok && (r.dati.ordini || []).length === 1 && /^Da controllare: radiologia \(il PC non ha risposto: guardalo sul PC prima di rifarlo\)/.test(av) && !/Non partiti/.test(av),
     `il laboratorio partito, la radiologia senza risposta: «Da controllare: radiologia (…)», mai «Non partiti» (got ${JSON.stringify(r && r.ok)} · «${av}»)`);
   await finche(async () => !(await ordini()).some((x) => ["coda", "avvio", "corre"].includes(x.stato)), 60000);
 }
