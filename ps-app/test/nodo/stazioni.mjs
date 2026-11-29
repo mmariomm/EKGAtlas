@@ -56,7 +56,7 @@ function pc(chi, { solo = false, gestionale = true, disco = discoNuovo(), cassa 
       self: solo ? { PSA_SOLO_STAZIONE: true } : {}, PSA_CASSA: cassa, PONTE_HOST_FISSO: "", indexedDB: undefined,
       corto: (s, n = 160) => String(s == null ? "" : s).slice(0, n), ospite: async () => ({ ok: true }),
       stampaPdf: async (tipo, pdf) => { stampati.push({ tipo, pdf }); return { ok: true, esito: "stampato", stampante: chi + "-" + tipo, copie: 1 }; },
-      ruotaDi: () => "auto", STAMPA_PDF_MAX: 15e6, psaGestionale: async () => gestionale, ponteIndirizzo: async () => "https://ripetitore.finto",
+      ruotaDi: () => "auto", altaDi: () => "", STAMPA_PDF_MAX: 15e6, psaGestionale: async () => gestionale, ponteIndirizzo: async () => "https://ripetitore.finto",
     }),
   });
   // (l'orologio di questo PC, che si può far correre: __salto)

@@ -74,7 +74,7 @@ function pc({ solo = true, file = { da: "installa.cmd" }, aiutante = (m) => (m.t
       PSA_CASSA: T.cassa, PONTE_HOST_FISSO: "", indexedDB: undefined,
       corto: (s, n = 160) => String(s == null ? "" : s).slice(0, n),
       stampaPdf: async (tipo, pdf, s, ruota, copie) => ({ ok: true, esito: "stampato", stampante: "finta-" + tipo, copie }),
-      ruotaDi: () => 0, fuoriRipiego: () => false, psaGestionale: async () => false,
+      ruotaDi: () => 0, altaDi: () => "", fuoriRipiego: () => false, psaGestionale: async () => false,
       ponteIndirizzo: async () => "https://ripetitore.finto",
       pt: { coppia: null }, ponteCaricato: Promise.resolve(), ponteVia: async () => {},
     }),
