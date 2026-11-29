@@ -313,6 +313,49 @@
     return immaginiModel(doc, fin).filter((x) => x.attesa || (x.ref && referti.some((e) => e.id === x.ref))).slice(0, 12)
       .map((x) => ({ id: x.id, label: shortLabel(x.label), when: x.when, ...(x.ref ? { ref: x.ref } : {}), ...(x.attesa ? { attesa: 1 } : {}) }));
   }
+  // La pagina di questo paziente è proprio quella di questa scheda, caricata da meno di ESITI_FRESCA: vale
+  // come una rilettura (è la pagina che il gestionale ha appena dato). Se no, null: si rilegge.
+  const ESITI_FRESCA = 60e3;
+  function paginaFresca(ep) {
+    try {
+      if (classify(document) !== "patient" || findEpisodeId(document, location.href) !== ep) return null;
+      if (!(typeof performance !== "undefined" && performance.now() < ESITI_FRESCA)) return null;
+      return { doc: document, url: location.href };
+    } catch { return null; }
+  }
+  // Gli esiti come il PC li ha già, SUBITO, senza chiedere niente al gestionale: la scheda clinica (scelta con
+  // la regola d'identità di sempre), i testi dei referti salvati PER QUESTO EPISODIO, i PDF salvati. È una
+  // copia: porta `copia` (quando il PC l'aveva letta) e niente `leggi` — il controllo (ponteEsiti) lo fa il
+  // service worker subito dopo, e la sua risposta la sostituisce. Niente di salvato: null (la strada di sempre).
+  async function ponteEsitiCopia(p) {
+    if (!hasExt()) return null;
+    const r = await ask({ t: "getStorico" });
+    const indice = (r && r.ok && r.indice) || [];
+    const mio = String(p.pk || "").startsWith("cf:") ? p.pk.slice(3) : "";
+    const scelta = scegliScheda(indice, mio, p.name, p.ep);
+    const x = scelta ? await ask({ t: "getStorico", chiave: scelta.chiave }) : null;
+    const st = x && x.ok ? x.dati : null;
+    if (!st) return null;
+    const dati = st.righe && st.righe.length ? normalizzaStorico(st) : null;
+    const tabella = dati && dati.righe.length ? ponteTabella(dati) : null;
+    const salvati = (st.referti || []).filter((y) => y && y.id && y.ep === p.ep && y.mostrato && typeof y.testo === "string" && Number(y.letto) > 0 && !fallito(p.ep, y.id)?.altro).slice(0, 40);
+    if (!tabella && !salvati.length) return null;
+    const lr = salvati.length ? (await ask({ t: "listRef", ep: p.ep, ids: salvati.map((y) => y.id) }).catch(() => null)) || {} : {};
+    const pdf = lr.cached || {}, chi = lr.chi || {};
+    const visti = refertiVisti(p.ep);
+    let resta = 400000;
+    const referti = salvati.map((y) => {
+      const sta = y.testo.length <= resta;
+      if (sta) resta -= y.testo.length;
+      const tipo = refertoTipo({ label: y.titolo || "", sistema: y.sistema || "" });
+      return { id: y.id, quando: y.quando || "", sistema: y.sistema || "", titolo: y.titolo || "", tipo, testo: sta ? y.testo : "", lungo: !sta, letto: Number(y.letto),
+        ...(visti.has(y.id) ? {} : { nuovo: true }), ...(pdf[y.id] && (chi[y.id] === "ok" || chi[y.id] === "nv") ? { pdf: true } : {}) };
+    });
+    const quando = Math.max(tabella ? Number(st.letto) || 0 : 0, ...referti.map((y) => y.letto));
+    const riga = pontePazienti().find((y) => y.ep === p.ep) || null;
+    return { ok: true, dati: { ep: p.ep, paziente: p.name, tabella, letto: tabella ? Number(st.letto) || 0 : 0, referti, nota: "", copia: quando, ...(riga ? { riga } : {}) },
+      registro: `esiti di ${p.name} (dalla copia)` };
+  }
   // Gli esiti di un paziente: la tabella che il PC ha di lui (la sua scheda
   // clinica, scelta con la regola d'identità del pannello) e i referti della
   // sua pagina — letta una volta, solo lettura, e solo se è del suo episodio —
@@ -323,9 +366,10 @@
     const chi = { cf: "", nascita: "" };   // dal riquadro della sua pagina: di chi è un referto
     if (url) {
       try {
-        const { doc, url: fin } = await fetchDoc(url, {});
+        // (questa scheda È la sua pagina, aperta da meno di un minuto: quella, senza chiederla di nuovo al gestionale)
+        const { doc, url: fin } = paginaFresca(p.ep) || await fetchDoc(url, {});
         if (classify(doc) === "login") return { ok: false, errore: "Gestionale da riaprire: sul PC la sessione è scaduta", sessione: true };
-        if (findEpisodeId(doc, fin) !== p.ep) return { ok: false, errore: "La pagina del paziente sul PC è di un altro episodio: non mostro niente" };
+        if (findEpisodeId(doc, fin) !== p.ep) return { ok: false, errore: "La pagina del paziente sul PC è di un altro episodio: non mostro niente", via: true };
         const es = esitiModel(doc, fin);
         referti = es.filter((e) => e.kind === "referto");
         immagini = immaginiTelefono(doc, fin, referti);
@@ -414,7 +458,7 @@
       if (chiave) {
         await mettiInScheda(chiave, null, (vecchio) => refertoInScheda(vecchio,   // (l'ora dei valori resta la loro)
           { paziente: { idMPI: "", cognome: "", nome: p.name || "" }, cf: cfImp, periodo: "", date: [], righe: [], scartate: [], letto: Date.now() },
-          { id: e.id, quando: e.when || "", titolo: shortLabel(e.label || ""), sistema: e.sistema || "", testo, mostrato: true, letto: Date.now(), verificato: esito === "ok" })).catch(() => {});
+          { id: e.id, quando: e.when || "", titolo: shortLabel(e.label || ""), sistema: e.sistema || "", testo, mostrato: true, letto: Date.now(), verificato: esito === "ok", ep: p.ep })).catch(() => {});
       }
     }
     const visti = refertiVisti(p.ep);
@@ -632,11 +676,11 @@
     // un pin toccato sul telefono: il PC lo conosce adesso? (le sue liste; mai una ricerca nel gestionale)
     if (cmd === "pinApri") return { ok: true, dati: { ep: pinNoto({ ...(a.chi || {}), ep: a.ep || "" })?.ep || "" } };
     const p = a.ep ? pontePaziente(a.ep) : null;
-    if (!p) return { ok: false, errore: "Questo paziente non è più nell'elenco del PC" };
+    if (!p) return { ok: false, errore: "Questo paziente non è più nell'elenco del PC", via: true };
     // «📌» sul telefono: chi è (il pin lo scrive il service worker, cifrato; nel registro solo «pin aggiunto»)
     if (cmd === "pinDati") return { ok: true, dati: pinDati(p) };
     // dimesso sul PC (archiviato): dal telefono non si tocca più
-    if (p.arch) return { ok: false, errore: "Dimesso sul PC: niente inviato", dimesso: true };
+    if (p.arch) return { ok: false, errore: "Dimesso sul PC: niente inviato", dimesso: true, via: true };
     // noto solo dalla lista smart: chi è e il link della lista della sua area, per la scheda dietro (una lettura);
     // e «Passa il PC all'area …», il gesto del medico dal telefono (qui, nella sua scheda davanti)
     if (cmd === "listaChi") return ponteListaChi(p);
@@ -663,7 +707,8 @@
       return fatto({ ok: true, dati: { url, paziente: p.name }, registro: `cartella di ${p.name}: salvo ${nomi}` });
     }
     const riga = () => pontePazienti().find((x) => x.ep === p.ep) || null;
-    if (cmd === "esiti") return fatto(await ponteEsiti(p));
+    // (`copia`: il telefono vuole prima quello che il PC ha già — ponteEsitiCopia —, poi il controllo; niente di salvato: la strada di sempre)
+    if (cmd === "esiti") return fatto(a.copia ? (await ponteEsitiCopia(p).catch(() => null)) || { ok: false, senzaCopia: true } : await ponteEsiti(p));
     // Visto sul telefono: un referto aperto (non più «nuovo», come aprendolo qui: segnaVisti), o gli
     // Esiti coi valori nuovi guardati (come la finestra aperta sugli Esiti: il pallino del tabellone e
     // «N nuovi» si spengono; i valori che le schede avevano già letti quando la tabella mostrata sul
