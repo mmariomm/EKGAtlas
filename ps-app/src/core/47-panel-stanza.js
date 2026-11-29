@@ -272,6 +272,10 @@
         </div>`;
       const righe = this.listaPerArea(lista, riga, tutti, inLista);
       if (righe) return `${filtro}<div class="pzcoda" data-drop="tray" role="group" aria-label="Pazienti: ${lista.length}"><div class="pzvuoto pzfnone" hidden></div>${righe}</div>`;
+      // in Mappa, con tutti al loro posto: la colonna accanto alla mappa resta (larga, è
+      // dove si lascia chi perde il posto); sotto la mappa, stretta, non prende spazio
+      if (!inLista) return `${filtro}<div class="pzcoda vuota${m.pazienti.length ? "" : " nessuno"}" data-drop="tray" role="group" aria-label="Pazienti senza posto: nessuno"><div class="pzvuoto">${
+        m.pazienti.length ? "Tutti hanno un posto." : "Nessun paziente."}</div></div>`;
       return filtro + (m.pazienti.length ? "" : `<div class="pzvuoto">Nessun paziente.</div>`);
     }
     // La lista per area — Alta intensità · Bassa · OBI · Codici minori, poi le
@@ -331,12 +335,19 @@
       // letto, il cuore (solo l'icona) e un pallino solo, se c'è qualcosa;
       // tutto il resto nel passaggio del mouse e nella riga della lista.
       if (inLetto) {
-        // DELL'ACQUA va a capo dopo l'apostrofo; l'iniziale resta attaccata al cognome («ROSSI M.» non si spezza)
-        const nome = esc(i.breve).replace(/&#39;/g, "&#39;<wbr>").replace(/ (\S\.)$/, "\u00A0$1");
+        // Una parola non si spezza mai a metà: ognuna sta in un pezzo suo. Stretto,
+        // l'iniziale scende sotto il cognome, poi il carattere cala (fino a 10px), e
+        // solo allora il cognome finisce in «…» (intero nel passaggio del mouse).
+        // DELL'ACQUA può andare a capo dopo l'apostrofo.
+        const nome = String(i.breve).split(" ").filter(Boolean)
+          .map((w) => w.split(/(?<=')/).map((x) => `<span class="stw">${esc(x)}</span>`).join("<wbr>")).join(" ");
         const segni = i.prec ? "" : `<span class="stsegni">${this.cuoreHtml(p.ep, undefined, true)}<span class="stsegslot" data-dfseg="${esc(p.ep)}">${this.segnaleHtml(p.ep, m.df)}</span></span>`;
+        // Con l'altezza per una riga in più: gli stessi segni della riga della lista
+        // (Lab · ECG · RX, quante cose da fare). Senza posto, non ci sono (vedi .stmarchi)
+        const marchi = i.prec ? "" : marchiEsami(statoEsami(statoDi(p.ep))) + this.dfSlot(p.ep, m.df, "letto");
         return `<div class="${cls}" data-stp="${esc(p.ep)}" data-cerca="${esc(normNome(i.lungo))}" role="button" tabindex="${edit ? -1 : 0}"${i.prec ? "" : ' aria-haspopup="menu"'} aria-label="${etichetta}">
         <span class="stp1">${i.omonimo ? `<b class="stom" aria-hidden="true">⚠</b>` : ""}<b class="stpn">${nome}${i.coda ? `<span class="stcoda">${esc(i.coda)}</span>` : ""}</b>${
-          Number.isInteger(p.eta) ? ` <span class="steta">${p.eta}</span>` : ""}</span>${segni}</div>`;
+          Number.isInteger(p.eta) ? ` <span class="steta">${p.eta}</span>` : ""}</span>${segni}${marchi ? `<span class="stmarchi">${marchi}</span>` : ""}</div>`;
       }
       // nell'area: sotto il nome il cuore, gli esami in breve (un pezzetto per
       // tipo, solo quello che aspetta) e il post-it, che cede per primo
@@ -392,16 +403,9 @@
       const ospiti = edit ? [] : this.ospitiIn(this.mappa().k, pazienti);
       const ospiteIn = (tipo, id) => ospiti.filter((o) => o.posto.tipo === tipo && o.posto.id === id);
       // In Modifica la pianta intera, coi puntini: sotto il mouse niente cambia
-      // misura. Fuori, solo il pezzo disegnato con una cella di margine: anche
-      // una stanza piccola riempie la mappa.
-      const rett = this.stanzaRettangoli(sala);
-      let c0 = 0, r0 = 0, cols = PIANTA.cols, rows = PIANTA.rows;
-      if (!edit && rett.length) {
-        c0 = Math.min(...rett.map((q) => q.c)) - 1;
-        r0 = Math.min(...rett.map((q) => q.r)) - 1;
-        cols = Math.max(...rett.map((q) => q.c + q.w)) + 1 - c0;
-        rows = Math.max(...rett.map((q) => q.r + q.h)) + 1 - r0;
-      }
+      // misura. Fuori, solo il pezzo disegnato, senza celle di margine: anche
+      // una stanza piccola riempie la mappa (pezzoPianta).
+      const { c0, r0, cols, rows } = edit ? { c0: 0, r0: 0, cols: PIANTA.cols, rows: PIANTA.rows } : pezzoPianta(this.stanzaRettangoli(sala));
       const celle = (c, r, w, h) => `--c:${c - c0};--r:${r - r0};--w:${w};--h:${h}`;
       // la sedia è un letto più piccolo: stesse regole, un paziente
       const letto = (l) => {
@@ -433,7 +437,7 @@
       };
       // chi non ha un posto sta nella lista, sopra (viewLista)
       return `
-        <div class="stmap${edit ? " edit" : ""}" data-mappa="${esc(this.mappa().k)}" role="region" aria-label="Mappa ${esc(NOME_VISTA[this.mappa().vista] || "")}">
+        <div class="stmap${edit ? " edit" : ""}" data-mappa="${esc(this.mappa().k)}" style="--fr-c:${cols};--fr-r:${rows}" role="region" aria-label="Mappa ${esc(NOME_VISTA[this.mappa().vista] || "")}">
           <div class="stcanvas">
             <div class="stplan" style="--cols:${cols};--rows:${rows}">${sala.letti.map(letto).join("")}${sala.aree.map(area).join("")}</div>
             ${sala.letti.length + sala.aree.length ? "" : edit

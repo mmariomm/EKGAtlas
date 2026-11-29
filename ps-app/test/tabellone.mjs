@@ -276,8 +276,11 @@ await blocco("Il tabellone: Alta | Bassa | Entrambe, le mappe, la lista sotto", 
   await page.waitForTimeout(200);
   const mappe = await rett(page, ".stmap"), lista = await rett(page, ".pzcoda");
   check(mappe.length === 2 && (await $p(page, '.stmap[data-mappa="ps"]').count()) === 1, "Entrambe: le due mappe");
-  check(lista.length === 1 && mappe.every((m) => m.b <= lista[0].y + 1), `la lista sta SOTTO le mappe (mappe fino a ${Math.round(Math.max(...mappe.map((m) => m.b)))}, lista da ${Math.round(lista[0]?.y)})`);
-  check(Math.abs(mappe[0].y - mappe[1].y) < 2 && mappe[0].r <= mappe[1].x + 1, "larga: affiancate");
+  check(lista.length === 1 && mappe.every((m) => m.b <= lista[0].y + 1 || m.r <= lista[0].x + 1), `la lista sta sotto le mappe (o accanto, larga) (mappe fino a ${Math.round(Math.max(...mappe.map((m) => m.b)))}, lista da ${Math.round(lista[0]?.y)})`);
+  // affiancate se lo spazio delle mappe è largo (9:5 o più), se no una sopra l'altra; mai sovrapposte
+  const spazio = (await rett(page, ".stmappe"))[0], largo = spazio.w / spazio.h >= 9 / 5;
+  check(largo ? Math.abs(mappe[0].y - mappe[1].y) < 2 && mappe[0].r <= mappe[1].x + 1 : mappe[0].b <= mappe[1].y + 1,
+    `${largo ? "larga: affiancate" : "alta più che larga: una sopra l'altra"} (spazio ${Math.round(spazio.w)}×${Math.round(spazio.h)})`);
   check((await ls(page, "tabellone.vista.v1")) === "entrambe", "la scelta resta (tabellone.vista.v1)");
   const scorre = () => page.evaluate(() => [...document.getElementById("psassist-host").shadowRoot.querySelectorAll(".stcanvas")].some((c) => c.scrollWidth > c.clientWidth + 1 || c.scrollHeight > c.clientHeight + 1));
   check(!(await scorre()), "le mappe stanno nel loro spazio: niente da scorrere");
@@ -639,7 +642,7 @@ await blocco("Il Da fare del tabellone: il generale, e quello dei pazienti col c
   await page.setViewportSize({ width: 620, height: 900 });
   await $p(page, '[data-modo="mappa"]').click();
   await page.waitForTimeout(300);
-  const td2 = (await rett(page, ".tdcard"))[0], m2 = (await rett(page, ".stmappe"))[0];
+  const td2 = (await rett(page, ".tdhd"))[0], m2 = (await rett(page, ".stmappe"))[0];
   check(!!td2 && !!m2 && td2.b <= m2.y + 1 && td2.w > 500 && m2.h > 150, `stretta: sopra le mappe, che restano in vista (Da fare fino a ${Math.round(td2?.b)}, mappe da ${Math.round(m2?.y)}, alte ${Math.round(m2?.h)})`);
   if (SHOTS) await page.screenshot({ path: join(SHOTS, "tab-dafare-stretta.png") });
   await $p(page, "#tdtog").click();
