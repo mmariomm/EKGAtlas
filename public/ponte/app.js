@@ -3066,7 +3066,9 @@
     // senza la sua pagina sul PC: niente di salvato, e niente da leggere — una riga, che dice cosa fare
     if (e.mai && !e.tabella) return soloSmartHtml(p);
     // quando li ha letti il PC: dopo un'ora, in ambra
-    const letti = e.tabella && e.letto ? `<small class="letti${Date.now() - e.letto > 60 * 60e3 ? " amb" : ""}">Letti sul PC ${alle(e.letto)}</small>` : "";
+    // (a metà: «· parziale» — il PC li rilegge da sé aprendo il paziente dopo 30 minuti; ↻ Rileggi subito)
+    const parz = !!e.tabella && Array.isArray(e.tabella.colonne) && e.tabella.colonne.some((c) => c && c.parziale);
+    const letti = e.tabella && e.letto ? `<small class="letti${Date.now() - e.letto > 60 * 60e3 ? " amb" : ""}">Letti sul PC ${alle(e.letto)}${parz ? " · parziale" : ""}</small>` : "";
     const stato = statoCopiaHtml(p.ep, e);
     // (come sul PC: quanti valori sono nuovi dall'ultima volta che il medico li ha guardati)
     const nuovi = e.tabella && Number(e.valoriNuovi) > 0 ? `<small class="nuovo">● ${e.valoriNuovi === 1 ? "1 nuovo" : `${Number(e.valoriNuovi)} nuovi`}</small>` : "";

@@ -448,13 +448,16 @@
       // laboratorio qualcosa che nessuna lettura ha ancora visto (labNuovoInPagina) e non si sta leggendo, lo si
       // dice: la tabella mostrata NON è aggiornata.
       const lettiAlle = t ? Math.max(Number(this.storico?.letto) || 0, Number(this._labLetto) || 0) : 0;
+      // (a metà — una finestra Risultati aperta, o valori parziali in tabella —: lo si dice accanto all'ora; da
+      // sé si rilegge aprendo il paziente dopo 30 minuti, serveLab; ↻ Rileggi subito)
+      const parzLab = !!t && (this.esiti.some((e) => e.kind === "valori" && !e.storico) || st.righe.some((r) => (r.valori || []).some((v) => v && v.v && v.parziale)));
       const ep = this.epDiQuesta();
       const nuoviPagina = hasExt() && !!ep && this.pageType === "patient" && !legge && !(au && !au.labFatto)
         && labNuovoInPagina(this.esiti.some((e) => !e.storico && (e.kind === "valori" || refertoTipo(e) === "lab")), firmaLab(document, location.href), (store.get(AUTO_CARICA, {}) || {})[ep]);
       const valori = `
         <section class="sec wusec wulab" aria-label="Laboratorio">
           <div class="lbl wuh"><span class="wut"${t ? ` title="Tocca un valore per segnarlo: giallo, poi arancio, poi via"` : ""}>Lab</span>${t ? `<span class="wucnt"> (${righeTabella(st.righe).length} esami · ${t.nCol} prelievi)</span>` : ""}${
-              lettiAlle ? `<span class="wuletti${Date.now() - lettiAlle > 3600e3 ? " amb" : ""}" title="Quando il pannello ha letto questi valori">Letti alle ${hhmm(lettiAlle)}</span>` : ""}
+              lettiAlle ? `<span class="wuletti${Date.now() - lettiAlle > 3600e3 ? " amb" : ""}" title="${parzLab ? "Quando il pannello ha letto questi valori. Il laboratorio non ha finito: si rilegge da sé aprendo il paziente, 30 minuti dopo; ↻ Rileggi subito" : "Quando il pannello ha letto questi valori"}">Letti alle ${hhmm(lettiAlle)}${parzLab ? " · parziale" : ""}</span>` : ""}
             ${nAuto > 0 ? `<span class="wuauto" role="status" title="Carico da solo i valori e i referti nuovi: ne restano ${nAuto}">↓ ${nAuto}</span>` : ""}
             ${t ? `<button class="mini" id="storfiltro">${this.soloAlterati ? "tutti" : "solo alterati"}</button>` : ""}
             ${infoSenzaData}
