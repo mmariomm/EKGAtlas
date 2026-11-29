@@ -557,7 +557,7 @@ posti da rimettere) se ne vanno con «Dimentica i dati…». Chi è noto solo da
 lette stanno in `sessionStorage` (`smart.giro.v1`) e muoiono con lei.
 
 ### Richieste
-1. **Quesito diagnostico** — casella su una riga, suggerimenti a fianco; l'ultimo resta scritto.
+1. **Quesito diagnostico** — casella su una riga, suggerimenti a fianco; dentro lo stesso paziente resta scritto, un paziente nuovo parte vuoto (i recenti sono i chip).
    La **radiologia ha il suo**: casella «Quesito RX» nel gruppo RX. Se è vuota, la richiesta di
    radiologia prende quello sopra; se è scritta, il laboratorio usa quello sopra e la radiologia
    il suo.
