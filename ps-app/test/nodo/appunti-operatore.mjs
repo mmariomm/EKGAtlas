@@ -54,7 +54,8 @@ const sw = swNuovo(discoNuovo(), {
 for (const f of ["ponte-cripto.js", "cassa.js", "appunti-sw.js"]) sw.carica("extension/" + f);
 const pannello = (m) => new Promise((f) => { if (ascolta({ t: "appunti", ...m }, { tab: { id: 1 }, url: "https://gestionale.finto/x" }, f) !== true) f(null); });
 const nomi = (r) => Object.values((r && r.pin) || {}).map((p) => p.cognome).sort().join(",");
-const NON_TUO = /^I pin sono del medico che ha associato l'iPhone: con un altro utente del gestionale non si aprono$/;
+// (un altro utente o la pausa: «I pin sono del medico…»; nessun nome letto: «Non so chi è entrato…ricarica la pagina»)
+const NON_TUO = /^(I pin sono del medico che ha associato l'iPhone: con un altro utente del gestionale non si aprono|Non so chi è entrato nel gestionale su questo PC: ricarica la pagina del gestionale e riprova)$/;
 const rifiuto = (r) => !!r && r.ok === false && NON_TUO.test(r.errore || "") && !nomi(r);
 
 const A = P.casuale(32);
@@ -70,6 +71,7 @@ for (const [caso, prima] of [["un altro utente nel gestionale", () => { chi = "B
   prima();
   const l = await pannello({ azione: "leggi", forza: true }), c = await pannello({ azione: "copia" });
   check(rifiuto(l) && rifiuto(c), `${caso}: né i pin né la copia sul PC — una frase, nessun dato`);
+  check(/^Non so chi/.test(l.errore) === (chi === ""), `${caso}: la frase dice il perché giusto (un altro utente / non si sa chi c'è)`);
   const a = await pannello({ azione: "aggiungi", pin: { ...pin, cf: "", paziente: "NERI ADA", cognome: "NERI" } });
   const t = await pannello({ azione: "togli", k }), e = await pannello({ azione: "elimina" });
   check(rifiuto(a) && rifiuto(t) && rifiuto(e) && (await lassu(A)) === "VERDI" && nomi(await sw.ev("appCopia()")) === "VERDI",

@@ -261,7 +261,7 @@ console.log("\nterapia: la voce si impara dalla scelta del medico, e si ritrova"
   // dopo la scelta il CODICE non è quello imparato: fermo, la riga resta com'è (niente svuotato, niente seconda voce)
   const pg = pagina(FARMACI, { codiceDiverso: true });
   const r = await pg.T.riempiTerapia(pg.form, VECCHIO("TRAMADOLO 100 MG/2 ML FL", "7310"), Date.now());
-  check(r.tocca && r.perche === "voce non entrata" && /non è entrata nella riga: sceglila tu/.test(r.tocca) && pg.scelte === 1 && pg.cod.value === "999"
+  check(r.tocca && r.perche === "voce non entrata" && /(non è entrata nella riga: sceglila tu|è entrata una voce diversa da «[^»]+»: controlla il farmaco)/.test(r.tocca) && pg.scelte === 1 && pg.cod.value === "999"
     && pg.d.value === "TRAMADOLO 100 MG/2 ML FL" && pg.form.elements.find((e) => e.name === "QUANTITA_3").value === "",
     `CODICE diverso dopo la scelta: fermo, una scelta sola, la dose non scritta (${r.tocca})`);
   // una scritta imparata: la voce con quella scritta, e il campo deve essere il farmaco
