@@ -498,6 +498,7 @@
           : testo.stato === "macchina" ? `<div class="wutxt"><div class="wunote">Solo il tracciato della macchina: nessun referto scritto.</div>
               <div class="wuact"><button type="button" class="mini" id="apripdf">${icoIn("esterno", 12)}PDF</button></div></div>`
           : `<div class="wutxt">${testo.verificato ? "" : `<div class="wuver" title="Nel PDF non c'è un codice fiscale (né nome e data di nascita) da confrontare col paziente">intestazione non verificata</div>`}
+              ${testo.copia ? `<div class="wuver" title="Il testo salvato su questo computer: il PDF non è ancora stato riletto in questa scheda">letto alle ${hhmm(testo.copia)}</div>` : ""}
               <div class="reftxt">${testo.righe.map((r) => `<div class="rt">${esc(r)}</div>`).join("")}</div>
               <div class="wuact"><button type="button" class="mini" id="copytxt">⧉ Copia</button><button type="button" class="mini" id="apripdf">${icoIn("esterno", 12)}PDF</button></div></div>`;
         return `<div class="wuitem${aperto ? " aperto" : ""}">
@@ -711,7 +712,8 @@
 
     // E anche il testo di un referto letto: la scheda di un paziente è tutto
     // quello che il programma sa di lui, non solo i numeri.
-    async archiviaReferto(e, righe) {
+    // (`verificato`: l'intestazione del PDF è stata confrontata col paziente; `letto`: quando — la copia lo dice)
+    async archiviaReferto(e, righe, verificato = false) {
       if (!hasExt() || !righe || !righe.length) return;
       const chiave = this.chiavePaz();
       if (!chiave || chiave === "nome:") return;
@@ -723,7 +725,14 @@
       // (righe è già il testo che si mostra, refertoMostrato: «mostrato», e nessuno lo ritaglia;
       // l'ora dei valori resta la loro: refertoInScheda)
       await mettiInScheda(chiave, null, (vecchio) => refertoInScheda(vecchio, vuota, { id: e.id, quando: e.when || "", titolo: shortLabel(e.label || ""),
-        sistema: e.sistema || "", testo: righe.slice(0, 200).join("\n").slice(0, 20000), mostrato: true }));
+        sistema: e.sistema || "", testo: righe.slice(0, 200).join("\n").slice(0, 20000), mostrato: true, letto: Date.now(), verificato: !!verificato }));
+    }
+    // …e la toglie, se il PDF si è rivelato di un altro paziente
+    togliRefertoDaScheda(id) {
+      if (this.storico && Array.isArray(this.storico.referti)) this.storico = { ...this.storico, referti: this.storico.referti.filter((r) => r && r.id !== id) };
+      const chiave = this.chiavePaz();
+      if (!hasExt() || !chiave || chiave === "nome:") return Promise.resolve();
+      return mettiInScheda(chiave, null, (vecchio) => senzaReferto(vecchio, id)).catch(() => {});
     }
 
     // Ogni prelievo letto entra anche nella scheda clinica del paziente, così

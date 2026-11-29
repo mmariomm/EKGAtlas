@@ -335,7 +335,7 @@
       } catch (e) { nota = `Referti non letti: ${e?.head || e?.message || e}`; }
     }
     let st = null;
-    const testi = new Map();
+    const testi = new Map(), testiOra = new Map();
     if (hasExt()) {
       const r = await ask({ t: "getStorico" });
       const indice = (r && r.ok && r.indice) || [];
@@ -354,6 +354,7 @@
       for (const s of [altra, st]) for (const x of (s && s.referti) || []) if (x && x.id && x.testo) {
         const rif = referti.find((e) => e.id === x.id);
         testi.set(x.id, rif && refertoTipo(rif) !== "ecg" && !x.mostrato ? refertoScrittoRx(String(x.testo).split("\n"), { nome: p.name || "" }).righe.join("\n") : x.testo);
+        if (Number(x.letto) > 0) testiOra.set(x.id, Number(x.letto)); else testiOra.delete(x.id);   // (quando è stato letto: il telefono lo dice)
       }
     }
     const dati = st && st.righe && st.righe.length ? normalizzaStorico(st) : null;
@@ -397,6 +398,7 @@
         altri.add(e.id);
         segnaFallito(p.ep, e.id, { altro: true });
         await ask({ t: "delRef", id: e.id, ep: p.ep }).catch(() => {});
+        if (chiave) await mettiInScheda(chiave, null, (vecchio) => senzaReferto(vecchio, e.id)).catch(() => {});   // (e il suo testo salvato)
         continue;
       }
       if (!guardati[e.id]) {
@@ -408,18 +410,21 @@
       if (!mostra.length) continue;
       const testo = mostra.slice(0, 200).join("\n").slice(0, 20000);
       testi.set(e.id, testo);
+      testiOra.set(e.id, Date.now());
       if (chiave) {
         await mettiInScheda(chiave, null, (vecchio) => refertoInScheda(vecchio,   // (l'ora dei valori resta la loro)
           { paziente: { idMPI: "", cognome: "", nome: p.name || "" }, cf: cfImp, periodo: "", date: [], righe: [], scartate: [], letto: Date.now() },
-          { id: e.id, quando: e.when || "", titolo: shortLabel(e.label || ""), sistema: e.sistema || "", testo, mostrato: true })).catch(() => {});
+          { id: e.id, quando: e.when || "", titolo: shortLabel(e.label || ""), sistema: e.sistema || "", testo, mostrato: true, letto: Date.now(), verificato: esito === "ok" })).catch(() => {});
       }
     }
     const visti = refertiVisti(p.ep);
     const lista = referti.filter((e) => refertoTipo(e) !== "lab" || !tabella).map((e) => {
-      const t = testi.get(e.id) || "";
+      // (mai il testo di un referto segnato di un altro paziente, nemmeno quello salvato prima)
+      const t = diAltro(e) ? "" : testi.get(e.id) || "";
       const sta = !!t && t.length <= resta;
       if (sta) resta -= t.length;
       return { id: e.id, quando: e.when, sistema: e.sistema, titolo: shortLabel(e.label), tipo: refertoTipo(e), testo: sta ? t : "", lungo: !!t && !sta,
+        ...(sta && testiOra.has(e.id) ? { letto: testiOra.get(e.id) } : {}),
         ...(visti.has(e.id) ? {} : { nuovo: true }), ...(salvati[e.id] && (guardati[e.id] === "ok" || guardati[e.id] === "nv") && !diAltro(e) ? { pdf: true } : {}),
         ...(salvati[e.id] && guardati[e.id] === "vuoto" && !diAltro(e) ? { senzaTesto: true } : {}),
         ...(refertoTipo(e) !== "lab" && !testoAuto(e) ? { soloPdf: true } : {}) };   // (TC, ecografie, visite: il testo non si legge, c'è il PDF)

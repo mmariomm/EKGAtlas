@@ -138,6 +138,23 @@
     const referti = [voce, ...(base.referti || []).filter((r) => r && r.id !== voce.id)].slice(0, 40);
     return { ...base, referti };
   }
+  // Un referto che si è rivelato di un altro paziente: il suo testo esce dalla
+  // scheda (null: non c'era, niente da scrivere).
+  function senzaReferto(vecchio, id) {
+    if (!vecchio || !(vecchio.referti || []).some((r) => r && r.id === id)) return null;
+    return { ...vecchio, referti: vecchio.referti.filter((r) => r && r.id !== id) };
+  }
+  // Il testo salvato di un referto (ECG, radiografia), per mostrarlo subito
+  // senza rileggere il PDF: solo il testo che si mostrava («mostrato»), con
+  // l'ora in cui è stato letto — senza l'ora non si mostra: una copia dice
+  // sempre quando è stata letta. Mai se il referto è segnato di un altro paziente.
+  function testoSalvato(scheda, id, altro) {
+    if (altro) return null;
+    const x = ((scheda && scheda.referti) || []).find((r) => r && r.id === id);
+    if (!x || !x.mostrato || typeof x.testo !== "string" || !(Number(x.letto) > 0)) return null;
+    const righe = x.testo.split("\n").filter((r) => r.trim());
+    return righe.length ? { righe, letto: Number(x.letto), verificato: x.verificato === true } : null;
+  }
 
   function unisciStorico(vecchio, nuovo) {
     if (!vecchio || !nuovo) return nuovo || vecchio || null;
