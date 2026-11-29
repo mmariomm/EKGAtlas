@@ -130,7 +130,8 @@ const AZIONE = "#strazione, #psassist-host #gchipaz";
 const azione = (p) => $panel(p, AZIONE).innerText().then((t) => t.trim()).catch(() => "");
 const ordini = () => sw.evaluate(() => chrome.storage.session.get("ordini").then((o) => o.ordini || []));
 const stampe = (p) => p.evaluate(() => JSON.parse(localStorage.getItem("__psaStampe") || "[]"));
-const coppiaPc = () => sw.evaluate(() => chrome.storage.local.get("stazione.coppia").then((o) => o["stazione.coppia"] || null));
+// (le stazioni del PC sono un elenco, fino a 4: `stazione.coppie`; qui ce n'è una sola — la prima, anche scollegata se aspetta di dirlo — e la sua chiave sta nella cassa col nome `cassa`)
+const coppiaPc = () => sw.evaluate(() => PsaArchivio.stazioniLeggi({ tutte: true }).then((l) => l[0] || null));
 const pubblicoPc = () => sw.evaluate(() => chrome.storage.session.get("stazione").then((o) => o.stazione || null));
 const striscia = async (page, re, timeout = 30000) => {
   const h = await page.waitForFunction((src) => {
@@ -291,7 +292,7 @@ const fatta = await aspettaTel(/Collegata al PC/, 40000);
 const cPc = await coppiaPc(), qSta = await quiSta(), pubPc = await pubblicoPc();
 // (3.87) la chiave sta nella cassa di ognuno (IndexedDB del service worker, non estraibile): la stessa chiave si vede dal codice
 const cassaDi = (w, nome) => w.evaluate((n) => cassaLeggi(n).then((x) => (x && x.k ? { estraibile: x.k.extractable, id: x.id } : null)), nome);
-const kPc = await cassaDi(sw, "stazione.coppia"), kSta = await cassaDi(staSw, "stazione.qui");
+const kPc = cPc && cPc.cassa ? await cassaDi(sw, cPc.cassa) : null, kSta = await cassaDi(staSw, "stazione.qui");
 check(/Collegata al PC/.test(fatta) && !!cPc && !!qSta && !("k" in cPc) && !("k" in qSta) && kPc && kSta && kPc.estraibile === false && kSta.estraibile === false
   && kPc.id === cPc.id && kSta.id === qSta.id && cPc.codice === qSta.codice && cPc.nome === "Infermeria" && cPc.via === "telefono" && qSta.conferma === true,
   "«Collega»: il PC e la stazione hanno la stessa chiave (nata fra loro: lo stesso codice), nella cassa di ognuno e non su disco; il telefono dice «Collegata al PC»");
@@ -469,6 +470,13 @@ prima = await idsOra();
 const pcR = lavori("pc").length, staR = lavori("sta").length;
 await tocca('[data-a="ristampa"][data-id="699999"]');
 await tel.locator('[data-a="ristampaQ"][data-id="699999"][data-q="tutto"]').dblclick();
+// (il secondo tocco del doppio cade dove la lista, dopo il primo, si è accorciata: lì c'è «Etichetta anagrafica», e il suo foglio si apre
+// sopra la pagina. Com'è per chi tocca due volte: lo si chiude col suo «Chiudi», prima di andare avanti. La ristampa sola si controlla sotto.)
+if (await tel.locator('.foglio[aria-label="Etichetta anagrafica"]').count()) {
+  console.log("  (nota) il doppio tocco su «Entrambi» ha aperto anche il foglio «Etichetta anagrafica»: chiuso con «Chiudi»");
+  await tocca('.foglio[aria-label="Etichetta anagrafica"] .chiudi[data-a="anagchiudi"]');
+  check(await tel.locator('.foglio[aria-label="Etichetta anagrafica"]').count() === 0, "il foglio «Etichetta anagrafica» si chiude col suo «Chiudi»");
+}
 const risQui = await finche(async () => (await ristampati(prima)).find((x) => x.stato === "avviso" && /^Stampato/.test(stampaDi(x.pubblico) || "")), 60000);
 await sospendi(2500);
 check(!!risQui && /^Stampato su /.test(stampaDi(risQui.pubblico)) && (await ristampati(prima)).length === 1 && risQui.dest === "qui" && deiRid(risQui, 699999),

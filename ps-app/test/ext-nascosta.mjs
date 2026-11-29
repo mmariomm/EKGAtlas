@@ -131,7 +131,11 @@ const ordini = async () => {
 };
 
 // la scheda del medico
-medico = (await send("Target.getTargets")).targetInfos.find((t) => t.type === "page").targetId;
+// (subito dopo l'avvio la scheda può non esserci ancora: si aspetta, fino a 10 secondi)
+for (const t0 = Date.now(); !medico && Date.now() - t0 < 10000; await new Promise((r) => setTimeout(r, 200))) {
+  medico = (await send("Target.getTargets")).targetInfos.find((t) => t.type === "page")?.targetId;
+}
+if (!medico) throw new Error("nessuna scheda (page) dopo 10 s dall'avvio");
 const docS = (await send("Target.attachToTarget", { targetId: medico, flatten: true })).sessionId;
 await send("Page.enable", {}, docS);
 const ev = async (expression) => {

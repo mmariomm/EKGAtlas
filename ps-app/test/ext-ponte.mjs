@@ -903,7 +903,7 @@ check(/^(domani |\d\d\/\d\d |ieri )?\d\d:\d\d .+/.test(pillTxt) && !/\d+h\d\d|\d
 await tocca(tel, '[data-a="modo"][data-m="dafare"]');
 const dfg = await tel.evaluate(() => ({ seg: [...document.querySelectorAll("main > .seg button")].map((b) => b.textContent + (b.classList.contains("on") ? "*" : "")).join("|"),
   gruppi: [...document.querySelectorAll(".dfg .dfhd b")].map((b) => b.textContent), righe: [...document.querySelectorAll(".dfg .dfr .cosa")].map((e) => e.textContent), chiave: localStorage.getItem("psassist.ponte.modo") }));
-check(/Da fare\*$/.test(dfg.seg) && dfg.gruppi.join() === "ROSSI" && dfg.righe.join("|") === "ecg di controllo|dolore dalle 6, allergico a PCN|ECG" && dfg.chiave === "dafare",
+check(/Da fare\*\|Triage$/.test(dfg.seg) && dfg.gruppi.join() === "ROSSI" && dfg.righe.join("|") === "ecg di controllo|dolore dalle 6, allergico a PCN|ECG" && dfg.chiave === "dafare",
   `Lista · Mappa · Da fare: chi ha qualcosa da fare, col cognome; i promemoria prima, poi le altre; la scelta si ricorda (${JSON.stringify(dfg)})`);
 await shot(tel, "dafare-generale");
 await tel.locator('.dfg .dfr:has(.cosa:text-is("ECG")) .dfck').first().click();
