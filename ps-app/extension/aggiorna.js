@@ -14,8 +14,9 @@
  * a ogni uso, una versione sola. Si applica solo quando è sicuro (aggOccupato:
  * niente ordine in corso o in coda, niente stampa, niente comando o sessione
  * del telefono, niente registrazione, niente testo non salvato in una scheda
- * del gestionale). Le schede del gestionale aperte non la fermano: dopo,
- * mostrano «Ricarica la pagina». Lo scambio lo fa l'aiutante di Windows
+ * del gestionale). Le schede del gestionale aperte la fermano solo finché il
+ * medico è lontano dal PC e il telefono si è usato nelle ultime 2 ore (poi,
+ * o col medico al PC, mostrano «Ricarica la pagina»). Lo scambio lo fa l'aiutante di Windows
  * (native messaging): la cartella %LOCALAPPDATA%\PSAssist\estensione (la
  * vecchia resta in estensione.prima) e i suoi file; poi
  * chrome.runtime.reload(), dalla fila degli ordini (un ordine premuto intanto:
@@ -45,6 +46,13 @@ const AGG_REGISTRA = "Dopo la registrazione in corso";
 const AGG_TELEFONO = "Dopo il comando dall'iPhone in corso";
 // non mentre il medico usa il telefono: dopo la ricarica le schede aperte non gli rispondono più
 const AGG_TELEFONO_MS = 10 * 60e3;
+// Con una scheda del gestionale aperta, lo scambio la lascia col pannello vecchio, e ogni comando del telefono
+// risponde «Ricarica la pagina» finché qualcuno non la ricarica al PC. Allora si scambia solo se il medico è al
+// PC (un suo tasto o clic nel gestionale negli ultimi 2 minuti: «tocco.v1», 05-utili.js — vedrà la pillola) o se
+// il telefono non si usa da almeno 2 ore (il gestionale lasciato aperto la notte: si aggiorna lo stesso).
+const AGG_PRESENTE_MS = 2 * 60e3;
+const AGG_SENZA_TELEFONO_MS = 2 * 3600e3;
+const AGG_LONTANO = "Quando sei al PC (il gestionale è aperto e l'iPhone si è usato da poco)";
 let aggScambio = false;                  // lo scambio è deciso: fino alla ricarica nessun ordine nuovo, nessuna stampa nuova (bg.js)
 // La build è di sola lettura? Allora scarica il SUO zip (quello mini). La
 // versione (VERSION.txt) è unica per le due build, che escono insieme dallo
@@ -111,7 +119,8 @@ async function aggControlla() {
 // minuti; una registrazione in corso, che si sta salvando, o quella
 // automatica che aspetta il suo minuto (REG_INC); un testo non salvato in una
 // scheda del gestionale (una cartella, una dimissione, la terapia, il
-// pannello). Nel dubbio (la scheda non risponde in tempo) è occupato: si
+// pannello); una scheda del gestionale aperta col medico lontano dal PC e il
+// telefono usato nelle ultime 2 ore (AGG_LONTANO). Nel dubbio (la scheda non risponde in tempo) è occupato: si
 // riprova fra poco. Non contano le schede scartate da Chrome o non caricate,
 // quelle dei PDF delle stampe (lì il pannello non nasce), e quelle, caricate,
 // dove lo script non entra (la pagina d'errore di Chrome, un altro PDF: lì il
@@ -129,12 +138,15 @@ async function aggOccupato() {
   if ((typeof regAttiva === "function" && regAttiva()) || (typeof regStato !== "undefined" && regStato && regStato.stato === "fermo" && !regStato.errore && regSalvando(regStato))) return AGG_REGISTRA;
   if (typeof REG_INC !== "undefined" && (await chrome.storage.session.get(REG_INC).catch(() => ({})))[REG_INC]) return AGG_REGISTRA;
   const schede = await chrome.tabs.query({ url: SA4 + "/*" }).catch(() => []);
+  let aperte = 0, tocco = 0;
   for (const t of schede) {
     if (t.discarded || t.status === "unloaded" || aggPdf(t)) continue;
     const r = await Promise.race([
       chrome.scripting.executeScript({
         target: { tabId: t.id }, injectImmediately: true, args: [10 * 60e3, 25e3],
+        // { occupata, tocco }: libera solo con occupata `false`; tocco: l'ultimo tasto o clic del medico nel gestionale
         func: (corsaTtl, presidioMs) => {
+          const occupata = (() => {
           const leggi = (d, k) => { try { return JSON.parse(d.getItem("psassist:" + k)); } catch { return null; } };
           const c = leggi(sessionStorage, "corsa.v1"), p = leggi(localStorage, "corsa.presidio.v1");
           if ((c && Date.now() - (c.ts || 0) < corsaTtl) || (p && Date.now() - (p.ts || 0) < presidioMs)) return true;
@@ -152,15 +164,32 @@ async function aggOccupato() {
             for (const t of radice.querySelectorAll("textarea")) if (!t.readOnly && !t.disabled && t.value !== t.defaultValue) return true;
           }
           return false;
+          })();
+          let tocco = 0;
+          try { tocco = Number(localStorage.getItem("psassist:tocco.v1")) || 0; } catch { tocco = 0; }
+          return { occupata, tocco };
         },
       }).catch(() => "no"),
       new Promise((res) => setTimeout(() => res(null), 3000)),
     ]);
     // (a metà di un caricamento lo script può non entrare per un attimo: quella resta occupata)
     if (r === "no" && (await chrome.tabs.get(t.id).catch(() => null))?.status === "complete") continue;
-    if (!Array.isArray(r) || !r[0] || r[0].result !== false) return AGG_OCCUPATO;   // (libera solo se lo dice: un «no» esplicito)
+    const x = Array.isArray(r) && r[0] && r[0].result;
+    if (!x || x.occupata !== false) return AGG_OCCUPATO;   // (libera solo se lo dice: un «no» esplicito)
+    aperte++;
+    tocco = Math.max(tocco, Number(x.tocco) || 0);
   }
+  // (una scheda col pannello aperta: solo col medico al PC, o col telefono fermo da 2 ore — AGG_PRESENTE_MS)
+  if (aperte && !(Math.abs(Date.now() - tocco) < AGG_PRESENTE_MS) && !aggTelefonoFermo()) return AGG_LONTANO;
   return "";
+}
+// Il telefono non si usa da almeno 2 ore: nessuna sessione aperta, e l'ultima finita da allora (o nessuna).
+function aggTelefonoFermo() {
+  try {
+    if (typeof pt === "undefined" || !pt || !pt.coppia) return true;
+    if (pt.sessione || pt.inVolo.size || pt.attesa) return false;
+    return !pt.fine || !(Date.now() - (Number(pt.fine.ts) || 0) < AGG_SENZA_TELEFONO_MS);
+  } catch { return true; }
 }
 
 // Il manifest dentro lo zip (extension/manifest.json): il registro centrale,
@@ -229,8 +258,10 @@ async function aggZipTenuto(v) {
   if (why) { await caches.delete(AGG_CACHE).catch(() => {}); return { why }; }
   return { buf };
 }
-// Andata male: quella versione aspetta sei ore (aggAuto), mai un giro dopo l'altro.
+// Andata male: quella versione aspetta sei ore (aggAuto), mai un giro dopo l'altro. Il perché resta: nel
+// registro degli errori (errori.json delle Registrazioni) e in fondo al ⋯, accanto alla versione.
 async function aggNo(v, why) {
+  try { if (typeof segnaErrore === "function") segnaErrore("aggiornamento", { v, perche: corto(why, 200) }); } catch { /* il registro non c'è: resta la pausa */ }
   await chrome.storage.local.set({ [AGG_PAUSA]: { v, ts: Date.now(), why: corto(why, 200) } }).catch(() => {});
   return { ok: false, why };
 }

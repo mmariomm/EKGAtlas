@@ -14,10 +14,19 @@
  *   - battito: «ping» ogni 30 secondi (il ripetitore risponde «pong» da sé,
  *     senza svegliarsi); senza «pong» entro 15 secondi la presa è morta, e si
  *     riprova;
- *   - caduta: si riprova dopo 1 secondo, poi il doppio ogni volta, fino a 5
- *     minuti, col caso (±50 %: un ripetitore che torna non si vede arrivare
- *     tutti insieme); il conto ricomincia da capo solo dopo una presa rimasta
- *     su 2 minuti (una che cade ogni minuto non fa ripartire da 1 secondo);
+ *   - caduta: si riprova dopo 1 secondo, poi il doppio ogni volta, col caso
+ *     (±50 %: un ripetitore che torna non si vede arrivare tutti insieme), e
+ *     mai più di 1 minuto fra un tentativo e l'altro (prima fino a 5 minuti:
+ *     dopo un guasto della rete, il PC e la stazione tornavano su anche 6
+ *     minuti dopo la rete); il conto ricomincia da capo solo dopo una
+ *     presa rimasta su 2 minuti (una che cade ogni minuto non fa ripartire da
+ *     1 secondo);
+ *   - apertura: una presa che in 15 secondi non si è aperta si chiude, e si
+ *     riprova (una rete appena tornata può lasciarla appesa);
+ *   - `adesso()` (la rete che torna, l'evento «online»): il tentativo in
+ *     programma si fa subito, e una presa che sembra aperta si sente col
+ *     battito; una richiesta `subito` "ora" (una pagina del gestionale che si
+ *     carica: il ponte serve adesso) lo stesso, senza toccare un 4403;
  *   - 4001 (un'altra presa dello stesso ruolo ha preso il suo posto): nessun
  *     tentativo fino alla prossima richiesta (tieni);
  *   - 4403 (il ripetitore non vuole questa presa): ferma, «Scollegato»; solo
@@ -41,7 +50,7 @@
 (function (g) {
   "use strict";
   // (i test possono accorciarli: fuori.js, «fuoriRegola»)
-  const PRESA = { battito: 30e3, pong: 15e3, primo: 1e3, max: 300e3, tenuta: 120e3 };
+  const PRESA = { battito: 30e3, pong: 15e3, primo: 1e3, max: 60e3, tenuta: 120e3, apre: 15e3 };
   const ora = () => Date.now();
   // l'indirizzo per la rete (senza frammento) e le chiavi d'entrata del frammento
   const B64U = /^[A-Za-z0-9_-]{43}$/;
@@ -72,7 +81,7 @@
     // eventi: { dati(ArrayBuffer), stato(stato) }
     constructor(nome, eventi = {}) {
       Object.assign(this, { nome, eventi, url: "", ws: null, su: false, pari: false, registrata: false, fino: 0, fermo: 0, aperta: 0, ver: 0,
-        tentativi: 0, prossimo: 0, entrate: 0, codice: 0, tRiprova: 0, tPong: 0, tFino: 0 });
+        tentativi: 0, prossimo: 0, entrate: 0, codice: 0, tRiprova: 0, tPong: 0, tFino: 0, tApre: 0 });
       this.tBattito = setInterval(() => this.battito(), PRESA.battito);
     }
     // tenuta: aperta, in apertura, o in attesa del prossimo tentativo
@@ -85,7 +94,8 @@
     }
     dici() { try { this.eventi.stato && this.eventi.stato(this.stato()); } catch { /* chi ascolta non c'è più */ } }
     // Serve verso `url` fino a `fino` (ms; null = senza scadenza; 0 o passato = chiudi).
-    // Ogni richiesta toglie il fermo di un 4001; `subito` non aspetta il prossimo tentativo, e riprova anche dopo un 4403.
+    // Ogni richiesta toglie il fermo di un 4001; `subito` non aspetta il prossimo tentativo, e (true: un gesto) riprova
+    // anche dopo un 4403 — "ora" (una pagina del gestionale che si carica) no.
     tieni(url, fino, subito = false) {
       if (!url || fino === 0 || (fino != null && !(fino > ora()))) return this.chiudi();
       clearTimeout(this.tFino); this.tFino = 0;
@@ -99,7 +109,7 @@
         clearTimeout(this.tRiprova); this.tRiprova = 0; this.prossimo = 0;
         Object.assign(this, { url, tentativi: 0, fermo: 0, codice: 0 });
       }
-      if (this.fermo === 4403 && !subito) return this.dici();
+      if (this.fermo === 4403 && subito !== true) return this.dici();
       if (this.ws) return this.dici();                        // aperta, o si sta aprendo
       if (this.tRiprova && !subito) return this.dici();       // un tentativo già in programma: si aspetta lui
       this.fermo = 0;
@@ -114,10 +124,20 @@
       this.chiudiPresa();
       if (cera) this.dici();
     }
+    // La rete è tornata («online»): il tentativo in programma, subito; una presa che sembra aperta, sentita col
+    // battito (se è morta col guasto, il «pong» non torna e si rifà). Un 4001 o un 4403 restano com'erano.
+    adesso() {
+      if (!this.url) return;
+      if (this.ws) { if (this.su) this.battito(); return; }
+      if (this.fermo) return;
+      this.apri();
+      this.dici();
+    }
     chiudiPresa() {
       const ws = this.ws;
       this.ws = null; this.su = false; this.pari = false; this.registrata = false; this.aperta = 0;
       clearTimeout(this.tPong); this.tPong = 0;
+      clearTimeout(this.tApre); this.tApre = 0;
       if (ws) {
         ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null;
         try { ws.close(1000, "fine"); } catch { /* già chiusa */ }
@@ -131,7 +151,9 @@
       try { ws = new WebSocket(e.rete); } catch { this.riprova(); this.dici(); return; }
       ws.binaryType = "arraybuffer";
       this.ws = ws; this.entrate++;
-      ws.onopen = () => { if (this.ws !== ws) return; this.su = true; this.aperta = ora(); this.codice = 0; this.dici(); };
+      // (non si apre entro `apre`: chiusa, e si riprova)
+      this.tApre = setTimeout(() => { this.tApre = 0; if (this.ws === ws && !this.su) this.caduta(0); }, PRESA.apre);
+      ws.onopen = () => { if (this.ws !== ws) return; clearTimeout(this.tApre); this.tApre = 0; this.su = true; this.aperta = ora(); this.codice = 0; this.dici(); };
       ws.onmessage = (ev) => {
         if (this.ws !== ws) return;
         if (ev.data === "pong") { clearTimeout(this.tPong); this.tPong = 0; return; }
@@ -171,7 +193,8 @@
     riprova() {
       clearTimeout(this.tRiprova); this.tRiprova = 0; this.prossimo = 0;
       if (!this.url) return;
-      const b = Math.min(PRESA.max, PRESA.primo * 2 ** Math.min(this.tentativi++, 20));
+      // (il caso porta l'attesa fino a 1,5 volte: il tetto della base è 2/3 di `max`, e l'attesa non lo passa mai)
+      const b = Math.min(PRESA.max / 1.5, PRESA.primo * 2 ** Math.min(this.tentativi++, 20));
       const ms = Math.max(50, Math.round(b * (0.5 + Math.random())));
       this.prossimo = ora() + ms;
       this.tRiprova = setTimeout(() => {

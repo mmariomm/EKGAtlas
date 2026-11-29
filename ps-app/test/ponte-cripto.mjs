@@ -764,14 +764,15 @@ await blocco(async () => {
   pcG.salta(70e3);
   await pcG.ev("ponteControlla()");
   check(pcG.presa().readyState === 3 && pcG.prese.length === 1, "…e dopo 2 minuti lo lascia, senza riprovare");
-  // il ponte giù col gestionale aperto: i tentativi si diradano fino a minuti, e una presa che cade
+  // il ponte giù col gestionale aperto: i tentativi si diradano fino a 1 minuto, e una presa che cade
   // subito dopo essersi aperta non fa ripartire il conto
   // (la presa: presa.js, la stessa del documento fuori schermo; il caso a metà, ±0)
   const b = await pcG.ev(`(() => { const p = new PresaWs("prova"); p.url = "wss://x/ponte/ws?r=1"; const v = []; const s = setTimeout; const m = Math.random;
     Math.random = () => 0.5; globalThis.setTimeout = (f, ms) => { v.push(ms); return 0; };
     try { for (let i = 0; i < 12; i++) p.riprova(); } finally { globalThis.setTimeout = s; Math.random = m; }
     return v; })()`);
-  check(b[0] === 1000 && b[4] === 16000 && Math.max(...b) === 300000, `i tentativi arrivano a 5 minuti (${b.map((x) => Math.round(x / 1000) + " s").join(", ")})`);
+  // (col caso a metà l'attesa è la base, che si ferma a 40 s: col caso tutto, 60 — mai più di 1 minuto)
+  check(b[0] === 1000 && b[4] === 16000 && Math.max(...b) === 40000, `i tentativi arrivano a 40 s, ±50 % (${b.map((x) => Math.round(x / 1000) + " s").join(", ")})`);
 });
 await blocco(async () => {
   // «Aggiorna i valori»: la scheda annotata in storage.session; il service
