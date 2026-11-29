@@ -47,6 +47,25 @@ const check = (c, m) => { console.log((c ? "  ✓ " : "  ✗ ") + m); if (!c) fa
   const man = copia.indexOf("Copy-Item -LiteralPath (Join-Path $nuova 'manifest.json') -Destination $EST -Force");
   check(tutto > 0 && marca > tutto && man > marca && !/Get-ChildItem -LiteralPath \$nuova \| Copy-Item/.test(copia),
     "aggiorna: prima tutto tranne manifest.json, poi installata.json, manifest.json per ultimo");
+  // L'etichetta più alta che larga (quella del paziente, 37×50 mm): SumatraPDF non la gira mai da sé.
+  // La riga di oggi per le etichette larghe (o di misura ignota) resta quella, parola per parola.
+  const st = ps.slice(ps.indexOf("function Stampa("), ps.indexOf("# ---- l'aggiornamento"));
+  const oggi = "  $opzioni = if ($d.tipo -ne 'etichette') { 'fit' } elseif ($d.ruota -eq 'no') { 'noscale,disable-auto-rotation' } else { 'noscale' }\n";
+  const nuove = [
+    "  $pagina = Misura $byte\n",
+    "  if ($d.tipo -eq 'etichette' -and $pagina -and $pagina[1] -gt $pagina[0]) {\n",
+    "    if ([string]$d.alta -ne 'gira') { Esito 'fallito' 'etichetta più alta che larga: su questa stampante non è ancora stata provata' }\n",
+    "    $opzioni = 'noscale,landscape,disable-auto-rotation'\n",
+    "  }\n",
+  ];
+  const st2 = st.replace(/\r\n/g, "\n");
+  const at = nuove.map((r) => st2.indexOf(r));
+  check(st2.split(oggi).length === 2 && at.every((x, k) => x > st2.indexOf(oggi) && (k === 0 || x > at[k - 1])),
+    "le opzioni di oggi per le etichette larghe restano quella riga; dopo, solo per una pagina misurata più alta che larga, le righe nuove");
+  check(at[0] < st2.indexOf("$copie = 1") && at[2] < st2.indexOf("[IO.File]::WriteAllBytes") && at[2] < st2.indexOf("[Diagnostics.Process]::Start"),
+    "…prima delle copie («,Nx» resta in coda) e prima di scrivere il file e di avviare SumatraPDF: rifiutata, non è uscito niente");
+  check((st2.match(/landscape/g) || []).length === 1 && (st2.match(/\$d\.alta/g) || []).length === 1,
+    "«landscape» una volta sola, e solo con «alta: gira»: ogni altra etichetta va con le opzioni di sempre");
 }
 
 // La Stampa Infermeria: l'installazione e la disinstallazione con un doppio clic, e il LEGGIMI, in cima
