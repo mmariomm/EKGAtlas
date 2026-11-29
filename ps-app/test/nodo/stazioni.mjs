@@ -263,6 +263,18 @@ console.log("\nsulla stazione una scrittura che fallisce DOPO la stampa: com'è 
   check(x.esito === "sconosciuto" && st.stampati.length === 1, `rimandato lo stesso foglio: «${x.esito}», niente seconda stampa`);
 }
 
+console.log("\nla stessa stampa due volte (un doppio clic) è una sola — solo verso lo stesso posto (bg.js, ordineFogli)");
+{
+  const src = leggi("extension/bg.js");
+  const i = src.indexOf("    const firma = (xs) =>"), j = src.indexOf("    if (stessi) return", i);
+  const stessiDi = new Function("l", "jobs", "dove", "soloBracciale", "braccialeUrl", `${src.slice(i, j)}\nreturn stessi;`);
+  const jobs = [{ url: "https://gestionale/e1" }, { url: "https://gestionale/a1" }];
+  const inA = { id: "ristA", stato: "stampo", stampa: { jobs }, dest: "stazione", destSta: "AAAAAAAAAAAA", destNome: "Infermeria" };
+  const di = (dove) => stessiDi([inA], jobs, dove, () => false, () => false);
+  check(di({ dest: "stazione", destSta: "AAAAAAAAAAAA" }) === inA, "gli stessi fogli verso la stessa stazione: una stampa sola");
+  check(!di({ dest: "stazione", destSta: "BBBBBBBBBBBB" }) && !di({ dest: "qui" }), "verso un'altra stazione, o qui: un'altra stampa, dove l'ha mandata il medico");
+}
+
 function __salto(sw, ms) { sw.ev(`globalThis.__salto = ${ms}`); }
 await giri(5);
 console.log(`\n${ko ? "STAZIONI: " + ko + " NON VANNO" : "STAZIONI: TUTTO OK"} (${ok} controlli)`);
