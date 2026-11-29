@@ -33,6 +33,8 @@
   .interr input { width: 20px; height: 20px; margin: 0; accent-color: #177245; }
   .riga { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; margin-top: 14px; }
   .riga button { margin-top: 0; }
+  .domanda { margin-top: 14px; border: 1px solid #F0D9A8; background: #FFF7E6; border-radius: 9px; padding: 10px 12px; font-size: 13px; }
+  .domanda p { margin: 0 0 4px; font-weight: 600; } .domanda button { margin: 8px 8px 0 0; }
   details { margin-top: 18px; font-size: 13px; } summary { cursor: pointer; font-weight: 700; color: #35506B; }
   details ol { padding-left: 20px; margin: 8px 0 0; } details li { margin: 4px 0; }
   /* la stazione di stampa */
@@ -59,12 +61,7 @@
     <div><label for="setic">Etichettatrice</label><select id="setic" disabled></select></div>
     <button class="sec" id="sprovaetic" data-prova="etichette" disabled>Prova</button>
   </div>
-  <div class="riga">
-    <div><label for="sruota">Etichette più larghe che alte</label><select id="sruota" disabled>
-      <option value="no">non girarle (Zebra, ZDesigner, TSC, Citizen)</option>
-      <option value="auto">girale di 90° (altre etichettatrici)</option></select></div>
-  </div>
-  <p class="hint" style="margin-top:6px">Di partenza la sceglie il nome dell'etichettatrice: se la pagina di prova esce girata o tagliata, cambiala qui.</p>
+  <div id="sdom" class="domanda" role="group" aria-live="polite" hidden></div>
   <div class="riga">
     <div><label for="sa4">A4</label><select id="sa4" disabled></select></div>
     <button class="sec" id="sprovaa4" data-prova="a4" disabled>Prova</button>
@@ -75,7 +72,7 @@
     <ol>
       <li>Prima avvisa l'IT (che cosa vede, e che cosa chiedere: <code>stampa\README.md</code>).</li>
       <li>Estrai lo zip di PS Assist (tasto destro, «Estrai tutto…») e nella cartella <code>stampa</code> fai doppio clic su <code>installa.cmd</code>. Copia l'aiutante e SumatraPDF in <code>%LOCALAPPDATA%\PSAssist\stampa</code> e lo dice a Chrome e a Edge; se qualcosa lo blocca, dice in una riga che cosa chiedere all'IT.</li>
-      <li>Torna qui e premi «Ricontrolla»: scegli l'etichettatrice e l'A4, e stampa una pagina di prova. Poi un'etichetta vera, con «Ristampa», e leggi il suo codice a barre col lettore del laboratorio.</li>
+      <li>Torna qui e premi «Ricontrolla»: scegli l'etichettatrice e l'A4, e premi «Prova» su tutt'e due: l'etichettatrice stampa due etichette, e chiede se sono uscite intere. Poi un'etichetta vera, con «Ristampa», e leggi il suo codice a barre col lettore del laboratorio.</li>
     </ol>
     <p class="hint">In Windows non resta acceso niente: l'aiutante parte solo per il secondo in cui stampa. Per tornare al dialogo di stampa: <code>disinstalla.cmd</code>.</p>
   </details>

@@ -156,7 +156,7 @@ function pcFinto({ disco = discoNuovo(), percorso = VA(), pg = pagine(), html = 
       PSA_CASSA: new Map(), PONTE_HOST_FISSO: "", CONFERMATA: "Confermata", DA_CONTROLLARE: "Da controllare", NON_PARTITA: "Non partita", GUARDA: "guarda",
       ordLeggi: async () => [], sulGestionale: (u) => { try { return new URL(u).origin === GEST; } catch { return false; } }, leggibileOrd: () => true,
       corto: (x, n = 160) => String(x == null ? "" : x).slice(0, n), KEY: (id) => "ref:" + id, REF_TTL: 6e5, stampaScelte: async () => ({ attiva: true }),
-      ospite: async () => ({ ok: true }), stampaPdf: async () => ({ ok: true, esito: "stampato" }), ruotaDi: () => 0, STAMPA_PDF_MAX: 15e6,
+      ospite: async () => ({ ok: true }), stampaPdf: async () => ({ ok: true, esito: "stampato" }), ruotaDi: () => 0, altaDi: () => "", STAMPA_PDF_MAX: 15e6,
     }),
   });
   for (const f of ["ponte-cripto.js", "presa.js", "fuori-sw.js", "cassa.js", "archivio.js", "ponte-sw.js", "immagine-sw.js"]) sw.carica("extension/" + f);
