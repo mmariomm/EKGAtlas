@@ -193,9 +193,10 @@ console.log("\nil telefono: quale stazione (ponte-sw.js, ponteVerso); con una, l
   // quello che il telefono legge del PC (`stampa` del catalogo): con una stazione, com'era alla 02403c6
   const dove = new Function("PsaArchivio", "PONTE_K", "chrome", "stampaScelte", "corto",
     da("async function ponteStampaDove()", "// Dove stampano i fogli di un comando") + "\nreturn ponteStampaDove;");
-  const uno = [{ id: "AAAAAAAAAAAA", nome: "Infermeria", codice: "123 456" }];
-  const A = { stazioniLeggi: async () => uno, staNomi: (l) => l.map((c) => ({ ...c, etichetta: c.nome })), staScelta: (s, l) => (s && s.dove === "stazione" ? l[0] : null) };
-  const f = dove(A, { stampa: "stampa" }, { storage: { local: { get: async () => ({ stampa: { dove: "stazione" } }) } } }, async () => ({}), (s, n) => String(s).slice(0, n));
+  // (la regola vera, PsaArchivio.staDecidi di archivio.js, su una stazione sola scelta «di prima», senza il numero)
+  const A = swNuovo(discoNuovo()).carica("extension/archivio.js").ev("PsaArchivio");
+  const o = { stampa: { dove: "stazione" }, "stazione.coppie": { AAAAAAAAAAAA: { id: "AAAAAAAAAAAA", nome: "Infermeria", codice: "123 456", dal: 1 } } };
+  const f = dove(A, A.CHIAVE, { storage: { local: { get: async () => structuredClone(o) }, session: { get: async () => ({}) } } }, async () => ({}), (s, n) => String(s).slice(0, n));
   check(JSON.stringify(await f()) === JSON.stringify({ stazione: "Infermeria", dove: "stazione", auto: true, anag: true }),
     `con una stazione il telefono legge quello di prima: ${JSON.stringify(await f())}`);
 }
@@ -209,7 +210,15 @@ console.log("\nla stampantina del pannello: dice sempre dove, e un tocco apre la
   const chrome = { storage: { local: { get: async () => structuredClone(disco), set: async (o) => { Object.assign(disco, structuredClone(o)); } } } };
   const Classe = new Function("esc", "ICO", "hasExt", "chrome", `return class { ${src.slice(i, j)} };`)(esc, { stampante: "🖨" }, () => true, chrome);
   const testo = (h) => h.replace(/<[^>]+>/g, "|").split("|").filter(Boolean).join("");
-  const pan = (s, sta) => { const p = new Classe(); p.stampaAuto = { s, esito: null, sta }; return p; };
+  // (la scelta come la pubblica il service worker: PsaArchivio.staDecidi, la regola sola, sulle stesse stazioni)
+  const A = swNuovo(discoNuovo()).carica("extension/archivio.js").ev("PsaArchivio");
+  const pan = (s, sta) => {
+    const l = (sta && sta.tutte) || [], ora = Math.min(Date.now(), ...l.map((c) => (Number.isFinite(c.fino) ? c.fino - 3600e3 : Infinity)));
+    const o = { stampa: s, "stazione.coppie": Object.fromEntries(l.map((c, k) => [c.id, { id: c.id, nome: c.nome, ...(c.etichetta !== c.nome ? { alias: c.etichetta } : {}), ...(Number.isFinite(c.fino) ? { fino: c.fino } : {}), dal: k }])) };
+    const p = new Classe();
+    p.stampaAuto = { s, esito: null, scelta: A.staDecidi(o, { presenti: Object.fromEntries(l.map((c) => [c.id, !!c.presente])), ora }) };
+    return p;
+  };
   const una = (alias) => ({ nome: alias || "Infermeria", presente: true, tutte: [{ id: "AAAAAAAAAAAA", nome: "Infermeria", etichetta: alias || "Infermeria", presente: true, fino: new Date(2026, 0, 1, 20, 15).getTime() }] });
   let p = pan({ etichette: "Z", a4: "A", dove: "qui" }, null);
   check(testo(p.chipStampa()) === "🖨Questo PC · locale", `nessuna stazione: «${testo(p.chipStampa())}»`);

@@ -89,12 +89,13 @@
       ...(qui ? { azione: qui, ...(ancora ? { azione2: ancora } : {}) } : ancora ? { azione: ancora } : {}), ...panel.avvisoVisto() });
     panel.render();
   }
-  // la stazione di stampa collegata, e scelta («Stampa: PC · Infermeria»)
+  // la stazione di stampa collegata, e scelta («Stampa: PC · Infermeria»): com'è decisa e pubblicata dal service
+  // worker (`stampa.scelta`, PsaArchivio.staDecidi). Se non c'è ancora, decide lui: «ricordata» va a lui.
   async function allaStazione() {
     if (!hasExt()) return false;
     try {
-      const [l, x] = await Promise.all([chrome.storage.local.get("stampa"), chrome.storage.session.get("stazione")]);
-      return (l.stampa || {}).dove === "stazione" && !!x.stazione;
+      const c = (await chrome.storage.session.get("stampa.scelta"))["stampa.scelta"];
+      return c && typeof c === "object" ? c.dest === "stazione" : true;
     } catch { return false; }
   }
   // I fogli al service worker. Un no detto (spenta per lui, la scheda dei

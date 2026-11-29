@@ -1656,15 +1656,34 @@ const fogliNuovi = (jobs, s) => jobs.map((j) => {
 // quella stazione collegata. «stazione» vuole il numero (`sta`): senza, o con
 // quello di una stazione che non c'è più, l'ordine va lì e lì «non è più
 // collegata» — niente al posto suo (`nome`: come lo chiamava chi l'ha chiesto).
+// La scelta del medico la decide PsaArchivio.staDecidi (archivio.js), la stessa
+// che il pannello e il telefono mostrano.
 async function stampaDove(d, sta = "", nome = "") {
   if (d !== "stazione" && d !== "ricordata") return { dest: "qui" };
-  const o = await chrome.storage.local.get("stampa");
+  if (d === "ricordata") {
+    const sc = PsaArchivio.staDecidi(await chrome.storage.local.get([...PsaArchivio.STA_DECIDI_CHIAVI]));
+    return sc.dest === "stazione" ? { dest: "stazione", destSta: sc.sta, destNome: corto(sc.nome, 40) } : { dest: "qui" };
+  }
   const l = PsaArchivio.staNomi(await PsaArchivio.stazioniLeggi());
-  const di = (c) => ({ dest: "stazione", destSta: c.id, destNome: corto(c.etichetta, 40) });
-  if (d === "ricordata") { const c = PsaArchivio.staScelta(o.stampa, l); return c ? di(c) : { dest: "qui" }; }
   const id = typeof sta === "string" && /^[\w-]{1,24}$/.test(sta) ? sta : "";
   const c = id ? l.find((x) => x.id === id) : null;
-  return c ? di(c) : { dest: "stazione", destSta: id, destNome: corto(nome || "Infermeria", 40) };
+  return { dest: "stazione", destSta: id, destNome: corto(c ? c.etichetta : nome || "Infermeria", 40) };
+}
+// …e la pubblica, decisa, per le pagine del PC: `stampa.scelta` in storage.session
+// (la stampantina del pannello e la sua scelta, il bottone dell'ordine, 70-stampa.js),
+// con chi risponde adesso (la sessione delle stazioni, stazione-sw.js). Si rifà
+// quando cambia una delle cose da cui dipende; una alla volta, e solo se è cambiata.
+let stampaPubblicata = "", stampaFilaPub = Promise.resolve();
+function stampaPubblica() { return (stampaFilaPub = stampaFilaPub.then(stampaPubblicaOra, stampaPubblicaOra)); }
+async function stampaPubblicaOra() {
+  const K = PsaArchivio.CHIAVE;
+  const [o, x] = await Promise.all([chrome.storage.local.get([...PsaArchivio.STA_DECIDI_CHIAVI]), chrome.storage.session.get(K.stazionePubblico).catch(() => ({}))]);
+  const pub = x[K.stazionePubblico], presenti = {};
+  for (const c of (pub && Array.isArray(pub.tutte) ? pub.tutte : [])) if (c && c.id) presenti[c.id] = !!c.presente;
+  const sc = PsaArchivio.staDecidi(o, { presenti }), firma = JSON.stringify(sc);
+  if (firma === stampaPubblicata) return;
+  stampaPubblicata = firma;
+  await chrome.storage.session.set({ [K.stampaScelta]: sc }).catch(() => { stampaPubblicata = ""; });
 }
 // «Stampa qui», per un ordine della stazione che non risponde: il tocco del
 // medico, sul PC o sul telefono, è il consenso. Un ordine che non è ancora
@@ -2793,6 +2812,13 @@ catch (e) { console.error("PS Assist: i pin «Da rivedere» non partono", e); tr
 // lì spegne la stazione, non il resto.
 try { importScripts("archivio.js", "stazione-sw.js"); }
 catch (e) { console.error("PS Assist: la stazione di stampa non parte", e); try { segnaErrore("avvio", { modulo: "archivio.js, stazione-sw.js", perche: String(e && e.message || e).slice(0, 200) }); } catch { /* niente */ } }
+// Dove stampano gli ordini, pubblicato per le pagine (stampaPubblica): adesso, e a ogni cambio di quello da cui dipende
+if (typeof PsaArchivio !== "undefined") {
+  chrome.storage.onChanged.addListener((ch, area) => {
+    if ((area === "local" && PsaArchivio.STA_DECIDI_CHIAVI.some((k) => k in ch)) || (area === "session" && PsaArchivio.CHIAVE.stazionePubblico in ch)) stampaPubblica().catch(() => {});
+  });
+  stampaPubblica().catch(() => {});
+}
 // La build «Stampa Infermeria» (solo stazione): il suo poco in più (infermeria-sw.js).
 if (self.PSA_SOLO_STAZIONE === true) {
   try { importScripts("infermeria-sw.js"); }

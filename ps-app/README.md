@@ -2777,7 +2777,14 @@ nella tendina del gestionale») — poi **Prepara nel gestionale** (o Ctrl+Invio
     dice «Infermeria non risponde» (o «non è più collegata»), non stampa qui né in un'altra stazione.
     Il numero della stazione viaggia con ogni foglio fino a `stazioneStampa(…, id)`; perso per strada
     (la Ristampa che passa dalla scheda, un riavvio), il foglio non va da nessuna parte: mai la
-    stazione scelta adesso al posto di quella dell'ordine. Prova: `test/nodo/stazioni.mjs`. Il motore è lo stesso (`ordStampaFogli`: il foglio «invio» scritto prima di partire, il
+    stazione scelta adesso al posto di quella dell'ordine. Prova: `test/nodo/stazioni.mjs`.
+    **La scelta del medico la decide una funzione sola**, `PsaArchivio.staDecidi` (`archivio.js`): quale
+    stazione vale ancora (non scollegata, non oltre `fino`), il ripiego su questo PC, i nomi (l'alias, le
+    tre cifre), chi risponde, «col dialogo», l'avviso «si è tolta». `stampaDove` la segue; il service
+    worker la pubblica — `stampa.scelta` in `storage.session` per la stampantina, il bottone dell'ordine e
+    `70-stampa.js`; il `stampa` del catalogo per il telefono, che tiene solo la sua ultima scelta per PC e
+    la cerca nell'elenco del PC. Nessuna pagina la rifà. Prova: `test/nodo/stampa-dove.mjs` (le stesse
+    parole e destinazioni della 3.93.0, situazione per situazione). Il motore è lo stesso (`ordStampaFogli`: il foglio «invio» scritto prima di partire, il
     PDF preso dalla pagina coi controlli di sempre); al posto dell'aiutante c'è `stazioneStampa`
     (`stazione-sw.js`): il PDF va a pezzi cifrati alla stazione, che lo stampa col suo aiutante
     solo all'ultimo pezzo, una volta per numero (`rq`, annotato prima di stampare: rimandato,
