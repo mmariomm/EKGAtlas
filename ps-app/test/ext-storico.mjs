@@ -305,27 +305,42 @@ if (impostazioni) {
 // e non il mittente. Nessun test arrivava di qua passando per il link, quindi
 // nessuno se ne accorgeva. Questo ci passa.
 // una pagina pulita: quella di prima ha ancora addosso il sovrapposto di stampa
+// (il pannello di questo episodio conosce già il codice fiscale del paziente — l'ha segnato leggendo i
+// prelievi in un'altra scheda, cfNoto —: il clic dal paziente vale solo se il portale mostra lui)
 const p2 = await ctx.newPage();
-await p2.goto(mock.patientUrl);
-await p2.waitForSelector("#psassist-host", { state: "attached", timeout: 15000 });
-await p2.locator('a[href*="MODALITA=CLINICA"]').first().click({ noWaitAfter: true });
-await p2.waitForTimeout(500);
-const port2 = await ctx.newPage();
-await port2.goto(PORTALE);
-await port2.waitForSelector("#psassist-host", { state: "attached", timeout: 15000 });
-await port2.waitForFunction(
-  () => /prelievi/.test(document.getElementById("psassist-host")?.shadowRoot?.textContent || ""),
-  { timeout: 10000 },
-).catch(() => {});
-await p2.reload();
-await p2.waitForSelector("#psassist-host", { state: "attached", timeout: 15000 });
-await p2.locator('#psassist-host [data-seg="esiti"]').click();
-await p2.waitForTimeout(1200);
-const via = await p2.locator("#psassist-host .bd").innerText().catch(() => "");
+const dalLink = async () => {
+  await p2.goto(mock.patientUrl);
+  await p2.waitForSelector("#psassist-host", { state: "attached", timeout: 15000 });
+  await p2.locator('a[href*="MODALITA=CLINICA"]').first().click({ noWaitAfter: true });
+  await p2.waitForTimeout(500);
+  const port2 = await ctx.newPage();
+  await port2.goto(PORTALE);
+  await port2.waitForSelector("#psassist-host", { state: "attached", timeout: 15000 });
+  await port2.waitForFunction(
+    () => /prelievi/.test(document.getElementById("psassist-host")?.shadowRoot?.textContent || ""),
+    { timeout: 10000 },
+  ).catch(() => {});
+  await port2.close();
+  await p2.reload();
+  await p2.waitForSelector("#psassist-host", { state: "attached", timeout: 15000 });
+  await p2.locator('#psassist-host [data-seg="esiti"]').click();
+  await p2.waitForTimeout(1200);
+  return { via: await p2.locator("#psassist-host .bd").innerText().catch(() => ""),
+    tabella: await p2.evaluate(() => document.getElementById("psassist-host").shadowRoot.querySelector(".sttab")?.textContent?.replace(/\s+/g, " ") || "") };
+};
 // (per capire, se non torna: le schede in memoria, quali hanno l'episodio e quale il codice fiscale — mai i nomi)
-const schedeInMemoria = await ctx.serviceWorkers()[0].evaluate(() => chrome.storage.local.get("storicoArch").then((o) => Object.values(o.storicoArch || {}).map((r) => ({ ep: r.ep || "", cf: !!r.cf, referti: (r.referti || []).length, righe: (r.righe || []).length })))).catch(() => []);
+const schedeInMemoria = () => ctx.serviceWorkers()[0].evaluate(() => chrome.storage.local.get("storicoArch").then((o) => Object.values(o.storicoArch || {}).map((r) => ({ ep: r.ep || "", cf: !!r.cf, referti: (r.referti || []).length, righe: (r.righe || []).length })))).catch(() => []);
+// Il portale aperto dal link di ROSSI, ma sul portale è ancora aperto l'omonimo di prima (stesso nome, un
+// altro codice fiscale): il clic gli dà l'episodio, ma il codice fiscale lo contraddice — non vale. La
+// scheda è quella del suo codice fiscale, e i valori dell'omonimo non compaiono.
+const omonimo = await dalLink();
+check(/identità confermata dal codice fiscale/.test(omonimo.via) && !/paziente da cui l'hai aperta/.test(omonimo.via) && /10\.4/.test(omonimo.tabella) && !/1\.1|1\.2|1\.3/.test(omonimo.tabella),
+  `aperto dal paziente, ma il portale mostra un omonimo col codice fiscale diverso: il clic non basta, conta il codice fiscale (got ${(/identità confermata dal ([^.]*)/.exec(omonimo.via) || [])[1] || "niente"} · ${omonimo.tabella.slice(0, 50)} · schede ${JSON.stringify(await schedeInMemoria())})`);
+// …e il portale che mostra lui: l'identità è il clic
+paginaCorrente = paginaStorico({ paziente: { idMPI: "900000001", cognome: "ROSSI", nome: "MARIO" } });
+const { via } = await dalLink();
 check(/paziente da cui l'hai aperta/.test(via),
-  `l'identità è il paziente da cui hai aperto il portale (got ${(/identità confermata dal ([^.]*)/.exec(via) || [])[1] || "niente"} · schede ${JSON.stringify(schedeInMemoria)})`);
+  `l'identità è il paziente da cui hai aperto il portale (got ${(/identità confermata dal ([^.]*)/.exec(via) || [])[1] || "niente"} · schede ${JSON.stringify(await schedeInMemoria())})`);
 
 // ---- «⭳ Carica i valori» apre da solo lo storico, in sottofondo ----------
 // Lo stesso link che il medico clicca, aperto in una scheda che non ruba la

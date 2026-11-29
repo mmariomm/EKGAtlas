@@ -903,7 +903,7 @@ check(/^(domani |\d\d\/\d\d |ieri )?\d\d:\d\d .+/.test(pillTxt) && !/\d+h\d\d|\d
 await tocca(tel, '[data-a="modo"][data-m="dafare"]');
 const dfg = await tel.evaluate(() => ({ seg: [...document.querySelectorAll("main > .seg button")].map((b) => b.textContent + (b.classList.contains("on") ? "*" : "")).join("|"),
   gruppi: [...document.querySelectorAll(".dfg .dfhd b")].map((b) => b.textContent), righe: [...document.querySelectorAll(".dfg .dfr .cosa")].map((e) => e.textContent), chiave: localStorage.getItem("psassist.ponte.modo") }));
-check(/Da fare\*\|Triage$/.test(dfg.seg) && dfg.gruppi.join() === "ROSSI" && dfg.righe.join("|") === "ecg di controllo|dolore dalle 6, allergico a PCN|ECG" && dfg.chiave === "dafare",
+check(/^Lista\|Mappa\|Da fare\*(\|Triage)?$/.test(dfg.seg) && dfg.gruppi.join() === "ROSSI" && dfg.righe.join("|") === "ecg di controllo|dolore dalle 6, allergico a PCN|ECG" && dfg.chiave === "dafare",
   `Lista · Mappa · Da fare: chi ha qualcosa da fare, col cognome; i promemoria prima, poi le altre; la scelta si ricorda (${JSON.stringify(dfg)})`);
 await shot(tel, "dafare-generale");
 await tel.locator('.dfg .dfr:has(.cosa:text-is("ECG")) .dfck').first().click();
@@ -1035,12 +1035,16 @@ const esitiDi = async (ep, re = /./) => {
   // a lei — lo stesso paziente è una lettura sola — e la sua scheda non sarebbe quella che si guarda qui)
   await finche(() => sw.evaluate(() => ponteValoriLetture.size === 0 && pt.valori.size === 0), 150000);
   // (aperto prima, nella sezione delle note, il PC l'ha già letto da solo: si torna a com'era — i valori
-  // via dalla sua scheda, nessuna firma del laboratorio letta, e il telefono appena aperto)
+  // via dalla sua scheda, nessuna firma del laboratorio letta, e il telefono appena aperto. E gli esiti
+  // che il PC ha appena controllato per lui: il service worker li tiene un minuto in memoria e li ridà
+  // senza riguardare la pagina (ponteEsitiRiuso, dalla 3.93) — tenuti, direbbero «già letto», com'era
+  // un attimo fa. Il caso vero è il medico che apre gli Esiti di un paziente che il PC non ha mai letto,
+  // e su cui il PC non ha controllato niente nell'ultimo minuto.)
   await sw.evaluate(() => chrome.storage.local.get("storicoArch").then((o) => {
     const a = o.storicoArch || {};
     for (const r of Object.values(a)) if (r.ep === "999001" || /ROSSI/.test(JSON.stringify(r.paziente || {}))) Object.assign(r, { righe: [], date: [] });
     return chrome.storage.local.set({ storicoArch: a });
-  }));
+  }).then(() => Promise.all([...ponteEsitiInControllo.values()])).then(() => { ponteEsitiVisti.clear(); }));
   await doc.evaluate(() => { for (const k of ["psassist:autoCarica.v1", "psassist:autoFalliti.v1"]) { const o = JSON.parse(localStorage.getItem(k) || "{}"); delete o["999001"]; localStorage.setItem(k, JSON.stringify(o)); } });
   // (la sua pagina, aperta dietro, la si trattiene: così la lettura si vede mentre va)
   let lasciaRossi = () => {};
@@ -1053,10 +1057,12 @@ const esitiDi = async (ep, re = /./) => {
   await tocca(tel, '.paz[data-ep="999001"]');
   await tocca(tel, '[data-a="scheda"][data-s="esiti"]');
   const es = await aspettaTel(tel, /Leggo i valori nuovi sul PC…/, 20000);
+  // (se non arriva: che cosa dice il telefono intanto — la riga dei valori, la nota del PC)
+  const visto = es ? "" : ` — sul telefono: ${(await testoTel(tel)).replace(/\s+/g, " ").slice(0, 240)}`;
   const ordine = await tel.evaluate(() => [...document.querySelectorAll("main > .carta, main > .lbl")].map((x) => (x.classList.contains("lbl") ? "#" + x.textContent
     : [...x.querySelectorAll(".ref .t")].map((t) => t.textContent).join("+") || (x.querySelector(".vuoto") ? "vuoto" : "?"))).join(" | "));
   check(/Leggo i valori nuovi sul PC… · \d\d:\d\d/.test(es) && !/non ha ancora letto|non ancora letti/.test(es) && await tel.locator('[data-a="valori"][disabled]').count() === 1,
-    `aperti gli Esiti, il laboratorio della sua pagina il PC non l'ha mai letto: lo legge da solo — «Leggo i valori nuovi sul PC… · 14:32», nessun tocco, ↻ aspetta (${(es.match(/Leggo[^\n]*/) || [""])[0]})`);
+    `aperti gli Esiti, il laboratorio della sua pagina il PC non l'ha mai letto: lo legge da solo — «Leggo i valori nuovi sul PC… · 14:32», nessun tocco, ↻ aspetta (${(es.match(/Leggo[^\n]*/) || [""])[0]}${visto})`);
   check(/^\? \| RX TORACE\+TC ENCEFALO \| #Laboratorio \| EMOGASANALISI VENOSA POC\+EMOCROMOCITOMETRICO URGENTE$/.test(ordine),
     `finché la tabella non c'è, i referti del laboratorio a parte, in fondo, sotto «Laboratorio»: prima la radiografia e la TC (${ordine})`);
   // un titolo lungo (EMOCROMOCITOMETRICO) va a capo: mai sotto il «nuovo»
