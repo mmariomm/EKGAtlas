@@ -902,6 +902,13 @@ await blocco(async () => {
     for (let i = 0; i < APPUNTI.nuoviAlMinuto + 3; i++) if (st.provaAppunti({ id: c.id, t: T, prova: ["x"] }, T + i).stato === 429) molte++;
     check(molte === 3, `…e al più ${APPUNTI.nuoviAlMinuto} prove al minuto per stanza`);
   }
+  // «elimina» con una versione: compare-and-set (i pin spostati sotto un'altra chiave non portano via una scrittura
+  // fatta intanto), e senza la prova niente, nemmeno così
+  const oraV = (await posta(await P0.appuntiCorpo(c, "leggi"))).json.v;
+  const vecchiaV = await posta(await P0.appuntiCorpo(c, "elimina", oraV - 1));
+  const fintaV = await posta(await P0.appuntiCorpo(finto, "elimina", oraV));
+  check(oraV > 1 && vecchiaV.stato === 409 && vecchiaV.json.v === oraV && fintaV.stato === 403 && !!rel.appuntiTenuti()[c.id],
+    `«elimina» con una versione vecchia: 409 con la copia nuova, niente tolto; con la versione giusta ma senza la prova: 403 (got ${vecchiaV.stato} ${fintaV.stato})`);
   // «Elimina tutti i pin»: con la prova, e lassù non resta niente
   check((await P0.appuntiElimina(c, posta)).stato === 200 && !rel.appuntiTenuti()[c.id], "«Elimina tutti i pin» (con la prova): lassù non resta niente");
   // la chiave avvolta: si ridà uguale
