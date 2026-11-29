@@ -164,5 +164,26 @@ console.log("\nla risposta alla domanda, legata all'etichettatrice");
   "stampanti.js: un'altra etichettatrice toglie la conferma; «da provare» finché non c'è per quella scelta; la tendina della rotazione non c'è più");
 }
 
+console.log("\nl'etichetta del paziente non provata: dove arriva il perché");
+{
+  const s = sw();
+  // il PC del medico: al dialogo, con la riga che dice perché e che cosa fare (ordStampoFine)
+  const riga = pezzo(BG, "  let rotti = rec.stampa.jobs.map(", "\n");
+  const rottiDi = new Function("rec", "altaNo", "ALTA_DIALOGO", `${riga}\nreturn rotti;`);
+  const altaNo = (w) => String(w || "").startsWith(s.ALTA_NO);
+  const rec = { stampa: { jobs: [{ name: "Etichetta anagrafica", url: "u" }, { name: "Lista", url: "v" }] },
+    fogli: [{ stato: "fallito", why: s.ALTA_NO }, { stato: "fallito", why: "la stampante «HP» risulta spenta o offline" }] };
+  const r = rottiDi(rec, altaNo, s.ALTA_DIALOGO);
+  check(r.length === 2 && r[0].motivo === "L'etichetta del paziente qui esce col dialogo: per farla uscire da sola, Impostazioni → Stampa automatica → Prova"
+    && r[1].motivo === rec.fogli[1].why, `al dialogo: «${r[0].motivo}»; gli altri fogli col loro perché`);
+  // il motore passa la conferma dell'etichettatrice di QUESTO PC (mai per la stazione: lì decide la stazione, con la sua)
+  check(/ruota: ruotaDi\(s\), alta: s\.stazione \? "" : altaDi\(s\),/.test(BG) && /await stampaPdf\(passo\.tipo, pdf\.pdf, passo\.stampante, passo\.ruota, va\.length, passo\.alta\)/.test(BG),
+    "il motore (ordStampaFogli): stampaPdf con la conferma di questo PC");
+  const STZ = leggi("extension/stazione-sw.js");
+  check(/await stampaPdf\(c\.tipo, pdf, s\[c\.tipo\], ruotaDi\(s\), c\.copie, altaDi\(s\)\)/.test(STZ),
+    "la stazione: con la SUA conferma; senza, «fallito» col perché, che torna al PC del medico come «NON stampate» (esitoDa)");
+  check(/&& !altaNo\(r\.why\)\) segnaErrore\("stampa"/.test(BG), "…e non è un guasto: niente nel registro degli errori");
+}
+
 console.log(`\n${ko ? "ETICHETTE-FORMA: " + ko + " NON VANNO" : "ETICHETTE-FORMA: TUTTO OK"} (${ok} controlli)`);
 process.exit(ko ? 1 : 0);

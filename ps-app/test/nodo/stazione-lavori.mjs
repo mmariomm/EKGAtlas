@@ -32,7 +32,7 @@ function stazione(disco) {
       PSA_CASSA: new Map(), PONTE_HOST_FISSO: "", indexedDB: undefined,
       corto: (s, n = 160) => String(s == null ? "" : s).slice(0, n), ospite: async () => ({ ok: true }),
       stampaPdf: async (tipo, pdf, s, ruota, copie) => { await giri(1); return { ok: true, esito: "stampato", stampante: "finta-" + tipo, copie }; },
-      ruotaDi: () => 0, STAMPA_PDF_MAX: 15e6, fuoriRipiego: () => false, psaGestionale: async () => false,
+      ruotaDi: () => 0, altaDi: () => "", STAMPA_PDF_MAX: 15e6, fuoriRipiego: () => false, psaGestionale: async () => false,
     }),
   });
   for (const f of ["ponte-cripto.js", "presa.js", "fuori-sw.js", "cassa.js", "archivio.js", "stazione-sw.js"]) sw.carica("extension/" + f);

@@ -1858,7 +1858,7 @@ async function ordStampaFogli(id) {
           for (const k of is) rec.fogli[k].stato = "prendo";
           rec.agg = Date.now();
           await ordScrivi(l);
-          return { i, is, url: job.url, diretto: !!job.diretto, worker: rec.worker, tipo, stampante: s[tipo], ruota: ruotaDi(s), bracciale: soloBracciale(rec),
+          return { i, is, url: job.url, diretto: !!job.diretto, worker: rec.worker, tipo, stampante: s[tipo], ruota: ruotaDi(s), alta: s.stazione ? "" : altaDi(s), bracciale: soloBracciale(rec),
             stazione: !!s.stazione, sta: s.sta || "", rq: `${id}-${i}`.slice(-48) };
         });
         if (!passo) return;
@@ -1908,8 +1908,9 @@ async function ordStampaFogli(id) {
         // (o alla stazione di stampa, che lo stampa sulle sue e dice com'è andata: lo stesso esito)
         const r = passo.stazione ? (typeof stazioneStampa === "function" ? await stazioneStampa(passo.tipo, pdf.pdf, va.length, passo.rq, passo.sta, passo.stampante)
           : { ok: false, esito: "fallito", stampante: passo.stampante, why: `${passo.stampante} non risponde`, nonRisponde: true, copie: 1 })
-          : await stampaPdf(passo.tipo, pdf.pdf, passo.stampante, passo.ruota, va.length);
-        if (r.esito !== "stampato" && r.esito !== "mandato") segnaErrore("stampa", { ordine: id, foglio: passo.i, tipo: passo.tipo, esito: r.esito, motivo: r.why || "",
+          : await stampaPdf(passo.tipo, pdf.pdf, passo.stampante, passo.ruota, va.length, passo.alta);
+        // (l'etichetta del paziente non provata qui non è un guasto: va al dialogo, e lo dice — niente nel registro degli errori)
+        if (r.esito !== "stampato" && r.esito !== "mandato" && !altaNo(r.why)) segnaErrore("stampa", { ordine: id, foglio: passo.i, tipo: passo.tipo, esito: r.esito, motivo: r.why || "",
           ...(passo.bracciale ? { bracciale: true } : {}), ...(va.length > 1 ? { copie: va.length } : {}) });
         await inFilaOrd(async () => {
           const l = await ordLeggi();
@@ -1953,7 +1954,8 @@ async function ordStampaFogli(id) {
 async function ordStampoFine(l, rec) {
   rec.agg = Date.now();
   delete rec.inVolo;
-  let rotti = rec.stampa.jobs.map((j, i) => ({ ...j, motivo: rec.fogli[i].why })).filter((_, i) => rec.fogli[i].stato === "fallito");
+  // (l'etichetta del paziente non provata su questa etichettatrice: al dialogo, con che cosa fare)
+  let rotti = rec.stampa.jobs.map((j, i) => ({ ...j, motivo: altaNo(rec.fogli[i].why) ? ALTA_DIALOGO : rec.fogli[i].why })).filter((_, i) => rec.fogli[i].stato === "fallito");
   // (le copie dell'etichetta anagrafica: al dialogo una volta, con quante erano)
   if (soloBracciale(rec) && rotti.length > 1) rotti = [{ ...rotti[0], name: "Etichetta anagrafica", motivo: `${rotti[0].motivo}; ${rotti.length} copie` }];
   // (la stazione: qui si stampano con la stampa di questo PC — l'aiutante, o il dialogo —, mai da soli)
