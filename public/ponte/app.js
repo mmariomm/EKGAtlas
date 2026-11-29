@@ -3001,12 +3001,18 @@
     const vedi = att.length ? `<div class="rxvedi">${att.map((y) => vediHtml(y, "btnmini pri", att.length > 1 ? `Vedi · ${y.titolo || "RX"}` : "Vedi")).join("")}</div>` : "";
     return `<div class="carta"><div class="rxpronte k-img" role="status"><b>RX</b>${x && x.t ? ` <i class="${esc(x.banda || "")}">${esc(x.t)}</i>` : ""} · immagini pronte · referto non ancora</div>${vedi}</div>`;
   }
+  // «Non riesco a leggere … dal PC», col perché se l'app lo sa, e «Riprova» (la stessa richiesta della prima lettura):
+  // senza, la riga grigia era un vicolo cieco — si usciva e si riapriva il paziente.
+  function nonLettoHtml(cosa, azione) {
+    const perche = !inLinea() ? "Senza rete." : S.pari === false ? "PC non raggiungibile." : "";
+    return `<div class="vuoto">Non riesco a leggere ${cosa} dal PC.${perche ? ` ${perche}` : ""}</div><button type="button" class="grande" data-a="${azione}">Riprova</button>`;
+  }
   function vistaEsiti(p) {
     const c = S.esiti.has(p.ep) ? null : copiaDi(p.ep);
     if (c) return vistaCopia(p, c);
     const e = S.esiti.get(p.ep);
     const carica = S.occupato.has("esiti" + p.ep), legge = S.occupato.has("valori" + p.ep), lg = S.legge.get(p.ep);
-    if (!e) return carica ? `<div class="carica"><div class="giro"></div></div>` : `<div class="vuoto">Esiti non caricati.</div>`;
+    if (!e) return carica ? `<div class="carica"><div class="giro"></div></div>` : nonLettoHtml("gli esiti", "esitiRiprova");
     // senza la sua pagina sul PC: niente di salvato, e niente da leggere — una riga, che dice cosa fare
     if (e.mai && !e.tabella) return soloSmartHtml(p);
     // quando li ha letti il PC: dopo un'ora, in ambra
@@ -3278,7 +3284,7 @@
   function vistaCartella(p) {
     const c = S.cartelle.get(p.ep);
     const legge = S.occupato.has("cartella" + p.ep), salva = S.occupato.has("csalva" + p.ep);
-    if (!c) return legge ? `<div class="carica"><div class="giro"></div></div>` : (smartDi(p) || {}).altra ? soloSmartHtml(p) : `<div class="vuoto">Cartella non letta.</div>`;
+    if (!c) return legge ? `<div class="carica"><div class="giro"></div></div>` : (smartDi(p) || {}).altra ? soloSmartHtml(p) : nonLettoHtml("la cartella", "cartellaRiprova");
     const b = S.cbozze.get(p.ep) || new Map();
     const letto = c.letto ? `<small class="letti${Date.now() - c.letto > 60 * 60e3 ? " amb" : ""}">Letto sul PC ${alle(c.letto)}</small>` : "";
     const campi = CARTELLA.map(([nome, etichetta]) => {
@@ -3384,7 +3390,7 @@
   // le azioni che senza il PC non vanno
   // (l'ordine no: senza collegamento va in coda)
   const SERVE_PC = new Set(["pin", "pinsalva", "valori", "pdf", "aggiornaLista", "stampaPdf", "stampaRef", "ordQui", "dfck", "dftogli", "csalva", "cricarica", "crileggi", "registrazioni", "zipLista", "zipScarica", "zipVia",
-    "trileggi", "tconferma", "accetta", "areaApri", "etistampa", "vedi", "immriprova", "immricopia", "esitiRiprova"]);
+    "trileggi", "tconferma", "accetta", "areaApri", "etistampa", "vedi", "immriprova", "immricopia", "esitiRiprova", "cartellaRiprova"]);
   function render() {
     if (premuto || trascino) { rinviato = true; return; }
     // «Vedi»: un foglio che non si vede più (altro paziente, altra scheda, l'elenco) è chiuso — l'immagine va
@@ -3683,6 +3689,7 @@
     else if (a === "eoannulla") annullaEo();
     else if (a === "cricarica") ricaricaCartella(ep);
     else if (a === "crileggi") caricaCartella(ep, false, true);
+    else if (a === "cartellaRiprova") caricaCartella(ep);
     else if (a === "valori") aggiornaValori(ep);
     else if (a === "referto") { if (S.aperti.has(b.dataset.id)) S.aperti.delete(b.dataset.id); else { S.aperti.add(b.dataset.id); refertoVisto(ep, b.dataset.id); } render(); }
     else if (a === "pdf") apriPdf(ep, b.dataset.id, Number(b.dataset.n));
