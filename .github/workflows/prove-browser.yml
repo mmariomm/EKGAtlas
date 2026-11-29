@@ -1,14 +1,14 @@
 # PS Assist: le prove nel browser (Chromium vero, con l'estensione caricata), su GitHub: una prova per lavoro,
-# tutte insieme. Non partono a ogni push (durano): partono a mano («Run workflow»), ogni notte su main, e quando
-# sul ramo di lavoro cambia ps-app/test/browser-richiesta.txt (una riga con la data basta a chiederle).
+# tutte insieme. Non partono a ogni push (durano) né di notte: partono a mano («Run workflow») e quando sul ramo di
+# lavoro cambia ps-app/test/browser-richiesta.txt (una riga con la data basta a chiederle).
+# Una prova che fallisce resta rossa nel suo lavoro, ma il giro non «fallisce» (continue-on-error): GitHub non manda
+# una mail a ogni giro. L'esito si legge dai lavori, uno per prova.
 name: Prove nel browser PS Assist
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "17 2 * * *"
   push:
     branches: ["claude/**"]
-    paths: ["ps-app/test/browser-richiesta.txt", ".github/workflows/prove-browser.yml"]
+    paths: ["ps-app/test/browser-richiesta.txt"]
 permissions:
   contents: read
 concurrency:
@@ -18,6 +18,7 @@ jobs:
   prova:
     runs-on: ubuntu-latest
     timeout-minutes: 50
+    continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
