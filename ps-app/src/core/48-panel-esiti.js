@@ -737,7 +737,7 @@
       // (righe è già il testo che si mostra, refertoMostrato: «mostrato», e nessuno lo ritaglia;
       // l'ora dei valori resta la loro: refertoInScheda)
       await mettiInScheda(chiave, null, (vecchio) => refertoInScheda(vecchio, vuota, { id: e.id, quando: e.when || "", titolo: shortLabel(e.label || ""),
-        sistema: e.sistema || "", testo: righe.slice(0, 200).join("\n").slice(0, 20000), mostrato: true, letto: Date.now(), verificato: !!verificato }));
+        sistema: e.sistema || "", testo: righe.slice(0, 200).join("\n").slice(0, 20000), mostrato: true, letto: Date.now(), verificato: !!verificato, ep: String(this.episodeId || "") }));
     }
     // …e la toglie, se il PDF si è rivelato di un altro paziente
     togliRefertoDaScheda(id) {

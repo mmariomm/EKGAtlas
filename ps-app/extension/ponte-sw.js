@@ -847,6 +847,7 @@ function ponteArgomenti(d) {
   if ("mio" in d) a.mio = !!d.mio;
   if (typeof d.rid === "string" && /^[\w-]{1,30}$/.test(d.rid)) a.rid = d.rid;   // (la richiesta da ristampare)
   if (d.rileggi) a.rileggi = true;
+  if (d.copia === true) a.copia = true;   // (gli esiti: prima la copia che il PC ha, poi il controllo — ponteEsitiDomanda)
   // (dove stampare i fogli di un ordine: «qui», sul PC, o alla stazione di stampa)
   if (d.dest === "qui" || d.dest === "stazione") a.dest = d.dest;
   // (la ristampa: solo le etichette, solo il foglio, o tutto)
@@ -1110,6 +1111,10 @@ async function ponteRisposta(s, d) {
     if (ponteSolaLettura() && !PONTE_LETTURA.has(d.cmd)) return { ok: false, errore: "Questo PC è in sola lettura", solaLettura: true };
     // un altro utente nel gestionale: niente letture e niente scritture, finché il medico non riconferma sul PC
     if (pt.coppia && pt.coppia.pausa && !PONTE_IN_PAUSA.has(d.cmd)) return { ok: false, errore: PONTE_PAUSA, pausa: true };
+    // (gli esiti controllati da meno di un minuto non valgono più dopo un comando su quel paziente: un «visto», un ordine…)
+    if (d.cmd !== "esiti" && d.cmd !== "pdf" && typeof d.ep === "string") ponteEsitiVisti.delete(d.ep);
+    // gli esiti con la copia: la copia non chiede niente al gestionale, nemmeno mentre un ordine lavora (il controllo sì: ponteEsitiControlla)
+    if (d.cmd === "esiti" && d.copia === true) return await ponteEsitiDomanda(s, d, ponteArgomenti(d));
     // (3.90) una lettura mentre un ordine lavora sul PC: «occupato», subito (ponteOccupato)
     if (PONTE_LETTURE_MOTORE.has(d.cmd) && await ponteOccupato()) return { ok: false, occupato: true, errore: PONTE_OCCUPATO };
     if (d.cmd === "ciao") return { ok: true, dati: { inattivoMin: PONTE_INATTIVO / 60e3, ...(await ponteChiSono()) } };
@@ -1123,7 +1128,11 @@ async function ponteRisposta(s, d) {
     if (d.cmd === "appuntiChiave") return typeof appuntiDalTel === "function" ? await appuntiDalTel(d) : { ok: false, errore: "Pin non disponibili su questo PC" };
     if (d.cmd === "pin") return typeof appuntiPinDalTel === "function" ? await appuntiPinDalTel(d) : { ok: false, errore: "Pin non disponibili su questo PC" };
     if (d.cmd === "pinApri") { const r = await ponteSuScheda("pinApri", ponteArgomenti(d)); return r && r.ok ? r : { ok: true, dati: { ep: "" } }; }
-    if (d.cmd === "aggiornaValori") { const a = ponteArgomenti(d), r = await ponteConLista(d, a, ponteAggiornaValori); return await ponteOffriPdf(s, r, ponteEpDi(r, a.ep)); }
+    if (d.cmd === "aggiornaValori") {
+      const a = ponteArgomenti(d), r = await ponteConLista(d, a, ponteAggiornaValori);
+      ponteEsitiTieni(ponteEpDi(r, a.ep), r);   // (appena riletti: un controllo che vale per un minuto)
+      return await ponteOffriPdf(s, r, ponteEpDi(r, a.ep));
+    }
     if (d.cmd === "ordina") {
       // Un ordine arrivato più di 30 secondi dopo il tocco (rimasto in una presa
       // morta, ritardato per strada, rimandato tardi) non si fa: il telefono l'ha
@@ -1181,6 +1190,68 @@ async function ponteRisposta(s, d) {
     if (typeof segnaErrore === "function") segnaErrore("ponte", { comando: String(d && d.cmd || "").slice(0, 30), messaggio: corto(e && e.message || e, 120) });
     return { ok: false, errore: "Errore sul PC: " + corto(e && e.message || e, 80) };
   }
+}
+
+// ---------------------------------------------------- gli esiti: prima la copia, poi il controllo
+// Il telefono chiede gli esiti con `copia`: se il PC ha già qualcosa di quel paziente (la scheda clinica, i
+// testi dei referti di questo episodio, i PDF salvati) la risposta parte SUBITO da lì (ponteEsitiCopia, nella
+// scheda: nessuna richiesta al gestionale), segnata come copia con la sua ora; poi, dietro, il controllo di
+// sempre (ponteEsiti: la pagina del paziente) e il suo esito al telefono con un evento «esiti»: «fatto» con
+// gli esiti controllati (che sostituiscono la copia; se dicono `leggi`, il telefono fa partire la lettura),
+// «fallito» (la copia resta, «non ho potuto controllare»), «via» (il paziente non c'è più, un altro episodio:
+// il telefono butta la copia). Niente di salvato: la strada di sempre. Un controllo di meno di un minuto fa
+// (una domanda di prima, o «Aggiorna i valori») si riusa: nessuna nuova richiesta.
+const PONTE_ESITI_RIUSO = 60e3;
+const ponteEsitiVisti = new Map();   // ep → { ts, r }: gli esiti controllati (com'erano PRIMA di ponteOffriPdf), in memoria
+function ponteEsitiTieni(ep, r) {
+  if (!ep || !r || !r.ok || !r.dati) return;
+  ponteEsitiVisti.set(ep, { ts: ponteOra(), r: JSON.parse(JSON.stringify(r)) });
+  while (ponteEsitiVisti.size > 30) ponteEsitiVisti.delete(ponteEsitiVisti.keys().next().value);
+}
+function ponteEsitiRiuso(ep) {
+  const x = ep ? ponteEsitiVisti.get(ep) : null;
+  if (!x) return null;
+  if (!(ponteOra() - x.ts < PONTE_ESITI_RIUSO && ponteOra() >= x.ts)) { ponteEsitiVisti.delete(ep); return null; }
+  const r = JSON.parse(JSON.stringify(x.r));
+  r.dati.controllato = x.ts;
+  return r;
+}
+// la strada di sempre: la pagina del paziente, poi i PDF e gli studi per questa sessione
+async function ponteEsitiPieni(s, d, a) {
+  const r = await ponteConLista(d, a, (x) => ponteSuScheda("esiti", x));
+  if (r.registro) { ponteNota(r.registro); delete r.registro; await ponteScriviStato(); }
+  const ep = ponteEpDi(r, a.ep);
+  if (r && r.ok && r.dati) { r.dati.controllato = ponteOra(); ponteEsitiTieni(ep, r); }
+  return await ponteOffriPdf(s, r, ep);
+}
+async function ponteEsitiDomanda(s, d, a) {
+  const gia = ponteEsitiRiuso(a.ep);
+  if (gia) return await ponteOffriPdf(s, gia, a.ep);   // (controllato da meno di un minuto: quello)
+  const { copia, ...senza } = a;
+  const c = await ponteSuScheda("esiti", a);
+  if (c && !c.ok && c.via) return c;   // (non c'è più, è dimesso: il telefono butta la copia)
+  if (!c || !c.ok || !c.dati || !(Number(c.dati.copia) > 0)) {
+    if (await ponteOccupato()) return { ok: false, occupato: true, errore: PONTE_OCCUPATO };
+    return await ponteEsitiPieni(s, d, senza);   // niente di salvato: la strada di sempre
+  }
+  if (c.registro) { ponteNota(c.registro); delete c.registro; await ponteScriviStato(); }
+  const r = await ponteOffriPdf(s, c, a.ep);
+  // (il controllo dopo che la risposta è partita: un giro di setTimeout, mai prima)
+  setTimeout(() => { ponteEsitiControlla(s, d, senza).catch(() => {}); }, 0);
+  return r;
+}
+let ponteEsitiInControllo = new Map();   // ep → promessa: lo stesso paziente controllato una volta sola
+function ponteEsitiControlla(s, d, a) {
+  if (ponteEsitiInControllo.has(a.ep)) return ponteEsitiInControllo.get(a.ep);
+  const p = (async () => {
+    let r;
+    try { r = (await ponteOccupato()) ? { ok: false, occupato: true, errore: PONTE_OCCUPATO } : await ponteEsitiPieni(s, { ...d, auto: true }, a); }
+    catch (e) { r = { ok: false, errore: corto(e && e.message || e, 120) }; }
+    const esito = r && r.ok && r.dati ? "fatto" : r && (r.via || r.dimesso) ? "via" : "fallito";
+    await ponteInvia(s, { evento: "esiti", ep: a.ep, esito, ...(esito === "fatto" ? { dati: r.dati } : { errore: corto((r && r.errore) || "", 120) }) }).catch(() => {});
+  })().finally(() => ponteEsitiInControllo.delete(a.ep));
+  ponteEsitiInControllo.set(a.ep, p);
+  return p;
 }
 
 // I PDF dei referti salvati sul PC (la stessa copia che apre il visore del

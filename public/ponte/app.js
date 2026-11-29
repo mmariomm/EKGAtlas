@@ -82,7 +82,7 @@
     scarto: 0,           // l'orologio del PC meno quello del telefono, misurato al saluto (in memoria)
     coda: new Map(),     // oid → un ordine toccato senza collegamento: { ep, oid, quando, paziente, n, sel, stato: "coda" | "scaduta" }
     fase: "avvio", perche: "", testoFine: "", scaduta: 0,
-    pazienti: null, triage: null, aggiornato: 0, erroreLista: "", rinfresca: false, catalogo: null, esiti: new Map(), esitiTs: new Map(), copie: new Map(), azzerato: new Map(), ristampe: new Map(), ristApri: null, ordini: new Map(), nascosti: new Set(),
+    pazienti: null, triage: null, aggiornato: 0, erroreLista: "", rinfresca: false, catalogo: null, esiti: new Map(), esitiTs: new Map(), copie: new Map(), controllo: new Map(), azzerato: new Map(), ristampe: new Map(), ristApri: null, ordini: new Map(), nascosti: new Set(),
     legge: new Map(),    // ep → { modo, dal }: una lettura dei valori sul PC che sta andando («↻ Rileggi», o da sé)
     nonLetti: new Map(), // ep → perché la lettura partita da sé non è riuscita (una riga piccola)
     daSolo: new Map(),   // ep → quando è partita da sé l'ultima volta (al più ogni 10 minuti)
@@ -150,9 +150,11 @@
   // Una copia si guarda e basta: niente PDF né immagini (i loro numeri valevano per la sessione di prima), niente
   // «nuovo» da spegnere, niente lettura da sé.
   const copiaDaMostrare = (c) => ({ ...c.e, referti: (c.e.referti || []).map((r) => { const { pdf, ...x } = r; return { ...x, nuovo: false }; }),
-    immagini: [], leggi: "", valoriNuovi: 0, nuovo: false, dopoOrdine: false, copia: c.ts });
+    immagini: [], leggi: "", valoriNuovi: 0, nuovo: false, dopoOrdine: false, copia: 0, controllato: 0 });
   function svuota(tieni = false) {
     if (tieni) tieniCopie(); else S.copie.clear();
+    for (const c of S.controllo.values()) clearTimeout(c.t);
+    S.controllo.clear();
     S.esitiTs.clear();
     S.pazienti = null; S.triage = null; S.mappa = null; S.mappaSel = ""; S.zoom = 1; S.eo = null; S.eoVecchio = false; S.eoSheet = false; S.eoQ = ""; if (S.eoAnnulla) clearTimeout(S.eoAnnulla.t); S.eoAnnulla = null; S.aggiornato = 0; S.erroreLista = ""; S.catalogo = null; S.esiti.clear(); S.ristampe.clear(); S.ordini.clear(); S.nascosti.clear();
     S.legge.clear(); S.nonLetti.clear();   // (S.daSolo resta: i 10 minuti valgono anche dopo una sessione ricollegata allo stesso PC; cambiando PC lo svuota attivaPc)
@@ -757,6 +759,7 @@
     // (le stampe del PC cambiate: i bottoni di stampa si accendono o si spengono, col perché)
     if (d.evento === "stampa" && d.stampa && typeof d.stampa === "object") { if (S.catalogo) { S.catalogo = { ...S.catalogo, stampa: d.stampa }; render(); } return; }
     if (d.evento === "avviso") avviso(d.testo);
+    if (d.evento === "esiti") return esitiControllati(d);
     // («Vedi»: il visualizzatore è aperto sul PC, adesso si aspetta il disegno)
     if (d.evento === "immagine" && d.fase === "aspetto" && S.imm && S.imm.stato === "apro" && S.occupato.has("imm")) { S.imm.stato = "aspetto"; render(); }
   }
@@ -1225,7 +1228,16 @@
     if (S.occupato.has("esiti" + ep)) return;
     S.occupato.add("esiti" + ep); render();
     let qui = ep;
-    try { const e = await chiedi("esiti", { ep }, 40e3, auto); qui = nuovoEp(ep, e); esitiArrivati(qui, e); }
+    // (`copia`: un PC che l'ha risponde SUBITO con quello che ha già, segnato come copia con la sua ora, e poi
+    // controlla dietro — l'evento «esiti», esitiControllati; un PC più vecchio risponde come sempre)
+    try {
+      const dal = Date.now();
+      const e = await chiedi("esiti", { ep, copia: true }, 40e3, auto); qui = nuovoEp(ep, e);
+      // (il controllo arrivato prima della copia — non dovrebbe, ma la rete…: la copia non lo copre)
+      const gia = S.esiti.get(qui), controllatoGia = !!gia && !(Number(gia.copia) > 0) && (S.esitiTs.get(qui) || 0) >= dal;
+      if (!(e && Number(e.copia) > 0 && controllatoGia)) esitiArrivati(qui, e);
+      if (e && Number(e.copia) > 0 && !controllatoGia) controlloAtteso(qui, auto);
+    }
     catch (e) { if (e && e.dalPc) S.copie.delete(ep); if (!auto) errore(e); }   // (il PC ha risposto no — non c'è più, un altro episodio: la copia va; la rete caduta no)
     S.occupato.delete("esiti" + ep); render();
     leggiDaSolo(qui, auto);
@@ -1244,6 +1256,34 @@
     return a;
   }
   const nuovoEp = (ep, d) => (d && d.rinomina && d.rinomina.da === ep && typeof d.rinomina.a === "string" ? rinomina(ep, d.rinomina.a) : ep);
+  // La copia del PC aspetta il suo controllo: al più CONTROLLO_MAX, poi «non ho potuto controllare».
+  const CONTROLLO_MAX = 60e3;
+  function controlloAtteso(ep, auto) {
+    const c = S.controllo.get(ep);
+    if (c) clearTimeout(c.t);
+    S.controllo.set(ep, { stato: "attesa", auto, t: setTimeout(() => {
+      const x = S.controllo.get(ep);
+      if (x && x.stato === "attesa") { x.stato = "no"; render(); }
+    }, CONTROLLO_MAX) });
+  }
+  // L'esito del controllo (evento «esiti» del PC): «fatto» — gli esiti controllati prendono il posto della copia
+  // (se dicono `leggi`, parte la lettura, come sempre); «via» — il paziente non c'è più o l'episodio è un altro:
+  // la copia va, subito; «fallito» — la copia resta, «non ho potuto controllare · Riprova».
+  function esitiControllati(d) {
+    const ep = typeof d.ep === "string" ? d.ep : "", c = S.controllo.get(ep);
+    if (!ep) return;
+    if (c) clearTimeout(c.t);
+    const e = S.esiti.get(ep);
+    if (d.esito === "via") { S.controllo.delete(ep); S.esiti.delete(ep); S.copie.delete(ep); if (S.vista.ep === ep) avviso(d.errore || "Esiti non più disponibili sul PC", "err"); render(); return; }
+    if (d.esito === "fatto" && d.dati && typeof d.dati === "object") {
+      S.controllo.delete(ep);
+      esitiArrivati(ep, d.dati);
+      render();
+      leggiDaSolo(ep, !!(c && c.auto));
+      return;
+    }
+    if (e && Number(e.copia) > 0) { S.controllo.set(ep, { stato: "no" }); render(); }
+  }
   // Gli esiti arrivati dal PC: con la riga del paziente (le allergie e lo stato, dopo una lettura sono nuovi)
   function esitiArrivati(ep, e) {
     S.esiti.set(ep, e);
@@ -2943,6 +2983,7 @@
     if (e.mai && !e.tabella) return soloSmartHtml(p);
     // quando li ha letti il PC: dopo un'ora, in ambra
     const letti = e.tabella && e.letto ? `<small class="letti${Date.now() - e.letto > 60 * 60e3 ? " amb" : ""}">Letti sul PC ${alle(e.letto)}</small>` : "";
+    const stato = statoCopiaHtml(p.ep, e);
     // (come sul PC: quanti valori sono nuovi dall'ultima volta che il medico li ha guardati)
     const nuovi = e.tabella && Number(e.valoriNuovi) > 0 ? `<small class="nuovo">● ${e.valoriNuovi === 1 ? "1 nuovo" : `${Number(e.valoriNuovi)} nuovi`}</small>` : "";
     // una lettura sul PC che sta andando — col tocco, o da sé —: una riga con l'ora in cui è partita
@@ -2951,7 +2992,7 @@
     const non = !legge && S.nonLetti.get(p.ep) ? `<small class="amb">Non letti da soli: ${esc(S.nonLetti.get(p.ep))}</small>` : "";
     // la pagina sul PC dice del laboratorio qualcosa che nessuna lettura ha ancora visto: la tabella qui NON è aggiornata
     const daLeggere = !legge && e.daLeggere ? `<small class="amb daleggere">Nuovi risultati nella pagina, non ancora letti · ↻ Rileggi</small>` : "";
-    const valori = `<div class="carta val-lab"><div class="sezt"><div class="tv">${letti}${nuovi}${leggo}${non}${daLeggere}</div>
+    const valori = `<div class="carta val-lab"><div class="sezt"><div class="tv">${stato}${letti}${nuovi}${leggo}${non}${daLeggere}</div>
         <button class="agg lab" data-a="valori" ${legge ? "disabled" : ""}>↻ Rileggi</button></div>
       ${e.tabella ? tabellaHtml(e.tabella) : legge ? "" : `<div class="vuoto stretto">${e.lab === false ? "Nella sua pagina non ci sono prelievi." : "Valori non ancora letti sul PC: ↻ Rileggi li legge."}</div>`}</div>`;
     // i referti del laboratorio (emogas, emocromo…) non fra ECG, immagini e visite: a parte, in fondo
@@ -2970,6 +3011,18 @@
         r.pdf ? `<button class="prn" data-a="stampaRef" data-id="${esc(r.id)}" aria-label="${esc(stampaNo() || "Stampa il referto")}" ${(S.stampa && !S.stampa.fine) || stampaNo() ? "disabled" : ""}>🖨️</button><button class="pdf" data-a="pdf" data-id="${esc(r.id)}" data-n="${Number(r.pdf) || 0}" ${S.occupato.has("pdf" + r.id) ? "disabled" : ""}>PDF</button>` : ""}</div>`;
     }).join("")}</div>` : "");
     return `${valori}${rxPronteHtml(p)}${carta(altri)}${lab.length ? `<div class="lbl">Laboratorio</div>${carta(lab)}` : ""}${e.nota ? `<p class="piede">${esc(e.nota)}</p>` : ""}`;
+  }
+  // Una copia del PC dice sempre che è una copia, e di quando, finché il controllo non la conferma; confermata,
+  // «Aggiornato alle HH:MM». (Le ore sono quelle del PC, riportate a quelle del telefono.)
+  function statoCopiaHtml(ep, e) {
+    const ora = (t) => hhmm(t - (S.scarto || 0));
+    if (Number(e.copia) > 0) {
+      const c = S.controllo.get(ep);
+      return c && c.stato === "no"
+        ? `<small class="amb copiapc">Copia delle ${esc(ora(e.copia))} · non ho potuto controllare <button type="button" class="btnmini" data-a="esitiRiprova">Riprova</button></small>`
+        : `<small class="amb copiapc" role="status">Copia delle ${esc(ora(e.copia))} · controllo sul PC…</small>`;
+    }
+    return Number(e.controllato) > 0 ? `<small class="letti">Aggiornato alle ${esc(ora(e.controllato))}</small>` : "";
   }
   // La copia, finché il PC non risponde: in grigio, con l'ora in cui era arrivata, nessun comando dentro.
   function vistaCopia(p, c) {
@@ -3261,7 +3314,7 @@
   // le azioni che senza il PC non vanno
   // (l'ordine no: senza collegamento va in coda)
   const SERVE_PC = new Set(["pin", "pinsalva", "valori", "pdf", "aggiornaLista", "stampaPdf", "stampaRef", "ordQui", "dfck", "dftogli", "csalva", "cricarica", "crileggi", "registrazioni", "zipLista", "zipScarica", "zipVia",
-    "trileggi", "tconferma", "accetta", "areaApri", "etistampa", "vedi", "immriprova", "immricopia"]);
+    "trileggi", "tconferma", "accetta", "areaApri", "etistampa", "vedi", "immriprova", "immricopia", "esitiRiprova"]);
   function render() {
     if (premuto || trascino) { rinviato = true; return; }
     // «Vedi»: un foglio che non si vede più (altro paziente, altra scheda, l'elenco) è chiuso — l'immagine va
@@ -3534,6 +3587,7 @@
     else if (a === "vedi") vediApri(ep, b.dataset.tok);
     else if (a === "immchiudi") immChiudi();
     else if (a === "immriprova") { if (S.imm && S.imm.ep === ep) immCarica(S.imm); }
+    else if (a === "esitiRiprova") caricaEsiti(ep);
     else if (a === "immricopia") { if (S.imm && S.imm.ep === ep) immCarica(S.imm, true); }
     else if (a === "anagstampa") anagStampa(ep);
     else if (a === "ristampaQ") ristampa(ep, b.dataset.id, ["etichette", "foglio"].includes(b.dataset.q) ? b.dataset.q : "tutto");

@@ -131,7 +131,7 @@ console.log("\nC5 · il telefono: la copia degli esiti in memoria, 15 minuti, se
   F.tieniCopie();
   check(S.copie.has("E7") && !S.copie.has("E8") && !S.copie.has("E9"), "tenute: quelle arrivate da meno di 15 minuti (mai «solo dalla lista smart»)");
   const m = F.copiaDaMostrare(F.copiaDi("E7"));
-  check(m.copia === NOW - 60e3 && !("pdf" in m.referti[0]) && m.referti[0].nuovo === false && !m.immagini.length && m.leggi === "" && m.valoriNuovi === 0,
+  check(!m.copia && !m.controllato && !("pdf" in m.referti[0]) && m.referti[0].nuovo === false && !m.immagini.length && m.leggi === "" && m.valoriNuovi === 0,
     "la copia si guarda e basta: niente PDF né immagini della sessione di prima, niente «nuovo», niente lettura da sé");
   check(m.tabella === e7.tabella && m.letto === e7.letto, "…con la tabella e l'ora in cui il PC l'aveva letta");
   S.esiti.clear();
@@ -239,6 +239,74 @@ console.log("\nC6 · uscire da un paziente e tornarci: i valori già letti non s
   check(sceglie(indice, "", "ROSSI MARIO", "E7") === null, "(prima: senza il codice fiscale, la scheda dei prelievi letti in un'altra scheda non gli si attribuiva)");
   check(sceglie(indice, a.cfNoto(), "ROSSI MARIO", "E7")?.chiave === "cf:IMPRONTA", "ora: la sua scheda, i valori subito");
   check(/const mio = this\.cfNoto\(\);\n\s*const scelta = scegliScheda\(indice, mio, titolo, this\.episodeId\);/.test(leggi("ps-app/src/core/48-panel-esiti.js")), "schedaMia usa cfNoto");
+}
+
+// ---------------------------------------------------------------- C7
+console.log("\nC7 · dal telefono: prima la copia del PC, poi il controllo");
+{
+  const PS = leggi("ps-app/extension/ponte-sw.js");
+  const blocco = taglia(PS, "const PONTE_ESITI_RIUSO = ", "// I PDF dei referti salvati sul PC");
+  const crea = (o) => {
+    const log = [], eventi = [];
+    let ora = 1_800_000_000_000;
+    const F = new Function("ponteSuScheda", "ponteConLista", "ponteOffriPdf", "ponteInvia", "ponteOccupato", "ponteNota", "ponteScriviStato", "ponteOra", "corto", "ponteEpDi", "PONTE_OCCUPATO",
+      blocco + "\nreturn { ponteEsitiDomanda, ponteEsitiInControllo };")(
+      async (cmd, a) => { log.push(a.copia ? "copia" : "pagina"); return a.copia ? o.copia() : o.pagina(); },
+      async (d, a, fai) => fai(a), async (s, r) => r, async (s, x) => { eventi.push(x); }, async () => false, () => {}, async () => {},
+      () => ora, (x) => String(x || ""), (r, ep) => ep, "occupato");
+    return { F, log, eventi, avanti: (ms) => { ora += ms; } };
+  };
+  const copia = () => ({ ok: true, dati: { ep: "E7", tabella: { x: 1 }, letto: 5, referti: [], copia: 5 } });
+  const pagina = () => ({ ok: true, dati: { ep: "E7", tabella: { x: 2 }, letto: 6, referti: [] } });
+  let t = crea({ copia, pagina });
+  const r = await t.F.ponteEsitiDomanda({}, { cmd: "esiti", ep: "E7" }, { ep: "E7", copia: true });
+  check(r.ok && r.dati.copia === 5 && t.log.join() === "copia", "con una copia sul PC: la risposta parte prima di qualunque richiesta al gestionale, segnata come copia con la sua ora");
+  await new Promise((ok) => setTimeout(ok, 5));
+  await Promise.all([...t.F.ponteEsitiInControllo.values()]);
+  check(t.log.join() === "copia,pagina" && t.eventi.length === 1 && t.eventi[0].esito === "fatto" && t.eventi[0].dati.tabella.x === 2 && t.eventi[0].dati.controllato > 0,
+    "…poi, dietro, il controllo: gli esiti controllati vanno al telefono (sostituiscono la copia)");
+  t.avanti(30e3);
+  const r2 = await t.F.ponteEsitiDomanda({}, { cmd: "esiti", ep: "E7" }, { ep: "E7", copia: true });
+  check(t.log.length === 2 && r2.dati.tabella.x === 2 && r2.dati.controllato > 0 && !r2.dati.copia, "una seconda domanda entro 60 secondi: nessuna nuova richiesta, il controllo di prima");
+  t.avanti(31e3);
+  await t.F.ponteEsitiDomanda({}, { cmd: "esiti", ep: "E7" }, { ep: "E7", copia: true });
+  check(t.log.slice(2).join() === "copia", "dopo un minuto: di nuovo la copia, e di nuovo il controllo");
+  t = crea({ copia: () => ({ ok: false, senzaCopia: true }), pagina });
+  const r3 = await t.F.ponteEsitiDomanda({}, { cmd: "esiti", ep: "E7" }, { ep: "E7", copia: true });
+  check(r3.ok && !r3.dati.copia && t.log.join() === "copia,pagina" && !t.eventi.length, "niente di salvato: la strada di sempre (la pagina, poi la risposta)");
+  t = crea({ copia, pagina: () => ({ ok: false, errore: "Gestionale da riaprire", sessione: true }) });
+  await t.F.ponteEsitiDomanda({}, { cmd: "esiti", ep: "E7" }, { ep: "E7", copia: true });
+  await new Promise((ok) => setTimeout(ok, 5));
+  await Promise.all([...t.F.ponteEsitiInControllo.values()]);
+  check(t.eventi[0] && t.eventi[0].esito === "fallito", "il controllo non riesce: «fallito» (la copia resta, con la sua ora)");
+  t = crea({ copia, pagina: () => ({ ok: false, errore: "altro episodio", via: true }) });
+  await t.F.ponteEsitiDomanda({}, { cmd: "esiti", ep: "E7" }, { ep: "E7", copia: true });
+  await new Promise((ok) => setTimeout(ok, 5));
+  await Promise.all([...t.F.ponteEsitiInControllo.values()]);
+  check(t.eventi[0] && t.eventi[0].esito === "via", "un altro episodio, o non c'è più: «via»");
+
+  // il telefono: una copia dice sempre che lo è; il controllo la sostituisce o la toglie
+  const APP = leggi("public/ponte/app.js");
+  const S = { scarto: 0, controllo: new Map(), esiti: new Map(), copie: new Map(), vista: { ep: "" } };
+  const hhmm = (ts) => { const d = new Date(ts); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+  const letture = [];
+  const T = new Function("S", "hhmm", "esc", "render", "avviso", "esitiArrivati", "leggiDaSolo", "setTimeout", "clearTimeout",
+    taglia(APP, "  const CONTROLLO_MAX = ", "  // Gli esiti arrivati dal PC: con la riga") + taglia(APP, "  function statoCopiaHtml(", "  // La copia, finché il PC non risponde")
+    + "\nreturn { controlloAtteso, esitiControllati, statoCopiaHtml };")(S, hhmm, (x) => String(x), () => {}, () => {}, (ep, e) => S.esiti.set(ep, e), (ep) => letture.push(ep), () => 0, () => {});
+  const ts = Date.UTC(2026, 10, 29, 10, 5);
+  S.esiti.set("E7", { copia: ts, tabella: {} });
+  T.controlloAtteso("E7", false);
+  check(T.statoCopiaHtml("E7", S.esiti.get("E7")).includes(`Copia delle ${hhmm(ts)} · controllo sul PC…`), "telefono: «Copia delle HH:MM · controllo sul PC…»");
+  T.esitiControllati({ evento: "esiti", ep: "E7", esito: "fallito" });
+  check(/Copia delle \d\d:\d\d · non ho potuto controllare <button[^>]*data-a="esitiRiprova">Riprova/.test(T.statoCopiaHtml("E7", S.esiti.get("E7"))), "controllo fallito: «non ho potuto controllare · Riprova»");
+  T.esitiControllati({ evento: "esiti", ep: "E7", esito: "fatto", dati: { tabella: { nuova: 1 }, controllato: ts + 60e3, leggi: "nuovi" } });
+  const e = S.esiti.get("E7");
+  check(e.tabella.nuova === 1 && !e.copia && T.statoCopiaHtml("E7", e).includes(`Aggiornato alle ${hhmm(ts + 60e3)}`) && letture.join() === "E7",
+    "controllo riuscito: gli esiti nuovi PRENDONO IL POSTO della copia, «Aggiornato alle HH:MM», e se c'è da leggere si legge");
+  S.esiti.set("E7", { copia: ts }); S.copie.set("E7", {});
+  T.esitiControllati({ evento: "esiti", ep: "E7", esito: "via" });
+  check(!S.esiti.has("E7") && !S.copie.has("E7"), "«via»: la copia sparisce subito");
+  check(/chiedi\("esiti", \{ ep, copia: true \}/.test(APP) && /if \(d\.evento === "esiti"\) return esitiControllati\(d\);/.test(APP), "il telefono chiede la copia e ascolta il controllo");
 }
 
 console.log(`\nesiti-copia: ${ok} ✓, ${ko} ✗`);
