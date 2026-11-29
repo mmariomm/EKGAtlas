@@ -96,6 +96,10 @@
     }
     return "";
   }
+  // Le copie dell'etichetta anagrafica, un lavoro per copia sullo stesso link
+  // (il service worker le manda come UNA stampa: soloBracciale, copieUnite). Le
+  // costruisce solo questa: il bottone del pannello e il telefono (anagrafica).
+  const braccialeJobs = (url, n) => Array.from({ length: n }, (_, k) => ({ name: n > 1 ? `Etichetta anagrafica ${k + 1}/${n}` : "Etichetta anagrafica", breve: "anag", printer: "etichettatrice", url }));
 
   const RADIO_SET = [RES.RX, RES.ECO, RES.RMN, RES.TAC];
   function rememberQuesito(q) {

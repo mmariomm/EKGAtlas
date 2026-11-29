@@ -407,7 +407,7 @@
       if (w) w.innerHTML = this.braccialeDentro();
       if (!t) return;
       this._bracInvio = true;
-      const jobs = Array.from({ length: t.n }, (_, k) => ({ name: t.n > 1 ? `Etichetta anagrafica ${k + 1}/${t.n}` : "Etichetta anagrafica", breve: "anag", printer: "etichettatrice", url: t.url }));
+      const jobs = braccialeJobs(t.url, t.n);
       // (un tocco di lato: il pannello resta com'è, sotto la pill compare solo la sua riga)
       try { await avviaStampa(jobs, { panel: this, ep: t.ep, paziente: this.nomePaziente(), url: location.href, resta: true, dest: "ricordata" }); }
       finally { this._bracInvio = false; }
