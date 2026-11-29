@@ -752,7 +752,7 @@ if (await prova("aiutante disinstallato con le stampanti ancora scelte: dialogo,
   await aspettaScheda(doc, "s.stato === 'stampo'");
   const f = await scheda(doc);
   check(f && f.dialoghi === 1 && /Chrome non permette di usare l'aiutante di stampa.*rilancia installa\.cmd/.test(f.avviso),
-    `un altro ID: il dialogo, e «rilancia installa.cmd» (got ${f && f.avviso})`);
+    `un altro ID: il dialogo, e «rilancia installa.cmd» (got ${f && f.avviso} · scheda ${JSON.stringify(f)} · all'aiutante ${lavori().length} · stampantina ${JSON.stringify(await stampantina(doc).catch(() => null))})`);
   await chiudiStampa(doc);
 }
 
@@ -798,7 +798,9 @@ if (await prova("niente interruttore: la stampa automatica «spenta» di prima r
   check(s && s.dialoghi === 1 && lavori().length === 0, `la ristampa passa dal dialogo del browser, come prima; all'aiutante niente (got ${JSON.stringify(s)} · ${lavori().length})`);
   await chiudiStampa(doc);
   let imp = await impostazioniDicono();
-  check(!imp.interruttore && /scegli le due stampanti$/.test(imp.stato), `e le impostazioni: niente interruttore, «scegli le due stampanti» (got ${imp.stato})`);
+  // (aperte le Impostazioni con una sola etichettatrice e l'A4 predefinita, le due stampanti si scelgono da sole: da lì
+  // lo stato è «da provare» — la «Prova» a due etichette non è ancora confermata, stampanti.js)
+  check(!imp.interruttore && /da provare$/.test(imp.stato), `e le impostazioni: niente interruttore, le stampanti scelte da sole, «Stampa automatica: da provare» (got ${imp.stato})`);
   // accesa: l'interruttore se ne va, le stampanti restano, e stampa da sola
   await scelte({ ...ATTIVA });
   await sw.evaluate(() => stampaMigra());
@@ -811,7 +813,8 @@ if (await prova("niente interruttore: la stampa automatica «spenta» di prima r
   const { rec } = await ristampaSenzaScheda(doc);
   check(!!rec && rec.stato === "avviso" && lavori().length === 2 && (await stampe(doc)).length === 0, `e la ristampa va da sola: due fogli, niente dialogo (got ${lavori().length})`);
   imp = await impostazioniDicono();
-  check(!imp.interruttore && /attiva$/.test(imp.stato), `e le impostazioni: niente interruttore, «Stampa automatica: attiva» (got ${imp.stato})`);
+  // (le stampanti ci sono, la «Prova» non è confermata: «da provare», non ancora «attiva»)
+  check(!imp.interruttore && /da provare$/.test(imp.stato), `e le impostazioni: niente interruttore, «Stampa automatica: da provare» finché la Prova non è confermata (got ${imp.stato})`);
 }
 
 // ---- 7. l'ordine in sottofondo, il medico lontano --------------------------
