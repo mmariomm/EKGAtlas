@@ -389,6 +389,7 @@ console.log("\nil JPEG al telefono, per la strada dei PDF; troppo grande no");
   const APP = readFileSync(join(qui, "..", "..", "..", "public/ponte/app.js"), "utf8");
   const telSrc = pezzo(APP, "  const pausa = (ms) =>", "  function chiudiPdf()", "pezzo")
     + pezzo(APP, "  const errDa = (d) =>", "  // Un comando al PC.", "errDa")
+    + pezzo(APP, "  const hhmm = (ts)", "  const banda = ", "hhmm, alle")
     + pezzo(APP, "  const IMM_MAX = ", "  // «Stampa un PDF» (⋯)", "vedi")
     + pezzo(APP, "  // «Vedi»: con gli esiti il PC dà un gettone", "  function vistaEsiti(", "rxPronteHtml");
   function telefono(chiedi) {
@@ -495,6 +496,65 @@ console.log("\nil JPEG al telefono, per la strada dei PDF; troppo grande no");
   check(/d\.evento === "immagine" && d\.fase === "aspetto"/.test(APP) && tel.IMM_PASSI.aspetto === "Aspetto l'immagine…", "il passo «Aspetto l'immagine…» quando il PC dice che il visualizzatore è aperto");
   const esiti = pezzo(APP, "  function vistaEsiti(", "  // Accanto al nome di un esame", "vistaEsiti");
   check(/imm\.find\(\(y\) => y\.ref === r\.id\)/.test(esiti) && /vediHtml\(vi/.test(esiti), "sul referto refertato: «Vedi» solo col gettone del suo `ref`");
+}
+
+console.log("\nle copie: una radiografia vista una volta si rivede subito (2 ore, stesso episodio e studio)");
+{
+  const COPIE = "ponte.imm.copie";
+  let altroEp = false;
+  const pc = await avvia(pcFinto({ pg: pagine({ canvas: () => [tela(400, 300, prova)] }), epPagina: (ep) => (altroEp ? "E8" : ep) }));
+  const g = await gettoni(pc);
+  const tA = g.find((x) => x.attesa).tok, tR = g.find((x) => !x.attesa).tok;
+  const r1 = await comando(pc, "immagine", { ep: "E7", tok: tA, nato: Date.now() }, "rq-copia-00001");
+  const c = pc.disco.session[COPIE] || {};
+  check(r1 && r1.ok && pc.ff.chiamate.create.length === 1 && Number.isFinite(r1.dati.quando) && !r1.dati.copia, "la prima volta: la finestra, e l'ora della copia (`quando`)");
+  check(json(Object.keys(c)) === json(["E7|00000001-3"]) && c["E7|00000001-3"].size === 6000 && c["E7|00000001-3"].ts === r1.dati.quando, "la copia in storage.session, per episodio e studio, con la sua ora");
+  check(!Object.keys(pc.disco.local).some((k) => /imm/.test(k)), "…e niente su disco (storage.local)");
+  const letti = pc.mandati.length;
+  const r2 = await comando(pc, "immagine", { ep: "E7", tok: tA, nato: Date.now() }, "rq-copia-00002");
+  check(r2 && r2.ok && r2.dati.copia === true && r2.dati.quando === r1.dati.quando && pc.ff.chiamate.create.length === 1, "la seconda volta: la copia, con l'ora di quando è stata fatta — nessuna finestra");
+  check(pc.mandati.length === letti + 1, "…ma la pagina del paziente si rilegge sempre prima di darla");
+  const p0 = await comando(pc, "immaginePezzo", { i: 0 });
+  check(p0 && p0.ok && p0.dati.b === Buffer.from(jpegFinto(6000)).toString("base64"), "…e i pezzi sono quelli della copia");
+  const r3 = await comando(pc, "immagine", { ep: "E7", tok: tA, nato: Date.now(), nuova: true }, "rq-copia-00003");
+  check(r3 && r3.ok && !r3.dati.copia && pc.ff.chiamate.create.length === 2, "«Ricopia» (`nuova`): di nuovo dallo schermo");
+  const r4 = await comando(pc, "immagine", { ep: "E7", tok: tR, nato: Date.now() }, "rq-copia-00004");
+  check(r4 && r4.ok && !r4.dati.copia && pc.ff.chiamate.create.length === 3 && Object.keys(pc.disco.session[COPIE]).length === 2, "un altro studio: un'altra copia, mai quella del primo");
+  altroEp = true;
+  const r5 = await comando(pc, "immagine", { ep: "E7", tok: tA, nato: Date.now() }, "rq-copia-00005");
+  check(r5 && !r5.ok && pc.ff.chiamate.create.length === 3 && !pc.ev("pt.sessione.immFoto"), "la pagina riletta è di un altro episodio: niente, nemmeno la copia");
+  altroEp = false;
+  pc.disco.session[COPIE]["E7|00000001-3"].ts = Date.now() - 2 * 3600e3 - 1000;
+  const r6 = await comando(pc, "immagine", { ep: "E7", tok: tA, nato: Date.now() }, "rq-copia-00006");
+  check(r6 && r6.ok && !r6.dati.copia && pc.ff.chiamate.create.length === 4, "più di 2 ore: di nuovo dallo schermo");
+  // il tetto: 6 copie, 4 MB in tutto, le più nuove
+  const ora = Date.now(), b = (n) => "/9j/" + "A".repeat(n);
+  const m = {};
+  for (let i = 0; i < 8; i++) m["E7|s" + i] = { b: b(100), size: 78, ts: ora - i * 1000 };
+  const v = pc.ev(`ponteImmCopieVive(${json(m)}, ${ora})`);
+  check(json(Object.keys(v)) === json(["E7|s0", "E7|s1", "E7|s2", "E7|s3", "E7|s4", "E7|s5"]), "al più 6, le più nuove");
+  const big = { "E7|a": { b: "/9j/", size: 3e6, ts: ora }, "E7|b": { b: "/9j/", size: 2e6, ts: ora - 1 }, "E7|c": { b: "/9j/", size: 1e6, ts: ora - 2 } };
+  check(json(Object.keys(pc.ev(`ponteImmCopieVive(${json(big)}, ${ora})`))) === json(["E7|a", "E7|c"]), "al più 4 MB in tutto");
+  check(!Object.keys(pc.ev(`ponteImmCopieVive({ "E7|f": { b: "/9j/", size: 1, ts: ${ora + 60e3} } }, ${ora})`)).length, "una copia con l'ora nel futuro (orologio rotto): non vale");
+  // la memoria rifiuta la scrittura: l'immagine arriva lo stesso, niente copia, la prossima volta il giro di sempre
+  await pc.ev("ponteImmDimentica()");
+  pc.opz.guasto = (op, area, ks) => op === "set" && area === "session" && ks.includes(COPIE);
+  const r7 = await comando(pc, "immagine", { ep: "E7", tok: tA, nato: Date.now() }, "rq-copia-00007");
+  pc.opz.guasto = null;
+  const r8 = await comando(pc, "immagine", { ep: "E7", tok: tA, nato: Date.now() }, "rq-copia-00008");
+  check(r7 && r7.ok && r8 && r8.ok && !r8.dati.copia && pc.ff.chiamate.create.length === 6, "memoria piena: l'immagine arriva, nessuna copia, e la volta dopo si ricopia (mai una copia a metà)");
+  // «Dimentica i dati…» e il logout
+  check(COPIE in pc.disco.session, "(dopo: una copia c'è)");
+  await pc.ev("ponteImmDimentica()");
+  check(!(COPIE in pc.disco.session), "ponteImmDimentica: via le copie");
+  const PS = leggi("extension/ponte-sw.js");
+  check(/await ponteFine\("dimentica"\)[^\n]*\n\s*if \(typeof ponteImmDimentica === "function"\) await ponteImmDimentica\(\);/.test(PS), "«Dimentica i dati…» (ponteDimentica): via le copie");
+  check(/ponteFine\("login"\);\n\s*if \(typeof ponteImmDimentica === "function"\) await ponteImmDimentica\(\);/.test(PS), "il logout (ponteLogin): via le copie");
+  // il telefono: l'ora della copia e «Ricopia»
+  const APP = readFileSync(join(qui, "..", "..", "..", "public/ponte/app.js"), "utf8");
+  const foglio = pezzo(APP, "  function foglioImm(", "  // «Stampa un PDF» (⋯)", "foglioImm");
+  check(/Copiata dal PC \$\{esc\(alle\(x\.quando \|\| Date\.now\(\)\)\)\} · <button type="button" class="btnmini" data-a="immricopia"/.test(foglio), "telefono: «Copiata dal PC alle HH:MM · Ricopia»");
+  check(/a === "immricopia"\) \{ if \(S\.imm && S\.imm\.ep === ep\) immCarica\(S\.imm, true\); \}/.test(APP) && /\.\.\.\(nuova \? \{ nuova: true \} : \{\}\)/.test(APP), "telefono: «Ricopia» chiede `nuova`");
 }
 
 console.log("\nfuori tempo, una alla volta, la build della stazione, le liste");

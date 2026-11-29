@@ -44,6 +44,47 @@ const PONTE_IMM_LATO = 1600;              // il lato lungo, in pixel, al più
 const PONTE_IMM_QUALITA = 0.85;
 const PONTE_IMM_TIENI = 90e3;             // l'immagine aspetta i pezzi del telefono al più tanto (in memoria)
 const PONTE_IMM_FINESTRA_MISURE = { width: 1400, height: 950 };
+// Le copie già fatte (la scelta del medico: una radiografia vista una volta si rivede subito): in
+// storage.session — la memoria del browser, mai il disco; se ne va chiudendo Chrome —, per episodio e
+// studio, al più 6 e 4 MB in tutto, ognuna 2 ore. Si serve una copia solo dopo aver riletto la pagina di
+// QUEL paziente e trovato lo studio del gettone (come sempre); «Ricopia» (`nuova`) la rifà. Mai una copia
+// fatta da sola. «Dimentica i dati…» e il logout le tolgono (ponteImmDimentica). Una scrittura rifiutata
+// (memoria piena): niente copia, e il giro di sempre la prossima volta.
+const PONTE_IMM_COPIE = "ponte.imm.copie";   // storage.session: { "<ep>|<studio>": { b, size, w, h, ts } }
+const PONTE_IMM_COPIE_MAX = { n: 6, byte: 4 * 1024 * 1024, ms: 2 * 3600e3 };
+let ponteImmFilaCopie = Promise.resolve();
+const ponteImmCopieCambia = (fn) => (ponteImmFilaCopie = ponteImmFilaCopie.then(fn, fn));
+const ponteImmChiaveCopia = (ep, id) => `${ep}|${id}`;
+// quelle ancora buone: non scadute, dalla più nuova, dentro il tetto (numero e byte)
+function ponteImmCopieVive(m, ora = ponteOra()) {
+  const l = Object.entries(m && typeof m === "object" ? m : {})
+    .filter(([, x]) => x && typeof x.b === "string" && Number.isFinite(x.ts) && ora - x.ts >= 0 && ora - x.ts < PONTE_IMM_COPIE_MAX.ms)
+    .sort((a, b) => b[1].ts - a[1].ts);
+  const out = {};
+  let byte = 0, n = 0;
+  for (const [k, x] of l) {
+    if (n >= PONTE_IMM_COPIE_MAX.n || byte + (x.size || 0) > PONTE_IMM_COPIE_MAX.byte) continue;
+    out[k] = x; byte += x.size || 0; n++;
+  }
+  return out;
+}
+async function ponteImmCopiaLeggi(ep, id) {
+  const m = (await chrome.storage.session.get(PONTE_IMM_COPIE).catch(() => ({})))[PONTE_IMM_COPIE];
+  const x = ponteImmCopieVive(m)[ponteImmChiaveCopia(ep, id)];
+  return x && /^\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(x.b) && ponteMisura(x.b) === x.size && x.size <= PONTE_IMM_BYTE ? x : null;
+}
+function ponteImmCopiaTieni(ep, id, x) {
+  return ponteImmCopieCambia(async () => {
+    const m = (await chrome.storage.session.get(PONTE_IMM_COPIE).catch(() => ({})))[PONTE_IMM_COPIE];
+    const v = ponteImmCopieVive({ ...(m || {}), [ponteImmChiaveCopia(ep, id)]: x });
+    try { await chrome.storage.session.set({ [PONTE_IMM_COPIE]: v }); return v[ponteImmChiaveCopia(ep, id)] === x; }
+    catch { await chrome.storage.session.remove(PONTE_IMM_COPIE).catch(() => {}); return false; }   // (piena: niente copie, il giro di sempre)
+  });
+}
+// «Dimentica i dati…» e il logout: via tutte
+function ponteImmDimentica() {
+  return ponteImmCopieCambia(() => chrome.storage.session.remove(PONTE_IMM_COPIE).catch(() => {}));
+}
 const PONTE_IMM_FRASI = {
   link: "Sulla pagina del paziente non c'è più il link alle immagini",
   aperto: "Il visualizzatore non si è aperto",
@@ -272,12 +313,20 @@ async function ponteImmagine(s, d) {
   try {
     const r = await ponteSuScheda("immagine", { ep: a.ep });
     if (!r || !r.ok) return ponteImmNo((r && r.errore) || PONTE_IMM_FRASI.link, r && r.sessione ? { sessione: true } : {});
-    let url = "";
+    let url = "", studio = "";
     for (const x of (r.dati && Array.isArray(r.dati.immagini) ? r.dati.immagini : [])) {
-      if (x && typeof x.id === "string" && x.id && typeof x.url === "string" && await ponteImmTok(s, a.ep, x.id) === tok) { url = x.url; break; }
+      if (x && typeof x.id === "string" && x.id && typeof x.url === "string" && await ponteImmTok(s, a.ep, x.id) === tok) { url = x.url; studio = x.id; break; }
     }
     if (!url || !ponteImmRinvio(url)) return ponteImmNo(PONTE_IMM_FRASI.link);
     if (l.fermo || pt.sessione !== s) return ponteImmNo(PONTE_IMM_FRASI.fine);
+    // la pagina riletta ha ancora QUESTO studio, di questo episodio: la copia di prima, se c'è (2 ore), con la sua ora
+    const gia = d.nuova === true ? null : await ponteImmCopiaLeggi(a.ep, studio).catch(() => null);
+    if (gia) {
+      if (l.fermo || pt.sessione !== s) return ponteImmNo(PONTE_IMM_FRASI.fine);
+      const n = Math.ceil(gia.b.length / PONTE_PDF_PEZZO);
+      s.immFoto = { b: gia.b, size: gia.size, n, scade: ponteOra() + PONTE_IMM_TIENI, detta: false };
+      return { ok: true, dati: { size: gia.size, n, w: gia.w || 0, h: gia.h || 0, quando: gia.ts, copia: true } };
+    }
     l.inizio = ponteOra();
     const f = await ponteImmCopia(l, url);
     if (!f.ok) return ponteImmNo(f.errore);
@@ -287,7 +336,9 @@ async function ponteImmagine(s, d) {
     if (size > PONTE_IMM_BYTE) return ponteImmNo(PONTE_IMM_FRASI.grande);
     const n = Math.ceil(f.b.length / PONTE_PDF_PEZZO);
     s.immFoto = { b: f.b, size, n, scade: ponteOra() + PONTE_IMM_TIENI, detta: false };
-    return { ok: true, dati: { size, n, w: Number(f.w) || 0, h: Number(f.h) || 0 } };
+    const quando = ponteOra();
+    await ponteImmCopiaTieni(a.ep, studio, { b: f.b, size, w: Number(f.w) || 0, h: Number(f.h) || 0, ts: quando }).catch(() => false);
+    return { ok: true, dati: { size, n, w: Number(f.w) || 0, h: Number(f.h) || 0, quando } };
   } finally {
     if (ponteImmLavoro === l) ponteImmLavoro = null;
   }
