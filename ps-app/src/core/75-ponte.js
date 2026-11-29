@@ -316,9 +316,15 @@
   // La pagina di questo paziente è proprio quella di questa scheda, caricata da meno di ESITI_FRESCA: vale
   // come una rilettura (è la pagina che il gestionale ha appena dato). Se no, null: si rilegge.
   const ESITI_FRESCA = 60e3;
+  // La pagina del paziente `ep`, davvero: l'episodio nel suo indirizzo, o — un indirizzo che non lo dice —
+  // i link delle sue Richieste. Il primo link con un episodio non basta: la lista dell'area ha la stessa
+  // cornice della pagina del paziente (classify la dice «patient») e i link di tutte le righe — per chi è
+  // in cima alla lista la lista sembrava la sua pagina: niente referti, «non ci sono prelievi», niente letto.
+  const paginaDi = (doc, url, ep) => !!ep && classify(doc) === "patient" && findEpisodeId(doc, url) === ep
+    && (param(url, "EPISODIO_ID") === ep || !!doc.querySelector('a[title="Richieste Laboratorio"], a[title="Richieste Radiologia"]'));
   function paginaFresca(ep) {
     try {
-      if (classify(document) !== "patient" || findEpisodeId(document, location.href) !== ep) return null;
+      if (!paginaDi(document, location.href, ep)) return null;
       if (!(typeof performance !== "undefined" && performance.now() < ESITI_FRESCA)) return null;
       return { doc: document, url: location.href };
     } catch { return null; }
@@ -370,6 +376,8 @@
         const { doc, url: fin } = paginaFresca(p.ep) || await fetchDoc(url, {});
         if (classify(doc) === "login") return { ok: false, errore: "Gestionale da riaprire: sul PC la sessione è scaduta", sessione: true };
         if (findEpisodeId(doc, fin) !== p.ep) return { ok: false, errore: "La pagina del paziente sul PC è di un altro episodio: non mostro niente", via: true };
+        // (un'altra pagina — la lista, un avviso — non dice niente dei suoi esiti: mai «non ci sono prelievi»)
+        if (!paginaDi(doc, fin, p.ep)) throw new Error("il gestionale non ha dato la sua pagina");
         const es = esitiModel(doc, fin);
         referti = es.filter((e) => e.kind === "referto");
         immagini = immaginiTelefono(doc, fin, referti);
