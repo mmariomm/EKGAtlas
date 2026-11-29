@@ -1,5 +1,6 @@
 ﻿# PS Assist — installa la stampa automatica per QUESTO utente di Windows (con
-# -Togli la toglie). Niente amministratore: l'aiutante, questo script e
+# -Togli la toglie; -Zitto: senza aprire chrome://extensions). Niente
+# amministratore: l'aiutante, questo script e
 # SumatraPDF portable vanno in %LOCALAPPDATA%\PSAssist\stampa, e una chiave nel
 # registro dell'utente (HKCU) dice a Chrome e a Edge dov'è. Rilanciarlo
 # aggiorna la copia. Si lancia con un doppio clic su installa.cmd; si toglie
@@ -11,7 +12,7 @@
 # da lì (una volta, in chrome://extensions), si aggiorna da sola
 # attraverso l'aiutante, che tiene la versione di prima in estensione.prima
 # (con -Ripristina, cioè ripristina.cmd, torna quella).
-param([switch]$Togli, [switch]$Ripristina)
+param([switch]$Togli, [switch]$Ripristina, [switch]$Zitto)
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -66,7 +67,7 @@ if ($Togli) {
     @(Get-ChildItem -LiteralPath ([IO.Path]::GetTempPath()) -Filter 'psassist-*.pdf' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
   if ($resta.Count) { Fine $false ("resta ancora: {0}. Chiudi Chrome e Edge e rilancia disinstalla.cmd." -f ($resta -join ', ')) }
   # L'estensione caricata in Chrome (o Edge) da uno script non si toglie: si apre la pagina, e lo si dice.
-  try { Start-Process -FilePath 'chrome' -ArgumentList 'chrome://extensions' -ErrorAction Stop } catch { }
+  if (-not $Zitto) { try { Start-Process -FilePath 'chrome' -ArgumentList 'chrome://extensions' -ErrorAction Stop } catch { } }
   Write-Host ''
   Write-Host "Ultimo passo, in Chrome (si è aperta la pagina chrome://extensions; se no, scrivila nella barra degli indirizzi):" -ForegroundColor Yellow
   Write-Host "  su «PS Assist · Stampa Infermeria» (o «PS Assist») premi Rimuovi. In Edge: edge://extensions."
@@ -100,7 +101,8 @@ if ($QUI -ne $DOVE) {
 }
 # L'estensione dello zip (la cartella extension accanto a questa), se non è più
 # vecchia di quella già installata; installata.json dice all'estensione che
-# gira da qui, e che l'aggiornamento può scambiare questa cartella.
+# gira da qui, e che l'aggiornamento può scambiare questa cartella (e, con
+# «quando», da che ora contano le 12 ore della Stampa Infermeria).
 $zipEst = Join-Path (Split-Path $QUI) 'extension'
 $vZip = VersioneIn $zipEst
 if ($vZip -and $QUI -ne $DOVE) {
@@ -109,7 +111,7 @@ if ($vZip -and $QUI -ne $DOVE) {
     Write-Host "Copio l'estensione ($vZip) in $EST..."
     $null = New-Item -ItemType Directory -Path $EST -Force
     Get-ChildItem -LiteralPath $zipEst | Copy-Item -Destination $EST -Recurse -Force
-    [IO.File]::WriteAllText((Join-Path $EST 'installata.json'), '{"da":"installa.cmd"}', (New-Object Text.UTF8Encoding $false))
+    [IO.File]::WriteAllText((Join-Path $EST 'installata.json'), ('{"da":"installa.cmd","quando":' + [long](([DateTime]::UtcNow.Ticks - 621355968000000000) / 10000) + '}'), (New-Object Text.UTF8Encoding $false))
   } else { Write-Host "Lascio l'estensione $vOra in ${EST}: lo zip ha la $vZip, più vecchia." }
 }
 
@@ -224,5 +226,6 @@ if ($blocchi.Count) {
   foreach ($x in $blocchi) { Write-Host "- $($x.cosa)."; Write-Host "  Da chiedere all'IT: $($x.it)." }
   Fine $false ('{0} da togliere (qui sopra). PS Assist intanto usa il dialogo di stampa.' -f $(if ($blocchi.Count -eq 1) { '1 blocco' } else { "$($blocchi.Count) blocchi" }))
 }
+if ($infermeria) { Write-Host ''; Write-Host "Questa installazione si toglie da sola alle $((Get-Date).AddHours(12).ToString('HH:mm')) (12 ore da adesso). Rilanciare l'installazione fa ripartire le 12 ore." -ForegroundColor Yellow }
 if ($infermeria) { Fine $true 'Poi, nella pagina della stazione: collegala (il QR, dal telefono del medico: ⋯ → Scansiona il QR) e scegli le due stampanti, con la prova.' }
 Fine $true "Torna su PS Assist: menu ⋯ → Stampanti, scegli l'etichettatrice e l'A4, e stampa una pagina di prova."

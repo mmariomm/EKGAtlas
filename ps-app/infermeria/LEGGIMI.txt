@@ -6,6 +6,8 @@ degli ordini del medico escono qui, da soli, senza dialogo di stampa. Le etichet
 vanno all'etichettatrice, i fogli A4 alla stampante A4.
 Funziona finché Chrome è aperto su questo PC. Non serve tenere aperta nessuna
 pagina, e PS Assist qui non entra nel gestionale.
+Vale 12 ore: 12 ore dopo l'installazione si toglie da sola, tutta (l'ora è in fondo
+alla pagina della stazione). Rilanciare l'installazione fa ripartire le 12 ore.
 
 Prima di installare: avvisa l'IT (stampa\README.md, «Che cosa vede l'IT»).
 
@@ -51,6 +53,9 @@ TOGLIERE
    la cartella dell'estensione e i file temporanei, e controlla: dice «Fatto».
 3. Si apre chrome://extensions: su «PS Assist · Stampa Infermeria» premi «Rimuovi».
 4. Puoi cancellare questo zip e la cartella estratta.
+Lo fa anche da sola, 12 ore dopo l'installazione: la stazione si scollega dal PC del
+medico, toglie la sua memoria, l'aiutante di stampa con la sua cartella e l'estensione
+da Chrome. Se a quell'ora Chrome è chiuso, alla prima riapertura.
 
 
 Se qualcosa non va: la pagina della stazione dice che cosa manca (l'aiutante di
