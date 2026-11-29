@@ -286,6 +286,7 @@
         if (b.hasAttribute("data-pjrist")) { ask({ t: "ordineStampaQui", id: b.getAttribute("data-pjrist"), ...(b.hasAttribute("data-pjqui") ? { qui: true } : {}) }); return; }
         if (b.id === "gchipstop") { if (this.runState === "running") this.stop(); else this.striscia?.onStop?.(); }
         else if (b.id === "gchipaz") { b.blur(); this.striscia?.azione?.fn?.(); }
+        else if (b.id === "gchipaz2") { b.blur(); this.striscia?.azione2?.fn?.(); }
         else if (b.id === "gchipapri") this.striscia?.onTap?.();
         else if (b.id === "gchipsegno") this.apriSegno();
         else if (b.id === "gchippieg") this.mostraPiegati();
@@ -298,6 +299,7 @@
       // (il bottone non tiene il fuoco, e il pannello non glielo ridà: col fuoco
       // nel pannello certi aggiornamenti aspettano — la spia del Ponte, per esempio)
       $("#strazione")?.addEventListener("click", (e) => { this._fuocoId = null; e.currentTarget.blur(); this.striscia?.azione?.fn?.(); });
+      $("#strazione2")?.addEventListener("click", (e) => { this._fuocoId = null; e.currentTarget.blur(); this.striscia?.azione2?.fn?.(); });
       $("#collapse")?.addEventListener("click", () => this.riduci());
       $("#menubtn")?.addEventListener("click", (e) => {
         e.stopPropagation(); this.menuAperto = !this.menuAperto; if (this.resetArmato()) this._armato = null; this.render();

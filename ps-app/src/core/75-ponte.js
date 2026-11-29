@@ -608,6 +608,9 @@
   async function ponteFogli(job, cosa) {
     let r = { ok: false };
     for (let k = 0; k < 3 && !r.ok && !r.no; k++) r = await ask({ t: "ordineFogli", job });
+    // (per una stazione, le parole della striscia del PC: «Infermeria non ha ricevuto il foglio: niente stampato.»; sul
+    // telefono «Stampa 🖨», lì sopra, cambia dove — mai stampato sul PC da solo)
+    if (r.no && r.dest === "stazione") return { ok: false, errore: `${r.destNome || "Infermeria"} non ha ricevuto il foglio: niente stampato.${r.aggiorna ? " PS Assist si sta aggiornando: riprova fra un minuto." : ""}` };
     if (r.no) return { ok: false, errore: r.aggiorna ? `${cosa} non partita: PS Assist si sta aggiornando, riprova fra un minuto` : `${cosa} non partita: la stampa automatica non è impostata sul PC` };
     if (!r.ok) return { ok: false, incerto: true, errore: "Non so se la stampa è andata a buon fine: il PC non ha risposto. Guarda la stampante prima di rifarla." };
     return { ok: true, id: r.id || job.id };

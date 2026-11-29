@@ -203,6 +203,7 @@
                 </span>
               </button>
               ${this.striscia.azione ? `<button class="strazione" id="strazione" title="${esc(this.striscia.azione.titolo || "")}">${esc(this.striscia.azione.label)}</button>` : ""}
+              ${this.striscia.azione2 ? `<button class="strazione quieta" id="strazione2" title="${esc(this.striscia.azione2.titolo || "")}">${esc(this.striscia.azione2.label)}</button>` : ""}
               ${this.piegatiHtml("strpieg")}
               ${this.segnoBtnHtml("strsegno")}
               ${this.striscia.onStop ? (this.striscia.ferma

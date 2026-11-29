@@ -223,6 +223,7 @@
         stop ? `<button class="gstop${stop === "⏹" ? " ferma" : ""}" id="gchipstop" title="${esc(titStop)}" aria-label="${esc(titStop)}">${stop}</button>` : ""}${
         s ? this.piegatiHtml("gchippieg") : ""}${
         s ? this.segnoBtnHtml("gchipsegno") : ""}${
+        s && s.azione2 ? `<button class="gaz quieta" id="gchipaz2" title="${esc(s.azione2.titolo || "")}">${esc(s.azione2.label)}</button>` : ""}${
         s && s.azione ? `<button class="gaz" id="gchipaz" title="${esc(s.azione.titolo || "")}">${esc(s.azione.label)}</button>` : ""}${
         s && s.onTap
           ? `<button class="gcorpo" id="gchipapri" title="${esc(s.titolo || tutto)}">${segno}<span class="gt">${testo}</span></button>`

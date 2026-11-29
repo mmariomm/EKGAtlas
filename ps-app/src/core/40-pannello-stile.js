@@ -88,6 +88,8 @@
     .strazione { border: 1px solid #C4D0DC; background: #fff; color: var(--azione); border-radius: 999px; padding: 6px 11px;
                  font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; box-shadow: 0 4px 14px rgba(9,42,74,.18); }
     .strazione:hover { background: #F4F8FB; }
+    /* la seconda, più quieta («Riprova in Infermeria» accanto a «Stampa qui») */
+    .strazione.quieta, .gchip .gaz.quieta { border-color: transparent; box-shadow: none; font-weight: 600; color: var(--neutro); }
     /* gli avvisi di prima, piegati: «!1» accanto alla striscia dell'ordine che gira */
     .pieg { flex: none; border: 0; border-radius: 999px; min-width: 26px; height: 26px; padding: 0 7px; cursor: pointer; font: inherit;
             font-size: 12px; font-weight: 800; background: var(--att); color: #fff; box-shadow: 0 4px 14px rgba(9,42,74,.22); }

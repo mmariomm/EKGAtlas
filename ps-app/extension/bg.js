@@ -2259,16 +2259,19 @@ function ordMessaggio(msg, sender, reply) {
     const id = corto(j.id, 40);
     const visti = (await chrome.storage.session.get(ORD_VISTI))[ORD_VISTI] || [];
     if (id && visti.includes(id)) return reply({ ok: true, id, ordini: await ordLeggi() });
+    // (alla stazione solo i fogli di un ordine e l'etichetta anagrafica: la scheda lo dice, `dest`)
+    const dove = await stampaDove(j.dest === "stazione" || j.dest === "ricordata" ? j.dest : "qui", j.sta, j.destNome);
+    // (un no detto dice anche dove andava, e perché: la striscia lo ripete, con «Stampa qui» e «Riprova in…»)
+    const no = (perche = {}) => reply({ ok: false, no: true, ...dove, ...perche });
     // (PS Assist si sta aggiornando: la ricarica svuota storage.session — i fogli non partono da qui, e lo si dice)
-    if (typeof aggScambio !== "undefined" && aggScambio) return reply({ ok: false, no: true, aggiorna: true, why: "PS Assist si sta aggiornando: riprova fra un minuto" });
+    if (typeof aggScambio !== "undefined" && aggScambio) return no({ aggiorna: true, why: "PS Assist si sta aggiornando: riprova fra un minuto" });
     const jobs = (Array.isArray(j.jobs) ? j.jobs : []).slice(0, 12)
       .filter((x) => x && typeof x.name === "string" && (sulGestionale(x.url) || nostro(x.url)))
       .map((x) => ({ name: corto(x.name, 60), printer: corto(x.printer, 30), url: String(x.url), ...(x.breve ? { breve: corto(x.breve, 12) } : {}), ...(nostro(x.url) ? { diretto: true } : {}) }));
     const diretti = jobs.every((x) => x.diretto);   // solo consensi: nessuna scheda da aprire
-    // (alla stazione solo i fogli di un ordine e l'etichetta anagrafica: la scheda lo dice, `dest`)
-    const dove = await stampaDove(j.dest === "stazione" || j.dest === "ricordata" ? j.dest : "qui", j.sta, j.destNome);
     const auto = await stampaVerso(dove);
-    if (!id || id.startsWith("tel") || !jobs.length || (!diretti && !leggibileOrd(j.url)) || !auto) return reply({ ok: false, no: true });
+    if (!id || id.startsWith("tel") || !jobs.length || !auto) return no();
+    if (!diretti && !leggibileOrd(j.url)) return no({ pagina: true });   // (la pagina del paziente non è di quelle da cui si prendono i fogli)
     const l = await ordLeggi();
     // gli stessi fogli che si stanno già stampando (un doppio clic): una stampa sola
     const firma = (xs) => xs.map((x) => x.url).join(" ");
@@ -2286,7 +2289,7 @@ function ordMessaggio(msg, sender, reply) {
     l.push(rec);
     if (!diretti) {
       try { await ordApri(rec, l, "stampo"); }
-      catch { await togli(l, rec); await ordScrivi(l); return reply({ ok: false, no: true }); }
+      catch { await togli(l, rec); await ordScrivi(l); return no({ scheda: true }); }   // (la scheda dei PDF non si apre: di passaggio)
     } else await ordScrivi(l);
     await chrome.storage.session.set({ [ORD_VISTI]: [...visti, id].slice(-100) });
     reply({ ok: true, id, ordini: l });
