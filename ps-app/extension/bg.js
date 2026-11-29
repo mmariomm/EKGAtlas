@@ -1865,7 +1865,7 @@ async function ordStampaFogli(id) {
         if (passo.bracciale && !manca) copia = { url: passo.url, pdf };
         if (manca && insieme) {
           // preso insieme all'altro e non arrivato: lo si riprende da solo, una volta
-          segnaErrore("stampa-parallela", { ordine: id, foglio: passo.i, tipo, motivo: corto(pdf ? pdf.why : "nessuna risposta dalla scheda", 120) });
+          segnaErrore("stampa-parallela", { ordine: id, foglio: passo.i, tipo, motivo: corto(pdf ? pdf.tecnico || pdf.why : "nessuna risposta dalla scheda", 120) });
           await inFilaOrd(async () => {
             const l = await ordLeggi();
             const rec = statoOrd(l, id);
@@ -1888,8 +1888,8 @@ async function ordStampaFogli(id) {
           if (rec.ferma || rec.interrotta) { metti({ stato: "attesa" }); await ordScrivi(l); return null; }
           if (!pdf) { metti({ stato: "attesa" }); rec.interrotta = rec.interrotta || "la scheda dell'ordine non ha dato il foglio"; }
           else if (manca) {
-            metti({ stato: "fallito", why: `il PDF non è arrivato (${corto(pdf.why, 80)})` });
-            segnaErrore("stampa", { ordine: id, foglio: passo.i, esito: "fallito", motivo: fs[0].why });
+            metti({ stato: "fallito", why: pdf.tecnico ? pdf.why : `il PDF non è arrivato (${corto(pdf.why, 80)})` });
+            segnaErrore("stampa", { ordine: id, foglio: passo.i, esito: "fallito", motivo: pdf.tecnico ? `il PDF non è arrivato (${corto(pdf.tecnico, 80)})` : fs[0].why });
           }
           else if (pdf.pdf.length > STAMPA_PDF_MAX / 3 * 4 + 4) metti({ stato: "fallito", why: "PDF troppo grande" });
           else metti({ stato: "invio", stampante: corto(passo.stampante, 80), ...(ks.length > 1 ? { copie: ks.length } : {}) });
@@ -2005,7 +2005,7 @@ function ordMessaggio(msg, sender, reply) {
     let ep = "";
     try { ep = new URL(j.url).searchParams.get("EPISODIO_ID") || ""; } catch { /* sotto */ }
     if (!id || !leggibileOrd(j.url) || !ep || ep !== String(j.ep || "") || !j.piano || typeof j.piano !== "object") {
-      return reply({ ok: false, no: true, why: "pagina di partenza inattesa" });
+      return reply({ ok: false, no: true, why: "Niente inviato: il PC ha avuto un errore. Riprova; se continua, ricarica la pagina del gestionale sul PC.", tecnico: "pagina di partenza inattesa" });   // (le parole al telefono, il perché tecnico solo al Registro: 75-ponte.js, 44-panel-ordine.js)
     }
     const l = await ordLeggi();
     const visti = (await chrome.storage.session.get(ORD_VISTI))[ORD_VISTI] || [];
@@ -2043,7 +2043,7 @@ function ordMessaggio(msg, sender, reply) {
       await togli(l, rec);
       await ordScrivi(l);
       await chrome.storage.session.set({ [ORD_VISTI]: visti });
-      return reply({ ok: false, no: true, why: "la scheda di sottofondo non si apre: " + corto(e && e.message || e, 60) });
+      return reply({ ok: false, no: true, why: "Niente inviato: il PC ha avuto un errore. Riprova; se continua, ricarica la pagina del gestionale sul PC.", tecnico: "la scheda di sottofondo non si apre: " + corto(e && e.message || e, 60) });
     }
     reply({ ok: true, id, ordini: l });
   });
