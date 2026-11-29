@@ -116,7 +116,7 @@
       if (this.fissata || this._premuto || this._stanzaPresa || this.selected.size || this.runState === "running" || this._delegando) return true;
       // un menu o una lista aperti (⋯, «Da fare», «Sposta in…», la sveglia), la Modifica della stanza, una
       // domanda a due tocchi (il reset, lo svuota carrello), un giro andato storto o fermato, una conferma in coda
-      if (this.menuAperto || this.stanzaEdit || this._dfPresa || this._df?.pop?.isConnected || this._promMenu?.menu?.isConnected || this._stanzaMenu?.menu?.isConnected) return true;
+      if (this.menuAperto || this.staPop || this.stanzaEdit || this._dfPresa || this._df?.pop?.isConnected || this._promMenu?.menu?.isConnected || this._stanzaMenu?.menu?.isConnected) return true;
       // la pagina dell'iPhone: il mouse dentro la cornice non si vede da qui, e
       // col QR davanti la mano va al telefono — si chiude con un clic fuori, — o Esc
       if (this.view === "iphone") return true;
@@ -325,14 +325,6 @@
       const pill = $("#expand");
       if (pill) this.attachDrag(pill);
       if ($("#pinpill")) this.attachDrag($("#pinpill"));   // Al passaggio, aperta: la pill si trascina lo stesso
-      // «Stampa: PC · Infermeria» (si ricorda: vale anche per le altre schede, e il telefono la propone)
-      this.root.querySelectorAll("[data-stdove]").forEach((b) => b.addEventListener("click", (e) => {
-        e.stopPropagation();
-        const dove = b.getAttribute("data-stdove") === "stazione" ? "stazione" : "qui";
-        this.stampaAuto = { ...this.stampaAuto, s: { ...(this.stampaAuto.s || {}), dove } };
-        chrome.storage.local.get("stampa").then((o) => chrome.storage.local.set({ stampa: { ...(o.stampa || {}), dove } })).catch(() => {});
-        this.render();
-      }));
       // Al passaggio: il mouse fermo sulla pill la apre; la pill resta, e un
       // tocco la fissa (o la lascia di nuovo richiudere). Col dito: un tocco apre, un tocco chiude.
       if (forma === "passaggio" && pill && pill.matches(".pill:not(.run)")) {
@@ -702,7 +694,14 @@
       $("#recchip")?.addEventListener("click", () => this.apriRegistrazioni());
       if (this.view === "registrazioni") this.legaRegistrazioni($);
       $("#registro")?.addEventListener("toggle", (e) => { this.registroAperto = e.currentTarget.open; });
-      $("#stautow")?.addEventListener("click", (e) => { if (e.target.closest("#stauto")) this.apriStampanti(); });
+      // la stampantina: un tocco apre la scelta (staPopHtml); una voce sceglie e chiude; «Stampanti e stazioni…» le impostazioni
+      $("#stautow")?.addEventListener("click", (e) => {
+        const w = this.root.querySelector("#stautow"), v = e.target.closest("[data-stsc]");
+        e.stopPropagation();
+        if (v) { this.staPop = false; this.staScegli(v.getAttribute("data-stsc")); this.render(); return; }
+        if (e.target.closest("[data-stimp]")) { this.staPop = false; if (w) w.innerHTML = this.chipStampa(); this.apriStampanti(); return; }
+        if (e.target.closest("#stauto")) { this.staPop = !this.staPop; if (w) w.innerHTML = this.chipStampa(); }
+      });
       const qEl = $("#q");
       // «Quesito o esame…». Scritto a mano nella casella è il quesito del
       // medico, e vale anche sopra quello del triage. Se somiglia a degli
