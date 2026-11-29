@@ -607,8 +607,10 @@ prima = await idsOra();
 const sta1 = lavori("sta").length, pc1 = lavori("pc").length;
 await ordina(doc, ["TROPONINA"]);
 const ign = await finito(prima, (x) => x.stato === "avviso" && x.fogli && x.fogli.some((f) => f.stato === "sconosciuto"));
-check(!!ign && /Infermeria non risponde/.test(stampaDi(ign.pubblico)) && /forse stampat/.test(sottoDi(ign.pubblico)),
-  `l'ultimo pezzo è arrivato, la risposta no: «Infermeria non risponde · forse stampate: guarda lì…» (got ${JSON.stringify(ign && ign.pubblico)})`);
+// (le parole dalla 5604984: il titolo dice «forse» e dove, sotto l'invito e il perché — «Infermeria non risponde»)
+check(!!ign && stampaDi(ign.pubblico) === "Etichette forse stampate in Infermeria" && sottoDi(ign.pubblico) === "guarda lì prima di ristamparle"
+  && String(ign.pubblico.dettaglio || "").split(" · ").includes("Infermeria non risponde"),
+  `l'ultimo pezzo è arrivato, la risposta no: «Etichette forse stampate in Infermeria · guarda lì prima di ristamparle · Infermeria non risponde» (got ${JSON.stringify(ign && ign.pubblico)})`);
 const forse = await striscia(doc, /Infermeria non risponde/, 10000);
 check(/forse stampat/.test(forse) && (await azione(doc)) === "Stampa qui", `la striscia lo dice, con «Stampa qui» accanto (got «${forse}» · ${await azione(doc)})`);
 await finche(() => lavori("sta").length >= sta1 + locali.length, 20000);
@@ -930,8 +932,8 @@ check(/Collegata al PC/.test(await aspettaTel(/Collegata al PC/, 40000)) && !!(a
 await tocca('[data-a="stachiudi"]');
 await imp.reload();
 await imp.waitForSelector("#stasi:not([hidden])", { timeout: 8000 });
-await imp.locator("#stavia").click();
-await imp.locator("#stavia").click();
+await imp.locator("#stalista .starig .via").first().click();   // (dalla bb07594: una riga per stazione, ognuna col suo «Scollega»)
+await imp.locator("#stalista .starig .via").first().click();   // (dalla bb07594: una riga per stazione, ognuna col suo «Scollega»)
 check(!!(await finche(async () => !(await pubblicoPc()) && !(await coppiaPc()), 10000)), "«Scollega» sul PC (due tocchi): niente più stazione");
 check(!!(await finche(async () => /Non ancora pronta: manca il collegamento/.test(await testoSta()) && !(await quiSta()), 10000)), "e la stazione lo sa subito: «Non ancora pronta: manca il collegamento»");
 // con la stazione spenta: il PC la scollega lo stesso, e lei lo sa quando si riaccende
@@ -944,8 +946,8 @@ await pSta.close();
 await staCtx.close();
 await imp.reload();
 await imp.waitForSelector("#stasi:not([hidden])", { timeout: 8000 });
-await imp.locator("#stavia").click();
-await imp.locator("#stavia").click();
+await imp.locator("#stalista .starig .via").first().click();   // (dalla bb07594: una riga per stazione, ognuna col suo «Scollega»)
+await imp.locator("#stalista .starig .via").first().click();   // (dalla bb07594: una riga per stazione, ognuna col suo «Scollega»)
 check(!!(await finche(async () => !(await pubblicoPc()), 8000)), "la stazione spenta: «Scollega» sul PC vale subito (niente più «Infermeria» sul PC)");
 staCtx = await lancia("sta");
 staSw = await swDi(staCtx);
