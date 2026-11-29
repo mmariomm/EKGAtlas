@@ -47,6 +47,8 @@ function ripetitore() {
   rel.fetch = async (url, o) => {
     if (rel.giu) throw new TypeError("Failed to fetch");
     const r = rel.posta(o.body);
+    // (un millisecondo dopo: due richieste uguali nello stesso millisecondo hanno la stessa prova — «già vista»)
+    await new Promise((ok) => setTimeout(ok, 2));
     return { status: r.stato, json: async () => JSON.parse(r.corpo) };
   };
   rel.c = async (raw) => P.appuntiChiavi(raw);
@@ -166,6 +168,70 @@ console.log("\n1. la chiave del telefono e quella del PC, diverse: si riuniscono
   check(sw.note.some((n) => /ponte non raggiungibile/.test(n)) && nessunNome(sw), `…e lo dice nel Registro: ${JSON.stringify(sw.note)}`);
   await tel.con(sw);
   check((await tel.chiave()) === b64(C) && tel.nomi() === "NERI,VERDI" && !rel.ha(cB), "la sessione dopo, col ripetitore: riunite sotto C, due pin");
+}
+
+// ================================================================== 2. la revoca cambia la chiave
+console.log("\n2. «Revoca» (e il cambio di telefono): i pin passano a una chiave nuova, il telefono di prima resta fuori");
+{
+  const SW = readFileSync(join(qui, "../../extension/ponte-sw.js"), "utf8");
+  const via = pezzo(SW, "async function ponteVia(", "\n}\n", "ponteVia"), cambio = pezzo(SW, "async function ponteCambio(", "\n}\n", "ponteCambio");
+  check(/perche === "revocata" && typeof appuntiRuota === "function"\) await appuntiRuota\(\)/.test(via) && via.indexOf("appuntiRuota") < via.indexOf("PONTE_COPPIA"),
+    "ponte-sw.js: «Revoca» sposta i pin prima di togliere l'associazione (finché c'è la stanza)");
+  check(/appuntiRuota\(\)/.test(cambio), "ponte-sw.js: anche il cambio di telefono («Usa questo telefono»)");
+}
+{
+  // PC1 e PC2 con A e tre pin; il telefono del medico ha A, e anche quello perso (o d'altri)
+  const rel = ripetitore();
+  const A = P.casuale(32), cA = await rel.c(A);
+  const pc1 = pc(rel), pc2 = pc(rel);
+  await pc1.dalTel(b64(A)); await pc2.dalTel(b64(A));
+  const T = Date.now() - 864e5;
+  await scrivi(rel, cA, { a1: pinFinto("ROSSI", T), a2: pinFinto("VERDI", T + 1), a3: pinFinto("BIANCHI", T + 2) });
+  const tel = telefono(rel);
+  tel.cassa.set("appunti", await P.appuntiAvvolgi(A));
+  const perso = telefono(rel);
+  perso.cassa.set("appunti", await P.appuntiAvvolgi(A));
+  // PC1: Revoca
+  await pc1.ev("appuntiRuota()");
+  const A2 = await pc1.chiave(), cA2 = await rel.c(P.daB64u(A2));
+  check(A2 && A2 !== b64(A) && !rel.ha(cA) && rel.ha(cA2), "Revoca su PC1: i pin scritti sotto A″, riletti, poi l'id di A tolto");
+  check((await leggiLassu(rel, cA2)).doc.pin.a3.cognome === "BIANCHI" && (await pc1.copia()) === "BIANCHI,ROSSI,VERDI" && pc1.note.includes("pin: chiave cambiata, 3 pin") && nessunNome(pc1),
+    `…tutti e tre, e il Registro: ${JSON.stringify(pc1.note.slice(-1))}`);
+  const visti = await leggiLassu(rel, (await perso.appuntiTenuta()).c);
+  check(!Object.keys(visti.doc.pin).length, "il telefono revocato, con A: lassù non trova più niente (e A″ non l'ha)");
+  // il telefono del medico si riassocia a PC1: riceve A″
+  const prima = rel.richieste.length;
+  await tel.con(pc1);
+  check((await tel.chiave()) === A2 && tel.nomi() === "BIANCHI,ROSSI,VERDI", "il telefono si riassocia a PC1 (A, ormai vuota): prende A″, i tre pin ci sono");
+  // e poi va da PC2, che ha ancora A: PC2 prende A″, niente perso, l'id di A non torna
+  await tel.con(pc2);
+  check((await pc2.chiave()) === A2 && (await tel.chiave()) === A2 && tel.nomi() === "BIANCHI,ROSSI,VERDI", "poi da PC2 (con A): PC2 prende A″, i tre pin ci sono");
+  await pc2.ev("appAggiungi({ cognome: 'NERI', nome: 'ANNA' })");
+  check(!rel.ha(cA) && !rel.richieste.slice(prima).some((m) => m && m.id === cA.id && m.op !== "leggi") && (await leggiLassu(rel, cA2)).doc.pin && Object.keys((await leggiLassu(rel, cA2)).doc.pin).length === 4,
+    "l'id di A non è stato ricreato (solo letto, vuoto); un pin nuovo da PC2 va sotto A″");
+}
+{
+  // la Revoca senza ripetitore: l'associazione va lo stesso, lo spostamento resta da fare — e si fa alla prossima
+  const rel = ripetitore();
+  const A = P.casuale(32), cA = await rel.c(A);
+  const sw = pc(rel);
+  await sw.dalTel(b64(A));
+  await scrivi(rel, cA, { a1: pinFinto("ROSSI", 1e12) });
+  rel.giu = true;
+  await sw.ev("appuntiRuota()");
+  rel.giu = false;
+  check((await sw.chiave()) === b64(A) && rel.ha(cA) && !!(await sw.ev("cassaLeggi('appunti.ruota')")) && sw.note.some((n) => /chiave da cambiare/.test(n)),
+    "senza ripetitore: la chiave resta A, lassù niente toccato, lo spostamento segnato da fare (e nel Registro)");
+  await sw.ev("pt.coppia = null");   // (l'associazione revocata: nessuna stanza per creare A″)
+  await sw.ev("appFai()");
+  check((await sw.chiave()) === b64(A) && rel.ha(cA), "senza un'associazione, una lettura non lo può fare (il nuovo id lassù lo crea solo chi prova una stanza)");
+  await sw.ev("pt.coppia = { id: 'c2' }");   // (un QR nuovo, un telefono che si associa)
+  const tel = telefono(rel);
+  tel.cassa.set("appunti", await P.appuntiAvvolgi(A));
+  await tel.con(sw);
+  const A2 = await sw.chiave();
+  check(A2 !== b64(A) && !rel.ha(cA) && (await tel.chiave()) === A2 && tel.nomi() === "ROSSI" && !(await sw.ev("cassaLeggi('appunti.ruota')")),
+    "alla prossima associazione: spostati sotto A″ prima di dare la chiave, il telefono riceve A″, il pin c'è");
 }
 
 console.log(ko ? `\nappunti-chiavi: ${ko} FALLITI (${ok} ok)` : `\nappunti-chiavi: tutto ok (${ok})`);

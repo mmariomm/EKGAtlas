@@ -375,7 +375,21 @@ due, si uniscono pin per pin (vince la modifica più recente, niente cade) sotto
 copia dell'altra si toglie solo dopo che l'unione è scritta e riletta, e solo se intanto nessuno ci ha
 scritto (`elimina` con la versione: compare-and-set). Il telefono prende la chiave che il PC gli
 risponde. Nel Registro: «pin: chiavi riunite, N pin». Ripetitore non raggiungibile in quel momento: niente
-cambia, ognuno tiene la sua, si riprova alla sessione dopo. **Non scadono**: un pin lo toglie il
+cambia, ognuno tiene la sua, si riprova alla sessione dopo. **«Revoca» e il cambio di telefono** («Usa
+questo telefono») **cambiano anche la chiave dei pin**: il telefono di prima la ha, e con lei leggerebbe i
+pin (nome, codice fiscale, nascita, note, anche quelli futuri) da ovunque, e li potrebbe togliere. Il PC
+scrive i pin sotto una chiave nuova (un id nuovo lassù), li rilegge, e solo allora toglie l'id di prima
+(con la versione: se intanto qualcuno ci ha scritto, rifà con la copia nuova); il prossimo telefono che si
+associa riceve la chiave nuova. Gli altri PC del medico hanno ancora quella di prima: quando incontrano il
+telefono, la copia di prima non c'è più e vince la sua (la regola qui sopra), e l'id di prima non torna.
+Registro: «pin: chiave cambiata, N pin». **Ripetitore non raggiungibile al momento della Revoca**:
+l'associazione si revoca come sempre, lo spostamento resta da fare (la chiave nuova aspetta nella cassa) e
+si fa alla prima occasione con un'associazione — una lettura dei pin, o il prossimo telefono che si
+associa, prima di dargli la chiave (il nuovo id lassù lo crea solo chi prova una stanza, e dopo la Revoca
+la stanza non c'è più). Fino ad allora il telefono revocato, se ha rete, può ancora leggere i pin sotto la
+chiave di prima: Registro «pin: chiave da cambiare, ponte non raggiungibile». Un PC del medico che non
+incontra più il telefono tiene la chiave di prima (vuota lassù) finché non lo incontra; un telefono
+perso associato anche a un altro PC va revocato anche lì. **Non scadono**: un pin lo toglie il
 medico (🗑️), e **«Elimina tutti i pin…»** (sul PC, ⋯ → Da rivedere, due tocchi) toglie anche il valore
 lassù. Nel registro del pannello: «pin aggiunto/tolto», mai il nome, la nota o il codice fiscale.
 
@@ -851,8 +865,9 @@ suo aiutante non l'ha stampato (e il suo file temporaneo, come per ogni foglio).
   solo suo, e nessun Face ID nell'app), quindi chi lo ha in mano e sbloccato può usare il pannello finché
   non lo si revoca. Lo limitano lo sblocco del telefono stesso, la sessione che si chiude dopo 3 minuti
   senza comandi (l'app da sola non la tiene aperta), la spia sul PC, il Registro, e **Revoca
-  l'iPhone** dal PC (la chiave di quel telefono non apre più niente): se il telefono si perde sbloccato,
-  la prima cosa è **Revoca** sul PC.
+  l'iPhone** dal PC (la chiave di quel telefono non apre più niente, e i pin «Da rivedere» passano a una
+  chiave che lui non ha — [i pin](#i-pin-da-rivedere): senza ripetitore in quel momento, appena si può):
+  se il telefono si perde sbloccato, la prima cosa è **Revoca** sul PC (su ogni PC a cui era associato).
 - **Il QR sullo schermo** vale quanto la chiave, ma per poco e per uno: si rivede solo nei primi due
   minuti, si toglie da solo appena l'iPhone entra, dopo il primo telefono non apre a nessun altro, e
   finita la sua finestra non apre più niente (la chiave si è rinnovata). Nel dubbio, Revoca. Sul
