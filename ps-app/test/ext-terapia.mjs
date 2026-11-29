@@ -656,7 +656,9 @@ try {
     await tel.waitForSelector("#tqta", { timeout: 5000 });
     if (prima) await prima();
     await tel.locator('[data-a="tconferma"]').click();
-    return aspettaEsito(/Confermata|Non confermata|Incerto|Errore grave/);
+    // (anche «Non so se la terapia è andata a buon fine…», la frase dell'incerto dalla 3.94: ponteNonSo, ponte-sw.js —
+    // senza, l'attesa arrivava ai suoi 60 secondi, e tutto quello che viene dopo slittava di un minuto)
+    return aspettaEsito(/Confermata|Non confermata|Incerto|Non so se|Errore grave/);
   }
   const chiudiFoglio = async () => { await tel.locator('.foglio .capo [data-a="tchiudi"]').click().catch(() => {}); await finche(async () => schede().length === n0, 8000); };
 
@@ -754,7 +756,7 @@ try {
   check(srv.pazienti === z22 && srv.pagineTer.length === p22 && srv.termini.length === q22 && conferme() === c22 && /Confermo sul PC/.test(await tel.locator(".triep").innerText()),
     "un ordine lavora: il PC aspetta — nessuna pagina del paziente, né Terapia, né tendina; il telefono «Confermo sul PC…»");
   await motoreTutto(false);
-  check(/Confermata/.test(await aspettaEsito(/Confermata|Non confermata|Incerto/)) && conferme() === c22 + 1, `finito l'ordine: «${await esito()}»`);
+  check(/Confermata/.test(await aspettaEsito(/Confermata|Non confermata|Incerto|Non so se/)) && conferme() === c22 + 1, `finito l'ordine: «${await esito()}»`);
   await chiudiFoglio();
   const dalTel = srv.conferme.slice(daTelefono);
   check(dalTel.length === 6 && dalTel.every((x) => x.tasto === "Conferma" && x.serializzata && !x.note),
@@ -875,7 +877,11 @@ try {
   await aspettaTel(/Letto sul PC alle \d\d:\d\d/, 60000);
   await sospendi(1500);
   await tel.evaluate(() => { const v = Date.now; window.__oraVera = v; Date.now = () => v() + 3 * 60e3 + 10e3; });
-  await sw.evaluate(() => { const v = Date.now; Date.now = () => v() + 4 * 60e3; return ponteControlla().finally(() => { Date.now = v; }); });
+  // (sul PC l'ultimo comando 4 minuti fa, non l'orologio 4 minuti avanti: avanti, se il QR è di più di 2 minuti fa,
+  // l'orologio passa la finestra del QR — PONTE_QR_PRIMO + 60 s, ponteFinestra — e il PC sposta la presa nella stanza
+  // della chiave rinnovata; tornato indietro, al primo comando la riporta in quella del QR, dove il telefono, che
+  // l'ha trovato nella nuova, non lo cerca più. Un orologio che torna indietro il PC vero non ce l'ha.)
+  await sw.evaluate(() => { if (pt.sessione) pt.sessione.ultimo -= 4 * 60e3; return ponteControlla(); });
   check(!!(await aspettaTel(/Sessione chiusa/, 40000)), "(25) 3 minuti senza comandi: la sessione si chiude");
   const p25 = srv.pagineTer.length, n25 = schede().length;
   await tel.evaluate(() => { Date.now = window.__oraVera; document.dispatchEvent(new Event("visibilitychange")); });
