@@ -2865,25 +2865,27 @@
     const x = await cassaLeggi(APPUNTI).catch(() => null);
     return x && x.hk ? (S.appunti = { x, c: await P.appuntiChiavi(x.hk) }) : null;
   }
-  async function appuntiTieni(raw) {
-    const x = await P.appuntiAvvolgi(raw);
+  // (la chiave con la sua generazione, `gen`: un numero che cresce a ogni revoca sul PC — senza, 0)
+  async function appuntiTieni(raw, gen = 0) {
+    const x = { ...(await P.appuntiAvvolgi(raw)), gen };
     await cassaScrivi(APPUNTI, x);
     S.appunti = { x, c: await P.appuntiChiavi(x.hk) };
   }
+  const genDi = (g) => (Number.isSafeInteger(g) && g >= 0 && g < 1e6 ? g : 0);
   // dopo il saluto: la chiave, d'accordo col PC (la nostra se l'abbiamo; se no la sua; se nessuno, una nuova).
-  // Il PC risponde con quella che si tiene da adesso: diversa dalla nostra (i pin riuniti sotto la sua, o la sua
-  // più nuova dopo una revoca: appunti-sw.js, appRiunisci), si prende la sua.
+  // Il PC risponde con quella che si tiene da adesso, e la sua generazione: diversa dalla nostra (i pin riuniti
+  // sotto la sua, o la sua più nuova dopo una revoca: appunti-sw.js, appRiunisci), si prende la sua.
   async function appuntiAvvia() {
     if (senzaCassa) return;
     try {
       const mia = await appuntiTenuta();
-      const k = mia ? P.b64u(await P.appuntiSvolgi(mia.x)) : "";
-      const r = await chiedi("appuntiChiave", { k }, TEMPO, true);
-      if (mia && r && typeof r.k === "string" && r.k && r.k !== k) {
+      const k = mia ? P.b64u(await P.appuntiSvolgi(mia.x)) : "", g = mia ? genDi(mia.x.gen) : 0;
+      const r = await chiedi("appuntiChiave", mia ? { k, g } : { k }, TEMPO, true);
+      if (mia && r && typeof r.k === "string" && r.k && (r.k !== k || genDi(r.g) > g)) {
         const raw = P.daB64u(r.k);
-        if (raw.length === 32) { S.appunti = null; await appuntiTieni(raw); }
+        if (raw.length === 32) { S.appunti = null; await appuntiTieni(raw, genDi(r.g)); }
       } else if (!mia) {
-        if (r && typeof r.k === "string" && r.k) await appuntiTieni(P.daB64u(r.k));
+        if (r && typeof r.k === "string" && r.k) await appuntiTieni(P.daB64u(r.k), genDi(r.g));
         else { const nuova = P.casuale(32); await appuntiTieni(nuova); await chiedi("appuntiChiave", { k: P.b64u(nuova) }, TEMPO, true); }
       }
       await appuntiLeggi();

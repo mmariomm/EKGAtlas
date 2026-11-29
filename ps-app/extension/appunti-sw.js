@@ -106,10 +106,16 @@ async function appEliminaOra() {
   return { ok: true, pin: {} };
 }
 
+// La GENERAZIONE della chiave dei pin: un numero piccolo accanto alla chiave (nella cassa, qui e sul telefono), e
+// con lei nella sessione cifrata (`k` e `g`, nei due sensi). Una chiave senza è la generazione 0. Ogni cambio di
+// chiave per una revoca (appuntiRuota) fa la generazione dopo: così, fra due chiavi diverse, si sa quale è la nuova.
+const appGen = (x) => (x && Number.isSafeInteger(x.gen) && x.gen >= 0 ? x.gen : 0);
+const appGenDi = (g) => (Number.isSafeInteger(g) && g >= 0 && g < 1e6 ? g : 0);
+
 // Dal telefono, nella sessione cifrata (ponte-sw.js, ponteRisposta): la chiave degli appunti. Il telefono manda
-// la sua (`k`); senza, il PC gli ridà la sua (un telefono nuovo, o reinstallato); nessuno dei due l'ha: «» — la
-// crea il telefono, e la manda. Il PC risponde con la chiave che tutti e due tengono da adesso (`k`: il telefono,
-// se non è la sua, prende quella). Le due chiavi diverse: appRiunisci, mai una al posto dell'altra a occhi chiusi.
+// la sua (`k`, con la sua generazione `g`); senza, il PC gli ridà la sua (un telefono nuovo, o reinstallato);
+// nessuno dei due l'ha: «» — la crea il telefono, e la manda. Il PC risponde con la chiave (e la generazione) che
+// tutti e due tengono da adesso: il telefono, se non è la sua, prende quella. Due chiavi diverse: appRiunisci.
 const appuntiDalTel = (d) => appInFila(() => appDalTel(d));
 async function appDalTel(d) {
   await appRuotaSePuoi();   // (prima la chiave nuova di una revoca rimasta a metà: è lei che il telefono riceve)
@@ -118,102 +124,122 @@ async function appDalTel(d) {
     let raw;
     try { raw = PonteCripto.daB64u(d.k); } catch { return { ok: false, errore: "Chiave dei pin non valida" }; }
     if (raw.length !== 32) return { ok: false, errore: "Chiave dei pin non valida" };
+    const gTel = appGenDi(d.g);
     const miaK = mia ? PonteCripto.b64u(await PonteCripto.appuntiSvolgi(mia).catch(() => new Uint8Array())) : "";
-    if (miaK === d.k) return { ok: true, dati: { k: d.k } };
+    if (miaK === d.k) {
+      // (la stessa chiave: niente da fare — la generazione più alta delle due, se il telefono ne sa una di più)
+      if (gTel > appGen(mia)) { const x = { ...mia, gen: gTel }; await cassaScrivi(APP_CASSA, x); appTenuta = x; }
+      return { ok: true, dati: { k: d.k, g: Math.max(gTel, appGen(mia)) } };
+    }
     // (nessuna chiave qui, o una rovinata che non si apre più: quella del telefono, come sempre)
-    if (!miaK) { await appTieni(raw); return { ok: true, dati: { k: d.k } }; }
-    return { ok: true, dati: { k: await appRiunisci(mia, miaK, raw, d.k) } };
+    if (!miaK) { await appTieni(raw, gTel); return { ok: true, dati: { k: d.k, g: gTel } }; }
+    return { ok: true, dati: await appRiunisci(mia, miaK, raw, d.k, gTel) };
   }
-  return { ok: true, dati: { k: mia ? PonteCripto.b64u(await PonteCripto.appuntiSvolgi(mia)) : "" } };
+  return { ok: true, dati: mia ? { k: PonteCripto.b64u(await PonteCripto.appuntiSvolgi(mia)), g: appGen(mia) } : { k: "" } };
 }
-async function appTieni(raw) {
-  const x = await PonteCripto.appuntiAvvolgi(raw);
+async function appTieni(raw, gen = 0) {
+  const x = { ...(await PonteCripto.appuntiAvvolgi(raw)), gen };
   await cassaScrivi(APP_CASSA, x);
   appTenuta = x;
   await chrome.storage.local.remove(APP_COPIA);   // (la copia era di un'altra chiave)
   appLettura = null;
   await appFaiOra().catch(() => {});   // (i pin di questa chiave, una volta: le schede del gestionale li vedono — appunti.copia)
 }
-// Il PC e il telefono con due chiavi diverse (un telefono nuovo associato prima a un PC senza chiave, che ne ha fatta
-// una; un PC che ha ancora quella di prima di una revoca, 2): si leggono tutte e due le copie lassù.
-//   - una senza pin: vince l'altra, e la sua chiave è quella di tutti e due (senza pin né l'una né l'altra: quella
-//     del telefono — mai resuscitare la chiave di prima di una revoca);
-//   - pin da tutte e due le parti: uniti pin per pin (appuntiUnisci: vince la modifica più recente, niente cade)
-//     sotto la chiave del PC; la copia dell'altra chiave si toglie solo dopo che l'unione è scritta e riletta, e
-//     solo se intanto nessuno ci ha scritto (elimina con la versione: compare-and-set).
-// Il ripetitore non risponde: niente cambia, ognuno la sua; si riprova alla prossima sessione.
-// Ritorna la chiave da tenere (base64url).
-async function appRiunisci(mia, miaK, rawTel, kTel) {
+// Il PC e il telefono con due chiavi diverse: si leggono tutte e due le copie lassù.
+//   - generazioni diverse: vince SEMPRE la più alta (la chiave di dopo una revoca), da qualunque parte stia; i pin
+//     dell'altra copia passano dentro la sua (pin per pin, niente cade) e poi l'altra copia si toglie. Mai unire
+//     sotto la chiave di una generazione più bassa: un PC rimasto alla chiave di prima, con un pin fatto lì
+//     intanto, non disfa la revoca fatta su un altro;
+//   - la stessa generazione (un telefono nuovo associato prima a un PC senza chiave, che ne ha fatta una):
+//     una senza pin → vince l'altra (nessun pin da nessuna parte: quella del telefono); pin da tutte e due le
+//     parti → uniti sotto la chiave del PC.
+// La copia che perde si toglie solo dopo che l'unione è scritta e riletta, e solo se intanto nessuno ci ha scritto
+// (elimina con la versione: compare-and-set). Il ripetitore non risponde: niente cambia, ognuno la sua; si
+// riprova alla prossima sessione. Ritorna { k, g }: la chiave da tenere (base64url) e la sua generazione.
+async function appRiunisci(mia, miaK, rawTel, kTel, gTel) {
+  const gPc = appGen(mia);
   const cPc = await PonteCripto.appuntiChiavi(mia.hk), cTel = await PonteCripto.appuntiChiavi(rawTel);
   const quanti = (x) => Object.keys(x.doc.pin).length;
+  const restaTel = { k: kTel, g: gTel };
   let pc, tel;
   try {
     pc = await PonteCripto.appuntiFai(cPc, appPosta);
     tel = await PonteCripto.appuntiFai(cTel, appPosta);
   } catch {
     ponteNota("pin: chiavi diverse, ponte non raggiungibile — si riprova alla prossima sessione");
-    return kTel;
+    return restaTel;
   }
   // (best effort: la copia senza pin dell'altra chiave, via — con la sua versione: se intanto ha un pin, resta)
   const togli = (c, x) => (x.v > 0 ? PonteCripto.appuntiElimina(c, appPosta, x.v).catch(() => {}) : null);
   try {
-    if (quanti(pc) && !quanti(tel)) {
-      await togli(cTel, tel);
-      await appSalvaCopia(pc.doc.pin);
-      ponteNota(`pin: chiavi riunite, ${quanti(pc)} pin`);
-      return miaK;
-    }
-    if (!quanti(pc)) {
-      await togli(cPc, pc);
-      await appTieni(rawTel);
-      ponteNota(`pin: chiavi riunite, ${quanti(tel)} pin`);
-      return kTel;
-    }
-    // pin da tutte e due le parti: sotto la chiave del PC
-    for (let giro = 0; giro < 3; giro++) {
-      const atteso = PonteCripto.appuntiUnisci(pc.doc, tel.doc);
-      await PonteCripto.appuntiFai(cPc, appPosta, (d) => PonteCripto.appuntiUnisci(d, tel.doc), appStanza());
-      const riletto = await PonteCripto.appuntiFai(cPc, appPosta);
-      if (appManca(atteso, riletto.doc)) throw new Error("riletto senza un pin");
-      const e = await PonteCripto.appuntiElimina(cTel, appPosta, tel.v);
-      if (e.stato === 409) {   // (qualcuno ha scritto sotto l'altra chiave intanto: si riunisce di nuovo)
-        pc = riletto;
-        tel = { v: e.json.v | 0, doc: await PonteCripto.appuntiApri(cTel, e.json.blob) };
-        continue;
-      }
-      if (e.stato !== 200) throw new Error("appunti: " + e.stato);
-      await appSalvaCopia(riletto.doc.pin);
-      appLettura = null;
-      ponteNota(`pin: chiavi riunite, ${Object.keys(riletto.doc.pin).length} pin`);
-      return miaK;
-    }
-    throw new Error("appunti: troppi conflitti");
+    // vince il PC (la sua generazione è più alta; o la stessa, coi pin lui e non il telefono, o coi pin tutti e due)
+    const vincePc = gPc !== gTel ? gPc > gTel : quanti(pc) > 0;
+    const [cV, vinta, cP, persa] = vincePc ? [cPc, pc, cTel, tel] : [cTel, tel, cPc, pc];
+    let finale = vinta;
+    if (quanti(persa)) finale = await appUnisciIn(cV, cP, persa);
+    else await togli(cP, persa);
+    if (vincePc) { await appSalvaCopia(finale.doc.pin); appLettura = null; }
+    else await appTieni(rawTel, gTel);
+    ponteNota(`pin: chiavi riunite, ${quanti(finale)} pin`);
+    return vincePc ? { k: miaK, g: gPc } : restaTel;
   } catch {
-    // (a metà: la copia del PC ha già l'unione, o no; quella del telefono c'è ancora — niente perso, si rifà)
+    // (a metà: la copia che vince ha già l'unione, o no; l'altra c'è ancora — niente perso, si rifà)
     ponteNota("pin: chiavi diverse, ponte non raggiungibile — si riprova alla prossima sessione");
-    return kTel;
+    return restaTel;
   }
+}
+// I pin della copia `da` (con la sua chiave cDa, letta: { v, doc }) dentro quella di cIn: scritti (compare-and-set,
+// pin per pin), riletti, e solo allora la copia `da` tolta — con la sua versione: se intanto qualcuno ci ha scritto
+// (409, con la copia nuova), si rifà. `stanza`: la prova per creare cIn lassù, se non c'è ancora. Ritorna la copia
+// riletta ({ v, doc }).
+async function appUnisciIn(cIn, cDa, da, stanza = appStanza()) {
+  for (let giro = 0; giro < 3; giro++) {
+    await PonteCripto.appuntiFai(cIn, appPosta, (d) => PonteCripto.appuntiUnisci(d, da.doc), stanza);
+    const riletto = await PonteCripto.appuntiFai(cIn, appPosta);
+    if (appManca(da.doc, riletto.doc)) throw new Error("riletto senza un pin");
+    const e = await PonteCripto.appuntiElimina(cDa, appPosta, da.v);
+    if (e.stato === 200 || e.stato === 404) return riletto;
+    if (e.stato !== 409) throw new Error("appunti: " + e.stato);
+    da = { v: e.json.v | 0, doc: await PonteCripto.appuntiApri(cDa, e.json.blob) };   // (scritto intanto: si rifà)
+  }
+  throw new Error("appunti: troppi conflitti");
 }
 // riletto lassù, manca un pin di quelli scritti (e non è stato tolto dopo)?
 const appManca = (atteso, riletto) => Object.entries(atteso.pin).some(([k, p]) => !riletto.pin[k] && !((riletto.via[k] || 0) >= (p.mod || 0)));
 
-// «Revoca» e il cambio di telefono (ponte-sw.js, ponteVia e ponteCambio): il telefono di prima ha la chiave dei pin,
-// e con lei li leggerebbe (e li toglierebbe) da ovunque. Il PC li sposta sotto una chiave nuova A″: scritti sotto
-// il nuovo id, riletti, poi tolto quello di prima (elimina con la versione: se intanto qualcuno ci ha scritto, si
-// rifà con la copia nuova); A″ è la sua, e il prossimo telefono che si associa la riceve (appuntiDalTel). Gli altri
-// PC del medico, con la chiave di prima, la cambiano quando incontrano il telefono: la copia di prima non c'è più,
-// vince quella nuova (appRiunisci: «una senza pin»), e l'id di prima non torna.
-// A″ sta nella cassa (APP_RUOTA) finché lo spostamento non è finito: senza ripetitore, o senza una stanza per creare
-// il nuovo id lassù (dopo una revoca la stanza non c'è più), resta da fare — alla prossima lettura con un'associazione,
-// o al prossimo telefono che si associa, prima di dargli la chiave.
-const APP_RUOTA = "appunti.ruota";      // la cassa: A″, come APP_CASSA, finché i pin non ci sono passati
+// «Revoca», il cambio di telefono e un QR nuovo al posto di un'associazione usata (ponte-sw.js: ponteVia,
+// ponteCambio, ponteAssocia): il telefono di prima ha la chiave dei pin, e con lei li leggerebbe (e li toglierebbe)
+// da ovunque. Il PC li sposta sotto una chiave nuova A″, della generazione dopo: scritti sotto il nuovo id,
+// riletti, poi tolto quello di prima (appUnisciIn); A″ è la sua, e il prossimo telefono che si associa la riceve.
+// Gli altri PC del medico, con la chiave di prima, passano ad A″ quando incontrano il telefono (la generazione più
+// alta vince, appRiunisci), coi pin fatti lì intanto, e la copia di prima se ne va.
+// A″ (con la generazione) sta nella cassa (APP_RUOTA) da subito, finché lo spostamento non è finito: senza
+// ripetitore, oltre il tempo, o senza una stanza per creare il nuovo id lassù, resta da fare — alla prossima lettura
+// con un'associazione, o al prossimo telefono che si associa, prima di dargli la chiave.
+const APP_RUOTA = "appunti.ruota";      // la cassa: A″, come APP_CASSA (con `gen`), finché i pin non ci sono passati
+let APP_RUOTA_MAX = 8e3;                // «Revoca» non aspetta i pin più di tanto: l'associazione si toglie comunque
 let appRuotaDetta = false;
-const appuntiRuota = () => appInFila(async () => {
-  if (!(await appChiave())) return { ok: true };   // (nessuna chiave dei pin: niente da spostare)
-  if (!(await cassaLeggi(APP_RUOTA).catch(() => null))) await cassaScrivi(APP_RUOTA, await PonteCripto.appuntiAvvolgi(PonteCripto.casuale(32)));
+let appStanzaPresa = null;              // la prova della stanza presa prima di togliere l'associazione (per crearlo lassù)
+async function appuntiRuota() {
+  const mia = await appChiave();
+  if (!mia) return { ok: true };   // (nessuna chiave dei pin: niente da spostare)
+  // (segnato subito, fuori dalla fila: qualunque cosa succeda dopo, lo spostamento resta da fare)
+  if (!(await cassaLeggi(APP_RUOTA).catch(() => null))) {
+    await cassaScrivi(APP_RUOTA, { ...(await PonteCripto.appuntiAvvolgi(PonteCripto.casuale(32))), gen: appGen(mia) + 1 });
+  }
   appRuotaDetta = false;
-  return appRuotaOra(appStanza());
-});
+  appStanzaPresa = appStanza() || appStanzaPresa;
+  return appInFila(() => appRuotaOra(appStanza() || appStanzaPresa));
+}
+// «Revoca» e il QR nuovo: al più APP_RUOTA_MAX; oltre (o un errore), lo spostamento resta da fare e chi chiama va avanti
+async function appuntiRuotaEntro() {
+  let t;
+  const tardi = new Promise((ok) => { t = setTimeout(() => ok({ ok: false, tardi: true }), APP_RUOTA_MAX); });
+  const r = await Promise.race([appuntiRuota().catch(() => ({ ok: false })), tardi]);
+  clearTimeout(t);
+  if (!r.ok && !appRuotaDetta) { appRuotaDetta = true; ponteNota("pin: chiave da cambiare, ponte non raggiungibile — alla prossima occasione"); }
+  return r;
+}
 async function appRuotaSePuoi() {
   if (appStanza() && (await cassaLeggi(APP_RUOTA).catch(() => null))) await appRuotaOra(appStanza());
 }
@@ -222,26 +248,18 @@ async function appRuotaOra(stanza) {
   if (!nuova || !nuova.hk) return { ok: true };
   const mia = await appChiave();
   const byte = async (x) => PonteCripto.b64u(await PonteCripto.appuntiSvolgi(x).catch(() => new Uint8Array()));
-  // (nessuna chiave, o è già A″ — spostati, e la cassa non l'ha ancora saputo: niente da fare)
-  if (!mia || (await byte(mia)) === (await byte(nuova))) { await cassaTogli(APP_RUOTA).catch(() => {}); return { ok: true }; }
+  // (nessuna chiave, o è già A″ — spostati, e la cassa non l'ha ancora saputo; o qui c'è già una chiave di una
+  // generazione pari o più alta, da un telefono: niente da fare)
+  if (!mia || appGen(mia) >= appGen(nuova) || (await byte(mia)) === (await byte(nuova))) { await cassaTogli(APP_RUOTA).catch(() => {}); return { ok: true }; }
   const cV = await PonteCripto.appuntiChiavi(mia.hk), cN = await PonteCripto.appuntiChiavi(nuova.hk);
   try {
-    let r = await PonteCripto.appuntiFai(cV, appPosta), riletto = null;
-    for (let giro = 0; r.v > 0; giro++) {
-      if (giro >= 3) throw new Error("appunti: troppi conflitti");
-      await PonteCripto.appuntiFai(cN, appPosta, (d) => PonteCripto.appuntiUnisci(d, r.doc), stanza);
-      riletto = await PonteCripto.appuntiFai(cN, appPosta);
-      if (appManca(r.doc, riletto.doc)) throw new Error("riletto senza un pin");
-      const e = await PonteCripto.appuntiElimina(cV, appPosta, r.v);
-      if (e.stato === 200 || e.stato === 404) break;
-      if (e.stato !== 409) throw new Error("appunti: " + e.stato);
-      r = { v: e.json.v | 0, doc: await PonteCripto.appuntiApri(cV, e.json.blob) };   // (scritto intanto: si rifà)
-    }
+    const r = await PonteCripto.appuntiFai(cV, appPosta);
+    const riletto = r.v > 0 ? await appUnisciIn(cN, cV, r, stanza) : null;
     await cassaScrivi(APP_CASSA, nuova);
     appTenuta = nuova;
     await cassaTogli(APP_RUOTA).catch(() => {});
     if (riletto) await appSalvaCopia(riletto.doc.pin);
-    appLettura = null; appRuotaDetta = false;
+    appLettura = null; appRuotaDetta = false; appStanzaPresa = null;
     ponteNota(`pin: chiave cambiata, ${riletto ? Object.keys(riletto.doc.pin).length : 0} pin`);
     return { ok: true };
   } catch {
@@ -271,4 +289,4 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg.azione === "elimina") return fai(appElimina());
   if (msg.azione === "copia") return fai(appCopia().then((c) => ({ ok: true, pin: c.pin || {} })));
 });
-/* exported appuntiDalTel, appuntiPinDalTel, appuntiRuota, cassaTogli */
+/* exported appuntiDalTel, appuntiPinDalTel, appuntiRuota, appuntiRuotaEntro, cassaTogli */
