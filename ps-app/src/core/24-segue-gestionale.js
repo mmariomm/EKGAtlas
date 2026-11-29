@@ -118,6 +118,9 @@
     const uguale = (x) => x.smart && x.ep !== ep && normNome(x.name) === normNome(nome) && x.nato === nato;
     const s = l.find((x) => uguale(x) && !x.arch) || l.find(uguale);   // (chi è tornato: il suo, non quello di ieri)
     if (!s) return null;
+    // (l'episodio archiviato prima che questa voce entrasse — quello di ieri, riaperto: non è il suo)
+    const t = l.find((x) => x.ep === ep);
+    if (t && t.arch && t.archTs > 0 && s.arrivo > t.archTs) return null;
     const da = s.ep;
     for (const k of TUTTI_I_POSTI()) {
       const posti = store.get(k, null);
