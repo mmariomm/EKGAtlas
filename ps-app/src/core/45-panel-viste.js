@@ -379,8 +379,9 @@
       this._tdFuoco = tin && this.root.activeElement === tin ? [tin.selectionStart, tin.selectionEnd] : null;
       // «Da fare»: la barra e, sotto, lo stesso Da fare di sempre (generale e per paziente), tutto largo
       if (daf) return `<div class="sec tdsec"><div class="tdriga tdtutto"><div class="pzunita lista">${this.tabelloneBarra()}</div>${this.tdHtml(T)}</div></div>`;
-      return `<div class="sec tdsec"><div class="tdriga"><div class="pzunita${edit ? " edit" : ""}${lista ? " lista" : ""}">
-        ${edit ? "" : this.tabelloneBarra()}
+      // la barra (Alta | Bassa · Mappa | Lista · 🔍) sta sulla stessa riga del campo del
+      // Da fare generale: una fila sola di comandi, il resto alla mappa (vedi .tdriga)
+      return `<div class="sec tdsec"><div class="tdriga${edit ? " edit" : ""}">${edit ? "" : this.tabelloneBarra()}<div class="pzunita${edit ? " edit" : ""}${lista ? " lista" : ""}">
         ${lista ? "" : `<div class="stmappe"><div class="stmappei${T.ks.length > 1 ? " due" : ""}">${T.ks.map((k) => this.conMappa(k, () => this.viewStanza(T.per.get(k)))).join("")}</div></div>`}
         ${edit ? "" : this.viewLista(T.lista, patientName)}
         ${edit ? "" : this.pazArchivio(T.lista)}

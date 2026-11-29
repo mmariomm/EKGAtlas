@@ -863,11 +863,35 @@
     .tdcard.solo .tdchi { display: none; }
     /* stretta, ridotto: un bottone in fondo alla barra del tabellone, che non prende altezza */
     @container tdsec (max-width: 1179.98px) {
-      .tdcard.chiusa { display: none; }
+      .tdcard.chiusa, .tdriga:not(.tdtutto) > .tdcard.chiusa { display: none; }
       .tdtogb { display: inline-flex; margin-left: auto; }
+    }
+    /* UNA FILA SOLA DI COMANDI: Alta | Bassa | Entrambe · Mappa | Lista | Da fare · 🔍, e sulla
+       stessa riga il campo del Da fare generale, che prende il resto. Le voci del Da fare (se ce
+       ne sono) sotto, tutte larghe; poi la mappa. Stretta, il campo scende sotto la barra. */
+    .tdriga:not(.tdtutto) { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto auto minmax(0, 1fr); }
+    .tdriga:not(.tdtutto) > .tbbar { grid-row: 1; grid-column: 1; padding-right: 6px; }
+    .tdriga:not(.tdtutto) > .tdcard { display: contents; }
+    .tdriga:not(.tdtutto) > .tdcard > .tdhd { grid-row: 1; grid-column: 2; min-width: 0; padding: 6px 14px 6px 4px; border-bottom: 1px solid #E8EDF2; }
+    .tdriga:not(.tdtutto) > .tdcard > .tdcorpo { grid-row: 2; grid-column: 1 / -1; max-height: calc(4.5 * 28px + 6px); border-bottom: 1px solid #E8EDF2; background: #FBFCFD; }
+    .tdriga:not(.tdtutto) > .tdcard > .tdcorpo:not(:has(.tdi)) { display: none; }
+    .tdriga:not(.tdtutto) > .pzunita { grid-row: 4; grid-column: 1 / -1; }
+    .tdriga:not(.tdtutto):has(> .tdcard.chiusa) > .tbbar { grid-column: 1 / -1; }
+    @container tdsec (max-width: 759.98px) {
+      .tdriga:not(.tdtutto) > .tbbar { grid-column: 1 / -1; border-bottom: 0; }
+      .tdriga:not(.tdtutto) > .tdcard > .tdhd { grid-row: 2; grid-column: 1 / -1; padding: 0 14px 6px; }
+      .tdriga:not(.tdtutto) > .tdcard > .tdcorpo { grid-row: 3; }
+      .tdriga:not(.tdtutto):has(> .tdcard.chiusa) > .tbbar { border-bottom: 1px solid #E8EDF2; }
     }
     @container tdsec (min-width: 1180px) {
       .tdriga { flex-direction: row; }
+      .tdriga:not(.tdtutto) { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr); }
+      .tdriga:not(.tdtutto) > .tbbar { grid-column: 1; padding-right: 14px; }
+      .tdriga:not(.tdtutto) > .pzunita { grid-row: 2; grid-column: 1; }
+      .tdriga:not(.tdtutto) > .tdcard { display: flex; grid-row: 1 / -1; grid-column: 2; }
+      .tdriga:not(.tdtutto) > .tdcard > .tdhd { padding: 5px 10px 5px 8px; }
+      .tdriga:not(.tdtutto) > .tdcard > .tdcorpo { max-height: none; border-bottom: 0; background: none; }
+      .tdriga:not(.tdtutto) > .tdcard > .tdcorpo:not(:has(.tdi)) { display: block; }
       .tdcard { order: 0; width: 300px; max-height: none; border-bottom: 0; border-left: 1px solid #E8EDF2; }
       .tdcorpo { max-height: none; }
       .tdcard.chiusa { width: 42px; }
@@ -1080,7 +1104,7 @@
     .pzunita { position: relative; flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0;
                user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
     .pzunita input { user-select: text; -webkit-user-select: text; }
-    .pzcoda { flex: 0 1 auto; max-height: 45%; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+    .pzcoda { flex: 0 1 auto; max-height: 30%; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
               padding: 2px max(14px, calc(100% - 1054px)) 6px 14px; border-top: 1px solid #E8EDF2; container: pzlista / inline-size; transition: background-color .12s;
               /* LE COLONNE, uguali per tutte le righe: nome ed età, il posto, da quanto
                  è in PS, il cuore, Lab, ECG, RX, «Da fare», ▾, ✕. Una colonna che
@@ -1089,6 +1113,8 @@
               grid-template-columns: [tri] auto [nm] minmax(0, max-content) [posto] auto [inps] auto [cuore] auto [lab] auto [ecg] auto [img] auto [df] auto
                                      [post] minmax(0, 1fr) [metti] auto [x] auto; }
     .pzcoda > .pzvuoto { grid-column: 1 / -1; }
+    /* tutti al loro posto: sotto la mappa la lista vuota non prende spazio (accanto sì, vedi sotto) */
+    .pzcoda.vuota:not(.nessuno) { display: none; }
     /* le aree: un filo e il titolo; un tocco apre la sua lista */
     .pzcoda > .pzsez { grid-column: 1 / -1; padding: 8px 0 2px; border-top: 1px solid #D9E2EC; }
     .pzcoda > .pzfnone + .pzsez { border-top: 0; }
@@ -1210,8 +1236,24 @@
     .pzunita.dastanza .pzrimetti { visibility: visible; opacity: 1; }
     /* senza lista la striscia starebbe sopra i letti in cima: la stanza tiene sempre
        libera quella fascia, così mentre si trascina niente si sposta e niente si copre */
-    .pzunita:not(.edit):not(:has(> .pzcoda)) > .stmappe > .stmappei { bottom: 50px; }
+    .pzunita:not(.edit):not(:has(> .pzcoda:not(.vuota))) > .stmappe > .stmappei { bottom: 50px; }
     .pzrimetti.over { border: 1.5px solid var(--azione); background: #E2EEFA; }
+    /* PANNELLO LARGO: la lista di chi non ha un posto diventa una colonna accanto alla mappa,
+       così la mappa ha tutta l'altezza. La colonna c'è anche vuota: è lì che si lascia chi perde
+       il posto (portando un paziente dalla stanza la copre «Togli dal posto», accanto ai letti) */
+    @container tdsec (min-width: 900px) {
+      .pzunita:not(.lista):not(.edit) { display: grid; grid-template-columns: minmax(0, 1fr) 288px; grid-template-rows: auto minmax(0, 1fr) auto; }
+      .pzunita:not(.lista):not(.edit) > .stmappe { grid-column: 1; grid-row: 1 / -1; min-height: 0; }
+      .pzunita:not(.lista):not(.edit) > .stmappe > .stmappei { bottom: 0; }
+      .pzunita:not(.lista):not(.edit) > :is(.pzfiltro, .pzcoda, .pzpiede) { grid-column: 2; min-width: 0; box-shadow: inset 1px 0 #E8EDF2; }
+      .pzunita:not(.lista):not(.edit) > .pzfiltro { grid-row: 1; margin: 0; height: 44px; border-radius: 0; border-width: 0 0 1px; border-color: #E8EDF2; background: #fff; padding-left: 12px; }
+      .pzunita:not(.lista):not(.edit) > .pzcoda { grid-row: 2; max-height: none; border-top: 0; padding: 0 6px 6px 8px; }
+      .pzunita:not(.lista):not(.edit) > .pzcoda.vuota { display: grid; }
+      .pzunita:not(.lista):not(.edit) > .pzcoda > .pzvuoto:not(.pzfnone) { padding: 16px 8px; }
+      .pzunita:not(.lista):not(.edit) > .pzpiede { grid-row: 3; max-height: 40vh; background: #fff; border-top: 1px solid #E8EDF2; }
+      .pzunita:not(.lista):not(.edit) > .pzrimetti { left: auto; right: 8px; top: 8px; bottom: 8px; width: 272px; height: auto; flex-direction: column; text-align: center; box-shadow: none; }
+      .pzunita:not(.lista):not(.edit) > .pzrimetti svg { transform: rotate(90deg); }
+    }
     /* in fondo, chiusi: gli archiviati e «Svuota l'elenco», sul grigio della stanza */
     .pzpiede { flex: 0 1 auto; max-height: 40%; overflow-y: auto; padding: 0 14px 4px; background: #F7F9FB; scrollbar-width: thin; }
     .pzarchhd { display: inline-flex; align-items: center; gap: 6px; padding: 6px 4px; border: 0; background: none; cursor: pointer;
@@ -1248,27 +1290,30 @@
       .stmappei.due > .stmap + .stmap { border-top: 0; border-left: 1px solid #E8EDF2; }
     }
     .stmap { position: relative; min-height: 0; min-width: 0; display: flex; flex-direction: column; background: #F7F9FB; }
-    /* La pianta: celle tutte uguali (--u), le più grandi che ci stanno, fra 20 e
-       44px. Tutto si misura in celle: allargando o stringendo la finestra la
-       stanza cresce o cala tutta insieme e niente si sovrappone; se non ci sta
-       nemmeno a 20px (un nome non si leggerebbe più), scorre. In alto, subito
-       sotto la lista: accorciandosi la lista, la stanza sale. */
-    .stcanvas { position: relative; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: hidden; container-type: size;
-                display: grid; place-items: start center; }
-    .stcanvas.dx { --sf: linear-gradient(to left, transparent, #000 40px); }
-    .stcanvas.sx { --sf: linear-gradient(to right, transparent, #000 40px); }
-    .stcanvas.sx.dx { --sf: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent); }
-    .stcanvas.sx, .stcanvas.dx { -webkit-mask-image: var(--sf); mask-image: var(--sf); }
-    .stplan { position: relative; --u: min(44px, 100cqw / var(--cols), 100cqh / var(--rows));
-              width: calc(var(--cols) * var(--u)); height: calc(var(--rows) * var(--u)); }
+    /* La pianta riempie la mappa, in larghezza E in altezza. Tutto si misura in
+       celle: allargando o stringendo la finestra la stanza cresce o cala tutta
+       insieme e niente si sovrappone. La cella di base (--u) è la più grande che
+       ci sta, fra 22 e 60px (in larghezza almeno 20: la pianta del PS, 40 celle,
+       ci sta ancora accanto alla lista a 1366). Più piccola un nome non si
+       leggerebbe più: piuttosto la mappa scorre (stretta, anche di lato).
+       Avanzando spazio da un lato, la cella si allunga un poco da quel lato
+       (fino a 1,4 volte): la stanza resta riconoscibile e non restano margini
+       morti. In Modifica, celle quadrate e la pianta intera. */
+    .stcanvas { position: relative; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: auto; container-type: size;
+                display: grid; padding: 10px 12px; scrollbar-width: thin; }
+    .stplan { position: relative; margin: auto;
+              --u: max(22px, min(60px, 100cqw / var(--cols), 100cqh / var(--rows)));
+              --ux: max(20px, min(100cqw / var(--cols), var(--u) * 1.4, 72px)); --uy: min(max(22px, 100cqh / var(--rows)), var(--u) * 1.4, 60px);
+              width: calc(var(--cols) * var(--ux)); height: calc(var(--rows) * var(--uy)); }
+    .stmap.edit .stplan { --u: min(44px, 100cqw / var(--cols), 100cqh / var(--rows)); --ux: var(--u); --uy: var(--u); }
     /* in Modifica la pianta intera, coi puntini agli angoli delle celle (e un
        margine per la × degli oggetti sul bordo) */
     .stmap.edit .stcanvas { padding: 12px; }
     .stmap.edit .stplan { background-image: radial-gradient(circle, #C4D0DC 1px, transparent 1.5px);
-                          background-size: var(--u) var(--u); background-position: calc(var(--u) / -2) calc(var(--u) / -2); }
+                          background-size: var(--ux) var(--uy); background-position: calc(var(--ux) / -2) calc(var(--uy) / -2); }
     /* ogni oggetto sulle sue celle, con un filo d'aria: due letti vicini non si toccano */
-    .stbed, .starea { position: absolute; left: calc(var(--c) * var(--u) + 3px); top: calc(var(--r) * var(--u) + 3px);
-                      width: calc(var(--w) * var(--u) - 6px); height: calc(var(--h) * var(--u) - 6px); }
+    .stbed, .starea { position: absolute; left: calc(var(--c) * var(--ux) + 3px); top: calc(var(--r) * var(--uy) + 3px);
+                      width: calc(var(--w) * var(--ux) - 6px); height: calc(var(--h) * var(--uy) - 6px); }
     .sthd { display: flex; align-items: baseline; min-width: 0; }
     .stname { min-width: 0; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
     .stmap.edit .stname { cursor: text; border-radius: 4px; }
@@ -1302,10 +1347,17 @@
        cuore e il pallino in alto a destra, sulla riga del letto; il resto nel
        passaggio del mouse. Nel letto piccolo sparisce prima il nome del letto
        (e con lui i segni), mai quello del paziente. Vuoto, è più quieto. */
-    .stbed { z-index: 1; container: stbed / size; border: 1px solid #E3E8EF; border-radius: 10px; background: transparent; transition: border-color .12s; }
-    .stbed.occ { border-color: #C4D0DC; background: #fff; }
+    /* libero: un tratteggio sottile e il suo nome al centro, in grigio; occupato: la scheda bianca */
+    .stbed { z-index: 1; container: stbed / size; border: 1px dashed #C4D0DC; border-radius: 10px; background: transparent; transition: border-color .12s, background-color .12s; }
+    .stbed.occ { border: 1px solid #D3DCE6; background: #fff; }
     .stbed.qui { border-color: var(--azione); box-shadow: 0 0 0 1px var(--azione); }
-    .stbed.over { z-index: 4; outline: 2px dashed var(--azione); outline-offset: 3px; }
+    .stbed.over { z-index: 4; outline: 2px solid var(--azione); outline-offset: 2px; }
+    /* portando un paziente: i posti liberi si colorano appena (niente si muove, niente cambia misura) */
+    .pzunita.trascino .stmap:not(.edit) .stbed:not(.occ) { border-color: #8FB4DA; background: #EAF2FB; }
+    .pzunita.trascino .stmap:not(.edit) .stbed:not(.occ) .stname { color: #35506B; }
+    .stmap:not(.edit) .stbed:not(.occ) .stbedin { align-items: center; justify-content: center; text-align: center; }
+    .stmap:not(.edit) .stbed:not(.occ) .stname { color: #7D8FA1; }
+    .stmap:not(.edit) .stbed:not(.occ) .stglifo { display: none; }
     .stmap:not(.edit) .stbed.occ { cursor: grab; touch-action: none; }
     .stbedin { position: absolute; inset: 6px 8px 6px 14px; display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow: hidden; }
     .stbed .stname { flex: none; font-size: 12px; font-weight: 400; line-height: 16px; color: var(--neutro); }
@@ -1314,15 +1366,20 @@
     /* il nome del letto va a capo fra le parole (due righe al massimo) e non finisce mai in «O…»: o ci sta, o sparisce */
     .stbed .stname { white-space: normal; overflow-wrap: normal; text-overflow: clip; max-height: 32px; }
     @container stbed (max-width: 110px) { .stbed.occ:not(.barella) .stname { font-size: 11px; line-height: 14px; } }
-    @container stbed (max-width: 92px) { .stbed .stpn { font-size: 11px; } }
+    @container stbed (max-width: 132px) { .stbed .stp1 .stpn { font-size: 13px; } }
+    @container stbed (max-width: 112px) { .stbed .stp1 .stpn { font-size: 12px; } }
+    @container stbed (max-width: 98px) { .stbed .stp1 .stpn { font-size: 11px; letter-spacing: -.01em; } }
     @container stbed (max-width: 92px) { .stmap:not(.edit) .stbed.occ:not(.barella):has(.stsegni :is(.cuore, .stseg)) .stname { display: none; } }
     @container stbed (max-width: 60px) { .stmap:not(.edit) .stbed:not(.occ):not(.sedia) .stname { display: none; } }
     .stbed.occ .stbedhd { padding-right: 34px; }   /* il posto del cuore e del pallino */
     .stglifo { flex: none; margin: auto; }
     .stbed .stp { position: static; flex: 1 1 auto; min-height: 0; gap: 0; padding: 0; border: 0; border-radius: 0; background: none; }
     /* due righe al massimo, tagliate e basta: mai i puntini (l'età, se non ci sta, resta nel passaggio del mouse) */
-    .stbed .stp1 { display: block; max-height: 36px; overflow: hidden; line-height: 18px; overflow-wrap: normal; }
-    .stbed .stpn { display: inline; overflow: visible; white-space: normal; font-size: 13px; }
+    /* il cognome intero e l'iniziale: prima cala il carattere (fino a 11px), poi va a capo; una
+       parola che non ci sta nemmeno così si spezza, piuttosto che perdere le lettere */
+    .stbed .stp1 { display: block; max-height: 54px; overflow: hidden; line-height: 18px; overflow-wrap: break-word; }
+    .stbed .stpn { display: inline; overflow: visible; white-space: normal; font-size: 14px; }
+    .stbed.barella .stp1 { max-height: 54px; line-height: 16px; }
     .stbed .steta { font-size: 12px; font-weight: 400; color: var(--neutro); white-space: nowrap; font-variant-numeric: tabular-nums; }
     .stbed .stsegni { position: absolute; top: 0; right: 0; height: 16px; display: flex; align-items: center; gap: 6px; }
     .stbed .stsegni .cuore { font-size: 13px; }
@@ -1342,25 +1399,37 @@
     }
     /* la sedia: un letto più piccolo, il suo glifo ci sta sempre */
     .stbed.sedia { border-radius: 8px; }
-    .stbed.sedia .stbedin { inset: 5px 6px 5px 12px; }
-    /* il box: il letto nella sua stanza — la cornice è il muro, il letto dentro */
-    .stbed.box { border: 2px solid #C4D0DC; border-radius: 4px; }
-    .stbed.box::after { content: ""; position: absolute; inset: 30px 12px 12px; border: 1px solid #E3E8EF; border-radius: 10px; pointer-events: none; }
-    .stbed.box.occ::after { border-color: #C4D0DC; }
-    .stbed.box .stbedin { inset: 6px 10px 12px 14px; }
-    .stbed.box.occ .stbedin > .stp { padding: 14px 4px 0 6px; }
+    .stbed.sedia .stbedin { inset: 5px 4px 5px 12px; }
+    /* il box (e la Rossa): il letto nella sua stanza. La stanza è un fondo appena tinto col nome
+       in maiuscoletto; la striscia del triage e il bordo li porta solo la scheda del paziente */
+    .stbed.box, .stbed.box.occ { border: 0; border-radius: 12px; background: #EEF2F6; }
+    .stbed.box.tri::before { content: none; }
+    .stbed.box.qui { box-shadow: none; }
+    .stbed.box:not(.occ)::after { content: ""; position: absolute; inset: 30px 10px 10px; border: 1px dashed #C4D0DC; border-radius: 8px; pointer-events: none; }
+    .stbed.box .stbedin { inset: 8px 10px 10px; gap: 6px; }
+    .stbed.box .stname { font-size: 11px; font-weight: 600; line-height: 14px; letter-spacing: .06em; text-transform: uppercase; color: #5D7185; }
+    .stbed.box .stbedhd { padding-right: 0; }
+    .stmap:not(.edit) .stbed.box:not(.occ) .stbedin { justify-content: flex-start; align-items: flex-start; }
+    .stbed.box .stbedin > .stp { position: relative; flex: 1 1 auto; padding: 8px 10px 8px 16px; border: 1px solid #D3DCE6; border-radius: 8px; background: #fff; }
+    .stbed.box.tri .stbedin > .stp::before { content: ""; position: absolute; left: 5px; top: 8px; bottom: 8px; width: 4px; border-radius: 2px; background: var(--tr); }
+    .stbed.box.qui .stbedin > .stp { border-color: var(--azione); box-shadow: 0 0 0 1px var(--azione); }
+    .stbed.box .stbedin > .stp .stsegni { top: 8px; right: 8px; }
+    .stbed.box .stbedin > .stp:has(.stsegni :is(.cuore, .stseg)) .stp1 { padding-right: 26px; }
+    .stbed.box .stp1 { max-height: 54px; }
+    .pzunita.trascino .stmap:not(.edit) .stbed.box:not(.occ) { background: #E2ECF7; }
+    .stmap.edit .stbed.box, .stmap.edit .stbed.box.occ { background: #EEF2F6; }
     /* la barella dell'attesa: stretta, in piedi; il nome va a capo */
     .stbed.barella { border-radius: 8px; }
-    .stbed.barella .stbedin { inset: 5px 5px 5px 10px; }
+    .stbed.barella .stbedin { inset: 5px 3px 5px 11px; }
     .stbed.barella .stname { white-space: normal; overflow-wrap: normal; line-height: 14px; font-size: 11px; }
     .stfuori { position: absolute; left: 50%; bottom: -12px; z-index: 3; transform: translateX(-50%); padding: 2px 9px; border-radius: 999px;
                background: var(--testo); color: #fff; font-size: 12px; font-weight: 600; white-space: nowrap; pointer-events: none; }
     /* le aree: senza letto, dentro quanti pazienti servono */
-    .starea { display: flex; flex-direction: column; border: 1.5px dashed #C4D0DC; border-radius: 12px; background: rgba(255,255,255,.6);
-              transition: border-color .12s, background-color .12s; }
+    .starea { display: flex; flex-direction: column; border-radius: 12px; background: #EEF2F6; transition: background-color .12s; }
+    .pzunita.trascino .stmap:not(.edit) .starea { background: #E2ECF7; }
     .starea > .sthd { flex: none; padding: 8px 10px 6px; }
-    .starea .stname { white-space: normal; overflow-wrap: normal; text-overflow: clip; line-height: 13px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--neutro); }
-    .starea.over { border-color: var(--azione); background: var(--info-f); }
+    .starea .stname { white-space: normal; overflow-wrap: normal; text-overflow: clip; line-height: 13px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #5D7185; }
+    .starea.over { z-index: 4; outline: 2px solid var(--azione); outline-offset: 2px; }
     .starbody { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 6px; padding: 0 8px 8px; }
     .starbody .stp { max-width: 240px; }
     /* anche nell'area il nome va a capo invece di perdere le lettere (colonna stretta) */
