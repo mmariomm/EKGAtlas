@@ -1,5 +1,5 @@
 // La pagina «iPhone» dell'estensione: il QR per associare il telefono (una
-// volta per turno), a che punto è la sessione, «Scollega», «Revoca», e il
+// volta per turno), a che punto è la sessione, «Chiudi la sessione», «Scollega l'iPhone», e il
 // registro del ponte. La chiave sta nel service worker: questa pagina la vede
 // solo dentro il QR, e il QR solo nei primi due minuti, prima che un telefono
 // entri. L'indirizzo del ponte è fissato nella build (ponte/host.txt).
@@ -17,7 +17,7 @@ const hhmm = (ts) => { const d = new Date(ts); return `${String(d.getHours()).pa
 const chiedi = (m) => chrome.runtime.sendMessage(m).catch(() => null);
 const dice = (testo, ok) => { $("m").textContent = testo || ""; $("m").className = "msg " + (ok ? "ok" : "ko"); };
 let qrVisibile = false;
-let armata = "";          // «Revoca» chiede conferma: il secondo tocco fa
+let armata = "";          // «Scollega l'iPhone» chiede conferma: il secondo tocco fa
 let tArmata = 0;
 
 function disegnaQr(url) {
@@ -40,7 +40,7 @@ function righeStato(s, codice, qr) {
   }
   if (!s.accoppiato) return { cls: "", testa: "Nessun iPhone associato", righe: ["«Associa l'iPhone» mostra un QR: lo inquadri col telefono e il telefono resta associato finché non lo scolleghi.", fine] };
   const cod = codice ? ` · codice ${codice}` : "";
-  const cam = s.cambiato ? `iPhone cambiato alle ${hhmm(s.cambiato)} («Usa questo telefono»): se non sei stato tu, Revoca e Nuovo QR.` : "";   // un altro telefono ha preso il posto del primo
+  const cam = s.cambiato ? `iPhone cambiato alle ${hhmm(s.cambiato)} («Usa questo telefono»): se non sei stato tu, Scollega l'iPhone e fai un Nuovo QR.` : "";   // un altro telefono ha preso il posto del primo
   if (s.sessione) {
     return { cls: "vivo", testa: "iPhone collegato", righe: [
       cam,
@@ -68,13 +68,13 @@ async function aggiorna() {
   $("associa").disabled = !s.host;
   $("associa").hidden = qrVisibile;   // col QR davanti, lo nasconde il suo bottone
   // il QR di prima si rivede solo se si può ancora; se no, uno nuovo (e l'iPhone di prima esce)
-  // «Nuovo QR» butta fuori l'iPhone di prima: quieto e a due tocchi, come «Revoca»
+  // «Nuovo QR» butta fuori l'iPhone di prima: quieto e a due tocchi, come «Scollega l'iPhone»
   const nuovo = s.accoppiato && !r.qr;
   $("associa").className = nuovo ? "quiet" : "";
   $("associa").textContent = !s.accoppiato ? "Associa l'iPhone" : r.qr ? "Mostra il QR" : armata === "nuovo" ? "Butto fuori l'iPhone? Tocca di nuovo" : "Nuovo QR";
   $("scollega").hidden = !s.sessione;
   $("revoca").hidden = !s.accoppiato;
-  $("revoca").textContent = armata === "revoca" ? "Revoco? L'iPhone non entrerà più" : "Revoca l'iPhone";
+  $("revoca").textContent = armata === "revoca" ? "Scollego l'iPhone da questo PC? Servirà un nuovo QR." : "Scollega l'iPhone";
   $("dove").textContent = s.host ? `(${new URL(s.host).host})` : "";
   chiede(s);
   // solo i comandi del medico: le letture automatiche (l'elenco, il catalogo) restano nel Registro
@@ -157,7 +157,7 @@ $("revoca").addEventListener("click", async () => {
   armata = ""; clearTimeout(tArmata);
   qrVisibile = false;
   const r = await chiedi({ t: "ponteRevoca" });
-  dice(r && r.ok ? "Revocata: l'iPhone non entra più. Per riassociarlo serve un QR nuovo." : "Non riuscito.", !!(r && r.ok));
+  dice(r && r.ok ? "iPhone scollegato: non entra più. Per riassociarlo serve un QR nuovo." : "Non riuscito.", !!(r && r.ok));
   if (r && r.ok && r.stazione) dopoRevoca = r.stazione;   // (e la stazione che l'iPhone aveva collegato? lo chiede qui sotto)
   aggiorna();
 });

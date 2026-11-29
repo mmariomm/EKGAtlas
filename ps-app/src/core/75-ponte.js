@@ -29,10 +29,10 @@
     .ponteavv { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 3px 0 11px; border-radius: 999px; background: #FFF4DB; color: #5C3B00; font-weight: 600; font-size: 12px; }
     .ponteavv button { border: 0; border-radius: 999px; background: #fff; color: #16232E; height: 24px; padding: 0 10px; font: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer; }
   `;
-  // «iPhone collegato · Scollega»: finché una sessione è aperta, in ogni
+  // «iPhone collegato · Chiudi la sessione»: finché una sessione è aperta, in ogni
   // scheda, a pannello aperto o ridotto. Chi passa davanti al PC lo vede.
   const ponteSpia = () => (PONTE_STATO && PONTE_STATO.sessione ? `<div class="pontespia" role="status" title="Il medico sta usando il pannello dall'iPhone: ogni comando finisce nel Registro">
-      <span class="pdot"></span>${ICO_TEL}<span>iPhone collegato</span><button type="button" id="ponteoff" title="Chiude la sessione dell'iPhone">Scollega</button></div>` : "")
+      <span class="pdot"></span>${ICO_TEL}<span>iPhone collegato</span><button type="button" id="ponteoff" title="Chiude la sessione: l'iPhone resta associato">Chiudi la sessione</button></div>` : "")
     // la cartella di questa pagina è stata salvata dal telefono mentre qui c'era un testo scritto: la pagina è vecchia
     // (non si è ricaricata da sola per non perderlo), e il suo «Conferma» è fermo finché non la si ricarica
     + (PONTE_AGG ? `<div class="pontespia" role="status" title="Anamnesi, farmaci o allergie salvati dall'iPhone: questa pagina mostra ancora i testi di prima, e il suo «Conferma» è fermo">

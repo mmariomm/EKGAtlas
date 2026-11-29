@@ -385,7 +385,7 @@
         archiviaPaziente(b.getAttribute("data-unarch"), false);
         this.render();
       }));
-      // il ponte: la pagina dell'iPhone (nel pannello, o in una scheda se lì non si apre), e «Scollega» dall'intestazione
+      // il ponte: la pagina dell'iPhone (nel pannello, o in una scheda se lì non si apre), e «Chiudi la sessione» dall'intestazione
       $("#pontemenu")?.addEventListener("click", () => { this.menuAperto = false; this._ponteNo = ""; this.setView("iphone"); });
       $("#ponteapri")?.addEventListener("click", () => this.ponteInScheda());
       $("#ponteoff")?.addEventListener("click", (e) => { e.stopPropagation(); ask({ t: "ponteScollega" }); });
