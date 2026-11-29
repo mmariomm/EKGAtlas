@@ -397,7 +397,8 @@
         return !!t && t.date[0].ignota;
       });
       const ra = this._refreshAll;
-      const t = st ? this.tabellaStorico(st, nov, leggiSegni(this.chiaveNota())) : null;
+      // (la vista scelta per questo PC: «Compatta» o «Classica», 48b-esiti-compatta.js)
+      const t = st ? this.tabellaEsiti(st, nov, leggiSegni(this.chiaveNota())) : null;
       if (st) this.registraNomi(righeTabella(st.righe), st.scartate);
       const chi = st ? [st.paziente?.cognome, st.paziente?.nome].filter(Boolean).join(" ") : "";
       const sotto = this._sotto;
@@ -458,14 +459,18 @@
       const ep = this.epDiQuesta();
       const nuoviPagina = hasExt() && !!ep && this.pageType === "patient" && !legge && !(au && !au.labFatto)
         && labNuovoInPagina(this.esiti.some((e) => !e.storico && (e.kind === "valori" || refertoTipo(e) === "lab")), firmaLab(document, location.href), (store.get(AUTO_CARICA, {}) || {})[ep]);
+      // quando sono stati letti, e quanti se ne caricano ancora: nella riga «Lab», o nella barra della Compatta
+      const letti = `${
+              lettiAlle ? `<span class="wuletti${Date.now() - lettiAlle > 3600e3 ? " amb" : ""}" title="Quando il pannello ha letto questi valori">Letti alle ${hhmm(lettiAlle)}</span>` : ""}
+            ${nAuto > 0 ? `<span class="wuauto" role="status" title="Carico da solo i valori e i referti nuovi: ne restano ${nAuto}">↓ ${nAuto}</span>` : ""}`;
+      const compatta = !!(t && t.compatta);
       const valori = `
         <section class="sec wusec wulab" aria-label="Laboratorio">
-          <div class="lbl wuh"><span class="wut"${t ? ` title="Tocca un valore per segnarlo: giallo, poi arancio, poi via"` : ""}>Lab</span>${t ? `<span class="wucnt"> (${righeTabella(st.righe).length} esami · ${t.nCol} prelievi)</span>` : ""}${
-              lettiAlle ? `<span class="wuletti${Date.now() - lettiAlle > 3600e3 ? " amb" : ""}" title="Quando il pannello ha letto questi valori">Letti alle ${hhmm(lettiAlle)}</span>` : ""}
-            ${nAuto > 0 ? `<span class="wuauto" role="status" title="Carico da solo i valori e i referti nuovi: ne restano ${nAuto}">↓ ${nAuto}</span>` : ""}
+          ${compatta ? "" : `<div class="lbl wuh"><span class="wut"${t ? ` title="Tocca un valore per segnarlo: giallo, poi arancio, poi via"` : ""}>Lab</span>${t ? `<span class="wucnt"> (${righeTabella(st.righe).length} esami · ${t.nCol} ${t.nCol === 1 ? "prelievo" : "prelievi"})</span>` : ""}${
+              letti}
             ${t ? `<button class="mini" id="storfiltro">${this.soloAlterati ? "tutti" : "solo alterati"}</button>` : ""}
             ${infoSenzaData}
-          </div>
+          </div>`}
           ${nuoviPagina && !grande ? `<div class="wunuovi" role="status" title="La pagina del paziente è cambiata dall'ultima lettura dei valori">Nuovi risultati nella pagina, non ancora letti · ${rilegge}Rileggi</div>` : ""}
           ${grande ? `<div class="carica"><button type="button" class="grande" id="risall" ${ra || sotto || salva ? `disabled ${this.dopoOrdine(etLeggi, titLeggi, true)}` : `title="${esc(titLeggi)}">${etLeggi}`}</button></div>` : ""}
           ${attesaLab.length ? `<div class="wuwaits">${attesaLab.map(rigaAttesa).join("")}</div>` : ""}
@@ -474,7 +479,7 @@
           ${rotti.length ? `<div class="hint" title="Il Registro dice perché">${rotti.length === 1 ? "1 prelievo non letto" : `${rotti.length} prelievi non letti`} (${
             esc(rotti.map((e) => e.when).filter(Boolean).join(", "))}): <b>Aggiorna</b> riprova.</div>` : ""}
           ${t ? `${t.nRighe ? t.html
-            : `<div class="hint">Tutti nel range.</div>`}${this.piedeStorico(st, t.legenda)}` : ""}
+            : `<div class="hint">Tutti nel range.</div>`}${compatta ? "" : this.piedeStorico(st, t.legenda)}` : ""}
           ${this.storico && (this.storico.periodo || this.storico.paziente?.idMPI) ? `<div class="hint">Storico del portale di <b>${esc(chi || "—")}</b> · identità confermata <b>${esc(this.storicoVia || "dal nome")}</b>.</div>`
             : this.storicoAltri ? `<div class="hint">Storico del portale di <b>${esc(this.storicoAltri)}</b>, non di questo paziente: non mostrato.</div>`
             : this.storicoDaConfermare ? `<div class="hint" title="Il codice fiscale sta nella finestra Risultati">Storico del portale con questo nome: serve il codice fiscale, <b>⭳ Carica i valori</b>.</div>` : ""}
@@ -562,17 +567,19 @@
       const rileggiQui = puoiLeggere ? !grande : this.refertiDaSalvare().length > 0;
       const strumenti = rileggiQui ? `<button type="button" class="mini" id="risall" ${ra || sotto || au || salva ? `disabled ${this.dopoOrdine(etLeggi, titLeggi, true)}` : `title="${esc(titLeggi)}">${etLeggi}`}</button>` : "";
       const sep = `<span class="wusep" aria-hidden="true">·</span>`;
-      const sommario = `<div class="wusum">
+      const nuoviBtn = nNuovi ? `<button type="button" class="wunuovi" id="letto" title="${esc([
+              nNov ? `${nNov} ${nNov === 1 ? "valore nuovo" : "valori nuovi"} dall'ultima lettura` : "",
+              nRefNuovi ? `${nRefNuovi} ${nRefNuovi === 1 ? "referto non ancora aperto" : "referti non ancora aperti"}` : ""].filter(Boolean).join(" · "))} — un tocco: visti">${nNuovi} ${nNuovi === 1 ? "nuovo" : "nuovi"}</button>` : "";
+      // la Compatta: una riga sola (i fuori range, «nuovi», «solo alterati», la vista, ↻ Rileggi)
+      const sommario = compatta ? this.barraCompatta(st, t, { nuovi: nuoviBtn, rileggi: strumenti, extra: `${letti}${infoSenzaData}` }) : `<div class="wusum">
           <div class="wusumv">${fuori.length ? fuori.slice(0, MAXV).map(chip).join(sep)
             + (fuori.length > MAXV ? `${sep}<span class="wupiu" title="${esc(fuori.slice(MAXV).map((x) => `${x.sigla} ${x.v}`).join(", "))}">+${fuori.length - MAXV}</span>` : "")
             : st ? `<span class="wuok">Valori nel range</span>` : ""}${
-            nNuovi ? `${fuori.length || st ? sep : ""}<button type="button" class="wunuovi" id="letto" title="${esc([
-              nNov ? `${nNov} ${nNov === 1 ? "valore nuovo" : "valori nuovi"} dall'ultima lettura` : "",
-              nRefNuovi ? `${nRefNuovi} ${nRefNuovi === 1 ? "referto non ancora aperto" : "referti non ancora aperti"}` : ""].filter(Boolean).join(" · "))} — un tocco: visti">${nNuovi} ${nNuovi === 1 ? "nuovo" : "nuovi"}</button>` : ""}</div>
-          ${strumenti ? `<div class="wutools">${strumenti}</div>` : ""}
+            nNuovi ? `${fuori.length || st ? sep : ""}${nuoviBtn}` : ""}</div>
+          ${strumenti || t ? `<div class="wutools">${t ? this.interruttoreVista(false) : ""}${strumenti}</div>` : ""}
         </div>`;
       const nellaScheda = soloReferti && lab.length;
-      return `<div class="esiti wu">${sommario}<div class="esgrid">${nellaScheda ? valori.replace("@@LAB@@", () => docsLab) : valori}<div class="wucol">${sezione("ecg", "ECG", "wuecg")}${sezione("rx", "Imaging", "wuimg")}${docAltri}</div></div>${nellaScheda ? "" : docsLab}</div>`;
+      return `<div class="esiti wu${compatta ? " ctvon" : ""}">${sommario}<div class="esgrid">${nellaScheda ? valori.replace("@@LAB@@", () => docsLab) : valori}<div class="wucol">${sezione("ecg", "ECG", "wuecg")}${sezione("rx", "Imaging", "wuimg")}${docAltri}</div></div>${nellaScheda ? "" : docsLab}</div>`;
     }
 
     // The multi-day table: exams down, draws across, newest first. It is read
