@@ -115,25 +115,31 @@ ascolti.push(async (x) => {
   if (x.method !== "Target.attachedToTarget") return;
   const { sessionId, targetInfo, waitingForDebugger } = x.params;
   if (targetInfo.type === "page" && medico && targetInfo.targetId !== medico && !lavoro && !/^chrome-extension:/.test(targetInfo.url)) lavoro = { id: targetInfo.targetId, s: sessionId };
-  if (targetInfo.type === "service_worker") swS = sessionId;
+  if (targetInfo.type === "service_worker" && /bg\.js$/.test(targetInfo.url)) swS = sessionId;
   if (waitingForDebugger) await send("Runtime.runIfWaitingForDebugger", {}, sessionId).catch(() => {});
 });
 await send("Target.setDiscoverTargets", { discover: true });
 await send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
 const ordini = async () => {
-  if (!swS) {
+  // (il service worker dell'estensione si ferma da solo e riparte: la sessione di prima può essere morta — allora ci si riattacca al suo bg.js)
+  const leggi = () => send("Runtime.evaluate", { expression: "chrome.storage.session.get('ordini').then((o) => o.ordini || [])", awaitPromise: true, returnByValue: true }, swS).catch(() => null);
+  const riattacca = async () => {
     const sw = (await send("Target.getTargets")).targetInfos.find((t) => t.type === "service_worker" && /bg\.js$/.test(t.url));
-    if (sw) swS = (await send("Target.attachToTarget", { targetId: sw.targetId, flatten: true }).catch(() => ({}))).sessionId || null;
-  }
+    swS = sw ? (await send("Target.attachToTarget", { targetId: sw.targetId, flatten: true }).catch(() => ({}))).sessionId || null : null;
+  };
+  if (!swS) await riattacca();
   if (!swS) return null;
-  const r = await send("Runtime.evaluate", { expression: "chrome.storage.session.get('ordini').then((o) => o.ordini || [])", awaitPromise: true, returnByValue: true }, swS).catch(() => null);
+  let r = await leggi();
+  if (!(r && r.result && Array.isArray(r.result.value))) { await riattacca(); r = swS ? await leggi() : null; }
   return r && r.result ? r.result.value : null;
 };
 
 // la scheda del medico
 // (subito dopo l'avvio la scheda può non esserci ancora: si aspetta, fino a 10 secondi)
 for (const t0 = Date.now(); !medico && Date.now() - t0 < 10000; await new Promise((r) => setTimeout(r, 200))) {
-  medico = (await send("Target.getTargets")).targetInfos.find((t) => t.type === "page")?.targetId;
+  const pagine = (await send("Target.getTargets")).targetInfos.filter((t) => t.type === "page");
+  // (la scheda di partenza, «about:blank»; se non c'è, la prima che non è dell'estensione)
+  medico = (pagine.find((t) => t.url === "about:blank") || pagine.find((t) => !/^chrome-extension:/.test(t.url)))?.targetId;
 }
 if (!medico) throw new Error("nessuna scheda (page) dopo 10 s dall'avvio");
 const docS = (await send("Target.attachToTarget", { targetId: medico, flatten: true })).sessionId;
