@@ -87,9 +87,87 @@
     for (const r of righe) {
       const x = l.find((p) => chiaveTer(p) === chiaveTer(r));
       if (x) { x.n = (x.n || 0) + 1; x.ts = Date.now(); } else l.push({ ...r, n: 1, ts: Date.now() });
+      // come il gestionale scrive QUESTO farmaco (la scelta del medico): vale per ogni sua dose
+      if (r.label) for (const p of l) {
+        if (!ugualeTer(p.descr, r.descr) || (p.codice || "") !== (r.codice || "")) continue;
+        p.label = r.label;
+        if (r.termine) p.termine = r.termine; else delete p.termine;
+      }
     }
     l.sort((a, b) => (b.n || 0) - (a.n || 0) || (b.ts || 0) - (a.ts || 0));
     store.set(TERAPIA_PREF, l.slice(0, TERAPIA_PREF_MAX));
+  }
+  // Come il gestionale scrive un farmaco, imparato dal medico. Nella tendina la
+  // voce mostra la sua scritta (item.label di jQuery UI), e scelta mette nel
+  // campo un'altra cosa (item.value) — quella che la riga salvata tiene e che
+  // il preferito impara: le due possono non essere uguali. Così, quando il
+  // medico sceglie LUI una voce nella riga nuova (il suo clic, il suo Invio o
+  // Tab), si tiene: la scritta della voce, quello che aveva scritto per
+  // trovarla, e dopo la scelta il campo e il CODICE. Alla sua Conferma il
+  // preferito li prende, se la riga è ancora quella scelta. Solo il farmaco e
+  // come si scrive: niente del paziente.
+  let TERMINE_TER = "", SCELTA_TER = null;
+  const ATTIVA_TER = ".ui-state-active, .ui-state-focus, .ui-state-hover, #ui-active-menuitem";
+  function osservaTendinaTer(form) {
+    if (osservaTendinaTer.su) return;
+    osservaTendinaTer.su = true;
+    const riga = () => {
+      const l = righeTerapia(form).filter((r) => !r.salvata), d = document.getElementById("DESCRIZIONE");
+      return l.length === 1 && l[0].descr === d ? l[0] : null;
+    };
+    const prendi = (li) => {
+      const r = riga(), label = normTer(li && li.textContent).slice(0, 200);
+      if (!r || !label) return;
+      const s = { n: r.n, label, termine: TERMINE_TER.length >= 3 ? TERMINE_TER : "" };
+      SCELTA_TER = null;
+      // (campo e CODICE li scrive il «select» della pagina, dopo questo evento)
+      const leggi = () => {
+        if (SCELTA_TER && SCELTA_TER !== s) return;
+        s.valore = normTer(r.descr.value).slice(0, 200);
+        s.codice = normTer(campoTer(form, "CODICE", r.n)?.value).slice(0, 40);
+        SCELTA_TER = s.valore ? s : null;
+      };
+      setTimeout(leggi, 0);
+      setTimeout(() => { if (SCELTA_TER === s) leggi(); }, 400);
+    };
+    // quello che scrive lui nel campo (le frecce della tendina lo cambiano senza «input»: non contano)
+    document.addEventListener("input", (e) => {
+      if (e.isTrusted && e.target && e.target.id === "DESCRIZIONE") { TERMINE_TER = normTer(e.target.value).slice(0, 60); SCELTA_TER = null; }
+    }, true);
+    document.addEventListener("click", (e) => {
+      const li = e.isTrusted && e.target && e.target.closest ? e.target.closest("ul.ui-autocomplete li.ui-menu-item") : null;
+      if (li && visibileTer(li.closest("ul.ui-autocomplete"))) prendi(li);
+    }, true);
+    document.addEventListener("keydown", (e) => {
+      if (!e.isTrusted || (e.key !== "Enter" && e.key !== "Tab") || !e.target || e.target.id !== "DESCRIZIONE") return;
+      const menu = [...document.querySelectorAll("ul.ui-autocomplete")].filter(visibileTer);
+      const att = menu.length === 1 ? [...menu[0].querySelectorAll("li.ui-menu-item")].filter((li) => li.matches(ATTIVA_TER) || li.querySelector(ATTIVA_TER)) : [];
+      if (att.length === 1) prendi(att[0]);
+    }, true);
+  }
+  // la riga confermata, con la scelta del medico se è ancora quella (stesso campo, stesso CODICE)
+  function conSceltaTer(x, n) {
+    const s = SCELTA_TER;
+    if (!s || s.n !== n || !s.valore || !ugualeTer(x.descr, s.valore) || s.codice !== (x.codice || "")) return x;
+    return { ...x, label: s.label, ...(s.termine ? { termine: s.termine } : {}) };
+  }
+  // come si scrive il farmaco da riempire: dal preferito, o da un altro preferito con lo stesso farmaco
+  // (il telefono manda farmaco e dose, non questo)
+  function comeScrittoTer(v) {
+    const p = v.label ? v : terapiaPreferiti().find((p) => p.label && ugualeTer(p.descr, v.descr) && (p.codice || "") === (v.codice || ""));
+    return { label: p ? normTer(p.label).slice(0, 200) : "", termine: p ? normTer(p.termine).slice(0, 60) : "" };
+  }
+  // la scritta di una voce è il farmaco, o comincia col farmaco e poi un separatore («… FL», «…(MARCA)»)
+  function iniziaTer(t, descr) {
+    const a = normTer(t).toUpperCase(), b = normTer(descr).toUpperCase();
+    return !!b && (a === b || (a.startsWith(b) && /^[\s\-–—(\[,;:/*.+]/.test(a.slice(b.length))));
+  }
+  // Nel registro degli errori, quando la voce non si trova o non entra: solo
+  // numeri (quante voci, quante uguali / che cominciano / che contengono, le
+  // lunghezze), mai il farmaco.
+  function segnaVoceTer(r, dove) {
+    if (!r || !r.conta || !["voce non trovata", "voci uguali", "voce non entrata"].includes(r.perche)) return;
+    segnaErrore("terapia voce", { perche: r.perche, dove, ...r.conta });
   }
   // la riga in fondo alla pagina, da sola, finché il giro è qui
   // Chi è il paziente della pagina, come nell'intestazione del pannello: COGNOME N., l'età,
@@ -187,27 +265,36 @@
     if (document.getElementById("DESCRIZIONE") !== d || !d.classList.contains("ui-autocomplete-input")) return { stop: "la tendina dei farmaci della pagina non è pronta" };
     if ([...form.elements].some((el) => el.name && el.name.endsWith("_" + n) && el.type !== "hidden" && cambiatoTer(el))) return { stop: "nella riga nuova c'è già scritto qualcosa: non la tocco" };
     const scrive = () => scrittura.tasto > inizio;   // il medico scrive nella pagina: si lascia a lui
-    // 1. il farmaco, dalla tendina della pagina: la voce con la stessa scritta, una sola.
-    // Le ricerche, dalla più stretta alla più larga: il nome intero; il nome fino alla
-    // prima minuscola (il gestionale porta il termine in maiuscolo: «SF 500cc» cerca
-    // «SF 500CC» e non trova la sua voce, «SF 500» sì); poi il nome accorciato parola per
-    // parola. Una ricerca più larga non cambia la regola: si sceglie SOLO la voce con la
-    // stessa scritta, e due uguali le sceglie il medico.
+    // 1. il farmaco, dalla tendina della pagina: una voce sola, e scelta deve mettere nella
+    // riga lo stesso farmaco (il campo) e lo stesso CODICE che il preferito ha imparato.
+    // Le ricerche, dalla più stretta alla più larga: quello che il medico aveva scritto per
+    // trovarla, se lo si è imparato; il nome intero; il nome fino alla prima minuscola (il
+    // gestionale porta il termine in maiuscolo: «SF 500cc» cerca «SF 500CC» e non trova la
+    // sua voce, «SF 500» sì); poi il nome accorciato parola per parola. La voce: quella con
+    // la scritta imparata dalla scelta del medico; senza (un preferito di prima), la sola
+    // che è il farmaco o comincia col farmaco e un separatore. Due: le sceglie il medico.
     const nome = normTer(v.descr), minus = nome.search(/[a-zà-ÿ]/), parole = nome.split(/[\s*]+/);
-    const cerca = [nome, minus > 0 ? nome.slice(0, minus).trim() : "", ...parole.map((_, i) => parole.slice(0, parole.length - i).join(" "))]
-      .filter((x, k, a) => x && x.length >= 3 && a.indexOf(x) === k).slice(0, 4);
+    const come = v.nuovo ? { label: "", termine: "" } : comeScrittoTer(v);
+    const cerca = [come.termine, nome, minus > 0 ? nome.slice(0, minus).trim() : "", ...parole.map((_, i) => parole.slice(0, parole.length - i).join(" "))]
+      .filter((x, k, a) => x && x.length >= 3 && a.indexOf(x) === k).slice(0, come.termine ? 5 : 4);
+    const conta = { label: !!come.label, lt: come.termine.length, ld: nome.length, ricerche: [] };
+    const giusta = (t) => come.label ? ugualeTer(t, come.label) : v.nuovo ? ugualeTer(t, nome) : iniziaTer(t, nome);
     for (const q of cerca) {
       if (!(await terapiaAspetta())) return { stop: "un ordine sta ancora lavorando in un'altra scheda: riprova fra poco" };
       if (scrive()) return { stop: "stai scrivendo nella pagina: mi fermo" };
       const voci = await tendinaTerapia(d, q);
       if (voci === null) return { stop: "la tendina dei farmaci non risponde" };
-      const uguali = voci.filter((li) => ugualeTer(li.textContent, v.descr));
-      if (uguali.length > 1) return { tocca: `nella tendina ci sono più voci «${v.descr}»: scegli tu quella giusta, completa la dose e premi Conferma`, breve: `nella tendina ci sono più voci «${v.descr}»: va scelta sul PC`, perche: "voci uguali" };
-      if (!uguali.length) continue;
-      sceltaTendina(uguali[0]);
+      const testi = voci.map((li) => normTer(li.textContent)), su = nome.toUpperCase();
+      conta.ricerche.push({ lq: q.length, voci: voci.length, uguali: testi.filter((t) => ugualeTer(t, nome)).length,
+        iniziano: testi.filter((t) => iniziaTer(t, nome)).length, contengono: testi.filter((t) => t.toUpperCase().includes(su)).length,
+        ...(come.label ? { comeLabel: testi.filter((t) => ugualeTer(t, come.label)).length } : {}) });
+      const buone = voci.filter((_, k) => giusta(testi[k]));
+      if (buone.length > 1) return { tocca: `nella tendina ci sono più voci «${v.descr}»: scegli tu quella giusta, completa la dose e premi Conferma`, breve: `nella tendina ci sono più voci «${v.descr}»: va scelta sul PC`, perche: "voci uguali", conta };
+      if (!buone.length) continue;
+      sceltaTendina(buone[0]);
       for (let k = 0; k < 20 && !ugualeTer(d.value, v.descr); k++) await sleep(50);
       if (!ugualeTer(d.value, v.descr) || (v.codice && normTer(campoTer(form, "CODICE", n)?.value) !== v.codice)) {
-        return { tocca: `la voce «${v.descr}» non è entrata nella riga: sceglila tu nella tendina, completa la dose e premi Conferma`, breve: `la voce «${v.descr}» non è entrata nella riga`, perche: "voce non entrata" };
+        return { tocca: `la voce «${v.descr}» non è entrata nella riga: sceglila tu nella tendina, completa la dose e premi Conferma`, breve: `la voce «${v.descr}» non è entrata nella riga`, perche: "voce non entrata", conta };
       }
       if (v.nuovo) return { ok: true, testo: "scrivi la dose e la via, poi controlla e premi Conferma" };
       // 2. la dose, nei campi della riga (niente note, niente ora)
@@ -223,7 +310,8 @@
       return { ok: true, testo: "controlla e premi Conferma" };
     }
     return { tocca: v.nuovo ? `scegli il farmaco nella tendina, scrivi la dose e la via, poi premi Conferma`
-      : `«${v.descr}» non c'è uguale nella tendina: sceglilo tu, completa la dose e premi Conferma`, breve: `«${v.descr}» non c'è uguale nella tendina del gestionale`, perche: "voce non trovata" };
+      : `«${v.descr}» non l'ho ritrovato nella tendina. Sceglilo tu nella tendina, scrivi la dose e premi Conferma: da quella volta PS Assist lo ritrova da solo`,
+    breve: `«${v.descr}» non è nella tendina: sceglilo tu sul PC e premi Conferma, da quella volta PS Assist lo ritrova da solo`, perche: "voce non trovata", conta };
   }
   // La riga nuova riletta campo per campo contro il farmaco scelto (dal
   // telefono): "" se è quella, se no che cosa non torna. Quello che non si
@@ -266,6 +354,7 @@
     // quello che la pagina mostra, per il telefono (il service worker lo tiene solo con un iPhone associato)
     if (ep && form.querySelector('table[id^="TerapiaTable"]')?.id === "TerapiaTable" + ep
       && param(new URL(form.getAttribute("action") || "", location.href).href, "EPISODIO_ID") === ep) ask({ t: "ponteTerapieLette", ep, lettura: terapieLette(form, ep) });
+    osservaTendinaTer(form);   // la voce che il medico sceglie lui nella tendina: come si scrive quel farmaco
     // Conferma del medico: le righe nuove scritte diventano preferiti (si
     // legge e basta: l'invio è il suo, mai fermato). Chiudi chiude il giro.
     window.addEventListener("submit", (ev) => {
@@ -273,7 +362,7 @@
       const g = tabStore.get(TERAPIA, null);
       if (!ev.submitter || ev.submitter.name !== "Update") { if (g) tabStore.del(TERAPIA); return; }
       const righe = righeTerapia(form), nuove = righe.filter((r) => !r.salvata && normTer(r.descr.value));
-      try { imparaTerapia(nuove.map((r) => rigaTerapia(form, r.n))); } catch { /* memoria piena: nessun preferito */ }
+      try { imparaTerapia(nuove.map((r) => conSceltaTer(rigaTerapia(form, r.n), r.n))); } catch { /* memoria piena: nessun preferito */ }
       if (g && g.ep === ep) tabStore.set(TERAPIA, { ...g, fase: "attesa", ts: Date.now(),
         confermata: { descr: nuove.length ? normTer(nuove[0].descr.value) : "", salvate: righe.filter((r) => r.salvata).length } });
     });
@@ -310,6 +399,7 @@
     const ora = tabStore.get(TERAPIA, null);
     if (!ora || ora.id !== g.id || ora.fase !== "scrivo") return;   // (Conferma o Chiudi premuti intanto: decide la pagina dopo)
     if (r.stop) { tabStore.del(TERAPIA); return terapiaDice("warn", `fermato su ${dove}: ${r.stop}.`); }
+    segnaVoceTer(r, "pc");
     tabStore.set(TERAPIA, { ...ora, fase: "attesa", ts: Date.now() });
     terapiaDice(r.ok ? "ok" : "warn", `${terapiaChi(g.ep, g.nome)} — ${dove}: ${r.ok ? r.testo : r.tocca}.${g.voci.length - i - 1 > 0 ? " Dopo la Conferma preparo il successivo." : ""}`);
   }
