@@ -202,6 +202,27 @@ console.log("\nC6 · uscire da un paziente e tornarci: i valori già letti non s
   r = await prova("", "F2");
   check(r.letture === 1, "↻ Rileggi (il tocco): si legge sempre");
 
+  // LA CAUSA: un laboratorio tutto refertato (nessuna finestra Risultati aperta, solo i referti LIS), senza il
+  // portale. Leggere non ha niente da fare: prima rispondeva «non letto», la firma non si scriveva mai e ogni
+  // ritorno sul paziente rileggeva. Le funzioni vere (caricaValori, leggiValori, reloadTuttiValori).
+  {
+    const P50 = leggi("ps-app/src/core/50-panel-referti.js"), P52 = leggi("ps-app/src/core/52-panel-eo-esami.js");
+    const metodi = taglia(P50, "    async caricaValori(", "    conPortale()") + ",\n" + taglia(P52, "    async reloadTuttiValori(", "    // Values ready before he asks");
+    let richieste = 0;
+    const mk = () => new Function("hasExt", "firmaLab", "labLetto", "document", "location", "sleep", "now", "PACE_MS", "tabStore", "prelievoComeTabella", "shortLabel", "risMeta", `return ({ ${metodi.replace(/\n    \}\n\s*async leggiValori/, "\n    },\n    async leggiValori").replace(/\n    \}\n\s*$/, "\n    }")} });`)(
+      () => true, () => "F-REFERTATO", (ep, f) => labLetto(ep, f, NOW), {}, { href: "" }, async () => {}, () => "", 0, { get: () => null }, () => null, (x) => x, (x) => x);
+    const pannello = () => Object.assign(mk(), { pageType: "patient", episodeId: "E10", epDiQuesta: () => "E10", conPortale: () => false, log() {}, render() {}, rottiTab: new Set(), risKey: (id) => "ris." + id, vistoKey: (id) => "visto." + id,
+      esiti: [{ kind: "referto", sistema: "LIS", id: "L1" }], leggiPrelievo: async () => { richieste++; return []; } });
+    const prima = pannello();
+    const letto = await prima.caricaValori();
+    check(letto === true && serveLab("E10", "F-REFERTATO", true, false, NOW + 60e3) === false, "laboratorio finito, senza portale: la lettura «riesce» (niente da leggere) e la firma si scrive");
+    const torno = pannello();
+    check(serveLab("E10", "F-REFERTATO", true, false, NOW + 30 * 60e3) === false && richieste === 0, "esco e torno (anche 30 minuti dopo): niente da rileggere, nessuna richiesta al gestionale");
+    torno.esiti.push({ kind: "valori", id: "R1" });
+    await torno.caricaValori();
+    check(richieste === 1, "con una finestra Risultati aperta (a metà) si legge davvero");
+  }
+
   // il pannello in una scheda nuova: la scheda clinica gli si attribuisce col codice fiscale segnato dall'episodio
   const P49 = leggi("ps-app/src/core/49-panel-dafare.js");
   const cfNoto = taglia(P49, "    cfNoto() {", "    chiavePaz() {");
