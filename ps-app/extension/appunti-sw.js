@@ -14,7 +14,7 @@
  * tocca (i pin non sono del turno). Tutte e due se ne vanno solo con «Elimina tutti…» di Da rivedere.
  * Nel registro: «pin aggiunto/tolto», mai il nome, la nota o il codice fiscale.
  */
-/* global pt, ponteStanza, PonteCripto, cassaLeggi, cassaScrivi, cassaTogli, ponteIndirizzo, ponteSuScheda, ponteNota, ponteScriviStato, sulGestionale, corto */
+/* global pt, ponteStanza, PonteCripto, cassaLeggi, cassaScrivi, cassaTogli, ponteIndirizzo, ponteSuScheda, ponteNota, ponteScriviStato, sulGestionale, corto, ponteOperatoreOra, ponteChi */
 
 const APP_CASSA = "appunti";            // la cassa: { hk, kw, iv, ct } (appuntiAvvolgi)
 const APP_COPIA = "appunti.copia";      // storage.local: { pin: { k → pin }, ts } — la copia per vederli senza rete
@@ -138,7 +138,9 @@ async function appDalTel(d) {
   return { ok: true, dati: mia ? { k: PonteCripto.b64u(await PonteCripto.appuntiSvolgi(mia)), g: appGen(mia) } : { k: "" } };
 }
 async function appTieni(raw, gen = 0) {
-  const x = { ...(await PonteCripto.appuntiAvvolgi(raw)), gen };
+  // (la chiave arriva dal telefono dell'associazione: i pin sono del suo operatore — appPuoQui)
+  const operatore = (pt.coppia && !pt.coppia.pausa && (pt.coppia.operatore || (await ponteOperatoreOra()))) || "";
+  const x = { ...(await PonteCripto.appuntiAvvolgi(raw)), gen, ...(operatore ? { operatore } : {}) };
   await cassaScrivi(APP_CASSA, x);
   appTenuta = x;
   await chrome.storage.local.remove(APP_COPIA);   // (la copia era di un'altra chiave)
@@ -255,8 +257,10 @@ async function appRuotaOra(stanza) {
   try {
     const r = await PonteCripto.appuntiFai(cV, appPosta);
     const riletto = r.v > 0 ? await appUnisciIn(cN, cV, r, stanza) : null;
-    await cassaScrivi(APP_CASSA, nuova);
-    appTenuta = nuova;
+    // (la chiave nuova è degli stessi pin: lo stesso operatore — appPuoQui)
+    const x = { ...nuova, ...(mia.operatore ? { operatore: mia.operatore } : {}) };
+    await cassaScrivi(APP_CASSA, x);
+    appTenuta = x;
     await cassaTogli(APP_RUOTA).catch(() => {});
     if (riletto) await appSalvaCopia(riletto.doc.pin);
     appLettura = null; appRuotaDetta = false; appStanzaPresa = null;
@@ -278,15 +282,39 @@ async function appuntiPinDalTel(d) {
   return x.ok ? { ok: true } : x;
 }
 
+// Di chi sono i pin, sul PC (un PC del PS lo usano in tanti): dell'operatore del gestionale che c'era quando la
+// chiave è arrivata (`operatore`, accanto alla chiave nella cassa: appTieni). Dal pannello si leggono, si scrivono e
+// si tolgono solo con lui nel gestionale: un altro utente, il PC in pausa per il cambio turno (ponte-sw.js,
+// ponteOperatoreVisto), o nessun nome letto dalla testata → niente, nemmeno la copia sul PC. Una chiave di prima
+// della 3.94 senza operatore: è dell'operatore dell'associazione, se è lui che c'è adesso (e da allora lo si sa).
+// Il telefono no: è del medico, e in pausa si ferma da sé.
+const APP_NON_TUO = "I pin sono del medico che ha associato l'iPhone: con un altro utente del gestionale non si aprono";
+async function appPuoQui() {
+  const mia = await appChiave();
+  if (!mia) return true;   // (nessuna chiave: nessun pin qui — il pannello dice di collegare l'iPhone)
+  const ora = await ponteOperatoreOra().catch(() => "");
+  if (!ora || (pt.coppia && pt.coppia.pausa)) return false;
+  if (mia.operatore) return ponteChi(ora) === ponteChi(mia.operatore);
+  const suo = pt.coppia && pt.coppia.operatore;
+  if (!suo || ponteChi(ora) !== ponteChi(suo)) return false;
+  const x = { ...mia, operatore: suo };
+  await cassaScrivi(APP_CASSA, x);
+  appTenuta = x;
+  return true;
+}
+const appRifiuto = () => ({ ok: false, rifiutato: true, errore: APP_NON_TUO, pin: {} });
+// (in fila: la chiave non cambia fra il controllo e la scrittura dell'operatore)
+const appSeQui = (f) => appInFila(appPuoQui).catch(() => false).then((si) => (si ? f() : appRifiuto()));
+
 // Dalle pagine del gestionale (il pannello): { t: "appunti", azione: leggi|aggiungi|togli|elimina|copia }
 // («Dimentica i dati…» non tocca i pin: non sono del turno — se ne vanno solo con «Elimina tutti…» di Da rivedere)
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!msg || msg.t !== "appunti" || !sender || !sender.tab || !sulGestionale(sender.url)) return;
-  const fai = (p) => { p.then(reply, (e) => reply({ ok: false, errore: corto(e && e.message || e, 80) })); return true; };
-  if (msg.azione === "leggi") return fai(appLeggi(msg.forza === true));
-  if (msg.azione === "aggiungi" && msg.pin && typeof msg.pin === "object") return fai(appAggiungi(msg.pin));
-  if (msg.azione === "togli" && typeof msg.k === "string" && /^[\w-]{1,20}$/.test(msg.k)) return fai(appTogli(msg.k));
-  if (msg.azione === "elimina") return fai(appElimina());
-  if (msg.azione === "copia") return fai(appCopia().then((c) => ({ ok: true, pin: c.pin || {} })));
+  const fai = (f) => { appSeQui(f).then(reply, (e) => reply({ ok: false, errore: corto(e && e.message || e, 80) })); return true; };
+  if (msg.azione === "leggi") return fai(() => appLeggi(msg.forza === true));
+  if (msg.azione === "aggiungi" && msg.pin && typeof msg.pin === "object") return fai(() => appAggiungi(msg.pin));
+  if (msg.azione === "togli" && typeof msg.k === "string" && /^[\w-]{1,20}$/.test(msg.k)) return fai(() => appTogli(msg.k));
+  if (msg.azione === "elimina") return fai(() => appElimina());
+  if (msg.azione === "copia") return fai(() => appCopia().then((c) => ({ ok: true, pin: c.pin || {} })));
 });
 /* exported appuntiDalTel, appuntiPinDalTel, appuntiRuota, appuntiRuotaEntro, cassaTogli */

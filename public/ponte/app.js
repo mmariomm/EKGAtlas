@@ -1949,8 +1949,13 @@
   async function caricaRegistro() {
     if (REG.stato === "controllo" || (REG.l && Date.now() - REG.ts < REG_FRESCO) || !inLinea() || !S.pcs.length) return;
     REG.stato = "controllo";
+    // (3.94) il ripetitore dà intere solo le righe della stanza provata (il suo PC e le sue stazioni); le altre col
+    // nome, il tipo e `quando`. Con più PC: una lettura per ognuno, e le sue righe intere al posto di quelle a metà.
+    const intera = (x) => x.quando === undefined;
+    let l = null;
+    const fatto = () => { REG.l = l; REG.ts = Date.now(); REG.stato = "ok"; };
     try {
-      for (const p of S.pcs.slice().sort((a, b) => (S.coppia && a.id === S.coppia.id ? -1 : S.coppia && b.id === S.coppia.id ? 1 : 0))) {
+      giro: for (const p of S.pcs.slice().sort((a, b) => (S.coppia && a.id === S.coppia.id ? -1 : S.coppia && b.id === S.coppia.id ? 1 : 0))) {
         p.impronte = await impronteDi(p);
         const entra = [(await P.chiaviEntra(p.k)).tel, p.prossima ? (await P.chiaviEntra(p.prossima)).tel : "", p.jkVecchia && p.jkVecchia.fino > Date.now() ? p.jkVecchia.tel : ""].filter(Boolean);
         for (const r of stanzeDi(p, (await P.chiaviCoppia(p.k)).stanza)) {
@@ -1959,26 +1964,31 @@
           const risp = await fetch("/ponte/registro/elenco", { method: "POST", body: JSON.stringify({ r, t, prova }), headers: { "content-type": "text/plain" }, cache: "no-store" });
           if (risp.ok) {
             const d = await risp.json();
-            REG.l = (Array.isArray(d && d.pc) ? d.pc : []).filter((x) => x && typeof x.h === "string" && typeof x.nome === "string").slice(0, 500);
-            REG.ts = Date.now(); REG.stato = "ok";
-            for (const q of S.pcs) if (!q.impronte) q.impronte = await impronteDi(q);
-            return;
+            const nuova = (Array.isArray(d && d.pc) ? d.pc : []).filter((x) => x && typeof x.h === "string" && typeof x.nome === "string").slice(0, 500);
+            l = l ? l.map((x) => (intera(x) ? x : nuova.find((y) => y.h === x.h && intera(y)) || x)) : nuova;
+            if (!l.some((x) => !intera(x))) break giro;   // (tutte intere: un ripetitore di prima, o nessuna d'altri)
+            continue giro;
           }
-          if (risp.status === 429) { REG.stato = "no"; return; }
+          if (risp.status === 429) break giro;
         }
       }
-      REG.stato = "no";
-    } catch { REG.stato = "no"; } finally { if (REG.stato === "controllo") REG.stato = "no"; render(); }
+      if (l) { fatto(); for (const q of S.pcs) if (!q.impronte) q.impronte = await impronteDi(q); }
+      else REG.stato = "no";
+    } catch { if (l) fatto(); else REG.stato = "no"; } finally { if (REG.stato === "controllo") REG.stato = "no"; render(); }
   }
   const regDi = (p) => (REG.l && p.impronte ? REG.l.find((x) => x.tel && p.impronte.includes(x.tel)) : null);
   const TIPO_REG = { pc: "PC", lettura: "Lettura e stampa", stazione: "Stazione" };
   const adesso = (fa) => (fa < 30 * 60e3 ? "adesso" : `visto ${alle(Date.now() - fa)}`);
+  // (3.94) una riga d'altri: quando, solo a grandi linee (worker/ponte-logica.js, quandoReg)
+  const QUANDO_REG = { adesso: "adesso", oggi: "visto nelle ultime 24 ore", giorni: "visto più di un giorno fa" };
+  const vistoReg = (x) => (x.quando !== undefined ? QUANDO_REG[x.quando] || "visto negli ultimi 7 giorni" : adesso(Number(x.fa) || 0));
   // lo stato dell'associazione: la prima cosa che si vede di ogni riga
   const pillola = (cl, t) => `<span class="dpar ${cl}">${esc(t)}</span>`;
   // una riga del registro che non è di questo telefono
   function rigaRegistro(x) {
     const tipo = TIPO_REG[x.kind] || "PC", nome = String(x.nome || "").slice(0, 40);
-    const par = x.tel ? pillola("altro", "Associato a un altro telefono") : x.kind === "stazione" ? "" : pillola("no", "Non associato");
+    // (una riga d'altri, con `quando`: se è associata il ripetitore non lo dice — nessuna pillola)
+    const par = x.quando !== undefined ? "" : x.tel ? pillola("altro", "Associato a un altro telefono") : x.kind === "stazione" ? "" : pillola("no", "Non associato");
     const ver = verOk(x.ver);
     const stampa = (s, chi) => `<div class="d3">🖨️ ${chi}<b>${esc(String(s.nome || "Stazione di stampa").slice(0, 40))}</b></div>`;
     const pcDi = (tag) => tag && REG.l.find((y) => y !== x && ((y.sta && y.sta.tag === tag) || (Array.isArray(y.stas) && y.stas.some((z) => z && z.tag === tag))));
@@ -1987,7 +1997,7 @@
     const tocco = !x.tel && x.kind !== "stazione" ? ` data-a="regpc" data-id="${esc(x.h)}"` : "";
     const aiuto = S.regAiuto === x.h ? `<div class="d3">Per collegarlo: ⋯ → Scansiona il QR sul PC (PS Assist → iPhone → Associa).</div>` : "";
     return `<div class="dsp${tocco ? " tocca" : ""}"${tocco}><div class="d1"><span class="em" aria-hidden="true">${x.kind === "lettura" ? "👁️" : x.kind === "stazione" ? "🖨️" : "💻"}</span><b>${esc(nome || tipo)}</b><span class="dtipo">${tipo}</span>${
-      ver ? `<span class="dver">v${esc(ver)}</span>` : ""}</div><div class="d2">${par}<span class="dvisto">${esc(adesso(Number(x.fa) || 0))}</span></div>${sta}${stz}${aiuto}</div>`;
+      ver ? `<span class="dver">v${esc(ver)}</span>` : ""}</div><div class="d2">${par}<span class="dvisto">${esc(vistoReg(x))}</span></div>${sta}${stz}${aiuto}</div>`;
   }
   // l'ultimo foglio mandato alla stazione, in parole: «ultimo foglio stampato alle 14:32»
   function foglioDi(u) {
