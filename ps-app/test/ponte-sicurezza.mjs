@@ -732,17 +732,66 @@ await blocco(async () => {
   const leggi = async (chiave = e.tel, r = stanza, t = (tt = Math.max(Date.now(), tt + 1)), ip) =>
     posta("/ponte/registro/elenco", { r, t, prova: [await P.provaEntra(chiave, "registro." + t)] }, ip);
 
-  const A = { v: 1, id: idN(), nome: "Box 3", kind: "pc", ver: "3.87.0", tel: tag(), sta: { nome: "Infermeria", tag: tag() } };
+  // (A: il PC associato a questa stanza — la sua impronta `tel` è quella della stanza; B: la sua stazione di stampa)
+  const A = { v: 1, id: idN(), nome: "Box 3", kind: "pc", ver: "3.87.0", tel: L.improntaTel(stanza), sta: { nome: "Infermeria", tag: tag() } };
   const B = { v: 1, id: idN(), nome: "Triage", kind: "lettura", ver: "3.87.0", stz: { nome: "Infermeria", tag: A.sta.tag } };
+  // (C e D: d'altri — un PC associato a un altro telefono, con la sua stazione)
+  const C = { v: 1, id: idN(), nome: "Sala 2", kind: "pc", ver: "3.93.0", tel: tag(), sta: { nome: "OBI", tag: tag() } };
+  const D = { v: 1, id: idN(), nome: "OBI", kind: "stazione", ver: "3.93.0", stz: { nome: "OBI", tag: C.sta.tag } };
   const ra = await posta("/ponte/registro", A), rb = await posta("/ponte/registro", B);
   check(ra.status === 200 && rb.status === 200 && ra.headers.get("access-control-allow-origin") === "*",
     "un PC associato e uno no si annunciano (POST, nessuna presa; CORS aperto: anche una pagina può annunciarsi)");
+  await posta("/ponte/registro", C); await posta("/ponte/registro", D);
   const ok = await leggi();
   const l = ok.status === 200 ? (await ok.json()).pc : [];
   const a = l.find((x) => x.nome === "Box 3"), b = l.find((x) => x.nome === "Triage");
-  check(l.length === 2 && a && a.tel === A.tel && a.sta.tag === A.sta.tag && b && !b.tel && b.stz.tag === A.sta.tag && b.kind === "lettura" && a.fa < 5000,
-    "il telefono con l'associazione vera legge l'elenco: nome, tipo, versione, impronte della stanza e della stazione, «fa»");
+  check(l.length === 4 && a && a.tel === A.tel && a.sta.tag === A.sta.tag && a.ver === "3.87.0" && b && !b.tel && b.stz.tag === A.sta.tag && b.kind === "lettura" && a.fa < 5000,
+    "il telefono con l'associazione vera legge le righe sue per intero: il suo PC e la sua stazione — nome, tipo, versione, impronte, «fa»");
+  const altre = l.filter((x) => x.nome === "Sala 2" || x.nome === "OBI");
+  check(altre.length === 2 && altre.every((x) => JSON.stringify(Object.keys(x).sort()) === '["h","kind","nome","quando"]' && x.quando === "adesso"),
+    `(3.94) le righe d'altri: solo il nome, il tipo e «quando» a grandi linee — niente versione, impronte, «fa» (${JSON.stringify(altre[0] || {})})`);
   check(!JSON.stringify(l).includes(A.id) && !JSON.stringify(l).includes(B.id), "…senza gli id delle installazioni (un'impronta corta: con lei non si toglie niente)");
+  {
+    // una stanza creata da uno script (un PC finto che entra con chiavi sue): la prova passa, ma nessuna riga è sua
+    const K2 = P.casuale(32), e2 = await P.chiaviEntra(K2), st2 = (await P.chiaviCoppia(K2)).stanza;
+    const ws2 = new WsNode(`${rel.url.replace(/^http/, "ws")}/ponte/ws?r=${st2}&ruolo=pc`);
+    let dentro = false;
+    ws2.on("message", async (d, bin) => {
+      if (bin) return;
+      const m = JSON.parse(d.toString());
+      if (m.sfida) ws2.send(JSON.stringify({ prova: [await P.provaEntra(e2.pc, m.sfida)], chiave: e2.pc, altro: [e2.tel] }));
+      if (typeof m.entrato === "number") dentro = true;
+    });
+    await finche(() => dentro);
+    const r2 = await leggi(e2.tel, st2);
+    const l2 = r2.status === 200 ? (await r2.json()).pc : [];
+    check(r2.status === 200 && l2.length === 4 && l2.every((x) => !("fa" in x) && !x.ver && !x.tel && !x.sta && !x.stas && !x.stz && ["adesso", "oggi", "giorni"].includes(x.quando)),
+      "(3.94) una stanza fatta da uno script legge l'elenco, ma senza un'ora, una versione o un'impronta di nessuno");
+    ws2.close();
+  }
+  {
+    // le fasce: dalla fine della mezz'ora dell'annuncio — si cambia solo sulla mezz'ora (letto a intervalli, niente ora)
+    const M = 30 * 60e3, T0 = 1e12 - (1e12 % M), q = L.quandoReg;
+    check(q(T0 + 1, T0 + 2 * M - 1) === "adesso" && q(T0 + M - 1, T0 + 2 * M - 1) === "adesso" && q(T0 + 1, T0 + 2 * M) === "oggi" && q(T0 + M - 1, T0 + 2 * M) === "oggi"
+      && q(T0, T0 + M + 24 * 3600e3 - 1) === "oggi" && q(T0, T0 + M + 24 * 3600e3) === "giorni",
+      "«adesso» (questa mezz'ora o la prima), «oggi» (24 ore), «giorni»: due annunci della stessa mezz'ora cambiano fascia insieme");
+    // l'ordine: per fascia e poi per impronta, non per ora
+    let sv = null;
+    const rg = new L.Registro({ leggi: () => sv, scrivi: (v) => { sv = structuredClone(v); }, ip: new Map() });
+    const ids = Array.from({ length: 8 }, () => idN());
+    ids.forEach((id, i) => rg.annuncia(JSON.stringify({ v: 1, id, kind: "pc", nome: "P" + i }), "1.2.3.4", T0 + i * 1000));
+    const ord = JSON.parse(rg.elencoPer("1.2.3.5", T0 + 9000, stanza).corpo).pc.map((x) => x.h);
+    check(JSON.stringify(ord) === JSON.stringify(ord.slice().sort()), "…e l'ordine delle righe d'altri non dice chi si è fatto sentire per ultimo");
+  }
+  {
+    // il telefono (public/ponte/app.js): una riga d'altri dice la fascia in parole, nessuna pillola d'associazione
+    const APP = readFileSync(join(root, "../public/ponte/app.js"), "utf8");
+    const i = APP.indexOf("  const QUANDO_REG = "), j = APP.indexOf("\n", APP.indexOf("  const vistoReg = ", i));
+    const vistoReg = new Function("adesso", APP.slice(i, j) + "; return vistoReg;")(() => "ORA");
+    check(vistoReg({ quando: "adesso" }) === "adesso" && /24 ore/.test(vistoReg({ quando: "oggi" })) && /più di un giorno fa/.test(vistoReg({ quando: "giorni" })) && vistoReg({ fa: 5 }) === "ORA",
+      "(3.94) il telefono: «adesso», «visto nelle ultime 24 ore», «visto più di un giorno fa»; le righe sue come prima");
+    check(/const par = x\.quando !== undefined \? "" :/.test(APP), "…e su una riga d'altri nessuna pillola «Non associato» / «un altro telefono» (il ripetitore non lo dice)");
+  }
   // letture senza prova
   const t0 = Date.now() + 10;
   const altroK = (await P.chiaviEntra(P.casuale(32))).tel;
@@ -768,7 +817,7 @@ await blocco(async () => {
     { ...A, id: idN(), kind: "PC!" }, { ...A, id: idN(), tel: "ROSSI" }, { ...A, id: idN(), ver: "tre" }, { ...A, id: idN(), v: 2 },
   ];
   const rm = await Promise.all(male.map((x) => posta("/ponte/registro", x)));
-  check(rm.every((r) => r.status === 400 || r.status === 413) && Object.keys(rel.elencoPc()).length === 2,
+  check(rm.every((r) => r.status === 400 || r.status === 413) && Object.keys(rel.elencoPc()).length === 4,
     `nessun campo che non sia del registro (pazienti, operatore, …), nessun annuncio troppo grande o fuori forma (${rm.map((r) => r.status).join(" ")})`);
   check(Object.values(rel.elencoPc()).every((r) => r.nome.length <= 40), "…e i nomi restano corti");
   // (3.92) un PC con due stazioni di stampa: `stas`, ognuna { nome, tag } come `sta`

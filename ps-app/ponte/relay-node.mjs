@@ -92,7 +92,7 @@ export async function avviaRelay({ porta = 0, osserva = null, ipProva = false } 
     if (!m) { fine(400, "prova non valida", {}); return; }
     const pr = logica(m.r).provaRegistro(m, Date.now());
     if (!pr.ok) { fine(pr.stato === 429 || pr.stato === 503 ? pr.stato : 403, "no", {}); return; }
-    const r = registro.elencoPer(ip, Date.now());
+    const r = registro.elencoPer(ip, Date.now(), m.r);
     fine(r.stato, r.corpo, { "content-type": "application/json", "cache-control": "no-store" });
   }
 
