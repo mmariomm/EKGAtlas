@@ -145,7 +145,8 @@ caricala di nuovo con **Carica estensione non pacchettizzata**, scegliendo la ca
 - **Dove scrive, e basta:** in `%LOCALAPPDATA%\PSAssist` (`estensione`, `estensione.prima`,
   `stampa`, il registro delle stampe), in `%TEMP%` (`psassist-*`, tolti sempre, anche quando va
   storto) e le due chiavi HKCU qui sotto.
-- **Non** fa nient'altro: non usa la rete, non esegue altri programmi, non legge altri file
+- **Non** fa nient'altro: non usa la rete, non esegue altri programmi (fuori da SumatraPDF e, solo
+  per la Stampa Infermeria alla fine delle sue 12 ore, `installa.ps1 -Togli`), non legge altri file
   (fuori dai suoi e dalla cartella dell'estensione).
   Annota soltanto, in `%LOCALAPPDATA%\PSAssist\stampa.log`, *che cosa* è uscito e *dove*
   («stampa etichette -> Zebra ZD421: stampato (12 KB, 1.4 s, 50x25 mm, noscale,disable-auto-rotation)»)
@@ -166,6 +167,29 @@ serve più), o quello della cartella estratta dallo zip. Lo fa PowerShell, non
 `psassist-*.pdf` rimasti. Poi **controlla**: dice «Fatto» solo se non resta niente, se no dice che
 cosa resta. Dopo puoi cancellare la cartella dello zip. PS Assist torna al dialogo di stampa.
 
+### La Stampa Infermeria si toglie da sola, 12 ore dopo l'installazione
+
+Solo la build «Stampa Infermeria» (`ps-assist-lettura.zip`, l'ID `afheakecoidbgjomgfnjmnkblgfhehbl`);
+mai PS Assist sul PC del medico. `installa.ps1` scrive l'ora dell'installazione in
+`estensione\installata.json` (`"quando"`); 12 ore dopo l'estensione fa da sé, in quest'ordine (ogni
+passo anche se quello prima non è riuscito): finisce il foglio che sta arrivando o stampando (al più
+3 minuti; intanto non ne prende di nuovi); si **scollega** dal PC del medico (che lo sa subito, se è
+collegato; se no, la prossima volta dice «Infermeria non risponde») ed esce dal registro dei PC;
+**cancella la sua memoria** (`chrome.storage` e le chiavi nell'IndexedDB); chiede all'aiutante di
+togliersi: l'aiutante risponde «ok» e, 10 secondi dopo, da `%TEMP%` e senza finestre, fa
+`installa.ps1 -Togli -Zitto` (lo stesso di `disinstalla.cmd`: le due chiavi HKCU, la cartella
+`%LOCALAPPDATA%\PSAssist`, i fogli temporanei; senza aprire `chrome://extensions`); per ultimo **si
+toglie da Chrome** (`chrome.management.uninstallSelf`, senza dialogo), anche se l'aiutante non c'è o
+dice di no. L'aiutante accetta quella domanda solo da quell'ID: `host.cmd` gli passa l'origine che
+Chrome dà a ogni chiamata. Nient'altro: né la cronologia del browser, né i registri di Windows.
+Rilanciare l'installazione fa ripartire le 12 ore; senza `"quando"` (un'installazione di prima che si
+è aggiornata da sola, o l'estensione caricata senza `installa.cmd`) contano dalla prima volta che gira
+questa versione. **Il limite:** serve Chrome aperto. Se alla scadenza Chrome è chiuso (o il PC è
+spento), si toglie la prima volta che Chrome si riapre; fino ad allora i file restano lì. E una
+stazione installata prima di questa versione e aggiornata da sola ha ancora il `host.cmd` di prima,
+che l'origine non la passa: lì l'aiutante dice di no, l'estensione si toglie lo stesso, e la cartella
+`%LOCALAPPDATA%\PSAssist` resta finché non si rilancia l'installazione o `disinstalla.cmd`.
+
 ## Che cosa vede l'IT
 
 - **A ogni foglio** (e a «ci sei?», «che stampanti ci sono?») questa catena di processi, che
@@ -173,7 +197,7 @@ cosa resta. Dopo puoi cancellare la cartella dello zip. PS Assist torna al dialo
   ```
   chrome.exe (o msedge.exe)
   └─ cmd.exe /d /s /c ""%LOCALAPPDATA%\PSAssist\stampa\host.cmd" chrome-extension://jhhlgabilanhhnncahahclcjbefaofij/ --parent-window=<n>" < \\.\pipe\chrome.nativeMessaging.in.<n> > \\.\pipe\chrome.nativeMessaging.out.<n>
-     └─ C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoLogo -NoProfile -NonInteractive -InputFormat None -ExecutionPolicy Bypass -File "%LOCALAPPDATA%\PSAssist\stampa\host.ps1"
+     └─ C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoLogo -NoProfile -NonInteractive -InputFormat None -ExecutionPolicy Bypass -File "%LOCALAPPDATA%\PSAssist\stampa\host.ps1" "chrome-extension://jhhlgabilanhhnncahahclcjbefaofij/"
         └─ %LOCALAPPDATA%\PSAssist\stampa\SumatraPDF.exe -print-to "<stampante>" -print-settings "noscale,disable-auto-rotation" -silent "%TEMP%\psassist-<guid>.pdf"
   ```
   (`-print-settings` è `noscale` per le etichette che si possono girare, `fit` per l'A4.) Il PDF
@@ -196,6 +220,10 @@ cosa resta. Dopo puoi cancellare la cartella dello zip. PS Assist torna al dialo
   `%TEMP%\psassist-inf-<guid>` (controllata la chiave del manifest), `Unblock-File`, poi
   `installa.ps1` come sopra; la cartella temporanea si toglie. Alla fine `chrome://extensions`, per
   caricare l'estensione a mano. Niente all'avvio di Windows, nessun collegamento.
+- **Sul PC dell'infermeria, 12 ore dopo l'installazione** (una volta): l'aiutante, chiamato come sopra,
+  avvia nascosto `powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command
+  "Start-Sleep -Seconds 10; & '%LOCALAPPDATA%\PSAssist\stampa\installa.ps1' -Togli -Zitto"` (da
+  `%TEMP%`), che toglie le due chiavi HKCU e la cartella `%LOCALAPPDATA%\PSAssist`.
 - **I file**, tutti in `%LOCALAPPDATA%\PSAssist\stampa`: `host.cmd`, `host.ps1` (lo script,
   leggibile in pochi minuti), `installa.ps1`, `disinstalla.cmd`, `it.psassist.stampa.json` e
   **`SumatraPDF.exe`** portable 3.6.1, 64 bit:
@@ -237,7 +265,7 @@ cosa resta. Dopo puoi cancellare la cartella dello zip. PS Assist torna al dialo
 5. **Antivirus/EDR.** A ogni stampa è normale questa catena: `chrome.exe → cmd.exe /d /s /c
    …\PSAssist\stampa\host.cmd → C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe
    -NoLogo -NoProfile -NonInteractive -InputFormat None -ExecutionPolicy Bypass -File
-   …\PSAssist\stampa\host.ps1 → SumatraPDF.exe -print-to "<stampante>" -print-settings
+   …\PSAssist\stampa\host.ps1 chrome-extension://<id>/ → SumatraPDF.exe -print-to "<stampante>" -print-settings
    "<opzioni>" -silent %TEMP%\psassist-<guid>.pdf`. Chiedo di metterla in esclusione, così da
    non generare allarmi né blocchi.
 6. **Download.** Se il proxy lo blocca, fornirmi `SumatraPDF-3.6.1-64.zip` (SHA-256
