@@ -120,5 +120,44 @@ console.log("\npublic/ponte/app.js: il telefono riconosce il suo PC");
   check((await tel.impronteDi({ stanza: QR, k: "kOra" })).length === 2, "senza rinnovo in corso: la stanza salvata e quella della chiave");
 }
 
+console.log("\npublic/ponte/app.js: caricaRegistro col registro VERO (worker/ponte-logica.js) — intere solo le righe di chi prova");
+{
+  // (3.94) il ripetitore dà intera la riga di un PC solo a chi prova la stanza che quel PC annuncia. A rinnovo in
+  // corso il PC annuncia già la stanza della chiave che aspetta: il telefono deve provare anche quella, se no il
+  // suo PC gli torna a metà (senza `tel`) e lo rivede fra gli «Altri PC» — il difetto del «secondo PC».
+  const { Registro } = await import("../../../worker/ponte-logica.js");
+  const reg = new Registro({ leggi: () => null, scrivi: () => {}, ip: new Map() });
+  const ora = Date.now();
+  const mio = (await pcRegistro({ id: "c1", usata: true, stanza: QR }, IN_ATTESA).ev("annAnnuncio()")).a;
+  const altrui = { ...mio, id: "Z".repeat(22), nome: "PC di un altro", tel: await tel.impronta("tel", "d".repeat(32)) };
+  check(reg.annuncia(JSON.stringify(mio), "1.1.1.1", ora).stato === 200 && reg.annuncia(JSON.stringify(altrui), "2.2.2.2", ora).stato === 200, "due PC nel registro: il mio (annuncia la stanza della chiave che aspetta) e uno d'altri");
+  const a1 = APP.indexOf("  function stanzeDi(c, kStanza) {"), a2 = APP.indexOf("  const stanzaOra = ");
+  const b1 = APP.indexOf("  async function caricaRegistro() {"), b2 = APP.indexOf("  const TIPO_REG = ");
+  if (a1 < 0 || a2 < a1 || b1 < 0 || b2 < b1) throw new Error("stanzeDi/caricaRegistro non trovate in public/ponte/app.js");
+  const provate = [];
+  const prova = async (pc) => {
+    const S = { pcs: [pc], coppia: { id: pc.id } }, REG = { l: null, ts: 0, stato: "" };
+    const Pt = { ...P, chiaviEntra: async (k) => ({ tel: "e-" + k }), provaEntra: async (c, sfida) => c + "|" + sfida };
+    const rete = async (_u, o) => {
+      const m = JSON.parse(o.body);
+      provate.push(m.r);
+      const r = reg.elencoPer("9.9.9.9", Date.now(), m.r);
+      return { ok: r.stato === 200, status: r.stato, json: async () => JSON.parse(r.corpo) };
+    };
+    const f = new Function("P", "S", "REG", "REG_FRESCO", "inLinea", "impronteDi", "fetch", "render",
+      APP.slice(a1, a2) + APP.slice(b1, b2) + "\n return { caricaRegistro, regDi };")(Pt, S, REG, 20e3, () => true, tel.impronteDi, rete, () => {});
+    await f.caricaRegistro();
+    return { REG, mia: f.regDi(pc) };
+  };
+  let r = await prova({ id: "c1", stanza: QR, k: "kOra", prossima: "kAttesa", qrFino: 0 });
+  check(r.REG.stato === "ok" && !!r.mia && r.mia.nome === mio.nome && r.mia.fa !== undefined, "rinnovo in corso: il telefono ritrova il SUO PC, con la riga intera");
+  check(provate.includes(IN_ATTESA), "…perché ha provato anche la stanza della chiave che aspetta");
+  check(r.REG.l.length === 2 && r.REG.l.filter((x) => x.quando !== undefined).length === 1 && !r.REG.l.some((x) => x.quando !== undefined && (x.tel || x.ver || x.fa !== undefined)),
+    "…e il PC d'altri resta a metà: nome, tipo e «quando», niente impronta, versione o ora");
+  provate.length = 0;
+  r = await prova({ id: "c9", stanza: "e".repeat(32), k: "kOra", qrFino: 0 });
+  check(r.REG.stato === "ok" && !r.mia && r.REG.l.every((x) => x.quando !== undefined) && provate.length <= 2, "un telefono d'altri: nessuna riga intera, e non più letture delle sue stanze");
+}
+
 console.log(`\n${ko ? "✗" : "✓"} registro-tel: ${ok} giuste, ${ko} sbagliate`);
 process.exit(ko ? 1 : 0);

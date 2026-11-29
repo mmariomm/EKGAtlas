@@ -1958,7 +1958,11 @@
       giro: for (const p of S.pcs.slice().sort((a, b) => (S.coppia && a.id === S.coppia.id ? -1 : S.coppia && b.id === S.coppia.id ? 1 : 0))) {
         p.impronte = await impronteDi(p);
         const entra = [(await P.chiaviEntra(p.k)).tel, p.prossima ? (await P.chiaviEntra(p.prossima)).tel : "", p.jkVecchia && p.jkVecchia.fino > Date.now() ? p.jkVecchia.tel : ""].filter(Boolean);
-        for (const r of stanzeDi(p, (await P.chiaviCoppia(p.k)).stanza)) {
+        // (anche la stanza della chiave che aspetta: a rinnovo in corso il PC annuncia già quella, e la sua riga
+        // torna intera solo a chi prova quella stanza — se no si vedrebbe una seconda volta fra gli «Altri PC»)
+        const stanze = stanzeDi(p, (await P.chiaviCoppia(p.k)).stanza);
+        if (p.prossima) try { const s = (await P.chiaviCoppia(p.prossima)).stanza; if (/^[0-9a-f]{32}$/.test(s || "") && !stanze.includes(s)) stanze.push(s); } catch { /* niente */ }
+        for (const r of stanze) {
           const t = REG.t = Math.max(Date.now(), (REG.t || 0) + 1);   // (la stanza non accetta due volte la stessa ora)
           const prova = await Promise.all(entra.map((c) => P.provaEntra(c, "registro." + t)));
           const risp = await fetch("/ponte/registro/elenco", { method: "POST", body: JSON.stringify({ r, t, prova }), headers: { "content-type": "text/plain" }, cache: "no-store" });
@@ -1967,7 +1971,8 @@
             const nuova = (Array.isArray(d && d.pc) ? d.pc : []).filter((x) => x && typeof x.h === "string" && typeof x.nome === "string").slice(0, 500);
             l = l ? l.map((x) => (intera(x) ? x : nuova.find((y) => y.h === x.h && intera(y)) || x)) : nuova;
             if (!l.some((x) => !intera(x))) break giro;   // (tutte intere: un ripetitore di prima, o nessuna d'altri)
-            continue giro;
+            if (l.some((x) => intera(x) && x.tel && p.impronte.includes(x.tel))) continue giro;
+            continue;   // (la riga di questo PC non è tornata intera: la stanza dopo)
           }
           if (risp.status === 429) break giro;
         }

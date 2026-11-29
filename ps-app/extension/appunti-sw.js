@@ -14,7 +14,7 @@
  * tocca (i pin non sono del turno). Tutte e due se ne vanno solo con «Elimina tutti…» di Da rivedere.
  * Nel registro: «pin aggiunto/tolto», mai il nome, la nota o il codice fiscale.
  */
-/* global pt, ponteStanza, PonteCripto, cassaLeggi, cassaScrivi, cassaTogli, ponteIndirizzo, ponteSuScheda, ponteNota, ponteScriviStato, sulGestionale, corto, ponteOperatoreOra, ponteChi */
+/* global pt, ponteStanza, PonteCripto, cassaLeggi, cassaScrivi, cassaTogli, ponteIndirizzo, ponteSuScheda, ponteNota, ponteScriviStato, sulGestionale, corto, ponteOperatoreOra, ponteChi, ponteCaricato */
 
 const APP_CASSA = "appunti";            // la cassa: { hk, kw, iv, ct } (appuntiAvvolgi)
 const APP_COPIA = "appunti.copia";      // storage.local: { pin: { k → pin }, ts } — la copia per vederli senza rete
@@ -289,22 +289,29 @@ async function appuntiPinDalTel(d) {
 // della 3.94 senza operatore: è dell'operatore dell'associazione, se è lui che c'è adesso (e da allora lo si sa).
 // Il telefono no: è del medico, e in pausa si ferma da sé.
 const APP_NON_TUO = "I pin sono del medico che ha associato l'iPhone: con un altro utente del gestionale non si aprono";
+const APP_CHI = "Non so chi è entrato nel gestionale su questo PC: ricarica la pagina del gestionale e riprova";
+// true, o perché no: "altro" (un altro utente, o la pausa) · "ignoto" (nessun nome letto dalla testata)
 async function appPuoQui() {
   const mia = await appChiave();
   if (!mia) return true;   // (nessuna chiave: nessun pin qui — il pannello dice di collegare l'iPhone)
-  const ora = await ponteOperatoreOra().catch(() => "");
-  if (!ora || (pt.coppia && pt.coppia.pausa)) return false;
-  if (mia.operatore) return ponteChi(ora) === ponteChi(mia.operatore);
+  // (al risveglio del service worker: l'associazione ancora da leggere, e il nome che la pagina sta dicendo proprio
+  // adesso — ponte-sw.js lo scrive dopo `ponteCaricato`: lo si aspetta, e senza nome si riguarda una volta)
+  try { await Promise.race([ponteCaricato, new Promise((f) => setTimeout(f, 10e3))]); } catch { /* niente: si decide con quello che c'è */ }
+  let ora = await ponteOperatoreOra().catch(() => "");
+  if (!ora) { await new Promise((f) => setTimeout(f, 600)); ora = await ponteOperatoreOra().catch(() => ""); }
+  if (pt.coppia && pt.coppia.pausa) return "altro";
+  if (!ora) return "ignoto";
+  if (mia.operatore) return ponteChi(ora) === ponteChi(mia.operatore) || "altro";
   const suo = pt.coppia && pt.coppia.operatore;
-  if (!suo || ponteChi(ora) !== ponteChi(suo)) return false;
+  if (!suo || ponteChi(ora) !== ponteChi(suo)) return "altro";
   const x = { ...mia, operatore: suo };
   await cassaScrivi(APP_CASSA, x);
   appTenuta = x;
   return true;
 }
-const appRifiuto = () => ({ ok: false, rifiutato: true, errore: APP_NON_TUO, pin: {} });
+const appRifiuto = (perche) => ({ ok: false, rifiutato: true, errore: perche === "ignoto" ? APP_CHI : APP_NON_TUO, pin: {} });
 // (in fila: la chiave non cambia fra il controllo e la scrittura dell'operatore)
-const appSeQui = (f) => appInFila(appPuoQui).catch(() => false).then((si) => (si ? f() : appRifiuto()));
+const appSeQui = (f) => appInFila(appPuoQui).catch(() => "ignoto").then((si) => (si === true ? f() : appRifiuto(si)));
 
 // Dalle pagine del gestionale (il pannello): { t: "appunti", azione: leggi|aggiungi|togli|elimina|copia }
 // («Dimentica i dati…» non tocca i pin: non sono del turno — se ne vanno solo con «Elimina tutti…» di Da rivedere)

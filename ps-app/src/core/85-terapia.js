@@ -294,7 +294,11 @@
       sceltaTendina(buone[0]);
       for (let k = 0; k < 20 && !ugualeTer(d.value, v.descr); k++) await sleep(50);
       if (!ugualeTer(d.value, v.descr) || (v.codice && normTer(campoTer(form, "CODICE", n)?.value) !== v.codice)) {
-        return { tocca: `la voce «${v.descr}» non è entrata nella riga: sceglila tu nella tendina, completa la dose e premi Conferma`, breve: `la voce «${v.descr}» non è entrata nella riga`, perche: "voce non entrata", conta };
+        // (nella riga può essere rimasta un'altra voce: lo si dice chiaro, e resta al medico — mai una seconda scelta qui)
+        const altra = !!normTer(d.value);
+        return { tocca: altra ? `nella riga è entrata una voce diversa da «${v.descr}»: controlla il farmaco, sceglilo tu nella tendina, completa la dose e premi Conferma`
+          : `la voce «${v.descr}» non è entrata nella riga: sceglila tu nella tendina, completa la dose e premi Conferma`,
+        breve: altra ? `nella riga sul PC è entrata una voce diversa da «${v.descr}»: va corretta sul PC` : `la voce «${v.descr}» non è entrata nella riga`, perche: "voce non entrata", conta };
       }
       if (v.nuovo) return { ok: true, testo: "scrivi la dose e la via, poi controlla e premi Conferma" };
       // 2. la dose, nei campi della riga (niente note, niente ora)
