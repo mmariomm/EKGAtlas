@@ -246,6 +246,23 @@ console.log("\nla Ristampa per una stazione che il service worker non prende: ni
     `rifiutata: niente alla stampa automatica di qui, niente dialogo, e la striscia lo dice (${JSON.stringify(chiesti.map((m) => m.job.dest))}, dialoghi ${dialoghi.length})`);
 }
 
+console.log("\nsulla stazione una scrittura che fallisce DOPO la stampa: com'è andata resta quella, e rimandato non ristampa");
+{
+  const m = pc("medicoW"), st = pc("staW", { solo: true });
+  await m.ev("staCaricato");
+  const rr = await collega(m, st, "Guasta");
+  const id = m.ev("stmAttive()")[0]?.id;
+  // stampato, poi la memoria della stazione non scrive più (né «fatto», né «Ultimi fogli»)
+  st.ev(`{ const p = stampaPdf, s = chrome.storage.local.set; globalThis.__rotta = false; globalThis.__set = s;
+    chrome.storage.local.set = (o) => (globalThis.__rotta ? Promise.reject(new Error("piena")) : s.call(chrome.storage.local, o));
+    stampaPdf = async (...a) => { const r = await p(...a); globalThis.__rotta = true; return r; }; }`);
+  let x = await m.ev("stazioneStampa")("a4", PDF, 1, "guasto1-0aaaa", id, "Guasta");
+  check(rr.ok && x.ok && x.esito === "stampato" && st.stampati.length === 1, `stampato e detto «stampato», anche se dopo non si scrive (${x.esito}: ${x.why || x.stampante})`);
+  st.ev("globalThis.__rotta = false");
+  x = await m.ev("stazioneStampa")("a4", PDF, 1, "guasto1-0aaaa", id, "Guasta");
+  check(x.esito === "sconosciuto" && st.stampati.length === 1, `rimandato lo stesso foglio: «${x.esito}», niente seconda stampa`);
+}
+
 function __salto(sw, ms) { sw.ev(`globalThis.__salto = ${ms}`); }
 await giri(5);
 console.log(`\n${ko ? "STAZIONI: " + ko + " NON VANNO" : "STAZIONI: TUTTO OK"} (${ok} controlli)`);

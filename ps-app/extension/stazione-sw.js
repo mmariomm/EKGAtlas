@@ -936,10 +936,11 @@ async function stzStampaOra(rq, c, pdf) {
   await stzRqScrivi(rq, { fase: "stampo", ts: staOra() });   // PRIMA di darlo all'aiutante: dopo un riavvio, «sconosciuto»
   const r = await stampaPdf(c.tipo, pdf, s[c.tipo], ruotaDi(s), c.copie);
   const e = { fase: "fatto", esito: r.esito, stampante: corto(r.stampante, 80), why: corto(r.why || "", 200), copie: r.ok ? r.copie || 1 : c.copie, ts: staOra() };
-  await stzRqScrivi(rq, e);
+  // (dopo la stampa una scrittura che fallisce non cambia com'è andata: resta «stampo», e rimandato dice «sconosciuto»)
+  await stzRqScrivi(rq, e).catch(() => {});
   // («Ultimi fogli»: leggi, aggiungi, scrivi nella fila della chiave — due fogli insieme non se ne perdono uno)
   const u = { ts: e.ts, tipo: c.tipo, pagine: stzPagine(pdf), copie: c.copie, esito: e.esito, stampante: e.stampante };
-  await PsaArchivio.cambia("local", STA.lavori, (l) => [...(Array.isArray(l) ? l : []), u].slice(-30));
+  await PsaArchivio.cambia("local", STA.lavori, (l) => [...(Array.isArray(l) ? l : []), u].slice(-30)).catch(() => {});
   return e;
 }
 // «Scollega» sulla stazione: da subito non riceve più niente; il PC lo sa adesso, o appena c'è
