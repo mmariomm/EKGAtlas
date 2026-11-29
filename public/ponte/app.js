@@ -3196,7 +3196,9 @@
   function doveRisolta() {
     const st = (S.catalogo && S.catalogo.stampa) || {}, l = staTutte();
     if (!l.length) return { dest: "qui", sta: null };
-    const delPc = { dest: st.dove === "stazione" ? "stazione" : "qui", sta: (l.length > 1 && l.find((s) => s.id === st.doveSta)) || { id: "", nome: st.stazione } };
+    // (la stazione del PC: la sua scelta; se il PC stampa da sé, quella che mostra — `stazione`, il nome — cercata
+    // nell'elenco per avere il suo numero: l'etichetta libera può andare lì anche quando i fogli vanno al PC)
+    const delPc = { dest: st.dove === "stazione" ? "stazione" : "qui", sta: l.find((s) => s.id === st.doveSta) || l.find((s) => s.nome === st.stazione) || l[0] };
     const x = doveMemo();
     if (x === "qui") return { dest: "qui", sta: delPc.sta };
     const mia = l.find((s) => staChiave(s, l) === x);
