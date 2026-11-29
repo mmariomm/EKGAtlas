@@ -105,7 +105,7 @@
     zipStato: new Map(), // id → la percentuale, mentre arriva
     zipArma: null,       // «Cancella»: { id, ts } dopo il primo tocco
     mappa: null,         // la mappa del PC (sola lettura): { vista, mappe: [{ k, nome, letti, aree, posti }] }; null = un PC che non la dà
-    modo: "lista",       // «Lista · Mappa · Da fare» (si ricorda sul telefono: nessun dato di pazienti)
+    modo: "lista",       // «Lista · Mappa · Da fare · Triage» (si ricorda sul telefono: nessun dato di pazienti)
     mappaSel: "",        // «Alta · Bassa»: la mappa che si guarda (vuoto: quella che il PC guarda)
     zoom: 1,             // il pizzico dentro la mappa
     eo: null, eoVecchio: false, // gli EO salvati sul PC: [{ k, nome, gruppo: "base" | "casi" | "frasi", testo }]; eoVecchio = un PC che non li dà
@@ -122,7 +122,7 @@
     chiaviProssima: null, entra: [], sostituisci: null, pausa: "", rinnovo: null, rinnovaNo: "",
   };
   const MODO = "psassist.ponte.modo";
-  try { const m = localStorage.getItem(MODO); if (m === "mappa" || m === "dafare") S.modo = m; } catch { /* solo in memoria */ }
+  try { const m = localStorage.getItem(MODO); if (m === "mappa" || m === "dafare" || m === "triage") S.modo = m; } catch { /* solo in memoria */ }
   function svuota() {
     S.pazienti = null; S.triage = null; S.mappa = null; S.mappaSel = ""; S.zoom = 1; S.eo = null; S.eoVecchio = false; S.eoSheet = false; S.eoQ = ""; if (S.eoAnnulla) clearTimeout(S.eoAnnulla.t); S.eoAnnulla = null; S.aggiornato = 0; S.erroreLista = ""; S.catalogo = null; S.esiti.clear(); S.ristampe.clear(); S.ordini.clear(); S.nascosti.clear();
     S.legge.clear(); S.nonLetti.clear();   // (S.daSolo resta: i 10 minuti valgono anche dopo una sessione ricollegata allo stesso PC; cambiando PC lo svuota attivaPc)
@@ -2427,13 +2427,26 @@
       S.zipArma && S.zipArma.id === "*" ? `Cancello tutte le ${S.zip.length} dal PC? Tocca di nuovo` : "Cancella tutto"}</button>` : "";
     return `<main>${stampaHtml()}<div class="carta zips">${righe}</div>${tutte}</main>`;
   }
-  // «Triage · alle 14:32»: chi aspetta (le due aree insieme), dal più urgente e,
-  // a pari colore, da chi aspetta da più tempo. Non si tocca. Via se vuoto o
-  // letto più di 30 minuti fa.
+  // La scheda «Triage»: chi aspetta (le due aree insieme), dal più urgente e, a pari
+  // colore, da chi aspetta da più tempo. Non si tocca. Mai vuota: o le righe, o
+  // dice perché non ci sono (nessuno, letto più di 30 minuti fa, mai letto) — le
+  // righe vecchie non si mostrano come attuali, e «Accetta» non agisce su quelle.
   const TRIAGE_ORDINE = ["ROSSO", "ARANCIONE", "AZZURRO", "VERDE", "BIANCO"];
+  const TRIAGE_FRESCO = 30 * 60e3;
+  const triageFresco = () => { const t = S.triage; return !!(t && t.ts > 0 && Date.now() + (S.scarto || 0) - t.ts <= TRIAGE_FRESCO); };
+  const nTriage = () => (triageFresco() && Array.isArray(S.triage.righe) ? S.triage.righe.length : 0);
+  // il modo che si disegna: «triage» salvato ma il PC non conosce il comando → la lista (senza toccare il salvato)
+  const modoVivo = () => (S.modo === "triage" && !S.triage ? "lista" : S.modo);
   function triageHtml() {
     const t = S.triage, ora = Date.now() + (S.scarto || 0);
-    if (!t || !Array.isArray(t.righe) || !t.righe.length || !(t.ts > 0) || ora - t.ts > 30 * 60e3) return "";
+    if (!t) return "";
+    const quando = t.ts > 0 ? hhmm(t.ts - (S.scarto || 0)) : "";
+    if (!(t.ts > 0) || !triageFresco()) {
+      const agg = S.occupato.has("lista");
+      return `<div class="vuoto">${t.ts > 0 ? `Elenco del triage non aggiornato (letto alle ${quando})` : "Il PC non ha ancora letto il triage"}${
+        t.rilegge ? `<br>Il PC sta rileggendo la lista: un momento…` : ""}</div><button class="grande" data-a="aggiornaLista" ${agg ? "disabled" : ""}>${agg ? "Aggiorno…" : "Aggiorna"}</button>`;
+    }
+    if (!Array.isArray(t.righe) || !t.righe.length) return `<div class="vuoto">Nessuno al triage · letto alle ${quando}</div>`;
     const prio = (r) => { const i = TRIAGE_ORDINE.indexOf(r.triage); return i < 0 ? TRIAGE_ORDINE.length : i; };
     const att = (r) => (r.arrivo > 0 ? Math.max(0, Math.round((ora - r.arrivo) / 60e3)) : null);
     const testo = (m) => (m == null ? "" : durata(m));
@@ -2614,9 +2627,11 @@
   }
   function commutatore() {
     if (!S.pazienti) return "";
-    const b = (m, t) => `<button class="${S.modo === m ? "on" : ""}" data-a="modo" data-m="${m}" role="tab" aria-selected="${S.modo === m}">${t}</button>`;
+    const mv = modoVivo();
+    const b = (m, t) => `<button class="${mv === m ? "on" : ""}" data-a="modo" data-m="${m}" role="tab" aria-selected="${mv === m}">${t}</button>`;
     const cur = S.modo === "mappa" && S.mappa ? mappaScelta() : null;
-    return `<div class="seg" role="tablist">${b("lista", "Lista")}${S.mappa ? b("mappa", "Mappa") : ""}${b("dafare", "Da fare")}</div>${cur && S.mappa.mappe.length > 1
+    const nt = nTriage();
+    return `<div class="seg" role="tablist">${b("lista", "Lista")}${S.mappa ? b("mappa", "Mappa") : ""}${b("dafare", "Da fare")}${S.triage ? b("triage", nt ? `Triage ${nt}` : "Triage") : ""}</div>${cur && S.mappa.mappe.length > 1
       ? `<div class="seg pic" role="tablist" aria-label="Mappa">${S.mappa.mappe.map((m) => `<button class="${m === cur ? "on" : ""}" data-a="mappasel" data-k="${esc(m.k)}" role="tab" aria-selected="${m === cur}">${esc(m.nome)}</button>`).join("")}</div>` : ""}`;
   }
   // il cognome (il «breve» del PC: «ROSSI M.»): la parola più lunga decide la misura del carattere, a capo solo fra le parole
@@ -2793,6 +2808,7 @@
       }
       return `<main><div class="carica"><div class="giro"></div></div></main>`;
     }
+    if (modoVivo() === "triage") return `<main>${stampaHtml()}${codaDi("")}${commutatore()}${triageHtml()}${S.avviso && !S.avviso.alto ? "" : barraOrdini()}</main>`;
     // per area, nell'ordine del gestionale (il PC li manda già in fila, con
     // l'area); un PC che non dice l'area: chi è in lista, poi chi è nella
     // stanza. Gli episodi precedenti a parte.
@@ -2815,8 +2831,8 @@
     }
     if (S.modo === "dafare") return `<main>${stampaHtml()}${codaDi("")}${commutatore()}${corpo}${S.avviso && !S.avviso.alto ? "" : barraOrdini()}</main>`;
     const rivedi = nPin() ? `<button class="rivedi" data-a="rivedere">📌 Da rivedere (${nPin()})</button>` : "";
-    return `<main>${stampaHtml()}${codaDi("")}${commutatore()}${rivedi}${S.pazienti.length ? corpo + triageHtml() + (prec.length ? `<button class="prec" data-a="precapri" aria-expanded="${S.precAperti}">Episodi precedenti (${prec.length})</button>${S.precAperti ? carta(prec) : ""}` : "")
-      : `<div class="vuoto">Nessun paziente nell'elenco del PC.<br>Si riempie da solo col gestionale aperto sul PC: la lista dell'area, e la lista smart con tutto il PS.</div>${triageHtml()}`}
+    return `<main>${stampaHtml()}${codaDi("")}${commutatore()}${rivedi}${nTriage() ? `<button class="rimando" data-a="modo" data-m="triage">Al triage: ${nTriage()} in attesa ›</button>` : ""}${S.pazienti.length ? corpo + (prec.length ? `<button class="prec" data-a="precapri" aria-expanded="${S.precAperti}">Episodi precedenti (${prec.length})</button>${S.precAperti ? carta(prec) : ""}` : "")
+      : `<div class="vuoto">Nessun paziente nell'elenco del PC.<br>Si riempie da solo col gestionale aperto sul PC: la lista dell'area, e la lista smart con tutto il PS.</div>`}
       ${S.avviso && !S.avviso.alto ? "" : barraOrdini()}</main>`;
   }
   function tabellaHtml(t) {
@@ -3414,7 +3430,13 @@
     else if (a === "avvisoAz") { const az = S.avviso && S.avviso.azione; zitto(); render(); if (az) az.fai(); }
     else if (a === "accetta") accetta(b.dataset.id);
     else if (a === "areaApri") areaApri(b.dataset.ep);
-    else if (a === "modo") { S.modo = b.dataset.m === "mappa" ? "mappa" : b.dataset.m === "dafare" ? "dafare" : "lista"; try { localStorage.setItem(MODO, S.modo); } catch { /* solo in memoria */ } render(); }
+    else if (a === "modo") {
+      S.modo = b.dataset.m === "mappa" ? "mappa" : b.dataset.m === "dafare" ? "dafare" : b.dataset.m === "triage" && S.triage ? "triage" : "lista";
+      try { localStorage.setItem(MODO, S.modo); } catch { /* solo in memoria */ }
+      render();
+      // aperta la scheda con l'elenco vecchio (o mai letto): una rilettura, da sé, una volta per apertura
+      if (S.modo === "triage" && !triageFresco() && !S.occupato.has("lista")) aggiornaLista(true, true);
+    }
     else if (a === "mappasel") { S.mappaSel = b.dataset.k; render(); }
     else if (a === "indietro") { S.vista = { nome: "lista", ep: "" }; S.arma = null; S.eti = null; render(); aggiornaLista(); }
     else if (a === "aggiornaLista") aggiornaLista(false, true);

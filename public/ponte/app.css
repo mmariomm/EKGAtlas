@@ -152,6 +152,13 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .seg [data-s="richieste"] { --fam: var(--azione); } .seg [data-s="esiti"] { --fam: var(--lab); } .seg [data-m="dafare"] { --fam: var(--ambra); }
 .seg [data-s="richieste"]::before, .seg [data-s="esiti"]::before, .seg [data-m="dafare"]::before { content: ""; display: inline-block; width: 7px; height: 7px; margin: 0 7px 2px 0; border-radius: 50%; background: var(--fam); }
 
+/* quattro schede (Lista · Mappa · Da fare · Triage) in 320 pt: senza a capo, un po' più strette */
+.seg button { white-space: nowrap; min-width: 0; }
+@media (max-width: 360px) { .seg button { font-size: 14px; } .seg [data-m="dafare"]::before { margin-right: 5px; } }
+/* «Al triage: 5 in attesa ›» sopra la lista; e «Aggiorna» sotto il messaggio della scheda */
+.rimando { display: block; width: 100%; min-height: 44px; margin: -4px 0 6px; padding: 0 4px; border: 0; background: none; text-align: left; font-size: 14px; font-weight: 650; color: var(--azione); }
+.vuoto + .grande { display: block; margin: -8px auto 0; }
+
 /* le carte una sotto l'altra: lo spazio fa da separatore, senza titoli */
 .carta + .carta { margin-top: 12px; }
 .nota-w { padding: 12px 14px; }
