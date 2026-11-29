@@ -491,6 +491,12 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .dove span { font-size: 13px; color: var(--grigio); font-weight: 650; padding: 0 8px 0 6px; }
 .dove button { flex: 1; width: auto; min-width: 0; min-height: 44px; border: 0; background: none; color: var(--grigio); font-size: 15px; font-weight: 650; padding: 8px 6px; border-radius: 9px; overflow-wrap: anywhere; }
 .dove button.on { background: var(--azione); color: #fff; }
+/* dove stampa: una riga sola, col nome (anche «PC · locale»); un tocco apre la scelta */
+.dove button.dovechip { background: var(--carta); color: var(--azione); text-align: left; }
+.foglio .voce.on b { color: var(--azione); }
+.starin { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+.starin input { flex: 1 1 100%; min-height: 40px; font-size: 16px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--seg); }
+.starin button, .d3 button.starin1 { width: auto; min-height: 36px; padding: 4px 10px; font-size: 14px; }
 /* Da fare: una lista, la spunta tonda (44 px da toccare), il cestino grigio sulle spuntate */
 .promr.dfr { gap: 2px; padding: 0 8px 0 0; min-height: 48px; }
 .dfr .dfck { flex: none; position: relative; width: 44px; height: 44px; border: 0; background: none; padding: 0; }

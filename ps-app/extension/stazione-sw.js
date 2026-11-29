@@ -40,7 +40,9 @@
 // storage.local resta solo quello che non è segreto, con l'`id` della chiave.
 const STA = {
   // sul PC del medico
-  coppia: PsaArchivio.CHIAVE.stazioneCoppia,      // "stazione.coppia", storage.local: { id, nome, dal, via, codice, revoca?, staProva? } (la chiave: nella cassa)
+  coppie: PsaArchivio.CHIAVE.stazioneCoppie,      // storage.local: { [id]: { id, nome, dal, via, codice, cassa, presa, revoca?, staProva?, fino? } } — fino a 4 attive (la chiave: nella cassa, `cassa`)
+  coppia: PsaArchivio.CHIAVE.stazioneCoppia,      // storage.local: fino alla 3.9x la stazione, una sola: letta per portarla nell'elenco (resta per chi torna indietro; la sua chiave resta nella cassa con questo nome)
+  avviso: PsaArchivio.CHIAVE.stazioneAvviso,      // storage.local: { ts, testo } la stazione scelta si è tolta da sola (lo dicono il pannello e le Impostazioni)
   pubblico: PsaArchivio.CHIAVE.stazionePubblico,  // "stazione", storage.session: quello che le pagine del PC mostrano (niente chiavi)
   // sulla stazione
   qui: "stazione.qui",           // storage.local: { id, dal, codice, conferma, revoca? }: questo PC è una stazione (la chiave: nella cassa)
@@ -151,137 +153,234 @@ function staOffertaDa(testo) {
 const STA_LAVORO_MAX = 5 * 60e3;   // un foglio in viaggio tiene la presa al più tanto (poi decide il resto)
 
 // ===================================================== il PC del medico
-// Manda i fogli di un ordine alla stazione (stazioneStampa, da bg.js) e
-// ascolta solo le risposte. Collegato col telefono (stazioneCollega, dal ponte).
+// Manda i fogli di un ordine a una stazione (stazioneStampa, da bg.js) e
+// ascolta solo le risposte. Le stazioni sono fino a quattro (STA_MAX: una per
+// area, per esempio), ognuna con la sua chiave, la sua stanza, la sua presa e
+// la sua sessione: una non sa niente delle altre. Ogni foglio dice a QUALE
+// stazione va (`id`), deciso quando l'ordine nasce: una stazione che non c'è
+// più, o che tace, «non risponde» — mai un'altra al suo posto.
+// Collegate col telefono (stazioneCollega, dal ponte).
+const STA_MAX = PsaArchivio.STA_MAX;
+// (i nomi delle prese, uno per coppia — anche per una scollegata che aspetta di dirlo: fino a otto)
+const STA_PRESE = ["medico", "medicob", "medicoc", "medicod", "medicoe", "medicof", "medicog", "medicoh"];
 const stm = {
-  coppia: null, k: null, chiavi: null, chiaviDi: "", host: "",
-  sessione: null,      // { canale, n }: la sessione con la stazione (chiavi solo in memoria)
-  saluto: null,        // { n, risolvi }: il saluto che aspetta la risposta
-  attese: new Map(),   // id → { risolvi, t }: le domande che aspettano la risposta
+  host: "",
+  stazioni: new Map(),  // id → la stazione: { id, coppia, k, chiavi, entra, chiaviDi, presa, sessione, saluto, attese, sentito, lavori, … }
   id: 0, ignorati: 0, registro: [],
-  sentito: 0,          // quando la stazione si è fatta sentire l'ultima volta (la risposta al saluto, o una risposta)
-  fila: Promise.resolve(),
 };
-stm.presa = new Presa("medico", {
-  dati: (b) => { stm.fila = stm.fila.then(() => staCaricato).then(() => stmRicevi(b)).catch(() => {}); },
-  pari: (si) => { stmScriviStato(); if (si && stm.coppia && stm.coppia.revoca) stmDiRevoca().catch(() => {}); if (!si) stmFineSessione(); },
+const stmDi = (id) => (typeof id === "string" && id ? stm.stazioni.get(id) || null : null);
+const stmDellaPresa = (nome) => [...stm.stazioni.values()].find((x) => x.presa.nome === nome) || null;
+// Le prese, tutte subito (il documento fuori schermo le ritrova per nome quando il service worker riparte);
+// ognuna parla per la stazione che la usa adesso.
+const stmFileDati = {};
+const STM_PRESE = Object.fromEntries(STA_PRESE.map((nome) => [nome, new Presa(nome, {
+  dati: (b) => {
+    stmFileDati[nome] = (stmFileDati[nome] || Promise.resolve()).then(() => staCaricato).then(() => {
+      const x = stmDellaPresa(nome);
+      if (x) return stmRicevi(x, b);
+      stm.ignorati++;
+    }).catch(() => {});
+  },
+  pari: (si) => {
+    stmScriviStato();
+    const x = stmDellaPresa(nome);
+    if (!x) return;
+    if (si && x.coppia.revoca) stmDiRevoca(x).catch(() => {});
+    if (!si) stmFineSessione(x);
+  },
   stato: () => stmScriviStato(),
-});
-// Quando la presa del medico serve: un foglio in viaggio (o un saluto, una
+})]));
+function stmNuova(c) {
+  return { id: c.id, coppia: c, k: null, chiavi: null, entra: null, chiaviDi: "", presa: STM_PRESE[c.presa] || STM_PRESE[STA_PRESE[0]],
+    sessione: null,      // { canale, n }: la sessione con la stazione (chiavi solo in memoria)
+    saluto: null,        // { n, risolvi }: il saluto che aspetta la risposta
+    attese: new Map(),   // id → { risolvi, t }: le domande che aspettano la risposta
+    sentito: 0,          // quando la stazione si è fatta sentire l'ultima volta (la risposta al saluto, o una risposta)
+    lavori: 0, salutoInCorso: null, urlUsato: "", filaServe: { p: Promise.resolve() } };
+}
+// Quando la presa di una stazione serve: un foglio in viaggio (o un saluto, una
 // domanda), o una scheda del gestionale aperta su questo PC (non sulla pagina
 // d'accesso: psaGestionale, ponte-sw.js). Se no, due minuti dopo niente presa:
 // il PC che deve stampare la apre lui, e la stazione che non c'è «non risponde».
-let stmLavori = 0;
-const stmOccupato = () => stmLavori > 0 || !!stmSalutoInCorso || stm.attese.size > 0;
+const stmOccupato = (x) => x.lavori > 0 || !!x.salutoInCorso || x.attese.size > 0;
 const staGestionale = async () => (typeof psaGestionale === "function" ? psaGestionale().catch(() => true) : true);
 // (le chiavi d'entrata cambiano l'indirizzo, e un indirizzo nuovo rifà la presa: mai con un foglio in viaggio)
-const stmUrl = () => {
-  const u = staUrl(stm.host, stm.chiavi.stanza, "medico", stm.entra, !!(stm.coppia && stm.coppia.staProva));
-  if (stm.urlUsato && stmOccupato() && stm.urlUsato.split("#")[0] === u.split("#")[0]) return stm.urlUsato;
-  return (stm.urlUsato = u);
+const stmUrl = (x) => {
+  const u = staUrl(stm.host, x.chiavi.stanza, "medico", x.entra, !!(x.coppia && x.coppia.staProva));
+  if (x.urlUsato && stmOccupato(x) && x.urlUsato.split("#")[0] === u.split("#")[0]) return x.urlUsato;
+  return (x.urlUsato = u);
 };
 // (una alla volta: una decisione vecchia non arriva dopo una nuova)
 const staInFila = (fila, fn) => { const p = fila.p.then(fn); fila.p = p.catch(() => {}); return p; };
-const stmFilaServe = { p: Promise.resolve() };
-const stmAssicura = (subito = false) => staInFila(stmFilaServe, async () => {
-  if (!stm.coppia || !stm.host || !stm.chiavi) return stm.presa.ferma();
-  const fine = await staGestionale() ? Infinity : stmOccupato() ? staOra() + STA_LAVORO_MAX : 0;
-  await stm.presa.servi(stmUrl(), fine, subito);
+const stmAssicura = (x, subito = false) => staInFila(x.filaServe, async () => {
+  if (stm.stazioni.get(x.id) !== x || !stm.host || !x.chiavi) return x.presa.ferma();
+  const fine = await staGestionale() ? Infinity : stmOccupato(x) ? staOra() + STA_LAVORO_MAX : 0;
+  await x.presa.servi(stmUrl(x), fine, subito);
 });
 function stmNota(testo) {
   stm.registro.push({ ts: staOra(), testo: corto(testo, 160) });
   if (stm.registro.length > 30) stm.registro.splice(0, stm.registro.length - 30);
 }
-const stmAttiva = () => !!stm.coppia && !stm.coppia.revoca;
+const stmAttiva = (x) => !!x && !!x.coppia && !x.coppia.revoca && !PsaArchivio.staScaduta(x.coppia);
+// le stazioni attive, in ordine d'arrivo, col nome da mostrare (staNomi: «Infermeria 482» con due nomi uguali)
+const stmAttive = () => PsaArchivio.staNomi([...stm.stazioni.values()].filter(stmAttiva).map((x) => x.coppia).sort((a, b) => (a.dal || 0) - (b.dal || 0)));
+const stmEtichetta = (x) => ((stmAttive().find((c) => c.id === x.id) || {}).etichetta) || (x.coppia && x.coppia.nome) || STA_NOME;
 let stmScritto = "";
+// Per le pagine del PC: in cima la prima stazione (com'era con una sola), e `tutte`
 function stmScriviStato() {
-  const c = stmAttiva() ? stm.coppia : null;
-  const s = c ? { nome: c.nome || STA_NOME, dal: c.dal, via: c.via || "", codice: c.codice || "", presente: stm.presa.pari, registro: stm.registro.slice(-10) } : null;
+  const tutte = stmAttive().map((c) => ({ id: c.id, nome: c.nome, etichetta: c.etichetta, ...(c.alias ? { alias: c.alias } : {}), ...(Number.isFinite(c.fino) ? { fino: c.fino } : {}), dal: c.dal, via: c.via || "", codice: c.codice || "", presente: !!stm.stazioni.get(c.id).presa.pari }));
+  const p = tutte[0];
+  const s = p ? { nome: p.etichetta, dal: p.dal, via: p.via, codice: p.codice, presente: p.presente, registro: stm.registro.slice(-10), tutte } : null;
   const firma = JSON.stringify(s);
   if (firma === stmScritto) return Promise.resolve();
   stmScritto = firma;
   return chrome.storage.session.set({ [STA.pubblico]: s }).catch(() => { stmScritto = ""; });
 }
-// `serve`: è cambiato qualcosa, e la presa si apre se serve; senza (il service worker che
-// riparte) si rilegge la coppia e basta — nel ripiego no: lì la presa è morta con lui.
+// L'elenco su disco: un giro alla volta (PsaArchivio.cambia), fn SINCRONA sull'oggetto { id: coppia }
+// (false: niente da scrivere).
+const stmCambia = (fn) => PsaArchivio.cambia("local", STA.coppie, (v) => {
+  const m = v && typeof v === "object" && !Array.isArray(v) ? { ...v } : {};
+  return fn(m) === false ? undefined : m;
+});
+async function stmSalva(x, cambi) {
+  x.coppia = { ...x.coppia, ...cambi };
+  await stmCambia((m) => { if (!m[x.id]) return false; m[x.id] = { ...m[x.id], ...cambi }; });
+}
+// Una coppia che se ne va del tutto: dall'elenco, la sua chiave dalla cassa (e la coppia di prima, se era lei:
+// chi torna a una versione di prima non la ritrova)
+async function stmTogli(id) {
+  let via = null;
+  await stmCambia((m) => { via = m[id] || null; if (!via) return false; delete m[id]; });
+  if (!via) return;
+  await cassaTogli(via.cassa || `${STA.coppia}.${id}`).catch(() => {});
+  if (via.cassa === STA.coppia) await chrome.storage.local.remove(STA.coppia).catch(() => {});
+}
+// La coppia di prima (una stazione sola, `stazione.coppia`): nell'elenco, con lo stesso id e la stessa chiave (che
+// resta dov'è nella cassa) — niente da ricollegare. La scelta «Stampa su: Infermeria» diventa la sua.
+async function stmMigra() {
+  const o = await chrome.storage.local.get([STA.coppie, STA.coppia, "stampa"]);
+  if (o[STA.coppie] && typeof o[STA.coppie] === "object") return;
+  const v = o[STA.coppia];
+  if (!v || typeof v !== "object") return;
+  let c;
+  try { c = await staMigra(STA.coppia, v); }   // (una della 3.86: la chiave dal disco alla cassa)
+  catch (e) {
+    if (!(e && e.manca)) throw e;   // (P2-5: com'era, e si riprova)
+    await chrome.storage.local.remove(STA.coppia).catch(() => {});
+    return;
+  }
+  if (!c.id) return;
+  await stmCambia((m) => { if (Object.keys(m).length) return false; m[c.id] = { ...c, cassa: STA.coppia, presa: STA_PRESE[0] }; });
+  const s = o.stampa;
+  if (s && s.dove === "stazione" && !s.doveSta) await PsaArchivio.cambia("local", "stampa", (x) => (x && x.dove === "stazione" && !x.doveSta ? { ...x, doveSta: c.id } : undefined));
+}
+const stmAvvisa = (testo) => chrome.storage.local.set({ [STA.avviso]: { ts: staOra(), testo: corto(testo, 160) } }).catch(() => {});
+// `serve`: è cambiato qualcosa, e le prese si aprono se servono; senza (il service worker che
+// riparte) si rileggono le coppie e basta — nel ripiego no: lì le prese sono morte con lui.
 let stmFilaAvvio = Promise.resolve();
 const stmAvvia = (serve = true) => (stmFilaAvvio = stmFilaAvvio.then(() => stmAvviaOra(serve), () => stmAvviaOra(serve)));
 async function stmAvviaOra(serve = true) {
   stm.host = await ponteIndirizzo().catch(() => "");
-  let c;
-  try { c = (await chrome.storage.local.get(STA.coppia))[STA.coppia] || null; } catch { staNonRisponde("stm", stmAvvia); return; }
-  if (c && c.revoca && staOra() - c.revoca > STA_REVOCA_MAX) { await chrome.storage.local.remove(STA.coppia); await cassaTogli(STA.coppia).catch(() => {}); c = null; }
-  if (c && (stm.chiaviDi !== c.id || typeof c.k === "string")) {
-    try {
-      c = await staMigra(STA.coppia, c);
-      const k = await staChiave(STA.coppia, c);
-      if (!k) throw new Error("coppia senza chiave");
-      stm.k = k;
-      stm.chiavi = await PonteCripto.chiaviCoppia(k);
-      stm.entra = await PonteCripto.chiaviEntra(k);
-      stm.chiaviDi = c.id;
-      stmFineSessione();
-    } catch (e) {
-      if (!(e && e.manca)) { staNonRisponde("stm", stmAvvia); return; }   // (P2-5: com'era, e si riprova)
-      await chrome.storage.local.remove(STA.coppia).catch(() => {});
-      c = null;
+  let l;
+  try {
+    await stmMigra();
+    l = await PsaArchivio.stazioniLeggi({ tutte: true });
+  } catch { staNonRisponde("stm", stmAvvia); return; }
+  const ora = staOra();
+  for (const c of l) {
+    // scollegata da una settimana (non l'ha mai saputo: era spenta), o tolta da sé (la Stampa Infermeria, 12 ore
+    // dopo l'installazione: ha detto quando, `fino`) — via
+    if (c.revoca && ora - c.revoca > STA_REVOCA_MAX) { await stmTogli(c.id); continue; }
+    if (PsaArchivio.staScaduta(c, ora)) {
+      if (c.revoca) { await stmTogli(c.id); continue; }   // (scollegata, e tolta da sé: non c'è più nessuno a cui dirlo)
+      const x = stm.stazioni.get(c.id), nome = (x && stmEtichetta(x)) || c.nome || STA_NOME;
+      await stmTogli(c.id);
+      stmNota(`${nome} si è tolta da sola (12 ore dopo l'installazione)`);
+      const s = (await chrome.storage.local.get("stampa").catch(() => ({}))).stampa || {};
+      if (s.dove === "stazione" && s.doveSta === c.id) await stmAvvisa(`${nome} si è tolta da sola: ora si stampa su questo PC`);
+      continue;
+    }
+    let x = stm.stazioni.get(c.id);
+    if (!x) { x = stmNuova(c); stm.stazioni.set(c.id, x); }
+    x.coppia = c;
+    if (x.chiaviDi !== c.id) {
+      try {
+        const k = await staChiave(c.cassa || `${STA.coppia}.${c.id}`, c);
+        x.k = k;
+        x.chiavi = await PonteCripto.chiaviCoppia(k);
+        x.entra = await PonteCripto.chiaviEntra(k);
+        x.chiaviDi = c.id;
+        stmFineSessione(x);
+      } catch (e) {
+        if (!(e && e.manca)) { staNonRisponde("stm", stmAvvia); return; }   // (P2-5: com'era, e si riprova)
+        await stmTogli(c.id);
+      }
     }
   }
-  stm.coppia = c;
-  if (!c) { stm.k = null; stm.chiavi = null; stm.chiaviDi = ""; stm.entra = null; stmFineSessione(); }
-  if (!c || !stm.host) await stm.presa.ferma();
-  else if (serve || fuoriRipiego()) await stmAssicura();
+  // quelle che non ci sono più (scollegate e dette, tolte, senza chiave): via dalla memoria, la presa chiusa
+  const ancora = new Set((await PsaArchivio.stazioniLeggi({ tutte: true }).catch(() => l)).map((c) => c.id));
+  for (const [id, x] of stm.stazioni) {
+    if (ancora.has(id) && x.chiavi) continue;
+    stm.stazioni.delete(id); stmFineSessione(x); await x.presa.ferma();
+  }
+  // (una presa che nessuna stazione usa, tenuta da prima: chiusa)
+  for (const p of Object.values(STM_PRESE)) if (p.tenuta && !stmDellaPresa(p.nome)) await p.ferma();
+  for (const x of stm.stazioni.values()) {
+    if (!stm.host) await x.presa.ferma();
+    else if (serve || fuoriRipiego()) await stmAssicura(x);
+  }
   staSveglia();
   await stmScriviStato();
 }
-function stmFineSessione() {
-  stm.sessione = null;
-  for (const [id, a] of stm.attese) { clearTimeout(a.t); a.risolvi(null); stm.attese.delete(id); }
+function stmFineSessione(x) {
+  x.sessione = null;
+  for (const [id, a] of x.attese) { clearTimeout(a.t); a.risolvi(null); x.attese.delete(id); }
 }
+// (`fino`, dalla stazione: quando si toglie da sola — un'ora vera, entro 13 ore da adesso)
+const stmFinoValido = (f) => Number.isSafeInteger(f) && f > staOra() - 13 * 3600e3 && f < staOra() + 13 * 3600e3;
 // Dalla stazione si accetta solo: la risposta al nostro saluto, «riparti», la
 // revoca; e le risposte alle nostre domande. Un comando, o qualunque altra
 // cosa, si scarta (e si conta: i test lo guardano).
-async function stmRicevi(b) {
-  if (!stm.chiavi) return;
+async function stmRicevi(x, b) {
+  if (!x.chiavi) return;
   const h = PonteCripto.leggiTestata(b);
   if (h && h.tipo === PonteCripto.TIPO.SALUTO_PC) {
     let m;
-    try { m = (await PonteCripto.apri(stm.chiavi.salutoPc, b, PonteCripto.TIPO.SALUTO_PC)).dati; } catch { return; }
+    try { m = (await PonteCripto.apri(x.chiavi.salutoPc, b, PonteCripto.TIPO.SALUTO_PC)).dati; } catch { return; }
     if (!m || m.v !== 1) return;
-    if (m.revoca) return stmRevocata();
-    if (m.revocaVista) { if (stm.coppia && stm.coppia.revoca) { await chrome.storage.local.remove(STA.coppia); await cassaTogli(STA.coppia).catch(() => {}); await stmAvvia(); } return; }
+    if (m.revoca) return stmRevocata(x);
+    if (m.revocaVista) { if (x.coppia && x.coppia.revoca) { await stmTogli(x.id); await stmAvvia(); } return; }
     // (la stazione non ha più la sessione: le domande in volo non avranno risposta, se ne apre un'altra)
     // Solo se parla di QUESTA sessione (3.87: `eco`, il numero del nostro saluto): un «riparti» vecchio,
     // rimandato da chi sta nella stanza, non ferma un foglio che sta stampando. (Una stazione della 3.86 lo
     // manda senza: allora si aspetta la risposta che non arriva, e si chiede com'è andata su una sessione nuova.)
-    if (m.riparti) { if (stm.sessione && typeof m.eco === "string" && m.eco === stm.sessione.n) stmFineSessione(); return; }
-    const sa = stm.saluto;
-    if (!sa || m.eco !== sa.n || !stmAttiva()) return;
-    stm.saluto = null;
-    stm.sentito = staOra();
+    if (m.riparti) { if (x.sessione && typeof m.eco === "string" && m.eco === x.sessione.n) stmFineSessione(x); return; }
+    const sa = x.saluto;
+    if (!sa || m.eco !== sa.n || !stmAttiva(x)) return;
+    x.saluto = null;
+    x.sentito = staOra();
     if (m.no) return sa.risolvi(null);
     // la stazione sa provare l'entrata (3.87): da adesso la stanza ha anche la sua chiave
-    if (m.entra === 1 && !stm.coppia.staProva) {
-      stm.coppia = { ...stm.coppia, staProva: true };
-      await chrome.storage.local.set({ [STA.coppia]: stm.coppia });   // (la presa la usa quando si rifà senza fogli in viaggio: stmUrl)
-    }
+    // (la presa la usa quando si rifà senza fogli in viaggio: stmUrl)
+    if (m.entra === 1 && !x.coppia.staProva) await stmSalva(x, { staProva: true });
     try {
-      const canale = PonteCripto.canaleTel(await PonteCripto.chiaviSessione(stm.k, PonteCripto.daB64u(sa.n), PonteCripto.daB64u(m.n)));
-      stm.sessione = { canale, n: sa.n };
-      // il nome lo sceglie la stazione: cambiato là, cambia qui
+      const canale = PonteCripto.canaleTel(await PonteCripto.chiaviSessione(x.k, PonteCripto.daB64u(sa.n), PonteCripto.daB64u(m.n)));
+      x.sessione = { canale, n: sa.n };
+      // il nome lo sceglie la stazione: cambiato là, cambia qui; e quando si toglie da sola (la Stampa Infermeria)
       const nome = corto(String(m.nome || "").replace(/\s+/g, " ").trim(), 40);
-      if (nome && nome !== stm.coppia.nome) { stm.coppia = { ...stm.coppia, nome }; await chrome.storage.local.set({ [STA.coppia]: stm.coppia }); await stmScriviStato(); }
-      sa.risolvi(stm.sessione);
+      const cambi = { ...(nome && nome !== x.coppia.nome ? { nome } : {}), ...(stmFinoValido(m.fino) && m.fino !== x.coppia.fino ? { fino: m.fino } : {}) };
+      if (Object.keys(cambi).length) { await stmSalva(x, cambi); await stmScriviStato(); }
+      sa.risolvi(x.sessione);
     } catch { sa.risolvi(null); }
     return;
   }
-  if (h && h.tipo === PonteCripto.TIPO.DATI_PC && stm.sessione) {
+  if (h && h.tipo === PonteCripto.TIPO.DATI_PC && x.sessione) {
     let d;
-    try { d = await stm.sessione.canale.decifra(b); } catch { return; }
-    stm.sentito = staOra();
-    const a = d && Number.isSafeInteger(d.re) ? stm.attese.get(d.re) : null;
+    try { d = await x.sessione.canale.decifra(b); } catch { return; }
+    x.sentito = staOra();
+    const a = d && Number.isSafeInteger(d.re) ? x.attese.get(d.re) : null;
     if (!a) { stm.ignorati++; stmNota("La stazione ha mandato qualcosa che non era una risposta: ignorato"); return; }
-    stm.attese.delete(d.re);
+    x.attese.delete(d.re);
     clearTimeout(a.t);
     a.risolvi(d);
     return;
@@ -289,54 +388,72 @@ async function stmRicevi(b) {
   stm.ignorati++;
 }
 // la sessione con la stazione: quella che c'è, o un saluto nuovo (null: non risponde)
-let stmSalutoInCorso = null;
-function stmSessione(ms = STA_ATTESA.saluto) {
-  if (stm.sessione) return Promise.resolve(stm.sessione);
-  if (stmSalutoInCorso) return stmSalutoInCorso;
-  stmSalutoInCorso = (async () => {
-    if (!stmAttiva() || !stm.host) return null;
+function stmSessione(x, ms = STA_ATTESA.saluto) {
+  if (x.sessione) return Promise.resolve(x.sessione);
+  if (x.salutoInCorso) return x.salutoInCorso;
+  x.salutoInCorso = (async () => {
+    if (!stmAttiva(x) || !stm.host || !x.chiavi) return null;
     // (chiusa perché non serviva: adesso serve, senza aspettare un tentativo in programma)
-    await stm.presa.servi(stmUrl(), staOra() + STA_LAVORO_MAX, true);
-    if (!(await stm.presa.pronta(ms))) return null;
+    await x.presa.servi(stmUrl(x), staOra() + STA_LAVORO_MAX, true);
+    if (!(await x.presa.pronta(ms))) return null;
     const n = PonteCripto.b64u(PonteCripto.casuale(16));
-    const r = new Promise((risolvi) => { stm.saluto = { n, risolvi }; });
-    if (!(await stm.presa.manda(await PonteCripto.sigilla(stm.chiavi.salutoTel, PonteCripto.TIPO.SALUTO_TEL, 0, { v: 1, n, dev: "medico" })))) { stm.saluto = null; return null; }
+    const r = new Promise((risolvi) => { x.saluto = { n, risolvi }; });
+    if (!(await x.presa.manda(await PonteCripto.sigilla(x.chiavi.salutoTel, PonteCripto.TIPO.SALUTO_TEL, 0, { v: 1, n, dev: "medico" })))) { x.saluto = null; return null; }
     const s = await Promise.race([r, staAttendi(ms).then(() => null)]);
-    if (stm.saluto && stm.saluto.n === n) stm.saluto = null;
+    if (x.saluto && x.saluto.n === n) x.saluto = null;
     return s;
   })().finally(() => {
-    stmSalutoInCorso = null;
+    x.salutoInCorso = null;
     // (un saluto senza un foglio dietro — la prova «ci sei?», l'abbinamento —: i due minuti cominciano da qui)
-    if (!stmOccupato()) stmAssicura().catch(() => {});
+    if (!stmOccupato(x)) stmAssicura(x).catch(() => {});
   });
-  return stmSalutoInCorso;
+  return x.salutoInCorso;
 }
 // una domanda alla stazione, e la sua risposta (null: nessuna risposta in tempo)
-async function stmChiedi(s, obj, ms) {
-  if (!s || stm.sessione !== s) return null;
+async function stmChiedi(x, s, obj, ms) {
+  if (!s || x.sessione !== s) return null;
   const id = ++stm.id;
   const f = await s.canale.cifra({ id, ...obj });
   return new Promise((risolvi) => {
-    const t = setTimeout(() => { stm.attese.delete(id); risolvi(null); }, ms);
-    stm.attese.set(id, { risolvi, t });
-    stm.presa.manda(f).then((ok) => { if (!ok && stm.attese.get(id)?.t === t) { clearTimeout(t); stm.attese.delete(id); risolvi(null); } });
+    const t = setTimeout(() => { x.attese.delete(id); risolvi(null); }, ms);
+    x.attese.set(id, { risolvi, t });
+    x.presa.manda(f).then((ok) => { if (!ok && x.attese.get(id)?.t === t) { clearTimeout(t); x.attese.delete(id); risolvi(null); } });
   });
 }
-// Un foglio alla stazione (dal motore della stampa, bg.js, al posto
+// La stazione `id`, chiesta QUANDO L'ORDINE NASCE (bg.js, sondaOrdine): la
+// stessa prova in sola lettura che stazioneStampa fa prima di mandare un foglio
+// (una domanda «esito» su una sessione che non si sente da un po', poi una
+// sessione nuova). Se tace, la striscia e il telefono lo dicono subito.
+async function stazioneSonda(id) {
+  const x = stmDi(id);
+  if (!stmAttiva(x)) return false;
+  try {
+    let s = await stmSessione(x);
+    if (s && staOra() - x.sentito <= STA_ATTESA.fresco) return true;
+    if (s && await stmChiedi(x, s, { cmd: "esito", rq: "sondaviva" }, STA_ATTESA.vivo)) return true;
+    if (s) stmFineSessione(x);
+    s = await stmSessione(x);
+    return !!s;
+  } catch { return false; }
+}
+// Un foglio alla stazione `id` (dal motore della stampa, bg.js, al posto
 // dell'aiutante): lo stesso esito che darebbe l'aiutante — stampato, mandato,
 // fallito, sconosciuto — più `nonRisponde` quando non è arrivato niente.
 // `rq`: il numero del foglio, lo stesso se lo si rimanda (la stazione lo
-// stampa una volta sola).
-async function stazioneStampa(tipo, pdf, copie, rq) {
-  stmLavori++;
-  try { return await stazioneStampaOra(tipo, pdf, copie, rq); }
-  finally { if (--stmLavori === 0) stmAssicura().catch(() => {}); }   // (finito l'ultimo: i due minuti cominciano da qui)
+// stampa una volta sola). `nome`: come l'ordine la chiama (se non c'è più).
+// Senza `id`, o con quello di una stazione che non c'è più: «non è più
+// collegata», niente mandato — mai a un'altra stazione.
+async function stazioneStampa(tipo, pdf, copie, rq, id, nome = "") {
+  const x = stmDi(id);
+  if (x) x.lavori++;
+  try { return await stazioneStampaOra(x, tipo, pdf, copie, rq, nome); }
+  finally { if (x && --x.lavori === 0) stmAssicura(x).catch(() => {}); }   // (finito l'ultimo: i due minuti cominciano da qui)
 }
-async function stazioneStampaOra(tipo, pdf, copie, rq) {
-  const c = stm.coppia, nome = (c && c.nome) || STA_NOME;
+async function stazioneStampaOra(x, tipo, pdf, copie, rq, nomeNoto) {
+  const nome = (x && stmEtichetta(x)) || corto(nomeNoto, 40) || STA_NOME;
   const fine = (o) => ({ copie: 1, ...o, stampante: nome, stazione: true, ts: staOra() });
   const nonRisponde = (why = `${nome} non risponde`) => fine({ ok: false, esito: "fallito", why, nonRisponde: true });
-  if (!stmAttiva()) return nonRisponde(`${nome} non è più collegata a questo PC`);
+  if (!stmAttiva(x)) return nonRisponde(`${nome} non è più collegata a questo PC`);
   const esitoDa = (d) => fine({ ok: d.esito === "stampato" || d.esito === "mandato", esito: ["stampato", "mandato", "fallito", "sconosciuto"].includes(d.esito) ? d.esito : "sconosciuto",
     why: d.why ? corto(d.why, 200) : "", copie: Number.isInteger(d.copie) ? d.copie : 1, dove: corto(d.stampante, 80) });
   const size = staMisura(pdf), n = Math.max(1, Math.ceil(pdf.length / STA_PEZZO));
@@ -344,89 +461,68 @@ async function stazioneStampaOra(tipo, pdf, copie, rq) {
   // Una sessione che non si sente da un po' può essere un fantasma (il ripetitore ha la presa, la
   // stazione non riceve più): prima di mandare un foglio la si mette alla prova, in sola lettura.
   // Niente risposta: una sessione nuova; niente nemmeno da quella: non è partito niente, «non risponde» e basta.
-  let s0 = await stmSessione();
+  let s0 = await stmSessione(x);
   if (!s0) return nonRisponde();
-  if (staOra() - stm.sentito > STA_ATTESA.fresco) {
-    const e = await stmChiedi(s0, { cmd: "esito", rq }, STA_ATTESA.vivo);
+  if (staOra() - x.sentito > STA_ATTESA.fresco) {
+    const e = await stmChiedi(x, s0, { cmd: "esito", rq }, STA_ATTESA.vivo);
     if (e && e.ok && e.dati && e.dati.esito) return esitoDa(e.dati);   // questo foglio è già andato: com'è andata, niente seconda stampa
     if (!e) {
-      stmFineSessione();
-      s0 = await stmSessione();
+      stmFineSessione(x);
+      s0 = await stmSessione(x);
       if (!s0) return nonRisponde();
     }
   }
   // i pezzi prima dell'ultimo: finché non arriva l'ultimo la stazione non stampa
   // niente, e si può ripartire (una volta, su una sessione nuova)
   for (let giro = 0; ; giro++) {
-    const s = await stmSessione();
+    const s = await stmSessione(x);
     if (!s) return nonRisponde();
     let rotto = null;
     for (let i = 0; i < n - 1 && !rotto; i++) {
-      const r = await stmChiedi(s, pezzo(i), STA_ATTESA.pezzo);
+      const r = await stmChiedi(x, s, pezzo(i), STA_ATTESA.pezzo);
       if (r && r.ok && r.dati && r.dati.fatto) return esitoDa(r.dati);   // già stampato (rimandato): com'è andata
       if (!r || !r.ok) rotto = r || { tempo: true };
     }
     if (rotto) {
       if (!rotto.tempo) return fine({ ok: false, esito: "fallito", why: `${nome}: ${corto(rotto.errore || "il foglio non è arrivato bene", 160)}` });
-      stmFineSessione();
+      stmFineSessione(x);
       if (giro) return nonRisponde();
       continue;
     }
     // l'ultimo: da qui il foglio può uscire
-    const r = await stmChiedi(s, pezzo(n - 1), STA_ATTESA.ultimo);
+    const r = await stmChiedi(x, s, pezzo(n - 1), STA_ATTESA.ultimo);
     if (r && r.ok && r.dati) return esitoDa(r.dati);
     if (r && !r.ok) return fine({ ok: false, esito: "fallito", why: `${nome}: ${corto(r.errore || "non stampato", 160)}` });
     // nessuna risposta: com'è andata, su una sessione nuova
-    stmFineSessione();
-    const s2 = await stmSessione();
-    const e = s2 ? await stmChiedi(s2, { cmd: "esito", rq }, STA_ATTESA.esito) : null;
+    stmFineSessione(x);
+    const s2 = await stmSessione(x);
+    const e = s2 ? await stmChiedi(x, s2, { cmd: "esito", rq }, STA_ATTESA.esito) : null;
     if (e && e.ok && e.dati && e.dati.esito) return esitoDa(e.dati);
     if (e && e.ok && e.dati && e.dati.nessuno) return nonRisponde();   // l'ultimo pezzo non è arrivato: niente stampato
     return fine({ ok: false, esito: "sconosciuto", why: `${nome} non risponde: forse stampato` });
   }
 }
-// L'iPhone ha inquadrato il QR della stazione (ponte-sw.js, comando
-// «stazioneCollega»): l'offerta va alla stazione, e K nasce qui e là.
+// L'iPhone ha inquadrato il QR di una stazione (ponte-sw.js, comando
+// «stazioneCollega»): l'offerta va alla stazione, e K nasce qui e là. Una
+// stazione in più si aggiunge, finché sono meno di quattro: lì non va niente
+// finché il medico non la sceglie («Stampa su»). Con quattro, no.
 const STA_COLLEGA = new Map();   // l'offerta → la risposta (una volta sola)
-// (3.87) Una stazione già collegata non si sostituisce dal telefono, in silenzio: il telefono chiede, e il
-// medico conferma sul PC (la pagina iPhone), finché l'offerta vale. Solo in memoria: l'offerta apre la stanza
-// dell'abbinamento, e non va dove gli script delle pagine leggono.
-let staChiesta = null;           // { sta, nome, prima, codice, scade }
+const STA_PIENE = `Sul PC ci sono già ${STA_MAX} stazioni: scollegane una (⋯ → Impostazioni), poi inquadra di nuovo il QR`;
 function stazioneCollega(d) {
   const testo = typeof d.sta === "string" ? d.sta : "";
   const nome = corto(String(d.nome || "").trim(), 40);
-  if (stmAttiva()) return stazioneDaConfermare(testo, nome);
-  if (!STA_COLLEGA.has(testo)) STA_COLLEGA.set(testo, stazioneCollegaOra(testo, nome).finally(() => setTimeout(() => STA_COLLEGA.delete(testo), 60e3)));
+  if (!STA_COLLEGA.has(testo)) {
+    if (stmAttive().length >= STA_MAX) return Promise.resolve({ ok: false, errore: STA_PIENE });
+    STA_COLLEGA.set(testo, stazioneCollegaOra(testo, nome).finally(() => setTimeout(() => STA_COLLEGA.delete(testo), 60e3)));
+  }
   return STA_COLLEGA.get(testo);
 }
-async function stazioneDaConfermare(testo, nome) {
-  const o = staOffertaDa(testo);
-  if (!o) return { ok: false, errore: "Questo QR non è di una stazione di stampa" };
-  if (o.scade < staOra()) return { ok: false, errore: "QR scaduto: sulla stazione ne compare uno nuovo, inquadra quello" };
-  if (o.scade > staOra() + STA_OFFERTA_MAX + 60e3) return { ok: false, errore: "Questo QR non è di una stazione di stampa" };
-  const prima = (stm.coppia && stm.coppia.nome) || STA_NOME;
-  staChiesta = { sta: testo, nome: nome || STA_NOME, prima, codice: await staCodiceOfferta(o.s, o.pub), scade: o.scade };
-  stmNota(`L'iPhone chiede di collegare «${staChiesta.nome}» al posto di «${prima}»: si conferma sul PC`);
-  await stmScriviStato();
-  return { ok: false, errore: `Sul PC è collegata «${prima}»: per sostituirla, conferma sul PC (⋯ → iPhone) entro 5 minuti`, conferma: { nome: staChiesta.nome, prima } };
-}
-// per la pagina iPhone: niente dell'offerta, solo i nomi e il codice da confrontare con quello della stazione
-function stazioneChiesta() {
-  const c = staChiesta;
-  if (!c) return null;
-  if (c.scade < staOra()) { staChiesta = null; return null; }
-  return { nome: c.nome, prima: c.prima, codice: c.codice, scade: c.scade };
-}
-// il medico, sul PC: «Sostituisci» (si) o «No»
-async function stazioneConferma(si) {
-  const c = staChiesta;
-  staChiesta = null;
-  if (!c || c.scade < staOra()) return { ok: false, errore: "La richiesta è scaduta: inquadra di nuovo il QR della stazione" };
-  if (!si) return { ok: true, dati: { nome: c.prima, tenuta: true } };
-  return stazioneCollegaOra(c.sta, c.nome);
-}
-// la stazione collegata dal telefono (per «Revoca l'iPhone»: la pagina chiede se scollegare anche lei)
-const stazioneDelTelefono = () => (stmAttiva() && stm.coppia.via === "telefono" ? stm.coppia.nome || STA_NOME : "");
+// (fino alla 3.9x una stazione nuova prendeva il posto di quella collegata, e il medico lo confermava sul PC:
+// adesso si aggiunge, e non c'è niente da confermare — la pagina iPhone non chiede più)
+const stazioneChiesta = () => null;
+const stazioneConferma = async () => ({ ok: false, errore: "La richiesta è scaduta: inquadra di nuovo il QR della stazione" });
+// le stazioni collegate dal telefono (per «Revoca l'iPhone»: la pagina chiede se scollegare anche loro)
+const stazioneDelTelefono = () => stmAttive().filter((c) => c.via === "telefono").map((c) => c.etichetta).join("» e «");
 async function stazioneCollegaOra(testo, nomeQr) {
   const o = staOffertaDa(testo);
   if (!o) return { ok: false, errore: "Questo QR non è di una stazione di stampa" };
@@ -458,47 +554,88 @@ async function stazioneCollegaOra(testo, nomeQr) {
   await p.ferma();
   if (!m) return { ok: false, errore: "La stazione non risponde: tieni aperta la sua pagina, col QR, e riprova" };
   if (m.no) return { ok: false, errore: "Questo QR è già stato usato: sulla stazione ne compare uno nuovo" };
+  if (stmAttive().length >= STA_MAX) return { ok: false, errore: STA_PIENE };
   const k = await PonteCripto.chiaveDa(await staChiaveK(e.privateKey, o.pub, o.s, pubM, o.pub));
   const nome = corto(String(m.nome || nomeQr || STA_NOME).replace(/\s+/g, " ").trim(), 40) || STA_NOME;
-  const codice = await PonteCripto.codice(k), id = staId();
-  await cassaScrivi(STA.coppia, { id, k });
-  await chrome.storage.local.set({ [STA.coppia]: { id, nome, dal: staOra(), via: "telefono", codice } });
+  const codice = await PonteCripto.codice(k), id = staId(), cassa = `${STA.coppia}.${id}`;
+  // la presa: un nome che nessun'altra coppia usa (una scollegata che aspetta di dirlo, la più vecchia, lo lascia)
+  const tutte = await PsaArchivio.stazioniLeggi({ tutte: true });
+  let presa = STA_PRESE.find((n) => !tutte.some((c) => c.presa === n));
+  if (!presa) {
+    const vecchia = tutte.filter((c) => c.revoca || PsaArchivio.staScaduta(c)).sort((a, b) => (a.revoca || a.dal || 0) - (b.revoca || b.dal || 0))[0];
+    if (!vecchia) return { ok: false, errore: STA_PIENE };
+    await stmTogli(vecchia.id); await stmAvvia();
+    presa = vecchia.presa || STA_PRESE[0];
+  }
+  await cassaScrivi(cassa, { id, k });
+  const c = { id, nome, dal: staOra(), via: "telefono", codice, cassa, presa };
+  await stmCambia((x) => { x[id] = c; });
   await stmAvvia();
+  const x = stmDi(id);
   // il primo saluto con K: la stazione c'è, e ha la stessa chiave
-  if (!(await stmSessione(10e3))) {
+  if (!x || !(await stmSessione(x, 10e3))) {
     // (la stazione può averla confermata lei: le si dice «scollegata» appena c'è)
-    await chrome.storage.local.set({ [STA.coppia]: { ...(stm.coppia || {}), revoca: staOra() } });
+    if (x) await stmSalva(x, { revoca: staOra() });
     await stmAvvia();
     return { ok: false, errore: "La stazione non ha confermato: riprova con un QR nuovo" };
   }
   stmNota(`${nome} collegata dal telefono alle ${staHhmm(staOra())}`);
   await stmScriviStato();
-  return { ok: true, dati: { nome, codice } };
+  // (due col nome uguale: il telefono suggerisce di dargliene uno suo — qui si chiamano «Infermeria 482»)
+  const etichetta = stmEtichetta(x), doppio = etichetta !== nome;
+  return { ok: true, dati: { nome, codice, ...(doppio ? { stessoNome: true, etichetta } : {}) } };
+}
+// «Rinomina» (le Impostazioni del PC, o il telefono: ⋯ → Dispositivi): il nome che il medico dà a una stazione,
+// solo su questo PC (`alias`, 40 caratteri, testo semplice). Vale dappertutto da questa parte — il menu, il bottone
+// dell'ordine, il telefono, il registro —; il suo nome (quello della sua pagina) resta sotto, e si aggiorna da sé.
+// Vuoto: torna il suo. La stazione non lo sa. Una stazione che non è collegata a questo PC: no.
+async function stazioneRinomina(id, testo) {
+  const x = stmDi(typeof id === "string" ? id : "");
+  if (!stmAttiva(x)) return { ok: false, errore: "Questa stazione non è collegata a questo PC" };
+  const alias = PsaArchivio.staPulito(testo);
+  const prima = stmEtichetta(x);
+  if (alias) await stmSalva(x, { alias });
+  else { const { alias: _via, ...resto } = x.coppia; x.coppia = resto; await stmCambia((m) => { if (!m[x.id]) return false; const { alias: _a, ...r } = m[x.id]; m[x.id] = r; }); }
+  const etichetta = stmEtichetta(x);
+  stmNota(alias ? `${prima} ora si chiama «${etichetta}» su questo PC` : `${prima}: torna il suo nome, «${etichetta}»`);
+  await stmScriviStato();
+  return { ok: true, dati: { id: x.id, etichetta, nome: x.coppia.nome || STA_NOME } };
 }
 // La stazione ha scollegato questo PC
-async function stmRevocata() {
-  if (!stm.coppia) return;
-  const nome = stm.coppia.nome || STA_NOME;
-  stm.presa.manda(await PonteCripto.sigilla(stm.chiavi.salutoTel, PonteCripto.TIPO.SALUTO_TEL, 0, { v: 1, revocaVista: true }));
-  await chrome.storage.local.remove(STA.coppia);
-  await cassaTogli(STA.coppia).catch(() => {});
+async function stmRevocata(x) {
+  if (!x.coppia) return;
+  const nome = stmEtichetta(x);
+  x.presa.manda(await PonteCripto.sigilla(x.chiavi.salutoTel, PonteCripto.TIPO.SALUTO_TEL, 0, { v: 1, revocaVista: true }));
+  await stmTogli(x.id);
   stmNota(`${nome} ha scollegato questo PC`);
   await stmAvvia();
 }
 // «Scollega» sul PC: la chiave non vale più da subito; la stazione lo sa
 // adesso, o appena si collega (finché non lo sa resta solo per dirglielo).
-async function stmDiRevoca() {
-  if (stm.chiavi && stm.presa.pari) stm.presa.manda(await PonteCripto.sigilla(stm.chiavi.salutoTel, PonteCripto.TIPO.SALUTO_TEL, 0, { v: 1, revoca: true }));
+async function stmDiRevoca(x) {
+  if (x.chiavi && x.presa.pari) x.presa.manda(await PonteCripto.sigilla(x.chiavi.salutoTel, PonteCripto.TIPO.SALUTO_TEL, 0, { v: 1, revoca: true }));
 }
-async function stmScollega() {
-  if (!stm.coppia || stm.coppia.revoca) return;
-  const nome = stm.coppia.nome || STA_NOME;
-  stm.coppia = { ...stm.coppia, revoca: staOra() };
-  await chrome.storage.local.set({ [STA.coppia]: stm.coppia });
-  stmFineSessione();
+// `id`: quella. Una stazione di prima che se n'è andata senza dirlo (spenta, tolta da sé prima di dire `fino`)
+// si scollega lo stesso, con un tocco: da qui non va più niente, e non tiene un posto dei quattro.
+async function stmScollega(id) {
+  const x = stmDi(id);
+  if (!x || !x.coppia || x.coppia.revoca) return false;
+  const nome = stmEtichetta(x);
+  await stmSalva(x, { revoca: staOra() });
+  stmFineSessione(x);
   stmNota(`${nome} scollegata da questo PC`);
-  await stmDiRevoca();
+  await stmDiRevoca(x);
   await stmScriviStato();
+  return true;
+}
+// Le stazioni da scollegare, dal messaggio di una pagina: quella dell'`id`; quelle collegate dal telefono
+// (`telefono`, dopo «Revoca l'iPhone»); senza niente, solo se ce n'è una sola (com'era).
+async function stmScollegaDa(msg) {
+  const l = stmAttive();
+  const ids = typeof msg.id === "string" && msg.id ? [msg.id] : msg.telefono ? l.filter((c) => c.via === "telefono").map((c) => c.id) : l.length === 1 ? [l[0].id] : [];
+  if (!ids.length) return l.length ? { ok: false, why: "Quale stazione? Scollegala dalla sua riga" } : { ok: true };
+  for (const id of ids) await stmScollega(id);
+  return { ok: true };
 }
 
 // ======================================================== la stazione
@@ -551,7 +688,13 @@ const stzAssicura = (subito = false) => staInFila(stzFilaServe, async () => {
 // l'offerta del QR, via dalla cassa (e da storage.session, dove la teneva la 3.86 con la chiave privata in JWK)
 const staOffertaVia = () => Promise.all([cassaTogli(STA.offerta).catch(() => {}), chrome.storage.session.remove(STA.offerta).catch(() => {})]);
 const stzAttiva = () => !!stz.qui && !stz.qui.revoca;
-const stzNome = async () => corto(String((await chrome.storage.local.get(STA.nome))[STA.nome] || "").trim(), 40) || STA_NOME;
+// (il nome che il medico vede, scelto sulla pagina della stazione; senza: «Infermeria» per la Stampa Infermeria, e per un
+// PC con PS Assist intera che fa anche da stazione il nome di quel PC (quello della sua pagina iPhone), se no «Altro PC»)
+const stzNome = async () => {
+  const o = await chrome.storage.local.get([STA.nome, "ponte.nomePc"]);
+  const pc = staSempre() ? "" : corto(String(o["ponte.nomePc"] || "").replace(/\s+/g, " ").trim(), 40);
+  return corto(String(o[STA.nome] || "").trim(), 40) || (staSempre() ? STA_NOME : pc || "Altro PC");
+};
 const stzStampanti = async () => (await chrome.storage.local.get("stampa")).stampa || {};
 async function stzScriviStato() {
   const q = stzAttiva() ? stz.qui : null, o = stz.offerta;
@@ -692,7 +835,10 @@ async function stzSaluto(b) {
   stz.ultimoN = m.n;
   await chrome.storage.session.set({ [STA.ultimo]: m.n }).catch(() => {});
   // `entra`: questa stazione sa provare l'entrata nella stanza (3.87): il PC del medico le dà la sua chiave
-  await stzSalutoPc({ n: PonteCripto.b64u(nPc), eco: m.n, nome: await stzNome(), entra: 1 });
+  // `fino`: quando questa stazione si toglie da sola (la Stampa Infermeria, 12 ore dopo l'installazione: infermeria-sw.js) —
+  // il PC del medico la toglie dal suo elenco da sé, anche se allora non la sente
+  const fino = typeof infFino === "function" ? await infFino().catch(() => 0) : 0;
+  await stzSalutoPc({ n: PonteCripto.b64u(nPc), eco: m.n, nome: await stzNome(), entra: 1, ...(Number.isSafeInteger(fino) && fino > 0 ? { fino } : {}) });
   await stzScriviStato();
 }
 async function stzDati(b) {
@@ -859,7 +1005,7 @@ chrome.action?.onClicked?.addListener(() => { chrome.tabs.create({ url: chrome.r
 // sveglia di prima (della 3.86, che resta dopo un aggiornamento) si toglie.
 function staSveglia() {
   if (!chrome.alarms) return;
-  const serve = fuoriRipiego() && (!!stm.coppia || !!stz.qui || !!stz.offerta);
+  const serve = fuoriRipiego() && (stm.stazioni.size > 0 || !!stz.qui || !!stz.offerta);
   if (serve) chrome.alarms.get("stazione").then((a) => a || chrome.alarms.create("stazione", { periodInMinutes: 1 })).catch(() => {});
   else chrome.alarms.clear("stazione").catch(() => {});
 }
@@ -873,7 +1019,7 @@ setInterval(() => {
   if (stz.offerta && stz.offerta.scade <= staOra()) stzAvvia(false).catch(() => {});
   // (nel ripiego: una chiamata qualunque all'API dell'estensione azzera il riposo del service worker, da Chrome 110 —
   // il solo ping della presa conta da Chrome 116 —: senza, una stazione dormiente ha la presa aperta e non riceve niente)
-  if (fuoriRipiego() && (stm.presa.ws || stz.presa.ws)) try { chrome.runtime.getPlatformInfo().catch(() => {}); } catch { /* niente */ }
+  if (fuoriRipiego() && ([...stm.stazioni.values()].some((x) => x.presa.ws) || stz.presa.ws)) try { chrome.runtime.getPlatformInfo().catch(() => {}); } catch { /* niente */ }
 }, STA_BATTITO);
 // Qualcosa è cambiato nelle schede (psaCambio, ponte-sw.js: una scheda chiusa, un indirizzo nuovo, una pagina
 // del gestionale aperta o alla pagina d'accesso): le prese servono ancora? (Un attimo dopo: una scheda che si
@@ -881,7 +1027,7 @@ setInterval(() => {
 function staCambio() {
   setTimeout(() => {
     staCaricato.then(async () => {
-      if (stm.coppia) await stmAssicura();
+      for (const x of stm.stazioni.values()) await stmAssicura(x);
       if (stz.qui) await stzAssicura();
     }).catch(() => {});
   }, 300);
@@ -910,7 +1056,9 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       return { ok: true, stazione: await stzScriviStato() };
     });
   }
-  if (msg.t === "stazioneScollega") return fai(async () => { if (msg.ruolo === "stazione") await stzScollega(); else await stmScollega(); return { ok: true }; });
+  // (sul PC: `id`, la stazione di quella riga; `telefono`, quelle collegate dal telefono — dopo «Revoca l'iPhone»)
+  if (msg.t === "stazioneRinomina") return fai(() => stazioneRinomina(msg.id, msg.nome));
+  if (msg.t === "stazioneScollega") return fai(async () => { if (msg.ruolo === "stazione") { await stzScollega(); return { ok: true }; } return stmScollegaDa(msg); });
   reply({ ok: false, why: "richiesta sconosciuta" });
 });
 // Installata o aggiornata: una volta, le prese che servono (le pagine aperte hanno il codice di prima)

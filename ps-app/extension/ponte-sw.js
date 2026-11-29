@@ -60,7 +60,7 @@
  * Mentre è aperta, ogni scheda del gestionale lo dice nell'intestazione del
  * pannello: «iPhone collegato · Scollega».
  */
-/* global PonteCripto, PONTE_HOST_FISSO, ordLeggi, sulGestionale, leggibileOrd, corto, KEY, REF_TTL, stampaScelte, stampaDalTel, stampaTelVista, regElenco, regPezzo, regZipVia, stazioneCollega, Presa, fuoriRipiego, staCambio, cassaLeggi, cassaScrivi, cassaTogli, stazioneChiesta, stazioneDelTelefono, stazioneConferma */
+/* global PonteCripto, PONTE_HOST_FISSO, ordLeggi, sulGestionale, leggibileOrd, corto, KEY, REF_TTL, stampaScelte, stampaDalTel, stampaTelVista, regElenco, regPezzo, regZipVia, stazioneCollega, Presa, fuoriRipiego, staCambio, cassaLeggi, cassaScrivi, cassaTogli, stazioneChiesta, stazioneDelTelefono, stazioneConferma, stazioneRinomina */
 
 const PONTE_HOST_PROVA = "ponte.host";      // storage.local: solo per le prove, e solo verso questo PC
 // storage.local, niente di segreto: { id, gen, stanza, creata, usata, dev, nTel, cambiata?, cambi?, rinnovata?, telProva?, suQr? (la chiave di adesso è ancora quella del QR), migrata? (dalla 3.86), rinnovaOk? (il rinnovo si può fare: P2-3), operatore?, pausa? }
@@ -850,6 +850,8 @@ function ponteArgomenti(d) {
   if (d.copia === true) a.copia = true;   // (gli esiti: prima la copia che il PC ha, poi il controllo — ponteEsitiDomanda)
   // (dove stampare i fogli di un ordine: «qui», sul PC, o alla stazione di stampa)
   if (d.dest === "qui" || d.dest === "stazione") a.dest = d.dest;
+  // (e quale stazione: il suo numero — un telefono di prima non lo dice: ponteVerso)
+  if (a.dest === "stazione" && typeof d.sta === "string" && /^[\w-]{1,24}$/.test(d.sta)) a.sta = d.sta;
   // (la ristampa: solo le etichette, solo il foglio, o tutto)
   if (d.quali === "etichette" || d.quali === "foglio" || d.quali === "tutto") a.quali = d.quali;
   if ("si" in d) a.si = !!d.si;
@@ -999,25 +1001,33 @@ const PONTE_FOGLIO_FINITO = new Set(["stampato", "mandato", "fallito", "sconosci
 function ponteVersione() {
   try { return String(chrome.runtime.getManifest().version || "").slice(0, 20); } catch { return ""; }
 }
-async function ponteStazioneDi() {
-  const c = (await chrome.storage.local.get(PONTE_K.stazioneCoppia).catch(() => ({})))[PONTE_K.stazioneCoppia];
-  if (!c || c.revoca) return null;
+// (con due o più stazioni: `stazioni`, una riga per ognuna; `stazione`, la prima, per un telefono di prima)
+async function ponteStazioniDi() {
+  const l = PsaArchivio.staNomi(await PsaArchivio.stazioniLeggi().catch(() => []));
+  if (!l.length) return [];
   // (quello che stazione-sw.js scrive per le pagine del PC: `presente` = la stazione è nella sua stanza adesso)
   const pub = (await chrome.storage.session.get(PONTE_K.stazionePubblico).catch(() => ({})))[PONTE_K.stazionePubblico];
-  // l'ultimo foglio mandato alla stazione (un ordine, una ristampa, un PDF dal telefono), dal giornale delle stampe di bg.js
-  let u = null;
-  for (const r of await ordLeggi().catch(() => [])) {
-    for (const f of Array.isArray(r && r.fogli) ? r.fogli : []) {
-      if (f && f.stazione && PONTE_FOGLIO_FINITO.has(f.stato) && Number(f.ts) > (u ? Number(u.ts) : 0)) u = f;
+  const tutte = pub && Array.isArray(pub.tutte) ? pub.tutte : null;
+  const presente = (c, i) => (tutte ? !!(tutte.find((x) => x.id === c.id) || {}).presente : i === 0 && !!(pub && pub.presente));
+  // l'ultimo foglio mandato a ognuna (un ordine, una ristampa, un PDF dal telefono), dal giornale delle stampe di bg.js
+  // (un foglio senza il numero della stazione: di quando ce n'era una sola — la prima)
+  const ordini = await ordLeggi().catch(() => []);
+  return l.map((c, i) => {
+    let u = null;
+    for (const r of ordini) {
+      for (const f of Array.isArray(r && r.fogli) ? r.fogli : []) {
+        if (f && f.stazione && (f.sta ? f.sta === c.id : i === 0) && PONTE_FOGLIO_FINITO.has(f.stato) && Number(f.ts) > (u ? Number(u.ts) : 0)) u = f;
+      }
     }
-  }
-  // (`fa`, non l'ora: l'orologio del telefono non è questo)
-  const ultimo = u ? { esito: u.stato, fa: Math.max(0, ponteOra() - Number(u.ts)), ...(u.nonRisponde ? { nonRisponde: true } : {}) } : null;
-  return { nome: corto(c.nome || "Infermeria", 40), presente: !!(pub && pub.presente), ...(ultimo ? { ultimo } : {}) };
+    // (`fa`, non l'ora: l'orologio del telefono non è questo)
+    const ultimo = u ? { esito: u.stato, fa: Math.max(0, ponteOra() - Number(u.ts)), ...(u.nonRisponde ? { nonRisponde: true } : {}) } : null;
+    return { ...(l.length > 1 ? { id: c.id } : {}), nome: corto(c.etichetta, 40), presente: presente(c, i), ...(ultimo ? { ultimo } : {}) };
+  });
 }
 async function ponteDispositivo() {
   const { kind, nome, versione } = await ponteChiSono();   // (chi è loggato nel gestionale qui non serve)
-  return { kind, nome, ...(versione ? { versione } : {}), stazione: await ponteStazioneDi() };
+  const l = await ponteStazioniDi();
+  return { kind, nome, ...(versione ? { versione } : {}), stazione: l[0] || null, ...(l.length > 1 ? { stazioni: l } : {}) };
 }
 async function ponteSonda(m, chiavi = pt.chiavi) {
   ponteManda(await PonteCripto.sigilla(chiavi.salutoPc, PonteCripto.TIPO.SALUTO_PC, 0, { v: 1, eco: m.n, sonda: await ponteDispositivo() }));
@@ -1175,6 +1185,16 @@ async function ponteRisposta(s, d) {
       // (3.87) una stazione già collegata non si sostituisce dal telefono: lo conferma il medico, qui
       if (r.conferma) ponteAvviso(`L'iPhone chiede di collegare «${corto(r.conferma.nome, 40)}» al posto di «${corto(r.conferma.prima, 40)}»: confermalo nella pagina iPhone (⋯ → iPhone)`);
       else ponteNota(r.ok ? `iPhone · stazione di stampa collegata: ${corto(r.dati.nome, 40)}` : `iPhone · stazione di stampa non collegata: ${corto(r.errore, 100)}`);
+      await ponteScriviStato();
+      return r;
+    }
+    // «Rinomina» una stazione di stampa (⋯ → Dispositivi): il nome solo su questo PC, niente nel gestionale (stazione-sw.js)
+    if (d.cmd === "stazioneRinomina" && typeof stazioneRinomina === "function") {
+      // (senza il numero: la stazione, se ce n'è una sola — il telefono non lo conosce, con una)
+      const l = await PsaArchivio.stazioniLeggi();
+      const id = typeof d.sta === "string" && /^[\w-]{1,24}$/.test(d.sta) ? d.sta : l.length === 1 ? l[0].id : "";
+      const r = await stazioneRinomina(id, typeof d.nome === "string" ? d.nome.slice(0, 200) : "");
+      ponteNota(r.ok ? `iPhone · stazione di stampa rinominata: ${corto(r.dati.etichetta, 40)}` : `iPhone · stazione non rinominata: ${corto(r.errore, 100)}`);
       await ponteScriviStato();
       return r;
     }
@@ -1374,11 +1394,13 @@ async function ponteStampa(s, d) {
     try { testa = atob(b.slice(0, 8)); } catch { /* sotto */ }
     if (!testa.startsWith("%PDF")) return no("Non è un PDF: niente stampato");
     // dove: questo PC (la sua stampa automatica) o la stazione di stampa collegata (Infermeria)
-    const dest = d.dest === "stazione" ? "stazione" : "qui";
+    const dest = d.dest === "stazione" ? "stazione" : "qui", v = ponteArgomenti(d);
     if (dest === "stazione") { if (!(await ponteStampaDove()).stazione) return no("Nessuna stazione di stampa collegata a questo PC"); }
     else if (!(await stampaScelte())) return no("Sul PC la stampa automatica non è impostata");
+    const piu = await ponteVerso(v);
+    if (piu) return no(piu);
     s.stampe.clear();   // una alla volta
-    s.stampe.set(rid, { n, size, parti: [], lun: 0, dest });
+    s.stampe.set(rid, { n, size, parti: [], lun: 0, dest, sta: v.sta || "" });
   }
   const c = s.stampe.get(rid);
   if (!c || c.n !== n || c.size !== size || c.parti.length !== i || b.length > PONTE_PDF_PEZZO || (i < n - 1 && b.length % 4)
@@ -1389,7 +1411,7 @@ async function ponteStampa(s, d) {
   const pdf = c.parti.join("");
   c.parti = null;
   if (ponteMisura(pdf) !== size) return male;
-  const r = await stampaDalTel(rid, pdf, c.dest);
+  const r = await stampaDalTel(rid, pdf, c.dest, undefined, null, c.sta);
   if (!r.ok) return no(corto(r.why, 120));
   const rec = await ponteStampaEsito(rid, PONTE_STAMPA_ATTESA);
   const { nota, ...p } = ponteStampaParole(rec);
@@ -1410,13 +1432,15 @@ async function ponteStampaReferto(s, d) {
   // già chiesta (la risposta si era persa): com'è andata, e niente seconda stampa
   if (await stampaTelVista(rid)) { const { nota, ...p } = ponteStampaParole(await ponteStampaEsito(rid, 0)); return { ok: true, dati: p }; }
   if (!s.pdf || !s.pdf.has(ep + "|" + ref)) return no("Referto non disponibile: riapri gli esiti");
-  const dest = d.dest === "stazione" ? "stazione" : "qui";
+  const dest = d.dest === "stazione" ? "stazione" : "qui", v = ponteArgomenti(d);
   if (dest === "stazione") { if (!(await ponteStampaDove()).stazione) return no("Nessuna stazione di stampa collegata a questo PC"); }
   else if (!(await stampaScelte())) return no("Sul PC la stampa automatica non è impostata");
+  const piu = await ponteVerso(v);
+  if (piu) return no(piu);
   const b = await ponteCopia(ep, ref);
   if (!b) return no("Il PDF non è più sul PC");
   if (ponteMisura(b) > PONTE_PDF_MAX) return no("PDF troppo grande: oltre 15 MB");
-  const r = await stampaDalTel(rid, b, dest, "Referto dall'iPhone");
+  const r = await stampaDalTel(rid, b, dest, "Referto dall'iPhone", null, v.sta);
   if (!r.ok) return no(corto(r.why, 120));
   const rec = await ponteStampaEsito(rid, PONTE_STAMPA_ATTESA);
   const { nota, ...p } = ponteStampaParole(rec);
@@ -1452,15 +1476,34 @@ function ponteStampaParole(rec) {
 // la scelta del PC, che il telefono propone e si può cambiare per un ordine.
 // (`auto`: questo PC stampa da solo, con l'aiutante — se no il telefono spegne
 // Ristampa, 🖨️ e Stampa PDF verso il PC, e dice perché, prima del tocco)
+// Con due o più stazioni anche `stazioni` (il numero e il nome di ognuna) e `doveSta` (quella scelta sul PC): il
+// telefono le mostra tutte e manda il numero (`sta`). `stazione` e `dove`: per un telefono di prima, com'era —
+// la stazione scelta sul PC (o la prima).
 async function ponteStampaDove() {
-  const o = await chrome.storage.local.get([PONTE_K.stampa, PONTE_K.stazioneCoppia]);
-  const c = o[PONTE_K.stazioneCoppia];
+  const o = await chrome.storage.local.get(PONTE_K.stampa);
+  const l = PsaArchivio.staNomi(await PsaArchivio.stazioniLeggi());
   const auto = !!(await stampaScelte().catch(() => null));
   // (la misura dell'etichetta libera: il telefono impagina l'anteprima su questa, il PC il PDF)
   const eti = typeof etichettaMisura === "function" ? { eti: await etichettaMisura().catch(() => null) } : {};
   // (`anag`: questo PC stampa l'etichetta anagrafica dal telefono — uno più vecchio non lo dice, e il telefono chiede di aggiornarlo)
-  if (!c || c.revoca) return { stazione: "", auto, anag: true, ...eti };
-  return { stazione: corto(c.nome || "Infermeria", 40), dove: (o[PONTE_K.stampa] || {}).dove === "stazione" ? "stazione" : "qui", auto, anag: true, ...eti };
+  if (!l.length) return { stazione: "", auto, anag: true, ...eti };
+  const scelta = PsaArchivio.staScelta(o[PONTE_K.stampa], l);
+  // (con più: chi risponde adesso, e fra quanto si toglie da sola — `fra`, non l'ora: l'orologio del telefono non è questo)
+  const pub = l.length > 1 ? (await chrome.storage.session.get(PONTE_K.stazionePubblico).catch(() => ({})))[PONTE_K.stazionePubblico] : null;
+  const vivo = (c) => !!(pub && Array.isArray(pub.tutte) && (pub.tutte.find((x) => x.id === c.id) || {}).presente);
+  const piu = l.length > 1 ? { stazioni: l.map((c) => ({ id: c.id, nome: corto(c.etichetta, 40), presente: vivo(c), ...(Number.isFinite(c.fino) ? { fra: Math.max(0, c.fino - Date.now()) } : {}) })),
+    doveSta: scelta ? scelta.id : "" } : {};
+  return { stazione: corto((scelta || l[0]).etichetta, 40), dove: scelta ? "stazione" : "qui", auto, anag: true, ...eti, ...piu };
+}
+// Dove stampano i fogli di un comando del telefono (`a`, da ponteArgomenti): con «stazione», QUALE (`a.sta`). Un
+// telefono di prima non lo dice: con una stazione sola è quella; con più, no — niente stampato (non si indovina).
+const PONTE_PIU_STAZIONI = "Più stazioni sul PC: chiudi e riapri l'app del telefono. Niente stampato";
+async function ponteVerso(a) {
+  if (a.dest !== "stazione") { delete a.sta; return ""; }
+  if (a.sta) return "";
+  const l = await PsaArchivio.stazioniLeggi();
+  if (l.length === 1) a.sta = l[0].id;
+  return l.length > 1 ? PONTE_PIU_STAZIONI : "";
 }
 
 // L'ordine. Il numero lo fa il telefono quando arma «Conferma» (oid): la
@@ -1471,6 +1514,8 @@ async function ponteStampaDove() {
 async function ponteOrdina(d) {
   if (typeof d.oid !== "string" || !/^[\w-]{8,24}$/.test(d.oid)) return { ok: false, errore: "Ordine senza numero: ricarica il pannello sul telefono" };
   const a = { ...ponteArgomenti(d), id: "tel" + d.oid };
+  const piu = await ponteVerso(a);
+  if (piu) return { ok: false, errore: piu };
   // (gli ordini di questo tocco: uno per erogatore di laboratorio — …l, …l2 — e …r per la radiologia)
   const suoi = (l) => l.filter((m) => typeof m.id === "string" && m.id.startsWith(a.id) && /^(l\d*|r)$/.test(m.id.slice(a.id.length)));
   const gia = pt.inVolo.get(a.id);
@@ -1527,7 +1572,7 @@ async function ponteStampaTel(d, cmd, nome, manca, piu = {}) {
   const eta = ponteOra() - d.nato;
   if (!Number.isFinite(d.nato) || eta > PONTE_ORDINE_MAX || eta < -PONTE_ORDINE_MAX) return { ok: false, scaduto: true, errore: "Scaduta: non inviata" };
   const a = { ...ponteArgomenti(d), ...piu, id: cmd.slice(0, 3) + d.oid + "x" };   // (ris…x, ana…x; la x: un id che finisce per «r» sarebbe una radiologia)
-  const no = manca(a);
+  const no = manca(a) || await ponteVerso(a);
   if (no) return { ok: false, errore: no };
   const r = await ponteSuScheda(cmd, a);
   if (r.registro) { ponteNota(r.registro); delete r.registro; await ponteScriviStato(); }
@@ -2685,7 +2730,7 @@ async function ponteAggiornaOrdini(memo, l) {
 // collegata o tolta): il telefono collegato lo sa subito — i suoi bottoni di
 // stampa si accendono o si spengono col perché (ponteStampaDove), senza riaprire.
 chrome.storage.onChanged.addListener((ch, area) => {
-  if (area !== "local" || !(ch[PONTE_K.stampa] || ch[PONTE_K.stazioneCoppia]) || !pt.sessione) return;
+  if (area !== "local" || !(ch[PONTE_K.stampa] || ch[PONTE_K.stazioneCoppia] || ch[PONTE_K.stazioneCoppie]) || !pt.sessione) return;
   ponteStampaDove().then((stampa) => ponteInvia(pt.sessione, { evento: "stampa", stampa })).catch(() => {});
 });
 chrome.storage.onChanged.addListener((ch, area) => {

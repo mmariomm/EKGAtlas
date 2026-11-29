@@ -188,6 +188,16 @@
     .menu .mforma span { margin-right: 6px; }
     .menu .mforma button { display: inline-block; width: auto; padding: 5px 8px; font-size: 12px; }
     .menu .mforma button.on { background: #E8F0FA; color: var(--azione); font-weight: 700; }
+    /* dove stampa: la stampantina sempre col nome (anche «Questo PC · locale»), e sotto la scelta */
+    .stapopw { position: relative; display: inline-flex; }
+    .stauto.loc:not(.ko):not(.no) { color: var(--neutro); background: #F1F3F6; }
+    .stapop { position: absolute; right: 0; top: 36px; z-index: 22; min-width: 230px; max-width: 300px; background: #fff; border: 1px solid #E3E8EF; border-radius: 10px; box-shadow: 0 8px 24px rgba(16, 24, 40, .16); padding: 4px; }
+    .stapop button { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; text-align: left; border: 0; background: none; border-radius: 8px; padding: 7px 10px; font-size: 13px; color: inherit; cursor: pointer; }
+    .stapop button:hover { background: #F1F5FB; }
+    .stapop button.on b { color: var(--azione); }
+    .stapop small { font-size: 11.5px; color: var(--neutro); }
+    .stapop .stanota { margin: 4px 10px; font-size: 11.5px; color: #8a4b03; white-space: normal; }
+    .stapop .stimp { font-size: 12px; color: var(--azione); border-top: 1px solid #EEF1F5; border-radius: 0 0 8px 8px; }
     /* il tabellone: a tutta pagina */
     .wrap.tab .card { border-radius: 0; border-width: 0 0 0 1px; box-shadow: 0 0 18px rgba(9,42,74,.14); }
     .wrap.tab .hd { border-radius: 0; cursor: default; }

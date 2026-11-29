@@ -14,6 +14,8 @@
   button:hover { background: #094a8c; }
   button:disabled { opacity: .45; cursor: default; }
   button.via { background: transparent; color: #B3261E; border: 1px solid #E9BAB6; margin-left: 8px; }
+  .starig { margin: 0 0 14px; } .starig input { font: inherit; padding: 6px 8px; width: 16em; max-width: 100%; }
+  .starig button.sec { margin-left: 0; margin-right: 8px; }
   button.sec { background: #F4F8FB; color: #16232E; border: 1px solid #C4D0DC; font-weight: 600; padding: 9px 14px; }
   button.sec:hover:enabled { border-color: #0B5CAD; }
   .msg { margin-top: 16px; border-radius: 9px; padding: 10px 12px; font-size: 13px; display: none; }
@@ -82,11 +84,10 @@
 <div class="box" id="stazione">
   <h1>Stazione di stampa</h1>
   <p class="sub">Le stampanti dell'infermeria, attaccate al suo PC: i fogli degli ordini escono lì.</p>
+  <p id="staavviso" class="hint" hidden></p>
   <div id="stasi" hidden>
-    <span id="stast" class="stato ok"></span>
-    <p id="stariga" class="hint" style="margin-top:8px"></p>
-    <p class="hint">Dove stampano gli ordini e l'etichetta anagrafica — <b>Stampa su: PC · Infermeria</b> — si sceglie nel menu ⋯ del pannello (e dall'iPhone, per un ordine). Se la stazione non risponde, la striscia lo dice, con «Stampa qui».</p>
-    <button class="via" id="stavia" style="margin-left:0">Scollega</button>
+    <div id="stalista"></div>
+    <p class="hint">Dove stampano gli ordini e l'etichetta anagrafica — <b>Stampa su: PC · Infermeria</b> — si sceglie nel menu ⋯ del pannello (e dall'iPhone, per un ordine). Se la stazione non risponde, la striscia lo dice, con «Stampa qui». Fino a quattro stazioni: un'altra si collega come la prima, col suo QR.</p>
   </div>
   <div id="stano">
     <ol class="passi">

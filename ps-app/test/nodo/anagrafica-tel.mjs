@@ -43,7 +43,7 @@ function telefono({ stazione = "", anag = true, risposta } = {}) {
     `const CODA_MAX = 30e3, VERDE_MAX = 120e3; const esc = (s) => String(s); const em = (e) => e + " ";
      const render = () => {}; const nuovoRq = () => P.b64u(P.casuale(12)); const caricaRistampe = () => {}; const caricaCatalogo = () => {};
      const paziente = (ep) => (ep === "E7" ? { ep: "E7", nome: "VERDI ANNA", breve: "VERDI A." } : null);
-     const staDi = () => (S.catalogo.stampa.stazione || ""); const doveTel = () => (staDi() ? S.catalogo.stampa.dove : "qui"); const doveDi = () => doveTel();
+     const staDi = () => (S.catalogo.stampa.stazione || ""); const doveTel = () => (staDi() ? S.catalogo.stampa.dove : "qui"); const doveDi = () => doveTel(); const staArg = () => ({});
      const STAMPA_NO = "Sul PC la stampa automatica non è impostata";
      const stampaNo = (dove = doveTel()) => (S.catalogo.stampa.auto === false && dove !== "stazione" ? STAMPA_NO : "");
      const doveHtml = () => '<div class="dove">Stampa PC ' + staDi() + '</div>';
@@ -62,7 +62,7 @@ const aperto = (tel, n = 1) => { tel.S.anag = { ep: "E7", n, errore: "" }; };
   const nums = [...h.matchAll(/data-a="anagn" data-n="(\d+)"/g)].map((x) => +x[1]);
   check(json(nums) === json([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) && (h.match(/aria-checked="true"/g) || []).length === 1 && /aria-checked="true" class="on" data-a="anagn" data-n="1"/.test(h),
     "il foglio: i numeri da 1 a 10, uno solo scelto (1, di partenza)");
-  check(/Etichetta anagrafica · VERDI A\./.test(h) && />Stampa 1 etichetta</.test(h) && /Sull'etichettatrice del PC/.test(h), "…in testa il paziente, «Stampa 1 etichetta», la stampante del PC");
+  check(/Etichetta anagrafica · VERDI A\./.test(h) && />Stampa 1 etichetta</.test(h) && /class="dove">Stampa PC /.test(h), "…in testa il paziente, «Stampa 1 etichetta», la riga di dove stampa (anche il PC)");
   tel.S.anag.n = 4;
   h = tel.foglioAnag({ ep: "E7", nome: "VERDI ANNA", breve: "VERDI A." });
   check(/>Stampa 4 etichette</.test(h) && /aria-checked="true" class="on" data-a="anagn" data-n="4"/.test(h), "scelto 4: «Stampa 4 etichette», e il 4 segnato");

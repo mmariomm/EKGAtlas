@@ -1907,14 +1907,31 @@ telefono), li stampa sulle sue stampanti e dice com'è andata.
   scaduto, o di una stazione che non risponde, lo dice e non collega niente; un telefono non
   associato: «Prima associa l'iPhone al PC». Resta collegata finché uno dei due non **scollega** (due
   tocchi, sul PC o sulla stazione): l'altro lo sa subito, o appena si riaccende.
-- **Scegliere: «Stampa su: PC · Infermeria»**, nel menu ⋯ del pannello (solo lì), con
-  una stazione collegata; si ricorda. Su Infermeria il bottone dell'ordine lo dice («Conferma e
-  stampa · 2 esami → Infermeria») e la stampantina in intestazione è «→ Infermeria» (rossa quando
-  non risponde). Vale per le etichette e i fogli A4 di un ordine (e per la loro **Ristampa**) e per
+- **Fino a quattro stazioni per PC** (una per area, o un altro PC con PS Assist intera che fa da
+  stazione dalla sua pagina «Stazione di stampa»): ognuna si collega col suo QR, come la prima, e si
+  aggiunge — non prende il posto di un'altra, e non cambia dove stampa il medico. Ognuna ha la sua
+  chiave, la sua stanza e la sua sessione (`stazione.coppie` sul PC del medico; la coppia di prima,
+  una sola, ci entra da sé, senza ricollegare). Il nome è quello della sua pagina; due uguali si
+  distinguono con le ultime tre cifre del codice («Infermeria 482»). **Rinomina**, nelle Impostazioni
+  (una riga per stazione, con **Scollega**) o sul telefono in ⋯ → Dispositivi: un nome solo per il PC
+  del medico, che vale dappertutto da questa parte; vuoto, torna il suo. La quinta: «Sul PC ci sono
+  già 4 stazioni: scollegane una». La Stampa Infermeria dice al PC quando si toglie (le sue 12 ore):
+  passata l'ora (e dieci minuti), il PC la toglie da sé dall'elenco, e — se era quella scelta — lo
+  dice («Infermeria si è tolta da sola: ora si stampa su questo PC»). Un PC intero non si toglie mai:
+  spento, «non risponde».
+- **Scegliere dove: la stampantina**, in intestazione, dice sempre dove vanno i fogli —
+  «🖨 Questo PC · locale» o «🖨 Infermeria OBI» (rossa quando non risponde) —, e un tocco apre la
+  scelta: prima «Questo PC · locale», poi ogni stazione com'è («raggiungibile», «non risponde»,
+  «si toglie alle 20:15»), quella di adesso spuntata. Un tocco sceglie e si ricorda; non stampa niente
+  e non cambia un ordine già partito. Il bottone dell'ordine lo dice («Conferma e stampa · 2 esami →
+  Infermeria OBI»). Vale per le etichette e i fogli A4 di un ordine (e per la loro **Ristampa**) e per
   l'etichetta anagrafica; il resto (consensi, «Stampa le richieste») resta qui. Un PDF dal telefono e un
   referto stampato dal telefono vanno dove dice il telefono.
-  Sul telefono, sopra «Conferma e stampa», la stessa scelta, **«Stampa: PC · Infermeria»**: parte
-  da quella del PC, e il telefono si ricorda l'ultima toccata (per PC).
+  Sul telefono, sopra «Conferma e stampa» (e nelle ristampe e nell'etichetta anagrafica), la riga
+  **«Stampa 🖨 PC · locale»** o **«Stampa 🖨 Infermeria»**: un tocco apre la stessa scelta, in un
+  foglio. Parte da quella del PC, e il telefono si ricorda l'ultima toccata (per PC). Ogni comando
+  dice QUALE stazione (`sta`); un telefono di prima non lo dice: con una stazione sola è lei, con più
+  «Più stazioni sul PC: chiudi e riapri l'app del telefono. Niente stampato».
 - **Com'è andata, per quello che è.** «Stampo le etichette in Infermeria…», poi **«Stampato in
   Infermeria»** solo quando la stazione l'ha detto («Mandato in Infermeria» in ambra, o il suo
   errore). **Prima, non dopo**: quando l'ordine nasce (dal PC o dal telefono) il PC chiede alla
@@ -2745,9 +2762,12 @@ nella tendina del gestionale») — poi **Prepara nel gestionale** (o Ctrl+Invio
     che si ricarica, o un service worker ripartito — si guarda e basta, e una Conferma che non si
     vede è «Incerto: controlla sul PC», mai rifatta. Prova: `test/ext-terapia.mjs`.
 21. **La stazione di stampa: fogli in un verso, esiti nell'altro; mai altrove da soli, mai due
-    volte.** Dove stampa un ordine si decide quando nasce (`dest`, `stampaDove` in `bg.js`) e non
-    cambia: un ordine per la stazione che non la trova dice «Infermeria non risponde», non stampa
-    qui. Il motore è lo stesso (`ordStampaFogli`: il foglio «invio» scritto prima di partire, il
+    volte.** Dove stampa un ordine si decide quando nasce (`dest` e, con più stazioni, QUALE:
+    `destSta`, in `stampaDove` di `bg.js`) e non cambia: un ordine per la stazione che non la trova
+    dice «Infermeria non risponde» (o «non è più collegata»), non stampa qui né in un'altra stazione.
+    Il numero della stazione viaggia con ogni foglio fino a `stazioneStampa(…, id)`; perso per strada
+    (la Ristampa che passa dalla scheda, un riavvio), il foglio non va da nessuna parte: mai la
+    stazione scelta adesso al posto di quella dell'ordine. Prova: `test/nodo/stazioni.mjs`. Il motore è lo stesso (`ordStampaFogli`: il foglio «invio» scritto prima di partire, il
     PDF preso dalla pagina coi controlli di sempre); al posto dell'aiutante c'è `stazioneStampa`
     (`stazione-sw.js`): il PDF va a pezzi cifrati alla stazione, che lo stampa col suo aiutante
     solo all'ultimo pezzo, una volta per numero (`rq`, annotato prima di stampare: rimandato,

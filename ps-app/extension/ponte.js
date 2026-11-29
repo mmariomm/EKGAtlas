@@ -103,7 +103,7 @@ function chiede(s) {
     const nome = dopoRevoca;
     c = { t: `«${nome}» l'aveva collegata l'iPhone`, r: "Se l'iPhone è perso o non è più tuo, scollegala: i fogli degli ordini non vanno più lì.",
       si: `Scollega anche «${nome}»`, no: "Tienila",
-      fSi: async () => { const r = await chiedi({ t: "stazioneScollega", ruolo: "medico" }); dopoRevoca = ""; dice(r && r.ok ? `«${nome}» scollegata da questo PC.` : "Non riuscito.", !!(r && r.ok)); },
+      fSi: async () => { const r = await chiedi({ t: "stazioneScollega", ruolo: "medico", telefono: true }); dopoRevoca = ""; dice(r && r.ok ? `«${nome}» ${nome.includes("» e «") ? "scollegate" : "scollegata"} da questo PC.` : "Non riuscito.", !!(r && r.ok)); },
       fNo: async () => { dopoRevoca = ""; } };
   } else if (s.pausa) {
     c = { t: "Sul PC è entrato un altro utente", r: `${s.pausa.operatore ? `Nel gestionale c'è ${s.pausa.operatore}` : "Nel gestionale c'è un altro utente"}${s.pausa.prima ? `, l'iPhone era di ${s.pausa.prima}` : ""}: è in pausa (niente letture né scritture) finché non lo riconfermi.`,

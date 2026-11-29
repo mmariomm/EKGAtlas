@@ -265,7 +265,7 @@
       if (!e.rid) e.rid = "et" + [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, "0")).join("");
       e.occ = true; e.esito = { tono: "run", titolo: e.dest === "stazione" ? `Stampo in ${(e.ant.dove || {}).stazione || "Infermeria"}…` : "Stampo…", testo: "" };
       this.render();
-      const r = await ask({ t: "etichettaStampa", testo: e.testo, copie: e.copie, dest: e.dest, rid: e.rid, misura: e.ant.misura });
+      const r = await ask({ t: "etichettaStampa", testo: e.testo, copie: e.copie, dest: e.dest, rid: e.rid, misura: e.ant.misura, ...((e.ant.dove || {}).staId ? { sta: e.ant.dove.staId } : {}) });
       e.occ = false;
       if (this._eti !== e) return;
       if (r.perso) e.esito = { tono: "warn", titolo: "Non so se è stampata", testo: "guarda la stampante; Stampa di nuovo non la rifà se è già partita" };

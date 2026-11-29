@@ -525,7 +525,7 @@
     for (const [g, [kind, l]] of gambe.entries()) {
       // (gli ordini dello stesso tocco: …l, …l2, …l3 per il laboratorio, …r per la radiologia)
       const id = `${a.id}${kind === "radio" ? "r" : ++nLab > 1 ? `l${nLab}` : "l"}`, autoConfirm = true;
-      const job = { id, ep: p.ep, paziente: p.name, n: l.length, autoConfirm, url, rid: null, gesto: a.id, nomi: l.map((i) => i.display), ...(a.dest ? { dest: a.dest } : {}),
+      const job = { id, ep: p.ep, paziente: p.name, n: l.length, autoConfirm, url, rid: null, gesto: a.id, nomi: l.map((i) => i.display), ...(a.dest ? { dest: a.dest } : {}), ...(a.dest === "stazione" && a.sta ? { sta: a.sta } : {}),
         piano: { startPage: "patient", items: l, quesito, quesitoMio: !!a.mio, autoConfirm, episodeId: p.ep, patientName: p.name, patientUrl: url, kind } };
       let r = { ok: false };
       for (let k = 0; k < 3 && !r.ok && !r.no; k++) r = await ask({ t: "ordineNuovo", job });
@@ -587,7 +587,7 @@
     const quali = a.quali === "etichette" || a.quali === "foglio" ? a.quali : "tutto";
     const jobs = quali === "tutto" ? tutti : tutti.filter((j) => (j.printer === "etichettatrice") === (quali === "etichette"));
     if (!jobs.length) return { ok: false, errore: `Questa richiesta non ha ${quali === "etichette" ? "etichette" : "foglio"} da ristampare` };
-    const job = { id: a.id, ep: p.ep, tag: "Stampa", paziente: p.name, url, fine: null, dest: a.dest === "stazione" ? "stazione" : "qui",
+    const job = { id: a.id, ep: p.ep, tag: "Stampa", paziente: p.name, url, fine: null, dest: a.dest === "stazione" ? "stazione" : "qui", ...(a.dest === "stazione" ? { sta: a.sta || "" } : {}),
       riassunto: `Ristampa ${quali === "tutto" ? "" : quali + " "}${printMeta(map, rid).when || "richiesta"}`.slice(0, 80), quesito: "",
       jobs: jobs.map(({ name, printer, url, breve }) => ({ name, printer, url, ...(breve ? { breve } : {}) })) };
     const r = await ponteFogli(job, "Ristampa");
@@ -619,7 +619,7 @@
       return { ok: false, errore: altro ? "L'etichetta anagrafica sulla pagina del paziente è di un altro episodio: niente stampato"
         : "Sulla pagina del paziente non c'è «Stampa Bracciale»: niente stampato" };
     }
-    const job = { id: a.id, ep: p.ep, tag: "Stampa", paziente: p.name, url: g.url, fine: null, dest: a.dest === "stazione" ? "stazione" : "qui",
+    const job = { id: a.id, ep: p.ep, tag: "Stampa", paziente: p.name, url: g.url, fine: null, dest: a.dest === "stazione" ? "stazione" : "qui", ...(a.dest === "stazione" ? { sta: a.sta || "" } : {}),
       riassunto: `Etichetta anagrafica ×${n}`, quesito: "", jobs: braccialeJobs(link, n) };
     const r = await ponteFogli(job, "Etichetta anagrafica");
     if (!r.ok) return r;

@@ -120,6 +120,7 @@
         if (!dentro && t && t !== document.body && t !== document.documentElement && t !== document) return;
         if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || "")) return;
         if (this.menuAperto) { e.preventDefault(); this.menuAperto = false; this.render(); return; }
+        if (this.staPop) { e.preventDefault(); this.staPop = false; this.render(); return; }
         if (this.stanzaEdit) { e.preventDefault(); this.stanzaEdit = false; this.render(); return; }
         // una schermata del menu ⋯: Esc torna alla scheda di prima, come il suo ‹
         if (this.vistaMenu()) { e.preventDefault(); this.tornaDaVista(); this.root.querySelector(".card")?.focus({ preventScroll: true }); return; }
@@ -169,6 +170,8 @@
         const via = e.composedPath ? e.composedPath() : [];
         if (via.includes(this.host)) {
           if (this.menuAperto && !via.some((x) => x.classList && x.classList.contains("menuw"))) { this.menuAperto = false; this.render(); }
+          // (e fuori dalla scelta della stampantina, la chiude)
+          if (this.staPop && !via.some((x) => x.classList && x.classList.contains("stapopw"))) { this.staPop = false; this.render(); }
           return;
         }
         if (this.collapsed || this.runState === "running" || TABELLONE) return;
@@ -412,14 +415,25 @@
       try { await avviaStampa(jobs, { panel: this, ep: t.ep, paziente: this.nomePaziente(), url: location.href, resta: true, dest: "ricordata" }); }
       finally { this._bracInvio = false; }
     }
-    // La stazione di stampa (le stampanti dell'infermeria, su un altro PC):
-    // collegata, e scelta — «Stampa: PC · Infermeria» —, i fogli degli ordini
-    // e l'etichetta anagrafica vanno lì. `nomeStazione`: «Infermeria».
-    stampaDove() {
-      const a = this.stampaAuto;
-      return a && a.sta && (a.s || {}).dove === "stazione" ? "stazione" : "qui";
+    // La stazione di stampa (le stampanti dell'infermeria, su un altro PC; fino
+    // a quattro): collegata, e scelta — «Stampa su: PC · Infermeria» —, i fogli
+    // degli ordini e l'etichetta anagrafica vanno lì. `nomeStazione`: il suo
+    // nome («Infermeria»; due uguali: «Infermeria 482»). Le stazioni, e chi
+    // risponde adesso: `stazioni()` (stazione-sw.js, nella sessione: `tutte`).
+    stazioni() {
+      const a = this.stampaAuto, x = a && a.sta;
+      if (!x) return [];
+      return Array.isArray(x.tutte) ? x.tutte : [{ id: "", nome: x.nome, etichetta: x.nome, presente: !!x.presente }];
     }
-    nomeStazione() { return (this.stampaAuto && this.stampaAuto.sta && this.stampaAuto.sta.nome) || "Infermeria"; }
+    // la scelta del medico (`stampa.dove`, `stampa.doveSta`), o null: questo PC (come PsaArchivio.staScelta)
+    staScelta() {
+      const a = this.stampaAuto, s = (a && a.s) || {}, l = this.stazioni();
+      if (s.dove !== "stazione") return null;
+      if (typeof s.doveSta === "string" && s.doveSta) return l.find((x) => x.id === s.doveSta) || null;
+      return l.length === 1 ? l[0] : null;
+    }
+    stampaDove() { return this.staScelta() ? "stazione" : "qui"; }
+    nomeStazione() { const c = this.staScelta() || this.stazioni()[0]; return (c && (c.etichetta || c.nome)) || "Infermeria"; }
     // senza il dialogo: la stampa automatica di qui, o la stazione
     senzaDialogo() { return this.stampaDove() === "stazione" || this.stampaPronta(); }
     // La stampa automatica: le due stampanti scelte (niente interruttore: col dialogo solo senza)…
@@ -427,38 +441,67 @@
       const s = this.stampaAuto && this.stampaAuto.s;
       return !!(s && s.etichette && s.a4);
     }
-    // …e, accesa, una stampantina in intestazione che dice dove vanno i fogli —
-    // rossa se l'ultimo non è uscito (o non si sa), e «non installata» se
-    // l'aiutante non c'è più. Un tocco apre le impostazioni.
+    // …e, in intestazione, la stampantina che dice SEMPRE dove vanno i fogli: «Questo PC · locale», o la
+    // stazione scelta («Infermeria OBI»). Rossa se l'ultimo foglio non è uscito (o non si sa) o se la stazione
+    // adesso non risponde; «non installata» se l'aiutante non c'è più. Un tocco apre la scelta (staPopHtml).
     chipStampa() {
-      if (this.stampaDove() === "stazione") {
-        const sta = this.stampaAuto.sta, nome = this.nomeStazione();
-        const titolo = `I fogli degli ordini e l'etichetta anagrafica vanno in ${nome} (stazione di stampa)${sta.presente ? "" : ` · adesso ${nome} non risponde`}. Tocca per le Stampanti`;
-        return `<button class="iconbtn stauto sta${sta.presente ? "" : " ko"}" id="stauto" title="${esc(titolo)}" aria-label="${esc(titolo)}">${ICO.stampante}→ ${esc(nome)}</button>`;
+      if (!hasExt()) return "";
+      const sc = this.staScelta(), aperta = !!this.staPop;
+      let chip;
+      if (sc) {
+        const nome = this.nomeStazione();
+        const titolo = `I fogli degli ordini e l'etichetta anagrafica vanno in ${nome} (stazione di stampa)${sc.presente ? "" : ` · adesso ${nome} non risponde`}. Tocca per scegliere dove stampare`;
+        chip = `<button class="iconbtn stauto sta${sc.presente ? "" : " ko"}" id="stauto" aria-haspopup="true" aria-expanded="${aperta}" title="${esc(titolo)}" aria-label="${esc(titolo)}">${ICO.stampante}${esc(nome)}</button>`;
+      } else {
+        const { s, esito } = this.stampaAuto || {};
+        const pronta = this.stampaPronta(), ko = pronta && !!esito && esito.ok === false, no = pronta && !!esito && !!esito.nonInstallata;
+        const titolo = !pronta ? "I fogli su questo PC, col dialogo di stampa. Tocca per scegliere dove stampare"
+          : no ? `Stampa automatica non installata: ${esito.why}`
+          : `Stampa automatica attiva: etichette su ${s.etichette}, A4 su ${s.a4}${ko ? ` · l'ultima stampa ${esito.esito === "sconosciuto" ? "ha un esito sconosciuto" : "non è uscita"}: ${esito.why}` : ""}. Tocca per scegliere dove stampare`;
+        chip = `<button class="iconbtn stauto sta loc${ko ? " ko" : ""}${no ? " no" : ""}" id="stauto" aria-haspopup="true" aria-expanded="${aperta}" title="${esc(titolo)}" aria-label="${esc(titolo)}">${ICO.stampante}Questo PC · locale${no ? " · non installata" : ""}</button>`;
       }
-      if (!this.stampaPronta()) return "";
-      const { s, esito } = this.stampaAuto;
-      const ko = !!esito && esito.ok === false;
-      const titolo = esito && esito.nonInstallata ? `Stampa automatica non installata: ${esito.why}`
-        : `Stampa automatica attiva: etichette su ${s.etichette}, A4 su ${s.a4}${ko ? ` · l'ultima stampa ${esito.esito === "sconosciuto" ? "ha un esito sconosciuto" : "non è uscita"}: ${esito.why}` : ""}`;
-      const no = !!esito && !!esito.nonInstallata;
-      return `<button class="iconbtn stauto${ko ? " ko" : ""}${no ? " no" : ""}" id="stauto" title="${esc(titolo)}" aria-label="${esc(titolo)}">${ICO.stampante}${no ? "non installata" : ""}</button>`;
+      return `<span class="stapopw">${chip}${aperta ? this.staPopHtml() : ""}</span>`;
+    }
+    // La scelta, sotto la stampantina: «Questo PC · locale» per primo, poi ogni stazione col suo nome e com'è
+    // («raggiungibile», «non risponde», «si toglie alle 20:15»), quella di adesso con la spunta. Un tocco sceglie
+    // (data-stsc) e chiude; non stampa niente e non cambia un ordine già nato. Una che non risponde si può
+    // scegliere lo stesso: la voce lo dice.
+    staPopHtml() {
+      const l = this.stazioni(), sc = this.staScelta(), a = this.stampaAuto || {};
+      const hh = (ts) => { const d = new Date(ts); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+      const voce = (k, nome, stato, on) => `<button role="menuitemradio" aria-checked="${on}" data-stsc="${esc(k)}"${on ? ' class="on"' : ""}><b>${on ? "✓ " : ""}${esc(nome)}</b>${stato ? `<small>${esc(stato)}</small>` : ""}</button>`;
+      const stato = (x) => `${x.presente ? "raggiungibile" : "non risponde"}${Number.isFinite(x.fino) ? ` · si toglie alle ${hh(x.fino)}` : ""}`;
+      return `<div class="stapop" role="menu" aria-label="Dove stampano gli ordini">${voce("qui", "Questo PC · locale", this.stampaPronta() ? "stampa da solo" : "col dialogo di stampa", !sc)}${
+        l.map((x) => voce(x.id || "uno", x.etichetta || x.nome, stato(x), !!sc && sc === x)).join("")}${
+        a.avviso ? `<p class="stanota">${esc(a.avviso)}</p>` : ""}${
+        l.length ? "" : `<p class="stanota">Per aggiungere una stazione: sul suo PC apri «Stazione di stampa», e sull'iPhone ⋯ → Scansiona il QR.</p>`}<button class="stimp" data-stimp="1">Stampanti e stazioni…</button></div>`;
+    }
+    // un tocco su una voce: la scelta, ricordata com'era (`stampa.dove`, e quale stazione: `stampa.doveSta`)
+    staScegli(k) {
+      const l = this.stazioni(), x = k === "qui" ? null : l.find((y) => (y.id || "uno") === k);
+      if (k !== "qui" && !x) return;
+      const scelta = { dove: x ? "stazione" : "qui", ...(x && x.id ? { doveSta: x.id } : {}) };
+      const senza = ({ doveSta, ...y }) => y;
+      this.stampaAuto = { ...this.stampaAuto, s: { ...senza((this.stampaAuto && this.stampaAuto.s) || {}), ...scelta } };
+      return chrome.storage.local.get("stampa").then((o) => chrome.storage.local.set({ stampa: { ...senza(o.stampa || {}), ...scelta } })).catch(() => {});
     }
     // Le scelte stanno nella memoria dell'estensione: si leggono e si seguono
     // (cambiano dalle impostazioni, dal menu ⋯, e a ogni stampa automatica).
     // Cambia solo la stampantina, al suo posto: niente ridisegno sopra chi scrive.
     seguiStampa() {
-      const leggi = () => Promise.all([chrome.storage.local.get(["stampa", "stampaEsito"]), chrome.storage.session.get("stazione").catch(() => ({}))]).then(([o, x]) => {
-        const prima = this.stampaDove();
-        this.stampaAuto = { s: o.stampa || null, esito: o.stampaEsito || null, sta: x.stazione || null };
+      const leggi = () => Promise.all([chrome.storage.local.get(["stampa", "stampaEsito", "stazione.avviso"]), chrome.storage.session.get("stazione").catch(() => ({}))]).then(([o, x]) => {
+        const prima = this.stampaDove() + "|" + this.nomeStazione() + "|" + this.stazioni().length;
+        // (`avviso`: la stazione scelta si è tolta da sola — il menu lo dice, mezza giornata)
+        const av = o["stazione.avviso"];
+        this.stampaAuto = { s: o.stampa || null, esito: o.stampaEsito || null, sta: x.stazione || null, avviso: av && Date.now() - (av.ts || 0) < 12 * 3600e3 ? av.testo : "" };
         const w = this.root.querySelector("#stautow");
         if (w) w.innerHTML = this.chipStampa();
         // («→ Infermeria» sul bottone dell'ordine e nel menu: solo quando cambia, e mai sopra chi scrive)
-        if (this.stampaDove() !== prima && !this.root.activeElement) this.render();
+        if (this.stampaDove() + "|" + this.nomeStazione() + "|" + this.stazioni().length !== prima && !this.root.activeElement) this.render();
       }).catch(() => {});
       try {
         leggi();
-        chrome.storage.onChanged.addListener((ch, area) => { if ((area === "local" && (ch.stampa || ch.stampaEsito)) || (area === "session" && ch.stazione)) leggi(); });
+        chrome.storage.onChanged.addListener((ch, area) => { if ((area === "local" && (ch.stampa || ch.stampaEsito || ch["stazione.avviso"])) || (area === "session" && ch.stazione)) leggi(); });
         this.seguiDoppioClic();   // (le icone di stampa del gestionale: doppio clic = stampa)
         // l'aiutante c'è ancora? (al più ogni mezz'ora lo chiede il service worker)
         ask({ t: "stampaVerifica" });
