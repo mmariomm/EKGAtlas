@@ -16,7 +16,7 @@
  *
  * La chiave sta nella cassa (cassa.js: l'IndexedDB del service worker, una
  * CryptoKey non estraibile — mai in chrome.storage, che gli script delle
- * pagine leggono) finché non la si revoca (Revoca, Nuovo QR, o «Scollega» sul
+ * pagine leggono) finché non la si revoca («Scollega l'iPhone», Nuovo QR, o «Scollega» sul
  * telefono): nessuna scadenza, anche se il browser si chiude e si riapre. Il
  * QR si rivede solo nei primi due minuti, il suo link vale per il primo
  * scambio solo pochi minuti (la «finestra del QR»), e solo finché nessun
@@ -53,12 +53,12 @@
  * acceso, a gestionale chiuso, non apre connessioni. Caduta, la presa si
  * riprova sempre più di rado: da 1 secondo fino a 1 minuto (presa.js).
  *
- * La sessione finisce dopo 3 minuti senza comandi del medico, con «Scollega»
+ * La sessione finisce dopo 3 minuti senza comandi del medico, con «Chiudi la sessione»
  * sul PC, con la revoca, col riavvio
  * dell'estensione o del browser, o quando una scheda del gestionale torna alla pagina
  * d'accesso (l'associazione no: rientrati nel gestionale, il telefono riapre).
  * Mentre è aperta, ogni scheda del gestionale lo dice nell'intestazione del
- * pannello: «iPhone collegato · Scollega».
+ * pannello: «iPhone collegato · Chiudi la sessione».
  */
 /* global PonteCripto, PONTE_HOST_FISSO, ordLeggi, sulGestionale, leggibileOrd, corto, KEY, REF_TTL, stampaScelte, stampaDalTel, stampaTelVista, regElenco, regPezzo, regZipVia, stazioneCollega, Presa, fuoriRipiego, staCambio, cassaLeggi, cassaScrivi, cassaTogli, stazioneChiesta, stazioneDelTelefono, stazioneConferma, stazioneRinomina */
 
@@ -111,7 +111,7 @@ const PONTE_FRAME_MAX = (1 << 20) - 4096;   // il ripetitore non passa messaggi 
 const PONTE_ATTESA = { ordina: 25e3, ristampa: 25e3, anagrafica: 25e3, immagine: 25e3, ristampe: 30e3, esiti: 30e3, cartella: 30e3, altro: 10e3, pong: 10e3 };
 // Perché una sessione finisce: la frase, la stessa qui, sulla pagina iPhone e sul telefono.
 const PONTE_PERCHE = {
-  inattivo: "3 minuti senza comandi", "scollegata dal PC": "Chiusa dal PC con «Scollega»",
+  inattivo: "3 minuti senza comandi", "scollegata dal PC": "Chiusa dal PC con «Chiudi la sessione»",
   revocata: "Associazione revocata dal PC", scaduta: "Associazione scaduta", "nuova associazione": "Sul PC c'è un QR nuovo",
   "chiusa dall'iPhone": "Chiusa dall'iPhone", riavvio: "L'estensione sul PC si è riavviata",
   login: "Il gestionale sul PC è tornato alla pagina d'accesso",
@@ -621,7 +621,7 @@ async function ponteTornaAOra(quale, perche) {
 // «Usa questo telefono» (due tocchi sul telefono che trova il PC già associato):
 // la richiesta è un saluto con `cambio`, cifrato con la chiave del QR — senza, non
 // si apre e non arriva qui: la protezione è la chiave, non un codice da ricordare.
-// Il telefono di prima esce come con «Revoca» e un'associazione nuova — senza
+// Il telefono di prima esce come con «Scollega l'iPhone» e un'associazione nuova — senza
 // scadenza, come l'altra — e questo è il telefono dell'associazione; il registro
 // del ponte e la pagina ⋯ → iPhone dicono «iPhone cambiato alle …».
 // Ritorna null se il cambio è fatto, se no la risposta da dare.
@@ -648,7 +648,7 @@ async function ponteCambio(m, quale) {
   await ponteScriviCoppia({ ...c, cambi, dev: m.dev, usata: true, nTel: m.n, cambiata: ora, rinnovaOk: true });   // (il telefono nuovo rinnova anche lui, nella finestra)
   ponteAvviso(`iPhone cambiato alle ${hhmmPonte(ora)}: un altro telefono ha preso il posto («Usa questo telefono»)`);
   await ponteScriviStato();
-  // (come con «Revoca»: i pin passano a una chiave nuova, e il telefono nuovo riceve quella — in fila prima della
+  // (come con «Scollega l'iPhone»: i pin passano a una chiave nuova, e il telefono nuovo riceve quella — in fila prima della
   // sua domanda della chiave: appunti-sw.js, appuntiRuota)
   if (typeof appuntiRuota === "function") appuntiRuota().catch(() => {});
   return null;
@@ -1063,7 +1063,7 @@ async function ponteComandoOra(s, d) {
     if (a && pt.coppia && !pt.sessione && !pt.attesa) { pt.attesa = a; ponteSessioneSalva().catch(() => {}); }
     return;
   }
-  // «Scollega» sul telefono (3.87): l'associazione finisce anche qui, come con «Revoca»
+  // «Scollega» sul telefono (3.87): l'associazione finisce anche qui, come con «Scollega l'iPhone»
   if (d.cmd === "scollega") { await rispondi({ ok: true }); await ponteVia("scollegata dall'iPhone", "L'iPhone si è scollegato: associazione chiusa (per riassociarlo serve un QR nuovo)"); return; }
   // Una scrittura porta il suo numero (rq): rimandata dal telefono dopo una
   // presa caduta, non si rifà — si risponde com'è andata, o, se sta ancora
