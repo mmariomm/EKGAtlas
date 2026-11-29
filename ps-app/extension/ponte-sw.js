@@ -60,7 +60,7 @@
  * Mentre è aperta, ogni scheda del gestionale lo dice nell'intestazione del
  * pannello: «iPhone collegato · Chiudi la sessione».
  */
-/* global PonteCripto, PONTE_HOST_FISSO, ordLeggi, sulGestionale, leggibileOrd, corto, KEY, REF_TTL, stampaScelte, stampaDalTel, stampaTelVista, regElenco, regPezzo, regZipVia, stazioneCollega, Presa, fuoriRipiego, staCambio, cassaLeggi, cassaScrivi, cassaTogli, stazioneChiesta, stazioneDelTelefono, stazioneConferma, stazioneRinomina */
+/* global PonteCripto, PONTE_HOST_FISSO, ordLeggi, sulGestionale, leggibileOrd, corto, KEY, REF_TTL, stampaScelte, staDecidiOra, stampaDalTel, stampaTelVista, regElenco, regPezzo, regZipVia, stazioneCollega, Presa, fuoriRipiego, staCambio, cassaLeggi, cassaScrivi, cassaTogli, stazioneChiesta, stazioneDelTelefono, stazioneConferma, stazioneRinomina */
 
 const PONTE_HOST_PROVA = "ponte.host";      // storage.local: solo per le prove, e solo verso questo PC
 // storage.local, niente di segreto: { id, gen, stanza, creata, usata, dev, nTel, cambiata?, cambi?, rinnovata?, telProva?, suQr? (la chiave di adesso è ancora quella del QR), migrata? (dalla 3.86), rinnovaOk? (il rinnovo si può fare: P2-3), operatore?, pausa? }
@@ -1492,11 +1492,7 @@ function ponteStampaParole(rec) {
 // La scelta e il suo nome li decide PsaArchivio.staDecidi (archivio.js), la stessa del pannello: qui si mettono
 // nelle parole del catalogo, com'erano.
 async function ponteStampaDove() {
-  const o = await chrome.storage.local.get([...PsaArchivio.STA_DECIDI_CHIAVI]);
-  // (chi risponde adesso: la sessione delle stazioni, stazione-sw.js)
-  const pub = (await chrome.storage.session.get(PONTE_K.stazionePubblico).catch(() => ({})))[PONTE_K.stazionePubblico], presenti = {};
-  for (const c of (pub && Array.isArray(pub.tutte) ? pub.tutte : [])) if (c && c.id) presenti[c.id] = !!c.presente;
-  const sc = PsaArchivio.staDecidi(o, { presenti }), l = sc.tutte;
+  const sc = await staDecidiOra(), l = sc.tutte;
   const auto = !!(await stampaScelte().catch(() => null));
   // (la misura dell'etichetta libera: il telefono impagina l'anteprima su questa, il PC il PDF)
   const eti = typeof etichettaMisura === "function" ? { eti: await etichettaMisura().catch(() => null) } : {};

@@ -156,9 +156,11 @@ console.log("\nla regola sta in un posto solo: gli altri la leggono");
   const dove = pezzo(F.bg, "async function stampaDove(", "// «Stampa qui», per un ordine");
   check(/PsaArchivio\.staDecidi\(/.test(dove) && !/staScelta/.test(dove) && /chrome\.storage\.session\.set\(\{ \[K\.stampaScelta\]: sc \}\)/.test(dove),
     "bg.js: stampaDove («ricordata») segue staDecidi, e stampaPubblica la pubblica in `stampa.scelta`");
-  check(/PsaArchivio\.staDecidi\(/.test(pezzo(F.ponte, "async function ponteStampaDove()", "// Dove stampano i fogli di un comando")) && !/staScelta/.test(F.ponte),
-    "ponte-sw.js: il catalogo del telefono viene da staDecidi");
-  check(/PsaArchivio\.staDecidi\(/.test(pezzo(F.eti, "async function etichettaDove()", "async function etichettaAnteprima(")) && !/staScelta/.test(F.eti), "etichetta-sw.js: lo stesso, per l'etichetta libera");
+  check(/staDecidiOra\(\)/.test(pezzo(F.ponte, "async function ponteStampaDove()", "// Dove stampano i fogli di un comando")) && !/staDecidi\(/.test(pezzo(F.ponte, "async function ponteStampaDove()", "// Dove stampano i fogli di un comando")) && !/staScelta/.test(F.ponte),
+    "ponte-sw.js: il catalogo del telefono viene da staDecidiOra (bg.js, che legge staDecidi)");
+  check(/staDecidiOra\(\)/.test(pezzo(F.eti, "async function etichettaDove()", "async function etichettaAnteprima(")) && !/staScelta/.test(F.eti), "etichetta-sw.js: lo stesso, per l'etichetta libera");
+  check((dove.match(/PsaArchivio\.staDecidi\(/g) || []).length === 1 && /async function staDecidiOra\(\)/.test(dove) && (F.bg.match(/PsaArchivio\.staDecidi\(/g) || []).length === 1 && !/stazionePubblico/.test(pezzo(F.ponte, "async function ponteStampaDove()", "// Dove stampano i fogli di un comando") + pezzo(F.eti, "async function etichettaDove()", "async function etichettaAnteprima(")),
+    "bg.js: staDecidiOra è l'unico che legge storage e `presenti` e chiama staDecidi; ponte-sw.js ed etichetta-sw.js non rifanno il giro");
   const pan = pezzo(F.classe, "    // La stazione di stampa (le stampanti dell'infermeria, su un altro PC", "    // un tocco su una voce:");
   check(!/doveSta|\.dove\b|staScaduta|STA_FINO|12 \* 3600e3/.test(pan) && /"stampa\.scelta"/.test(F.classe), "42-panel-classe.js: la stampantina legge `stampa.scelta`, e non guarda più `dove`/`doveSta`, `fino`, le 12 ore");
   const alla = pezzo(F.stampa, "  async function allaStazione()", "  // I fogli al service worker.");

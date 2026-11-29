@@ -1661,13 +1661,22 @@ const fogliNuovi = (jobs, s) => jobs.map((j) => {
 async function stampaDove(d, sta = "", nome = "") {
   if (d !== "stazione" && d !== "ricordata") return { dest: "qui" };
   if (d === "ricordata") {
-    const sc = PsaArchivio.staDecidi(await chrome.storage.local.get([...PsaArchivio.STA_DECIDI_CHIAVI]));
+    const sc = await staDecidiOra();
     return sc.dest === "stazione" ? { dest: "stazione", destSta: sc.sta, destNome: corto(sc.nome, 40) } : { dest: "qui" };
   }
   const l = PsaArchivio.staNomi(await PsaArchivio.stazioniLeggi());
   const id = typeof sta === "string" && /^[\w-]{1,24}$/.test(sta) ? sta : "";
   const c = id ? l.find((x) => x.id === id) : null;
   return { dest: "stazione", destSta: id, destNome: corto(c ? c.etichetta : nome || "Infermeria", 40) };
+}
+// La decisione, letta adesso: la scelta del medico e le stazioni (storage.local) con chi risponde (la sessione
+// delle stazioni, stazione-sw.js). Un posto solo: bg.js, ponte-sw.js ed etichetta-sw.js la chiedono qui.
+async function staDecidiOra() {
+  const K = PsaArchivio.CHIAVE;
+  const [o, x] = await Promise.all([chrome.storage.local.get([...PsaArchivio.STA_DECIDI_CHIAVI]), chrome.storage.session.get(K.stazionePubblico).catch(() => ({}))]);
+  const pub = x[K.stazionePubblico], presenti = {};
+  for (const c of (pub && Array.isArray(pub.tutte) ? pub.tutte : [])) if (c && c.id) presenti[c.id] = !!c.presente;
+  return PsaArchivio.staDecidi(o, { presenti });
 }
 // …e la pubblica, decisa, per le pagine del PC: `stampa.scelta` in storage.session
 // (la stampantina del pannello e la sua scelta, il bottone dell'ordine, 70-stampa.js),
@@ -1677,10 +1686,7 @@ let stampaPubblicata = "", stampaFilaPub = Promise.resolve();
 function stampaPubblica() { return (stampaFilaPub = stampaFilaPub.then(stampaPubblicaOra, stampaPubblicaOra)); }
 async function stampaPubblicaOra() {
   const K = PsaArchivio.CHIAVE;
-  const [o, x] = await Promise.all([chrome.storage.local.get([...PsaArchivio.STA_DECIDI_CHIAVI]), chrome.storage.session.get(K.stazionePubblico).catch(() => ({}))]);
-  const pub = x[K.stazionePubblico], presenti = {};
-  for (const c of (pub && Array.isArray(pub.tutte) ? pub.tutte : [])) if (c && c.id) presenti[c.id] = !!c.presente;
-  const sc = PsaArchivio.staDecidi(o, { presenti }), firma = JSON.stringify(sc);
+  const sc = await staDecidiOra(), firma = JSON.stringify(sc);
   if (firma === stampaPubblicata) return;
   stampaPubblicata = firma;
   await chrome.storage.session.set({ [K.stampaScelta]: sc }).catch(() => { stampaPubblicata = ""; });
