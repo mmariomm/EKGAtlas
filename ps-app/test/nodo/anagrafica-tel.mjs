@@ -99,7 +99,7 @@ const aperto = (tel, n = 1) => { tel.S.anag = { ep: "E7", n, errore: "" }; };
   aperto(tel, 2);
   await tel.anagStampa("E7");
   const l = tel.ordiniDi("E7");
-  check(l.length === 1 && l[0].tono === "warn" && l[0].fine === true && /Non so se l.etichetta anagrafica è andata a buon fine/.test(l[0].titolo) && /il PC non ha risposto\. Guardala sul PC prima di rifarla/.test(l[0].testo) && !tel.avvisi.length,
+  check(l.length === 1 && l[0].tono === "warn" && l[0].fine === true && /Non so se l.etichetta anagrafica è andata a buon fine/.test(l[0].titolo) && /il PC non ha risposto\. Guarda la stampante prima di rifarla/.test(l[0].testo) && !tel.avvisi.length,
     `incerto: una carta «${l[0] && l[0].titolo} · ${l[0] && l[0].testo}», nessun avviso che sparisce`);
   const dopo = Date.now;
   Date.now = () => dopo() + 3600e3;

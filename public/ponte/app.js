@@ -1345,8 +1345,10 @@
   // L'unica frase per un invio di cui il PC non ha risposto in tempo: «Non so se <cosa> è andato a buon fine: il PC
   // non ha risposto. Guardalo sul PC prima di rifarlo.» `cosa`: a parole, con l'articolo («l'ordine»); `f`: femminile
   // («la ristampa» → andata, Guardala, rifarla). `nonSoParti`: titolo e testo, per le carte che li hanno separati.
-  const nonSoParti = (cosa, f = false) => ({ titolo: `Non so se ${cosa} è andat${f ? "a" : "o"} a buon fine`, testo: `il PC non ha risposto. Guarda${f ? "la" : "lo"} sul PC prima di rifar${f ? "la" : "lo"}.` });
-  const nonSo = (cosa, f = false) => { const x = nonSoParti(cosa, f); return `${x.titolo}: ${x.testo}`; };
+  // (`carta`: una stampa — dove guardare è la stampante, non il PC)
+  const nonSoParti = (cosa, f = false, carta = false) => ({ titolo: `Non so se ${cosa} è andat${f ? "a" : "o"} a buon fine`,
+    testo: `il PC non ha risposto. ${carta ? "Guarda la stampante" : `Guarda${f ? "la" : "lo"} sul PC`} prima di rifar${f ? "la" : "lo"}.` });
+  const nonSo = (cosa, f = false, carta = false) => { const x = nonSoParti(cosa, f, carta); return `${x.titolo}: ${x.testo}`; };
   // «Stampa sul PC» sulla carta di un ordine la cui stazione di stampa non
   // risponde: il PC fa quello che fa il suo «Stampa qui» (una volta; il tocco è
   // il consenso). Com'è andata la dice la carta, con le parole del PC.
@@ -1357,7 +1359,7 @@
     S.forse.delete(k); S.forseArma = null;
     try { await chiedi("ordineQui", { id }, 30e3); }
     catch (e) {
-      if (e.tempo || e.incerto) S.forse.set(k, nonSo("la stampa", true));   // (resta sulla carta finché non si chiude o il PC non risponde)
+      if (e.tempo || e.incerto) S.forse.set(k, nonSo("la stampa", true, true));   // (resta sulla carta finché non si chiude o il PC non risponde)
       else errore(e);
     }
     S.occupato.delete(k); render();
@@ -1399,7 +1401,7 @@
         tardi: (r) => { S.forse.delete(k); if (r.ok) nuovi(r.dati); else avviso(r.errore || "Ristampa non partita", "err"); render(); } }));   // (la risposta tardiva del PC chiude il dubbio)
       window.scrollTo(0, 0);
     } catch (e) {
-      if (e.tempo || e.incerto) S.forse.set(k, nonSo("la ristampa", true));   // (resta sulla sua riga finché non si chiude o il PC non risponde)
+      if (e.tempo || e.incerto) S.forse.set(k, nonSo("la ristampa", true, true));   // (resta sulla sua riga finché non si chiude o il PC non risponde)
       else errore(e);
     }
     S.occupato.delete(k); render();
@@ -1453,7 +1455,7 @@
           testo: n === 1 ? "Mando l'etichetta anagrafica al PC…" : `Mando ${n} etichette anagrafiche al PC…`, fine: false, ts: Date.now() });
       }
     };
-    const forse = () => carta({ stato: "forse", tono: "warn", ...nonSoParti("l'etichetta anagrafica", true) });
+    const forse = () => carta({ stato: "forse", tono: "warn", ...nonSoParti("l'etichetta anagrafica", true, true) });
     const fine = () => { if (S.anag === x) S.anag = null; window.scrollTo(0, 0); };
     const di = (t) => { if (S.anag === x) x.errore = t; else avviso(t, "err"); };
     try {
@@ -1667,7 +1669,7 @@
       fine(d.tono || "warn", d.titolo || "Mandato al PC", d.testo);
     } catch (e) {
       if (!S.canale) { S.stampa = null; return; }
-      if (e.tempo && ultimo) fine("warn", nonSoParti("la stampa", true).titolo, nonSoParti("la stampa", true).testo);
+      if (e.tempo && ultimo) fine("warn", nonSoParti("la stampa", true, true).titolo, nonSoParti("la stampa", true, true).testo);
       else if (e.tempo || e.nonInviata) fine("err", "PDF NON stampato", "la rete non ha retto: riprova");
       else fine("err", e.message);
     }
@@ -1690,7 +1692,7 @@
       fine(d.tono || "warn", d.titolo || "Mandato al PC", d.testo);
     } catch (e) {
       if (!S.canale) { S.stampa = null; return; }
-      if (e.tempo) fine("warn", nonSoParti("la stampa", true).titolo, nonSoParti("la stampa", true).testo);
+      if (e.tempo) fine("warn", nonSoParti("la stampa", true, true).titolo, nonSoParti("la stampa", true, true).testo);
       else if (e.nonInviata) fine("err", "Referto NON stampato", "la rete non ha retto: riprova");
       else fine("err", e.message);
     }
@@ -2757,7 +2759,7 @@
       si(await chiedi("etichetta", { testo: e.testo, copie: e.copie, dest: e.dest, ...(e.dest === "stazione" || e.dest === "entrambi" ? staArg() : {}), rid: e.rid, misura: mis, nato: Math.round(quando + S.scarto) }, ATTESA_STAMPA, false,
         { rq: e.rq, scade: quando + 30e3, tardi: (d) => { if (d.ok) si(d.dati); else no(errDa(d)); render(); } }));
     } catch (err) {
-      no(err.inviata ? Object.assign(new Error(nonSo("l'etichetta", true)), { incerto: true }) : err);
+      no(err.inviata ? Object.assign(new Error(nonSo("l'etichetta", true, true)), { incerto: true }) : err);
     }
     render();
   }

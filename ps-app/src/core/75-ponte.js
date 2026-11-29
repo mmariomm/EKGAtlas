@@ -507,6 +507,8 @@
   // Un errore del PC al telefono, in parole, quando niente può essere partito. Il messaggio tecnico va solo nel
   // Registro del PC (`registro`), mai al telefono. (Quando qualcosa può essere partito: «Non so se … è andato a buon fine».)
   const PONTE_NIENTE = "Niente inviato: il PC ha avuto un errore. Riprova; se continua, ricarica la pagina del gestionale sul PC.";
+  // Un errore imprevisto a metà di un comando: non si sa a che punto era, quindi non si dice «niente inviato».
+  const PONTE_ERRORE = "Il PC ha avuto un errore. Guarda sul PC com'è andata prima di rifarlo; se continua, ricarica la pagina del gestionale sul PC.";
   async function ponteOrdina(p, a) {
     const url = ponteUrlPaziente(p);
     if (!url) return nonQui(p);
@@ -607,7 +609,7 @@
     let r = { ok: false };
     for (let k = 0; k < 3 && !r.ok && !r.no; k++) r = await ask({ t: "ordineFogli", job });
     if (r.no) return { ok: false, errore: r.aggiorna ? `${cosa} non partita: PS Assist si sta aggiornando, riprova fra un minuto` : `${cosa} non partita: la stampa automatica non è impostata sul PC` };
-    if (!r.ok) return { ok: false, incerto: true, errore: "Non so se la stampa è andata a buon fine: il PC non ha risposto. Guardala sul PC prima di rifarla." };
+    if (!r.ok) return { ok: false, incerto: true, errore: "Non so se la stampa è andata a buon fine: il PC non ha risposto. Guarda la stampante prima di rifarla." };
     return { ok: true, id: r.id || job.id };
   }
   // L'etichetta anagrafica dal telefono, `n` copie scelte lì: il «Stampa
@@ -847,8 +849,8 @@
           return;
         }
         if (m.t !== "ponteEsegui") return;
-        // (l'errore tecnico resta nel Registro del PC; al telefono, parole — il codice non lo dava per «forse partito», e non lo fa ora)
-        ponteEsegui(m).then(reply, (e) => { try { PANNELLO && PANNELLO.log(`${now()}  iPhone · errore (${m.cmd}): ${e?.head || e?.message || e}`); } catch { /* il Registro non c'è */ } reply({ ok: false, errore: PONTE_NIENTE }); });
+        // (l'errore tecnico resta nel Registro del PC; al telefono, parole — senza dire «niente inviato»: a metà di un comando non si sa)
+        ponteEsegui(m).then(reply, (e) => { try { PANNELLO && PANNELLO.log(`${now()}  iPhone · errore (${m.cmd}): ${e?.head || e?.message || e}`); } catch { /* il Registro non c'è */ } reply({ ok: false, errore: PONTE_ERRORE }); });
         return true;
       });
       const segui = (s, primo = false) => {

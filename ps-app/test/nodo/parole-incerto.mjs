@@ -29,10 +29,13 @@ check(/nonSo\("lo spostamento"\)/.test(APP) && /nonSo\("l'accettazione", true\)/
 
 // ---- (b) il tecnico non arriva al telefono
 check(!P75.includes("Errore sul PC"), "75-ponte.js: niente «Errore sul PC: <messaggio>» al telefono");
-check(/PONTE_NIENTE = "Niente inviato: il PC ha avuto un errore\. Riprova; se continua, ricarica la pagina del gestionale sul PC\."/.test(P75) && /reply\(\{ ok: false, errore: PONTE_NIENTE \}\)/.test(P75), "75-ponte.js: l'eccezione diventa «Niente inviato: …»");
+// (un'eccezione a metà di un comando: non si sa a che punto era — mai «Niente inviato», che resta ai rifiuti certi)
+check(/PONTE_ERRORE = "Il PC ha avuto un errore\. Guarda sul PC com'è andata prima di rifarlo; se continua, ricarica la pagina del gestionale sul PC\."/.test(P75)
+  && /reply\(\{ ok: false, errore: PONTE_ERRORE \}\)/.test(P75) && !/reply\(\{ ok: false, errore: PONTE_NIENTE \}\)/.test(P75), "75-ponte.js: l'eccezione non dice «Niente inviato»: dice di guardare sul PC com'è andata");
+check(nonSo("la ristampa", true, true) === "Non so se la ristampa è andata a buon fine: il PC non ha risposto. Guarda la stampante prima di rifarla.", "una stampa: dove guardare è la stampante");
 check(/PANNELLO && PANNELLO\.log\(`\$\{now\(\)\}  iPhone · errore \(\$\{m\.cmd\}\): \$\{e\?\.head \|\| e\?\.message \|\| e\}`\)/.test(P75), "75-ponte.js: il messaggio tecnico va nel Registro del PC");
 check(!P75.includes('? r.why || "rifiutato"') && /registro: `ordine non partito: \$\{r\.tecnico \|\| r\.why \|\| "rifiutato"\}`/.test(P75), "75-ponte.js: «rifiutato» solo nel Registro");
-check(P75.includes("Non so se l'ordine è andato a buon fine: il PC non ha risposto. Guardalo sul PC prima di rifarlo.") && P75.includes("Non so se la stampa è andata a buon fine: il PC non ha risposto. Guardala sul PC prima di rifarla."), "75-ponte.js: gli incerti con la stessa frase (l'ordine senza risposta, la stampa)");
+check(P75.includes("Non so se l'ordine è andato a buon fine: il PC non ha risposto. Guardalo sul PC prima di rifarlo.") && P75.includes("Non so se la stampa è andata a buon fine: il PC non ha risposto. Guarda la stampante prima di rifarla."), "75-ponte.js: gli incerti con la stessa frase (l'ordine senza risposta, la stampa)");
 check(!BG.includes('why: "pagina di partenza inattesa"') && BG.includes('tecnico: "pagina di partenza inattesa"'), "bg.js: «pagina di partenza inattesa» è `tecnico`, non `why`");
 check(!/why: "la scheda di sottofondo non si apre: "/.test(BG) && /tecnico: "la scheda di sottofondo non si apre: "/.test(BG), "bg.js: il messaggio grezzo della scheda di sottofondo è `tecnico`");
 check((BG.match(/why: "Niente inviato: il PC ha avuto un errore\. Riprova; se continua, ricarica la pagina del gestionale sul PC\."/g) || []).length === 2, "bg.js: tutte e due le risposte dicono «Niente inviato…»");
