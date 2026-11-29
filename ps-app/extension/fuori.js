@@ -53,6 +53,8 @@
     return p;
   }
   const stati = () => Object.fromEntries([...prese].map(([n, p]) => [n, scatto(p)]));
+  // La rete torna: ogni presa tenuta riprova adesso, senza aspettare il tentativo in programma (presa.js, adesso).
+  addEventListener("online", () => { for (const p of prese.values()) { try { p.adesso(); } catch { /* niente */ } } });
   // Chi tiene il documento oltre le prese: gli zip in corso, e chi l'ha preso per uno (fuoriPrendi). Lo
   // sa lui, non il service worker, che può ripartire a metà zip e non saperlo più: un documento occupato
   // non si chiude (fuoriForseChiudi). Il «preso» senza zip scade da sé (un service worker morto prima di mandarlo).
@@ -91,7 +93,7 @@
       const url = typeof m.url === "string" && /^wss?:\/\/[^/]+\/ponte\/ws\?/.test(m.url) ? m.url : "";
       const fino = m.fino === null ? null : Number(m.fino) || 0;
       const p = url || prese.has(nome) ? presa(nome) : null;
-      if (p) p.tieni(url, fino, m.subito === true);
+      if (p) p.tieni(url, fino, m.subito === true ? true : m.subito === "ora" ? "ora" : false);
       reply({ ok: true, stato: p ? scatto(p) : null });
       return;
     }

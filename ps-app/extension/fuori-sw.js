@@ -200,7 +200,7 @@ class Presa {
       if (chiudi && !this.tenuta && !FUORI.aperto) return;
       for (let k = 0; k < 2; k++) {
         if (!chiudi && !(await fuoriApriOra())) return this.tieniQui(url, fino, subito);
-        const r = await fuoriChiedi({ t: "fuoriTieni", nome: this.nome, url: chiudi ? "" : url, fino: chiudi ? 0 : fino, subito: !!subito });
+        const r = await fuoriChiedi({ t: "fuoriTieni", nome: this.nome, url: chiudi ? "" : url, fino: chiudi ? 0 : fino, subito: subito === "ora" ? "ora" : !!subito });
         if (r && r.ok) { this.applica(r.stato || { url: "" }); break; }
         // il documento non c'è più (Chrome l'ha chiuso, per la memoria): un altro, una volta
         FUORI.aperto = false;
@@ -274,6 +274,9 @@ class Presa {
     return this.pari;
   }
 }
+
+// Il ripiego (le prese qui): la rete che torna le fa riprovare adesso (presa.js, adesso) — se Chrome lo dice al service worker.
+try { self.addEventListener("online", () => { for (const p of FUORI.prese.values()) { try { p.locale && p.locale.adesso(); } catch { /* niente */ } } }); } catch { /* niente */ }
 
 // Riavviato, il service worker chiede al documento (se c'è: non lo apre) com'è ogni presa.
 const fuoriCaricato = (async () => {
