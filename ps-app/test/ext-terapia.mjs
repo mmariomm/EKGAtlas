@@ -68,6 +68,9 @@ const FARMACI = [
   // una voce con le minuscole, come nel gestionale vero: la ricerca porta il termine
   // in maiuscolo, quindi «SF 500cc» intero non la trova, «SF 500» sì
   { id: "905", label: "SF 500cc", value: "SF 500cc" },
+  // una voce che nella tendina dice più di quello che mette nel campo (item.label ≠ item.value, come può fare il
+  // gestionale vero): il preferito, imparato dal campo, non è uguale alla scritta della voce
+  { id: "7310", label: "TRAMADOLO 100 MG/2 ML FL (CONTRAMAL) AIC 012345", value: "TRAMADOLO 100 MG/2 ML FL" },
 ];
 // (per il telefono: `pazienti` le pagine del paziente chieste; `ignora` una Conferma che il server non salva;
 // `ricarica` la scheda ricaricata mentre il server risponde alla Conferma; `ritocca` la pagina che cambia la
@@ -473,6 +476,32 @@ try {
   check(await giro() === null, "tornati sulla pagina del paziente, nessun giro resta in memoria (il nome del paziente se ne va)");
   check(srv.conferme.filter((x) => x.tasto === "Conferma").length === 4 && srv.conferme.filter((x) => x.tasto === "Chiudi").length === 1, `in tutto, 4 Conferme e 1 Chiudi: tutti del medico (${srv.conferme.length} invii)`);
 
+  // ---- 9b. la voce della tendina dice più del campo: si impara dalla scelta del medico, e poi si ritrova
+  await doc.goto(URL_PAZ(ALTRO.ep));
+  await doc.waitForSelector("#psassist-host", { state: "attached", timeout: 15000 });
+  const navT = doc.waitForNavigation({ waitUntil: "load", timeout: 15000 });
+  await doc.click('a[title="Apri Terapia"]');
+  await navT;
+  await sullaTerapia();
+  await aMano("TRAMADOLO 100 MG/2 ML FL (CONTRAMAL)", "tramad", { QUANTITA: "1", UM: "fl", SOMMINISTRAZIONE_VIA: "ev" });
+  await sullaTerapia();
+  const tra = (await preferiti()).find((p) => p.descr === "TRAMADOLO 100 MG/2 ML FL");
+  check(tra && tra.codice === "7310" && tra.label === "TRAMADOLO 100 MG/2 ML FL (CONTRAMAL) AIC 012345" && tra.termine === "tramad",
+    `scelto a mano: il preferito tiene il campo, il codice, la scritta della voce e quello che aveva scritto (${JSON.stringify(tra && { descr: tra.descr, codice: tra.codice, label: tra.label, termine: tra.termine })})`);
+  await apriTerapiaPannello();
+  await $p('[data-terpref]:has-text("TRAMADOLO")').click();
+  await $p("#terprepara").click();
+  await sullaTerapia();
+  check(await finche(async () => /TRAMADOLO 100 MG\/2 ML FL: controlla e premi Conferma/.test(await banner())), `…e il pannello lo ritrova nella tendina: «${await banner()}»`);
+  check(await val("DESCRIZIONE_5") === "TRAMADOLO 100 MG/2 ML FL" && await val("CODICE_5") === "7310" && await val("UM_5") === "fl" && await val("SOMMINISTRAZIONE_VIA_5") === "ev"
+    && srv.termini.at(-1)?.term === "tramad", "la riga nuova: il farmaco col suo codice e la dose, cercato con quello che il medico aveva scritto");
+  await premi("Chiudi");   // (non lo conferma: la riga non resta)
+  await doc.evaluate(() => {   // (in fondo ai preferiti: il foglio del telefono, più avanti, ne guarda l'ordine)
+    const l = JSON.parse(localStorage.getItem("psassist:terapia.preferiti.v1") || "[]");
+    const t = l.filter((p) => p.descr === "TRAMADOLO 100 MG/2 ML FL").map((p) => ({ ...p, ts: 0 }));
+    localStorage.setItem("psassist:terapia.preferiti.v1", JSON.stringify([...l.filter((p) => p.descr !== "TRAMADOLO 100 MG/2 ML FL"), ...t]));
+  });
+
   // =========================================================================
   console.log("\nterapia dal telefono: leggere, cercare nella tendina, aggiungere col «Conferma» della pagina");
   // ---- 10. il ponte (il ripetitore locale), l'associazione, l'app in formato iPhone (a 2×, per le foto)
@@ -655,7 +684,7 @@ try {
   await tel.locator("#tqta").fill("1");
   srv.senza = "PANTOPRAZOLO";   // (sparito dalla tendina, intanto)
   await tel.locator('[data-a="tconferma"]').click();
-  check(/Non confermata: «PANTOPRAZOLO 40 MG FL EV» non c'è uguale nella tendina del gestionale/.test(await aspettaEsito(/Non confermata/)) && conferme() === c16,
+  check(/Non confermata: «PANTOPRAZOLO 40 MG FL EV» non è nella tendina: sceglilo tu sul PC e premi Conferma/.test(await aspettaEsito(/Non confermata/)) && conferme() === c16,
     `una voce che la tendina non dà più: «${await esito()}», niente premuto`);
   srv.senza = "";
   await chiudiFoglio();
