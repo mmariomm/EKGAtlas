@@ -76,9 +76,42 @@ function pc(rel) {
     }),
   });
   for (const f of ["ponte-cripto.js", "cassa.js", "appunti-sw.js"]) sw.carica("extension/" + f);
+  return pcComune(sw, note);
+}
+// il PC con il ponte vero (ponte-sw.js) davanti: «Nuovo QR» e «Revoca» come dalla pagina ⋯ → iPhone
+function pcPonte(rel) {
+  const note = [];
+  class PresaFinta { constructor() { this.readyState = 3; } send() {} close() {} addEventListener() {} }
+  const sw = swNuovo(discoNuovo(), {
+    chrome: () => ({
+      runtime: { id: "abc", onMessage: { addListener() {} }, onStartup: { addListener() {} }, onInstalled: { addListener() {} }, getURL: (p) => "chrome-extension://abc/" + p,
+        getManifest: () => ({ version: "3.92.0" }), getContexts: async () => [] },
+      tabs: { query: async () => [], sendMessage: async () => null, create: async () => ({}), update: async () => ({}), get: async () => null, remove: async () => {},
+        onRemoved: { addListener() {} }, onUpdated: { addListener() {} } },
+      windows: { getLastFocused: async () => null },
+      alarms: { get: async () => null, create() {}, clear: async () => true, onAlarm: { addListener() {} } },
+    }),
+    globali: () => ({
+      WebSocket: PresaFinta, crypto: webcrypto, TextEncoder, TextDecoder, btoa, atob, URL, URLSearchParams, AbortSignal, self: {}, setInterval: () => 0, clearInterval: () => {},
+      fetch: rel.fetch, PSA_CASSA: new Map(), PONTE_HOST_FISSO: "https://ripetitore.finto", ordLeggi: async () => [], sulGestionale: () => false, leggibileOrd: () => true,
+      corto: (s, n = 160) => String(s == null ? "" : s).slice(0, n), KEY: (id) => "ref:" + id, REF_TTL: 6e5, stampaScelte: async () => ({ attiva: true }),
+    }),
+  });
+  for (const f of ["ponte-cripto.js", "presa.js", "fuori-sw.js", "cassa.js", "archivio.js", "ponte-sw.js", "appunti-sw.js"]) sw.carica("extension/" + f);
+  sw.codice("const ponteNotaVera = ponteNota; ponteNota = (t) => { globalThis.__note.push(t); return ponteNotaVera(t); };", "nota");
+  sw.ctx.__note = note;
+  sw.pagina = (t) => new Promise((ok) => sw.ev("ponteDaPagina")({ t }, { url: "chrome-extension://abc/ponte.html" }, ok));
+  sw.coppia = async () => (await sw.ev("chrome.storage.local.get('ponte.coppia')"))["ponte.coppia"] || null;
+  // (un telefono è entrato con il QR: l'associazione è usata)
+  sw.usata = async () => { const c = { ...(await sw.coppia()), usata: true, dev: "d1" }; await sw.ev("chrome.storage.local").set({ "ponte.coppia": c }); sw.ev("pt").coppia = c; };
+  return pcComune(sw, note);
+}
+function pcComune(sw, note) {
   sw.note = note;
-  sw.dalTel = (k) => sw.ev(`appuntiDalTel(${JSON.stringify({ k })})`);
+  sw.dalTel = (k, g) => sw.ev(`appuntiDalTel(${JSON.stringify({ k, g })})`);
   sw.chiave = async () => { const x = await sw.ev("cassaLeggi('appunti')").catch(() => null); return x ? b64(await sw.ev("PonteCripto").appuntiSvolgi(x)) : ""; };
+  sw.gen = async () => ((await sw.ev("cassaLeggi('appunti')").catch(() => null)) || {}).gen || 0;
+  sw.inRuota = async () => !!(await sw.ev("cassaLeggi('appunti.ruota')").catch(() => null));
   sw.copia = async () => Object.values((await sw.ev("appCopia()")).pin || {}).map((p) => p.cognome).sort().join(",");
   return sw;
 }
@@ -89,10 +122,11 @@ const telSrc = pezzo(APP, '  const APPUNTI = "appunti";', "  const normN = (t) =
 function telefono(rel) {
   const S = { appunti: null, pins: null, pinErr: "" };
   const cassa = new Map();
-  const t = { S, cassa, pc: null };
+  const t = { S, cassa, pc: null, chiesti: [] };
   const chiedi = async (cmd, args) => {
     if (cmd !== "appuntiChiave") throw new Error("comando " + cmd);
-    const r = await t.pc.dalTel(args.k);
+    t.chiesti.push(args);
+    const r = await t.pc.ev(`appuntiDalTel(${JSON.stringify(args)})`);
     if (!r || !r.ok) throw new Error((r && r.errore) || "no");
     return r.dati;
   };
@@ -102,6 +136,8 @@ function telefono(rel) {
      return { appuntiAvvia, appuntiTenuta };`);
   Object.assign(t, f(S, P, chiedi, rel.fetch, async (k) => cassa.get(k), async (k, v) => { cassa.set(k, v); }));
   t.chiave = async () => { const x = cassa.get("appunti"); return x ? b64(await P.appuntiSvolgi(x)) : ""; };
+  t.gen = () => (cassa.get("appunti") || {}).gen || 0;
+  t.tieni = async (raw, gen) => (S.appunti = null, cassa).set("appunti", { ...(await P.appuntiAvvolgi(raw)), ...(gen ? { gen } : {}) });
   t.con = async (sw) => { t.pc = sw; await t.appuntiAvvia(); };
   t.nomi = () => Object.values(t.S.pins || {}).map((p) => p.cognome).sort().join(",");
   return t;
@@ -174,10 +210,8 @@ console.log("\n1. la chiave del telefono e quella del PC, diverse: si riuniscono
 console.log("\n2. «Revoca» (e il cambio di telefono): i pin passano a una chiave nuova, il telefono di prima resta fuori");
 {
   const SW = readFileSync(join(qui, "../../extension/ponte-sw.js"), "utf8");
-  const via = pezzo(SW, "async function ponteVia(", "\n}\n", "ponteVia"), cambio = pezzo(SW, "async function ponteCambio(", "\n}\n", "ponteCambio");
-  check(/perche === "revocata" && typeof appuntiRuota === "function"\) await appuntiRuota\(\)/.test(via) && via.indexOf("appuntiRuota") < via.indexOf("PONTE_COPPIA"),
-    "ponte-sw.js: «Revoca» sposta i pin prima di togliere l'associazione (finché c'è la stanza)");
-  check(/appuntiRuota\(\)/.test(cambio), "ponte-sw.js: anche il cambio di telefono («Usa questo telefono»)");
+  const cambio = pezzo(SW, "async function ponteCambio(", "\n}\n", "ponteCambio");
+  check(/appuntiRuota\(\)/.test(cambio), "ponte-sw.js: il cambio di telefono («Usa questo telefono») sposta i pin (la Revoca e il QR nuovo: sezione 3, sul ponte-sw.js vero)");
 }
 {
   // PC1 e PC2 con A e tre pin; il telefono del medico ha A, e anche quello perso (o d'altri)
@@ -232,6 +266,112 @@ console.log("\n2. «Revoca» (e il cambio di telefono): i pin passano a una chia
   const A2 = await sw.chiave();
   check(A2 !== b64(A) && !rel.ha(cA) && (await tel.chiave()) === A2 && tel.nomi() === "ROSSI" && !(await sw.ev("cassaLeggi('appunti.ruota')")),
     "alla prossima associazione: spostati sotto A″ prima di dare la chiave, il telefono riceve A″, il pin c'è");
+}
+
+// ================================================================== 3. la generazione della chiave
+console.log("\n3. la generazione: fra due chiavi diverse vince la più nuova, e un PC rimasto indietro non disfa la revoca");
+{
+  // la sequenza della revisione: PC1 revoca → A″ (gen 1); PC2, ancora su A (gen 0), fa un pin — e A torna lassù;
+  // il telefono su A″ incontra PC2: tutto sotto A″, A tolto, il telefono revocato non trova niente
+  const rel = ripetitore();
+  const A = P.casuale(32), cA = await rel.c(A);
+  const pc1 = pc(rel), pc2 = pc(rel);
+  await pc1.dalTel(b64(A)); await pc2.dalTel(b64(A));
+  const T = Date.now() - 864e5;
+  await scrivi(rel, cA, { a1: pinFinto("ROSSI", T), a2: pinFinto("VERDI", T + 1) });
+  const tel = telefono(rel), perso = telefono(rel);
+  await tel.tieni(A); await perso.tieni(A);
+  await pc1.ev("appuntiRuota()");
+  const A2 = await pc1.chiave(), cA2 = await rel.c(P.daB64u(A2));
+  check((await pc1.gen()) === 1 && !rel.ha(cA), "PC1 revoca: A″ della generazione 1, A tolta lassù");
+  await tel.con(pc1);
+  check((await tel.chiave()) === A2 && tel.gen() === 1 && tel.chiesti.at(-1).g === 0, "il telefono (gen 0) si riassocia a PC1: prende A″ e la sua generazione 1");
+  await pc2.ev("appAggiungi({ cognome: 'NERI', nome: 'ANNA' })");
+  check(rel.ha(cA) && (await pc2.gen()) === 0, "PC2, rimasto su A (gen 0): un pin fatto lì ricrea la copia sotto A");
+  await tel.con(pc2);
+  const lassu = await leggiLassu(rel, cA2);
+  check((await pc2.chiave()) === A2 && (await pc2.gen()) === 1 && (await tel.chiave()) === A2 && tel.gen() === 1,
+    "il telefono (A″, gen 1) incontra PC2 (A, gen 0, coi pin): vince A″ — PC2 la prende, il telefono la tiene");
+  check(Object.values(lassu.doc.pin).map((p) => p.cognome).sort().join(",") === "NERI,ROSSI,VERDI" && !rel.ha(cA) && rel.ha(cA2),
+    "il pin fatto su PC2 passa sotto A″ (niente perso), la copia sotto A tolta");
+  check(!Object.keys((await leggiLassu(rel, (await perso.appuntiTenuta()).c)).doc.pin).length, "il telefono revocato, con A: non trova niente");
+  await tel.con(pc1);
+  check((await pc1.chiave()) === A2 && (await tel.chiave()) === A2 && !rel.ha(cA) && tel.nomi() === "NERI,ROSSI,VERDI", "e di nuovo da PC1: resta tutto sotto A″, A non torna");
+}
+{
+  // la stessa generazione e chiavi diverse: le regole di prima (pin da tutte e due le parti: sotto la chiave del PC)
+  const rel = ripetitore();
+  const B = P.casuale(32), C = P.casuale(32), cB = await rel.c(B), cC = await rel.c(C);
+  const sw = pc(rel);
+  await sw.dalTel(b64(C), 2);
+  await scrivi(rel, cC, { c1: pinFinto("NERI", 1e12) });
+  await scrivi(rel, cB, { b1: pinFinto("VERDI", 1e12) });
+  const tel = telefono(rel);
+  await tel.tieni(B, 2);
+  await tel.con(sw);
+  check((await sw.chiave()) === b64(C) && (await tel.chiave()) === b64(C) && tel.gen() === 2 && (await sw.gen()) === 2 && !rel.ha(cB) && tel.nomi() === "NERI,VERDI",
+    "la stessa generazione (2), pin da tutte e due: uniti sotto la chiave del PC, come prima");
+  // la generazione più alta dalla parte del telefono, e il PC coi pin: vince comunque il telefono
+  const D = P.casuale(32), cD = await rel.c(D);
+  await scrivi(rel, cD, { d1: pinFinto("BIANCHI", 1e12) });
+  await tel.tieni(D, 3);
+  await tel.con(sw);
+  check((await sw.chiave()) === b64(D) && (await sw.gen()) === 3 && !rel.ha(cC) && tel.nomi() === "BIANCHI,NERI,VERDI", "la generazione più alta dal telefono: vince lei, i pin del PC passano dentro");
+}
+{
+  // un telefono e un PC con la stessa chiave, generazione 0 (tutto quello che c'è oggi): niente cambia, niente si scrive
+  const rel = ripetitore();
+  const A = P.casuale(32), cA = await rel.c(A);
+  const sw = pc(rel);
+  await sw.dalTel(b64(A));
+  await scrivi(rel, cA, { a1: pinFinto("ROSSI", 1e12) });
+  const tel = telefono(rel);
+  await tel.tieni(A);
+  const prima = rel.richieste.length, note = sw.note.length;
+  await tel.con(sw);
+  check((await sw.chiave()) === b64(A) && (await sw.gen()) === 0 && (await tel.chiave()) === b64(A) && tel.gen() === 0 && !(await sw.inRuota()),
+    "stessa chiave, generazione 0 dalle due parti: la stessa chiave, nessun cambio");
+  check(rel.richieste.slice(prima).every((m) => m && m.op === "leggi") && sw.note.length === note, "…e lassù solo letture (nessuna scrittura, nessun elimina), niente nel Registro");
+}
+{
+  // «Nuovo QR»: al posto di un'associazione usata da un telefono, la chiave dei pin cambia; il primo QR no
+  const rel = ripetitore();
+  const sw = pcPonte(rel);
+  await sw.ev("ponteCaricato");
+  const r1 = await sw.pagina("ponteAssocia");
+  const A = P.casuale(32);
+  await sw.dalTel(b64(A));
+  check(r1.ok && (await sw.chiave()) === b64(A) && (await sw.gen()) === 0 && !(await sw.inRuota()), "il primo QR, su un PC che non ha mai avuto un telefono: la chiave dei pin resta");
+  const r2 = await sw.pagina("ponteAssocia");
+  check(r2.ok && (await sw.chiave()) === b64(A) && !(await sw.inRuota()), "un QR nuovo prima che un telefono lo usi: resta anche così");
+  await sw.usata();
+  await scrivi(rel, await rel.c(A), { a1: pinFinto("ROSSI", 1e12) });
+  const r3 = await sw.pagina("ponteAssocia");
+  const A2 = await sw.chiave();
+  check(r3.ok && A2 && A2 !== b64(A) && (await sw.gen()) === 1 && !rel.ha(await rel.c(A)) && rel.ha(await rel.c(P.daB64u(A2))),
+    "un QR nuovo al posto di un'associazione usata: i pin passano ad A″ (gen 1), A tolta");
+}
+{
+  // «Revoca» con un ripetitore che non risponde mai: l'associazione si toglie entro il limite, lo spostamento resta da fare
+  const rel = ripetitore();
+  const sw = pcPonte(rel);
+  await sw.ev("ponteCaricato");
+  await sw.pagina("ponteAssocia");
+  await sw.usata();
+  const A = P.casuale(32);
+  await sw.dalTel(b64(A));
+  await scrivi(rel, await rel.c(A), { a1: pinFinto("ROSSI", 1e12) });
+  sw.ev("APP_RUOTA_MAX = 300");
+  const vero = rel.fetch;
+  sw.ev("globalThis").fetch = () => new Promise(() => {});   // (mai una risposta, nemmeno un errore)
+  const t0 = Date.now();
+  let finita = false;
+  sw.pagina("ponteRevoca").then(() => { finita = true; });
+  await new Promise((ok) => setTimeout(ok, 800));
+  const dopo = Date.now() - t0;
+  check(!(await sw.coppia()) && dopo < 2000, `«Revoca», ripetitore muto: l'associazione tolta entro il limite (${dopo} ms; la risposta alla pagina ${finita ? "data" : "ancora per strada"})`);
+  check((await sw.chiave()) === b64(A) && (await sw.inRuota()) && sw.note.some((n) => /chiave da cambiare/.test(n)), "…la chiave dei pin resta A, lo spostamento segnato da fare (e nel Registro)");
+  sw.ev("globalThis").fetch = vero;
 }
 
 console.log(ko ? `\nappunti-chiavi: ${ko} FALLITI (${ok} ok)` : `\nappunti-chiavi: tutto ok (${ok})`);

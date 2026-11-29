@@ -367,29 +367,38 @@ Un **pin** (📌 sul PC e sul telefono) è un paziente da rivedere fra qualche g
 ripetitore (`/ponte/appunti`, `appunti-sw.js`) **cifrato** con la chiave degli appunti, che il telefono
 crea e dà ai suoi PC dentro la sessione cifrata (perso il telefono, un PC la ridà al nuovo). Il
 ripetitore vede un numero opaco e byte; le scritture sono compare-and-set (409 se un altro dispositivo ha
-scritto intanto: si rilegge, si unisce pin per pin, si riscrive). **Due chiavi diverse** (un telefono
-nuovo associato prima a un PC che non ne aveva, e ne ha fatta una; poi il PC che ha i pin): nessuna prende
-il posto dell'altra a occhi chiusi. Il PC legge le due copie lassù: se una non ha pin, vince l'altra e la
-sua chiave è quella di tutti e due (nessun pin da nessuna parte: quella del telefono); se ne hanno tutte e
-due, si uniscono pin per pin (vince la modifica più recente, niente cade) sotto la chiave del PC, e la
-copia dell'altra si toglie solo dopo che l'unione è scritta e riletta, e solo se intanto nessuno ci ha
-scritto (`elimina` con la versione: compare-and-set). Il telefono prende la chiave che il PC gli
-risponde. Nel Registro: «pin: chiavi riunite, N pin». Ripetitore non raggiungibile in quel momento: niente
-cambia, ognuno tiene la sua, si riprova alla sessione dopo. **«Revoca» e il cambio di telefono** («Usa
-questo telefono») **cambiano anche la chiave dei pin**: il telefono di prima la ha, e con lei leggerebbe i
-pin (nome, codice fiscale, nascita, note, anche quelli futuri) da ovunque, e li potrebbe togliere. Il PC
-scrive i pin sotto una chiave nuova (un id nuovo lassù), li rilegge, e solo allora toglie l'id di prima
-(con la versione: se intanto qualcuno ci ha scritto, rifà con la copia nuova); il prossimo telefono che si
-associa riceve la chiave nuova. Gli altri PC del medico hanno ancora quella di prima: quando incontrano il
-telefono, la copia di prima non c'è più e vince la sua (la regola qui sopra), e l'id di prima non torna.
-Registro: «pin: chiave cambiata, N pin». **Ripetitore non raggiungibile al momento della Revoca**:
-l'associazione si revoca come sempre, lo spostamento resta da fare (la chiave nuova aspetta nella cassa) e
-si fa alla prima occasione con un'associazione — una lettura dei pin, o il prossimo telefono che si
-associa, prima di dargli la chiave (il nuovo id lassù lo crea solo chi prova una stanza, e dopo la Revoca
-la stanza non c'è più). Fino ad allora il telefono revocato, se ha rete, può ancora leggere i pin sotto la
-chiave di prima: Registro «pin: chiave da cambiare, ponte non raggiungibile». Un PC del medico che non
-incontra più il telefono tiene la chiave di prima (vuota lassù) finché non lo incontra; un telefono
-perso associato anche a un altro PC va revocato anche lì. **Non scadono**: un pin lo toglie il
+scritto intanto: si rilegge, si unisce pin per pin, si riscrive). **La chiave dei pin ha una
+generazione**: un numero piccolo accanto a lei (nella cassa del PC e del telefono, e con lei nella sessione
+cifrata); senza, 0. Cresce di uno a ogni cambio di chiave per una revoca (qui sotto). **Due chiavi
+diverse** non si sostituiscono mai a occhi chiusi: il PC legge le due copie lassù. **Generazioni diverse:
+vince sempre la più alta**, da qualunque parte stia — la sua chiave è quella di tutti e due, i pin
+dell'altra copia passano dentro di lei (pin per pin: vince la modifica più recente, niente cade), e poi
+l'altra copia si toglie; mai si unisce sotto la chiave di una generazione più bassa. **La stessa
+generazione** (un telefono nuovo associato prima a un PC che non aveva chiave, e ne ha fatta una; poi il PC
+che ha i pin): se una copia non ha pin vince l'altra (nessun pin da nessuna parte: quella del telefono); se
+ne hanno tutte e due, si uniscono sotto la chiave del PC. La copia che perde si toglie solo dopo che
+l'unione è scritta e riletta, e solo se intanto nessuno ci ha scritto (`elimina` con la versione:
+compare-and-set). Il telefono prende la chiave (e la generazione) che il PC gli risponde. Nel Registro:
+«pin: chiavi riunite, N pin». Ripetitore non raggiungibile in quel momento: niente cambia, ognuno tiene la
+sua, si riprova alla sessione dopo.
+
+**«Revoca», il cambio di telefono** («Usa questo telefono») **e un «Nuovo QR» al posto di
+un'associazione che un telefono ha usato cambiano anche la chiave dei pin** (il primo QR di un PC che non
+ha mai avuto un telefono, e «Scollega», no): il telefono di prima la ha, e con lei leggerebbe i pin (nome,
+codice fiscale, nascita, note, anche quelli futuri) da ovunque, e li potrebbe togliere. Il PC fa una chiave
+nuova della generazione dopo, scrive i pin sotto il suo id lassù, li rilegge, e solo allora toglie l'id di
+prima; il prossimo telefono che si associa la riceve. Registro: «pin: chiave cambiata, N pin». **Che cosa
+garantisce la Revoca**: l'associazione si toglie sempre, subito — lo spostamento dei pin ha al più 8
+secondi; oltre, o senza ripetitore, l'associazione si toglie lo stesso e lo spostamento resta da fare (la
+chiave nuova aspetta nella cassa: Registro «pin: chiave da cambiare, ponte non raggiungibile») e si fa alla
+prima occasione con un'associazione — una lettura dei pin, o il prossimo telefono che si associa, prima di
+dargli la chiave (il nuovo id lassù lo crea solo chi prova una stanza). Fatto lo spostamento, il telefono
+revocato non legge più niente da questo PC. **Il limite, onesto**: gli altri PC del medico hanno ancora la
+chiave di prima finché non incontrano il telefono nuovo, e intanto ci lavorano come sempre — i pin fatti lì
+in quel tempo stanno sotto la chiave di prima, e il telefono revocato li può leggere fino ad allora.
+Quando un PC così incontra il telefono, la generazione più alta vince: passa alla chiave nuova, i suoi pin
+ci entrano, la copia di prima si toglie e non torna (nemmeno se poi incontra di nuovo l'altro PC). Un
+telefono perso associato anche a un altro PC va revocato anche lì. **Non scadono**: un pin lo toglie il
 medico (🗑️), e **«Elimina tutti i pin…»** (sul PC, ⋯ → Da rivedere, due tocchi) toglie anche il valore
 lassù. Nel registro del pannello: «pin aggiunto/tolto», mai il nome, la nota o il codice fiscale.
 

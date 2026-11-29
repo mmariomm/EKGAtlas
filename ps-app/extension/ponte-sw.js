@@ -730,9 +730,10 @@ async function ponteFine(perche) {
 // Revoca: la chiave se ne va.
 async function ponteVia(perche, nota) {
   await ponteFine(perche);
-  // (Revoca: i pin «Da rivedere» passano a una chiave nuova — adesso, finché c'è la stanza per crearla lassù;
-  // senza ripetitore resta da fare, e si fa alla prossima associazione: appunti-sw.js, appuntiRuota)
-  if (perche === "revocata" && typeof appuntiRuota === "function") await appuntiRuota().catch(() => {});
+  // (Revoca: i pin «Da rivedere» passano a una chiave nuova — adesso, finché c'è la stanza per crearla lassù, al
+  // più 8 secondi; oltre, o senza ripetitore, resta da fare: appunti-sw.js, appuntiRuotaEntro. L'associazione si
+  // toglie comunque, qui sotto: mai aspettando il ripetitore)
+  if (perche === "revocata" && typeof appuntiRuotaEntro === "function") await appuntiRuotaEntro().catch(() => {});
   await chrome.storage.local.remove(PONTE_COPPIA);
   await cassaTogli(PONTE_CASSA).catch(() => {});
   ponteNota(nota);
@@ -3007,6 +3008,9 @@ function ponteDaPagina(msg, sender, reply) {
     return fai(async () => {
       if (!pt.host) return { ok: false, why: "Ponte da configurare: in questa versione di PS Assist manca il suo indirizzo." };
       await ponteFine("nuova associazione");
+      // (un QR nuovo al posto di un'associazione che un telefono ha usato: quel telefono ha la chiave dei pin — come
+      // con «Revoca», passano a una nuova; il primo QR di un PC senza telefono no: appunti-sw.js, appuntiRuotaEntro)
+      if (pt.coppia && pt.coppia.usata && typeof appuntiRuotaEntro === "function") await appuntiRuotaEntro().catch(() => {});
       const raw = PonteCripto.casuale(32);
       const ora = ponteOra(), id = ponteNuovoId(), K = await PonteCripto.chiaveDa(raw);
       const stanza = (await PonteCripto.chiaviCoppia(raw)).stanza, operatore = await ponteOperatoreOra();
