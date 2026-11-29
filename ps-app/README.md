@@ -2197,7 +2197,9 @@ Salva / Registra, e il PDF di **Stampa RE**.
 in `storage.local`; niente del paziente) o **Cerca nel SISS**, che scrive nella casella «Ricerca
 specialistica/farmaco» del Prescrittivo e ti mostra le voci della sua tendina — poi quantità,
 «non sostituibile», il quesito (preso da un campo «Diagnosi» della pagina se ce n'è uno, se no
-vuoto) e **Prepara nel SISS** (o Ctrl+Invio).
+vuoto) e **Prepara nel SISS** (o Ctrl+Invio). I campi imparati di un farmaco (posologia, nota…)
+si vedono sotto la sua riga, in parole, ognuno col suo ✕: va nel SISS solo quello che vedi, e un
+campo tolto col ✕ (o svuotato nel SISS) quel farmaco non lo ricorda più.
 
 - **Dove lavora**: in una scheda del Prescrittivo **già aperta e già entrata** (con la carta). Se
   non c'è, o è sulla pagina d'accesso, si apre il menu del SISS e il pannello dice «Entra nel SISS
