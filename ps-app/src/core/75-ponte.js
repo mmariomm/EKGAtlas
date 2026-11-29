@@ -609,7 +609,9 @@
       const r = a.rileggi ? await smartSync(false).catch(() => null) : null;
       const t = store.get(TRIAGE_LISTA, null);
       // (con la chiave di ognuno: sulla mappa i posti dicono solo quella)
-      return { ok: true, dati: { ts: t?.ts || 0, righe: Array.isArray(t?.righe) ? t.righe.map((x) => ({ ...x, k: chiaveTriage(x) })) : [], rilegge: !!(r && r.ok) } };
+      // (`senzaLink`: il PC non ha mai visto la lista smart — non può rileggerla, e il telefono lo dice)
+      return { ok: true, dati: { ts: t?.ts || 0, righe: Array.isArray(t?.righe) ? t.righe.map((x) => ({ ...x, k: chiaveTriage(x) })) : [], rilegge: !!(r && r.ok),
+        ...(!TABELLONE && !(store.get(SMART_URL, null) || {}).url ? { senzaLink: true } : {}) } };
     }
     if (cmd === "richieste") { const c = ponteCatalogo(); return fatto({ ok: true, dati: { ...c, ultimi: ponteUltimi(c) }, registro: "catalogo degli esami" }); }
     // chi è al Triage, portato sulla mappa dal telefono: lo stesso gesto del PC (non è fra i pazienti)

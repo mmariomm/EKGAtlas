@@ -908,15 +908,25 @@
     avviso(e.message, "err");
     if (e.dimesso) aggiornaLista(true);   // dimesso sul PC: dall'elenco se ne va
   }
-  // Chi aspetta al Triage: un PC più vecchio non conosce il comando, o non c'è
-  // niente — allora la sezione manca, senza errori. Aprendo l'app (o tornandoci,
-  // o con «aggiorna») il PC rilegge la lista smart dietro (`rileggi`): se è
-  // partita, fra poco si richiede l'elenco, una volta.
+  // Chi aspetta al Triage: un PC più vecchio non conosce il comando — allora la
+  // scheda manca, senza errori; un intoppo di rete lascia quello di prima. Aprendo
+  // l'app (o tornandoci, o con «aggiorna», o aprendo la scheda con l'elenco vecchio)
+  // il PC rilegge la lista smart dietro (`rileggi`): se è partita, l'elenco si
+  // richiede fra 8 secondi e, se la lista nuova non c'è ancora, una volta dopo altri 17.
   let tRilettura = 0;
+  function triageRichiedi(tsPrima, giro = 0) {
+    if (tRilettura) return;
+    tRilettura = setTimeout(async () => {
+      tRilettura = 0;
+      if (document.visibilityState !== "visible" || S.fase !== "pronta") return;
+      await aggiornaLista(true);
+      if (!giro && !(S.triage && S.triage.ts > tsPrima)) triageRichiedi(tsPrima, 1);
+    }, giro ? 17e3 : 8e3);
+  }
   const chiediTriage = (auto = true, rileggi = false) => chiedi("triage", rileggi ? { rileggi: true } : {}, TEMPO, auto).then((t) => {
-    if (t && t.rilegge && !tRilettura) tRilettura = setTimeout(() => { tRilettura = 0; if (document.visibilityState === "visible" && S.fase === "pronta") aggiornaLista(true); }, 25e3);
+    if (t && t.rilegge) triageRichiedi(t.ts || 0);
     return t;
-  }, () => null);
+  }, (e) => (/sconosciuto/i.test(String(e && e.message)) ? null : S.triage));
   // La mappa: un PC più vecchio non conosce il comando — allora niente scelta «Lista · Mappa», senza errori.
   // Se la richiesta fallisce (rete), resta quella di prima.
   const chiediMappa = (auto = true) => chiedi("mappa", {}, TEMPO, auto).then((m) => { if (m && Array.isArray(m.mappe) && m.mappe.length) S.mappa = m; }, () => {});
@@ -2444,7 +2454,7 @@
     if (!(t.ts > 0) || !triageFresco()) {
       const agg = S.occupato.has("lista");
       return `<div class="vuoto">${t.ts > 0 ? `Elenco del triage non aggiornato (letto alle ${quando})` : "Il PC non ha ancora letto il triage"}${
-        t.rilegge ? `<br>Il PC sta rileggendo la lista: un momento…` : ""}</div><button class="grande" data-a="aggiornaLista" ${agg ? "disabled" : ""}>${agg ? "Aggiorno…" : "Aggiorna"}</button>`;
+        t.rilegge ? `<br>Il PC sta rileggendo la lista: un momento…` : t.senzaLink ? `<br>Sul PC apri una volta la lista smart (tutto il PS): da lì il triage arriva da solo.` : ""}</div><button class="grande" data-a="aggiornaLista" ${agg ? "disabled" : ""}>${agg ? "Aggiorno…" : "Aggiorna"}</button>`;
     }
     if (!Array.isArray(t.righe) || !t.righe.length) return `<div class="vuoto">Nessuno al triage · letto alle ${quando}</div>`;
     const prio = (r) => { const i = TRIAGE_ORDINE.indexOf(r.triage); return i < 0 ? TRIAGE_ORDINE.length : i; };
