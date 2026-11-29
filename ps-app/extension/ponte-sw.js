@@ -108,7 +108,7 @@ const PONTE_TERAPIA_FERMA = 2 * 60e3;       // la scheda della Terapia tenuta pe
 const PONTE_CARTELLA_CAMPI = { ANAMNESI: "Anamnesi", MALATTIE_PREGRESSE: "Anamnesi remota", FARMACI_ASSUNTI: "Farmaci", ALLERGIE: "Allergie", ESAME_OBIETTIVO: "Esame obiettivo" };
 const PONTE_FRAME_MAX = (1 << 20) - 4096;   // il ripetitore non passa messaggi più grandi
 // quanto si aspetta una scheda del gestionale, e il «pong» (i test li accorciano)
-const PONTE_ATTESA = { ordina: 25e3, ristampa: 25e3, anagrafica: 25e3, ristampe: 30e3, esiti: 30e3, cartella: 30e3, altro: 10e3, pong: 10e3 };
+const PONTE_ATTESA = { ordina: 25e3, ristampa: 25e3, anagrafica: 25e3, immagine: 25e3, ristampe: 30e3, esiti: 30e3, cartella: 30e3, altro: 10e3, pong: 10e3 };
 // Perché una sessione finisce: la frase, la stessa qui, sulla pagina iPhone e sul telefono.
 const PONTE_PERCHE = {
   inattivo: "3 minuti senza comandi", "scollegata dal PC": "Chiusa dal PC con «Scollega»",
@@ -715,6 +715,7 @@ async function ponteFine(perche) {
   if (!s) return;
   pt.sessione = null;
   await ponteSessioneSalva().catch(() => {});
+  if (typeof ponteImmFerma === "function") await ponteImmFerma().catch(() => {});   // («Vedi»: la finestra del visualizzatore si chiude, l'immagine va)
   await chrome.storage.session.remove([PONTE_CARTELLA, PONTE_TERAPIA]).catch(() => {});   // le cartelle e le terapie lette per il telefono: via con la sessione
   await ponteTerapiaBasta().catch(() => {});   // (e la scheda della Terapia tenuta per il telefono)
   pt.fine = { perche, testo: ponteFrase(perche), ts: ponteOra() };
@@ -754,6 +755,8 @@ function ponteSessioneSalva() {
     const ses = s && s.nTel && s.nPc && s.canale ? {
       nTel: s.nTel, nPc: s.nPc, dal: s.dal, ultimo: s.ultimo, n: s.n, seqIn: s.canale.seqIn, seqOut: s.canale.seqOut,
       pdf: s.pdf ? [...s.pdf].slice(-400) : null, zip: s.zip ? [...s.zip].slice(-200) : null, rq: s.rqSalvo || {},
+      // (i gettoni degli studi offerti al telefono e il loro sale: mai un numero di studio, mai un'immagine)
+      ...(s.immSale ? { imm: { sale: s.immSale, tok: s.immTok ? [...s.immTok].slice(-100) : [] } } : {}),
     } : null;
     const att = a && a.nTel && a.nPc ? { nTel: a.nTel, nPc: a.nPc, ts: a.ts, dev: a.dev } : null;
     const w = ponteSessioneScritta;
@@ -789,7 +792,8 @@ async function ponteSessioneRiprendi() {
       c.seqOut = s.seqOut + PONTE_SEQ_SALTO;
       const rq = s.rq && typeof s.rq === "object" ? s.rq : {};
       pt.sessione = { canale: c, dal: s.dal, ultimo: s.ultimo, n: s.n || 0, nTel: s.nTel, nPc: s.nPc, rqSalvo: rq,
-        ...(Array.isArray(s.pdf) ? { pdf: new Set(s.pdf) } : {}), ...(Array.isArray(s.zip) ? { zip: new Set(s.zip) } : {}) };
+        ...(Array.isArray(s.pdf) ? { pdf: new Set(s.pdf) } : {}), ...(Array.isArray(s.zip) ? { zip: new Set(s.zip) } : {}),
+        ...(s.imm && typeof s.imm.sale === "string" && Array.isArray(s.imm.tok) ? { immSale: s.imm.sale, immTok: new Set(s.imm.tok) } : {}) };
     }
     const a = x.attesa;
     if (a && ponteOra() - a.ts <= PONTE_SALUTO_MAX) pt.attesa = { canale: await canale(a.nTel, a.nPc), ts: a.ts, dev: a.dev, nTel: a.nTel, nPc: a.nPc };
@@ -899,6 +903,7 @@ const PONTE_LETTURA = new Set([
   "esiti", "aggiornaValori", "richieste", "cartella", "terapie", "terapiaFine",
   "pdf", "ristampe", "ristampa", "stampa",   // «stampa»: un PDF del telefono sull'A4 di QUESTO PC (non scrive nel gestionale)
   "anagrafica",                               // l'etichetta anagrafica, come la ristampa: legge la pagina e stampa
+  "immagine", "immaginePezzo",                // «Vedi»: apre il visualizzatore col link della pagina e copia l'immagine (immagine-sw.js; non scrive nel gestionale)
   "stampaReferto",                            // un referto già salvato su questo PC, stampato (non scrive nel gestionale)
   "visto",                                    // referti ed esiti visti sul telefono: solo la memoria dell'estensione
   "dispositivo",                              // chi è questo PC e la sua stazione di stampa (⋯ → Dispositivi): legge e basta
@@ -1127,6 +1132,11 @@ async function ponteRisposta(s, d) {
     if (d.cmd === "anagrafica") return await ponteAnagrafica(d);
     if (d.cmd === "ordineQui") return await ponteOrdineQui(d);
     if (d.cmd === "pdf") return await ponteDaiPdf(s, d);
+    // «Vedi» (immagine-sw.js): la prima immagine di uno studio, copiata dallo schermo del PC, e i suoi pezzi
+    if (d.cmd === "immagine" || d.cmd === "immaginePezzo") {
+      if (typeof ponteImmagine !== "function") return { ok: false, errore: "Comando sconosciuto" };
+      return d.cmd === "immagine" ? await ponteImmagine(s, d) : await ponteImmPezzo(s, d);
+    }
     if (d.cmd === "stampa") return await ponteStampa(s, d);
     if (d.cmd === "stampaReferto") return await ponteStampaReferto(s, d);
     // l'etichetta libera (etichetta-sw.js): stampa, quindi una scrittura — mai in PONTE_LETTURA
@@ -1187,6 +1197,11 @@ async function ponteCopia(ep, id) {
 }
 const ponteMisura = (b) => Math.floor(b.length * 3 / 4) - (b.endsWith("==") ? 2 : b.endsWith("=") ? 1 : 0);
 async function ponteOffriPdf(s, r, ep) {
+  // (gli studi da guardare: il numero dello studio diventa un gettone — immagine-sw.js; senza, al telefono non vanno)
+  if (r && r.dati && "immagini" in r.dati) {
+    if (typeof ponteOffriImmagini === "function") await ponteOffriImmagini(s, r, ep).catch(() => { delete r.dati.immagini; });
+    else delete r.dati.immagini;
+  }
   if (!r || !r.ok || !r.dati || !Array.isArray(r.dati.referti)) return r;
   s.pdf = s.pdf || new Set();
   for (const x of r.dati.referti) {

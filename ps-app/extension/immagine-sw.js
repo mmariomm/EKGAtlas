@@ -1,0 +1,308 @@
+/*
+ * «Vedi» sul telefono: la PRIMA immagine di uno studio radiologico, copiata
+ * dallo schermo del PC (la scelta del medico, «Copiare lo schermo»). Nel service
+ * worker, dopo ponte-sw.js (importScripts in bg.js): vede pt, ponteSuScheda,
+ * ponteArgomenti, ponteNota, PONTE_PDF_PEZZO, ponteMisura…
+ *
+ * Il giro, una volta per tocco (il numero `rq` del telefono, i 30 secondi di una ristampa):
+ *  1. il telefono non sa l'indirizzo né il numero dello studio: ha un GETTONE
+ *     (ponteImmTok: SHA-256 di un sale nuovo per sessione, l'episodio e lo studio;
+ *     16 caratteri) che il PC dà con gli esiti (ponteOffriImmagini) e che il
+ *     telefono rimanda con l'episodio;
+ *  2. una scheda del gestionale rilegge la pagina di QUEL paziente (come la
+ *     ristampa: 75-ponte.js, ponteImmagine) e dà le sue fotocamere
+ *     (immaginiModel: il link della pagina, mai costruito, mai ritoccato); qui si
+ *     cerca quella del gettone;
+ *  3. quel link, così com'è, in una finestra sua (chrome.windows.create, prima
+ *     SENZA prendere il fuoco); il numero della finestra in storage.session;
+ *  4. la sua scheda deve arrivare sulla pagina del visualizzatore
+ *     (PONTE_IMM_HOST, che è nel manifest, e PONTE_IMM_PAGINA) entro
+ *     PONTE_IMM_TEMPI.arrivo: altrove, o tardi, ci si ferma;
+ *  5. dentro la pagina (chrome.scripting.executeScript, solo in quella scheda:
+ *     ponteImmLeggi) si guarda il <canvas> visibile più grande: 2d, non vuoto,
+ *     non uniforme, uguale a due sguardi di fila — poi JPEG (0,85, lato lungo al
+ *     più 1600 px). Niente dopo 8 secondi sulla pagina: la finestra davanti, una
+ *     volta; in tutto al più 40 secondi. Un canvas che non si lascia leggere è un
+ *     errore, non un altro giro;
+ *  6. la finestra si chiude SEMPRE (finally), anche su un errore, a sessione
+ *     chiusa (ponteImmFerma, da ponteFine) e, dopo un riavvio del service worker,
+ *     quella rimasta (ponteImmAvvio);
+ *  7. il JPEG resta solo nella memoria di questa sessione (s.immFoto) e il
+ *     telefono lo prende a pezzi (immaginePezzo) come un referto PDF, dentro la
+ *     stessa sessione cifrata.
+ * Nessuna richiesta del PC al visualizzatore o alle sue API, nessun permesso
+ * nuovo (scripting e l'host del visualizzatore ci sono già), niente
+ * captureVisibleTab. Nel registro: «immagine mandata al telefono» o il perché —
+ * mai il nome, il numero dello studio o l'indirizzo.
+ */
+const PONTE_IMM_HOST = "mmeviewer.multimedica.root.lan";   // il visualizzatore (nel manifest: host_permissions)
+const PONTE_IMM_PAGINA = "/e4cure/eviewer/viewer";          // la sua pagina, dove disegna lo studio
+const PONTE_IMM_FINESTRA = "ponte.immagine.finestra";       // storage.session: { win, ts } — solo il numero della finestra
+const PONTE_IMM_TEMPI = { arrivo: 15e3, davanti: 8e3, max: 40e3, guarda: 700, onda: 400 };
+const PONTE_IMM_BYTE = 3 * 1024 * 1024;   // il JPEG al più tanto: oltre, «Immagine troppo grande»
+const PONTE_IMM_LATO = 1600;              // il lato lungo, in pixel, al più
+const PONTE_IMM_QUALITA = 0.85;
+const PONTE_IMM_TIENI = 90e3;             // l'immagine aspetta i pezzi del telefono al più tanto (in memoria)
+const PONTE_IMM_FINESTRA_MISURE = { width: 1400, height: 950 };
+const PONTE_IMM_FRASI = {
+  link: "Sulla pagina del paziente non c'è più il link alle immagini",
+  aperto: "Il visualizzatore non si è aperto",
+  disegno: "Il visualizzatore non ha mostrato l'immagine: il PC è bloccato o la finestra è coperta?",
+  grande: "Immagine troppo grande",
+  chiusa: "La finestra del visualizzatore si è chiusa sul PC",
+  letta: "Il visualizzatore non lascia copiare l'immagine",
+  fine: "Sessione chiusa: immagine non mandata",
+  gettone: "Immagine non disponibile: riapri gli esiti",
+};
+const ponteImmSoloStazione = () => typeof self !== "undefined" && self.PSA_SOLO_STAZIONE === true;
+// l'host del visualizzatore è fra quelli del manifest (la build della stazione non ne ha: lì «Vedi» non c'è)
+function ponteImmPermesso() {
+  try {
+    const h = chrome.runtime.getManifest().host_permissions || [];
+    return h.some((x) => x === `http://${PONTE_IMM_HOST}/*` || x === `https://${PONTE_IMM_HOST}/*`);
+  } catch { return false; }
+}
+// il rinvio del gestionale (il link della fotocamera) e la pagina del visualizzatore
+function ponteImmRinvio(u) {
+  try { const x = new URL(u); return sulGestionale(u) && /\/Sa4ViewerExtRedirect\.do$/.test(x.pathname); } catch { return false; }
+}
+function ponteImmVisore(u) {
+  try { const x = new URL(u); return (x.protocol === "http:" || x.protocol === "https:") && x.hostname === PONTE_IMM_HOST && x.pathname === PONTE_IMM_PAGINA; } catch { return false; }
+}
+
+// ------------------------------------------------------------ i gettoni
+async function ponteImmTok(s, ep, id) {
+  if (!s.immSale) s.immSale = PonteCripto.b64u(PonteCripto.casuale(16));
+  const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`imm|${s.immSale}|${ep}|${id}`));
+  return PonteCripto.b64u(new Uint8Array(h).subarray(0, 12));
+}
+// Gli esiti per il telefono: al posto del numero dello studio, il suo gettone.
+async function ponteOffriImmagini(s, r, ep) {
+  const l = r && r.dati && Array.isArray(r.dati.immagini) ? r.dati.immagini : [];
+  if (r && r.dati) delete r.dati.immagini;
+  if (!r || !r.ok || !ep || ponteImmSoloStazione() || !ponteImmPermesso()) return r;
+  const out = [];
+  s.immTok = s.immTok || new Set();
+  for (const x of l.slice(0, 12)) {
+    if (!x || typeof x.id !== "string" || !x.id) continue;
+    const tok = await ponteImmTok(s, ep, x.id);
+    s.immTok.add(tok);
+    out.push({ tok, titolo: corto(x.label, 80), quando: corto(x.when, 20),
+      ...(typeof x.ref === "string" && x.ref ? { ref: corto(x.ref, 80) } : {}), ...(x.attesa ? { attesa: 1 } : {}) });
+  }
+  while (s.immTok.size > 100) s.immTok.delete(s.immTok.values().next().value);
+  if (out.length) { r.dati.immagini = out; ponteSessioneSalva().catch(() => {}); }
+  return r;
+}
+
+// ------------------------------------------------------------ la finestra
+let ponteImmLavoro = null;   // quello in corso: { s, win, fermo, inizio } — uno alla volta
+const ponteImmOnde = new Map();   // scheda → chi aspetta un suo cambio (tabs.onUpdated)
+chrome.tabs.onUpdated.addListener((id) => { const f = ponteImmOnde.get(id); if (f) f(); });
+function ponteImmOnda(tab, ms) {
+  return new Promise((ok) => {
+    const fine = () => { clearTimeout(t); if (ponteImmOnde.get(tab) === fine) ponteImmOnde.delete(tab); ok(); };
+    const t = setTimeout(fine, ms);
+    ponteImmOnde.set(tab, fine);
+  });
+}
+async function ponteImmChiudi(win) {
+  if (win != null) await chrome.windows.remove(win).catch(() => {});
+  await chrome.storage.session.remove(PONTE_IMM_FINESTRA).catch(() => {});
+}
+// Il service worker ripartito: una finestra rimasta da quello di prima si chiude (prima di aprirne un'altra).
+const ponteImmAvvio = (async () => {
+  const x = (await chrome.storage.session.get(PONTE_IMM_FINESTRA).catch(() => ({})))[PONTE_IMM_FINESTRA];
+  if (x) await ponteImmChiudi(Number.isSafeInteger(x.win) ? x.win : null);
+})().catch(() => {});
+// La sessione col telefono finisce (ponteFine, anche da «Dimentica i dati…»): quello in corso si ferma e la sua finestra si chiude.
+async function ponteImmFerma() {
+  const l = ponteImmLavoro;
+  if (!l) return;
+  l.fermo = true;
+  if (l.win != null) await ponteImmChiudi(l.win);
+}
+
+// Dentro la pagina del visualizzatore (executeScript: questa funzione va da sola,
+// senza niente di qui intorno). Uno sguardo: { via } non è la pagina del
+// visualizzatore; { niente } nessun canvas 2d visibile; { vuota } c'è ma è vuoto o
+// tutto uguale; { firma } disegnato. Con `prendi` (la firma di prima): se è ancora
+// quella, il JPEG ({ jpeg, w, h }); se no { cambiata }. { errore } un canvas che non
+// si lascia leggere (sporcato da un'altra origine, o altro); { grande } oltre `byte`.
+async function ponteImmLeggi(o) {
+  const no = (e) => ({ errore: e && e.name === "SecurityError" ? "sporca" : "illeggibile" });
+  try {
+    if (location.hostname !== o.host || location.pathname !== o.pagina) return { via: true };
+    let c = null, area = 0;
+    for (const el of document.querySelectorAll("canvas")) {
+      const r = el.getBoundingClientRect(), st = getComputedStyle(el);
+      if (r.width < 1 || r.height < 1 || st.display === "none" || st.visibility === "hidden" || Number(st.opacity) === 0) continue;
+      if (el.width < 64 || el.height < 64) continue;   // (non una miniatura)
+      if (r.width * r.height > area) { area = r.width * r.height; c = el; }
+    }
+    if (!c) return { niente: true };
+    const g = c.getContext("2d");
+    if (!g) return { niente: true };   // (un canvas WebGL: non è quello che conosciamo)
+    const W = c.width, H = c.height;
+    let px;
+    try { px = g.getImageData(0, 0, W, H).data; } catch (e) { return no(e); }
+    // ~40 000 punti, ognuno nel suo colore a grana grossa (trasparente: uno solo): vuoto o uniforme se un
+    // colore ne ha più del 99%; e un'impronta di tutti
+    const passo = Math.max(1, Math.floor(Math.sqrt(W * H / 40000)));
+    const conta = new Map();
+    let h = 2166136261, n = 0, piu = 0;
+    for (let y = 0; y < H; y += passo) {
+      for (let x = 0; x < W; x += passo) {
+        const i = (y * W + x) * 4;
+        n++;
+        const k0 = px[i + 3] < 8 ? -1 : ((px[i] >> 4) << 8) | ((px[i + 1] >> 4) << 4) | (px[i + 2] >> 4);
+        const v = (conta.get(k0) || 0) + 1;
+        conta.set(k0, v);
+        if (v > piu) piu = v;
+        for (let k = 0; k < 4; k++) h = Math.imul(h ^ px[i + k], 16777619);
+      }
+    }
+    if (piu > n * 0.99) return { vuota: true };
+    const firma = `${W}x${H}:${(h >>> 0).toString(36)}`;
+    if (!o.prendi) return { firma };
+    if (o.prendi !== firma) return { cambiata: true, firma };
+    const k = Math.min(1, o.lato / Math.max(W, H)), w = Math.max(1, Math.round(W * k)), hh = Math.max(1, Math.round(H * k));
+    const t = document.createElement("canvas");
+    t.width = w; t.height = hh;
+    const tg = t.getContext("2d");
+    tg.fillStyle = "#000"; tg.fillRect(0, 0, w, hh);
+    tg.drawImage(c, 0, 0, w, hh);
+    let blob;
+    try { blob = await new Promise((ok, ko) => { try { t.toBlob(ok, "image/jpeg", o.qualita); } catch (e) { ko(e); } }); } catch (e) { return no(e); }
+    if (!blob) return no(null);
+    if (blob.size > o.byte) return { grande: true };
+    const u = new Uint8Array(await blob.arrayBuffer());
+    let s = "";
+    for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+    return { jpeg: btoa(s), w, h: hh, firma };
+  } catch (e) { return no(e); }
+}
+async function ponteImmInietta(tab, opz) {
+  try {
+    const r = await chrome.scripting.executeScript({ target: { tabId: tab }, func: ponteImmLeggi,
+      args: [{ host: PONTE_IMM_HOST, pagina: PONTE_IMM_PAGINA, lato: PONTE_IMM_LATO, qualita: PONTE_IMM_QUALITA, byte: PONTE_IMM_BYTE, prendi: "", ...opz }] });
+    return r && r[0] && r[0].result && typeof r[0].result === "object" ? r[0].result : null;
+  } catch { return null; }
+}
+// La scheda arriva sulla pagina del visualizzatore (passando dal rinvio del gestionale): sì, o perché no.
+async function ponteImmArrivo(l, tab) {
+  for (;;) {
+    if (l.fermo) return { ok: false, errore: PONTE_IMM_FRASI.fine };
+    const t = await chrome.tabs.get(tab).catch(() => null);
+    if (!t) return { ok: false, errore: PONTE_IMM_FRASI.chiusa };
+    const u = t.url || "";
+    if (t.status === "complete" && ponteImmVisore(u)) return { ok: true };
+    // finita su un'altra pagina (il login del gestionale, un errore, un altro sito): stop
+    if (t.status === "complete" && u && !ponteImmVisore(u) && !ponteImmRinvio(u)) return { ok: false, errore: PONTE_IMM_FRASI.aperto };
+    if (ponteOra() - l.inizio >= PONTE_IMM_TEMPI.arrivo) return { ok: false, errore: PONTE_IMM_FRASI.aperto };
+    await ponteImmOnda(tab, PONTE_IMM_TEMPI.onda);
+  }
+}
+// Sulla pagina: si guarda finché il disegno c'è ed è fermo; niente dopo 8 secondi → la finestra davanti, una volta.
+async function ponteImmGuarda(l, tab) {
+  const dal = ponteOra();
+  let prima = "", davanti = false, visto = false;
+  for (;;) {
+    if (l.fermo) return { ok: false, errore: PONTE_IMM_FRASI.fine };
+    if (ponteOra() - l.inizio >= PONTE_IMM_TEMPI.max) return { ok: false, errore: PONTE_IMM_FRASI.disegno };
+    if (!davanti && !visto && ponteOra() - dal >= PONTE_IMM_TEMPI.davanti) {
+      davanti = true;
+      await chrome.windows.update(l.win, { focused: true }).catch(() => {});
+    }
+    const r = await ponteImmInietta(tab, {});
+    if (!r) return { ok: false, errore: (await chrome.tabs.get(tab).catch(() => null)) ? PONTE_IMM_FRASI.aperto : PONTE_IMM_FRASI.chiusa };
+    if (r.via) return { ok: false, errore: PONTE_IMM_FRASI.aperto };
+    if (r.errore) return { ok: false, errore: PONTE_IMM_FRASI.letta };
+    if (r.firma) {
+      visto = true;
+      if (r.firma === prima) {
+        const c = await ponteImmInietta(tab, { prendi: r.firma });
+        if (c && c.jpeg) return { ok: true, b: c.jpeg, w: c.w, h: c.h };
+        if (c && c.grande) return { ok: false, errore: PONTE_IMM_FRASI.grande };
+        if (!c || c.via) return { ok: false, errore: PONTE_IMM_FRASI.aperto };
+        if (c.errore) return { ok: false, errore: PONTE_IMM_FRASI.letta };
+      }
+      prima = r.firma;
+    } else prima = "";
+    await attendi(PONTE_IMM_TEMPI.guarda);
+  }
+}
+// Il link della pagina, così com'è, in una finestra sua; l'immagine, o perché no. La finestra si chiude sempre.
+async function ponteImmCopia(l, url) {
+  await ponteImmAvvio;
+  let w;
+  try { w = await chrome.windows.create({ url, type: "popup", focused: false, ...PONTE_IMM_FINESTRA_MISURE }); }
+  catch { return { ok: false, errore: PONTE_IMM_FRASI.aperto }; }
+  l.win = w && Number.isSafeInteger(w.id) ? w.id : null;
+  try {
+    if (l.win == null) return { ok: false, errore: PONTE_IMM_FRASI.aperto };
+    await chrome.storage.session.set({ [PONTE_IMM_FINESTRA]: { win: l.win, ts: ponteOra() } }).catch(() => {});
+    const tab = w.tabs && w.tabs[0] && Number.isSafeInteger(w.tabs[0].id) ? w.tabs[0].id : null;
+    if (tab == null) return { ok: false, errore: PONTE_IMM_FRASI.aperto };
+    const a = await ponteImmArrivo(l, tab);
+    if (!a.ok) return a;
+    if (!l.fermo) ponteInvia(l.s, { evento: "immagine", fase: "aspetto" }).catch(() => {});   // (sul telefono: «Aspetto l'immagine…»)
+    return await ponteImmGuarda(l, tab);
+  } finally {
+    await ponteImmChiudi(l.win);
+  }
+}
+
+// ------------------------------------------------------------ i comandi
+function ponteImmNo(errore, piu = {}) {
+  ponteNota(`iPhone · immagine non mandata: ${corto(errore, 120)}`);
+  ponteScriviStato().catch(() => {});
+  return { ok: false, errore, ...piu };
+}
+async function ponteImmagine(s, d) {
+  if (ponteImmSoloStazione() || !ponteImmPermesso()) return { ok: false, errore: "Su questo PC le immagini non si aprono: usa il PC del medico", solaLettura: true };
+  // (come una ristampa: arrivata più di 30 secondi dopo il tocco, non si apre niente)
+  const eta = ponteOra() - d.nato;
+  if (!Number.isFinite(d.nato) || eta > PONTE_ORDINE_MAX || eta < -PONTE_ORDINE_MAX) return { ok: false, scaduto: true, errore: "Arrivata tardi: niente aperto, riprova" };
+  const a = ponteArgomenti(d), tok = typeof d.tok === "string" && /^[\w-]{16}$/.test(d.tok) ? d.tok : "";
+  if (!a.ep || !tok || !s.immTok || !s.immTok.has(tok)) return { ok: false, errore: PONTE_IMM_FRASI.gettone };
+  if (ponteImmLavoro) return { ok: false, errore: "Sto già aprendo un'immagine sul PC: aspetta che finisca" };
+  const l = ponteImmLavoro = { s, win: null, fermo: false, inizio: 0 };
+  s.immFoto = null;
+  try {
+    const r = await ponteSuScheda("immagine", { ep: a.ep });
+    if (!r || !r.ok) return ponteImmNo((r && r.errore) || PONTE_IMM_FRASI.link, r && r.sessione ? { sessione: true } : {});
+    let url = "";
+    for (const x of (r.dati && Array.isArray(r.dati.immagini) ? r.dati.immagini : [])) {
+      if (x && typeof x.id === "string" && x.id && typeof x.url === "string" && await ponteImmTok(s, a.ep, x.id) === tok) { url = x.url; break; }
+    }
+    if (!url || !ponteImmRinvio(url)) return ponteImmNo(PONTE_IMM_FRASI.link);
+    if (l.fermo || pt.sessione !== s) return ponteImmNo(PONTE_IMM_FRASI.fine);
+    l.inizio = ponteOra();
+    const f = await ponteImmCopia(l, url);
+    if (!f.ok) return ponteImmNo(f.errore);
+    if (l.fermo || pt.sessione !== s) return ponteImmNo(PONTE_IMM_FRASI.fine);
+    if (typeof f.b !== "string" || !/^\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(f.b)) return ponteImmNo(PONTE_IMM_FRASI.letta);
+    const size = ponteMisura(f.b);
+    if (size > PONTE_IMM_BYTE) return ponteImmNo(PONTE_IMM_FRASI.grande);
+    const n = Math.ceil(f.b.length / PONTE_PDF_PEZZO);
+    s.immFoto = { b: f.b, size, n, scade: ponteOra() + PONTE_IMM_TIENI, detta: false };
+    return { ok: true, dati: { size, n, w: Number(f.w) || 0, h: Number(f.h) || 0 } };
+  } finally {
+    if (ponteImmLavoro === l) ponteImmLavoro = null;
+  }
+}
+// I pezzi del JPEG, come quelli di un referto PDF (PONTE_PDF_PEZZO caratteri base64 per risposta).
+async function ponteImmPezzo(s, d) {
+  const x = s.immFoto;
+  if (!x || ponteOra() > x.scade) { s.immFoto = null; return { ok: false, errore: "L'immagine non è più sul PC: riprova" }; }
+  if (!Number.isSafeInteger(d.i) || d.i < 0 || d.i >= x.n) return { ok: false, errore: "L'immagine non è più sul PC: riprova" };
+  if (d.i === x.n - 1 && !x.detta) {
+    // l'ultimo pezzo: nel registro, e l'immagine resta qui solo per un pezzo rimandato (20 secondi)
+    x.detta = true;
+    x.scade = Math.min(x.scade, ponteOra() + 20e3);
+    ponteNota("iPhone · immagine mandata al telefono");
+    await ponteScriviStato();
+  }
+  return { ok: true, dati: { size: x.size, n: x.n, i: d.i, b: x.b.slice(d.i * PONTE_PDF_PEZZO, (d.i + 1) * PONTE_PDF_PEZZO) } };
+}

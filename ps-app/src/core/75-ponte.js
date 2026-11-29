@@ -306,13 +306,20 @@
       })) })),
     };
   }
+  // Gli studi che il telefono può guardare («Vedi»): una richiesta con le immagini e senza referto, o il referto
+  // della stessa cella (che sia fra i referti della pagina). Il numero dello studio va solo al service worker, che
+  // lo cambia in un gettone (immagine-sw.js, ponteOffriImmagini): al telefono, mai.
+  function immaginiTelefono(doc, fin, referti) {
+    return immaginiModel(doc, fin).filter((x) => x.attesa || (x.ref && referti.some((e) => e.id === x.ref))).slice(0, 12)
+      .map((x) => ({ id: x.id, label: shortLabel(x.label), when: x.when, ...(x.ref ? { ref: x.ref } : {}), ...(x.attesa ? { attesa: 1 } : {}) }));
+  }
   // Gli esiti di un paziente: la tabella che il PC ha di lui (la sua scheda
   // clinica, scelta con la regola d'identità del pannello) e i referti della
   // sua pagina — letta una volta, solo lettura, e solo se è del suo episodio —
   // col testo di quelli già letti.
   async function ponteEsiti(p) {
     const url = ponteUrlPaziente(p);
-    let referti = [], nota = "", pagina = null;
+    let referti = [], nota = "", pagina = null, immagini = [];
     const chi = { cf: "", nascita: "" };   // dal riquadro della sua pagina: di chi è un referto
     if (url) {
       try {
@@ -321,6 +328,7 @@
         if (findEpisodeId(doc, fin) !== p.ep) return { ok: false, errore: "La pagina del paziente sul PC è di un altro episodio: non mostro niente" };
         const es = esitiModel(doc, fin);
         referti = es.filter((e) => e.kind === "referto");
+        immagini = immaginiTelefono(doc, fin, referti);
         Object.assign(chi, { cf: cfInRiquadro(doc), nascita: nascitaInPagina(doc) });
         // il laboratorio della pagina, come lo guarda l'apertura sul PC (autoCarica): c'è, e la sua firma
         pagina = { lab: es.some((e) => !e.storico && (e.kind === "valori" || refertoTipo(e) === "lab")), aMeta: es.some((e) => e.kind === "valori" && !e.storico), firma: firmaLab(doc, fin) };
@@ -439,7 +447,7 @@
     // `nuovo`: il pallino del tabellone — qualcosa è tornato da quando qualcuno ha guardato i suoi Esiti)
     const nuoviVal = tabella ? Number(statoDi(p.ep)?.valori?.nuovi) || 0 : 0;
     return { ok: true, dati: { ep: p.ep, paziente: p.name, tabella, letto: tabella ? Number(st.letto) || 0 : 0, referti: lista, nota, ...(nuoviVal ? { valoriNuovi: nuoviVal } : {}),
-      ...(url ? {} : { mai: true, smart: ponteSmart(p) }), ...(pagina ? { lab: pagina.lab } : {}), ...(leggi ? { leggi } : {}), ...(leggi && motoreOvunque() ? { dopoOrdine: true } : {}),
+      ...(url ? {} : { mai: true, smart: ponteSmart(p) }), ...(pagina ? { lab: pagina.lab } : {}), ...(immagini.length ? { immagini } : {}), ...(leggi ? { leggi } : {}), ...(leggi && motoreOvunque() ? { dopoOrdine: true } : {}),
       ...(statoEsami(statoDi(p.ep))?.nuovo ? { nuovo: true } : {}), ...(riga ? { riga } : {}) }, registro: `esiti di ${p.name}` };
   }
   // L'ordine: lo stesso giro di «Conferma e stampa», dato alla scheda di
@@ -494,13 +502,13 @@
   // indirizzo, la regola d'identità degli esiti). I link dei fogli sono quelli
   // della pagina, mai costruiti. Si stampa soltanto: niente Conferma, niente
   // Registra.
-  async function pontePaginaStampe(p) {
+  async function pontePaginaStampe(p, niente = "niente stampato") {
     const url = ponteUrlPaziente(p);
     if (!url) return { errore: senzaPagina(p) };
     try {
       const { doc, url: fin } = await fetchDoc(url, {});
       if (classify(doc) === "login") return { errore: "Gestionale da riaprire: sul PC la sessione è scaduta", sessione: true };
-      if (findEpisodeId(doc, fin) !== p.ep) return { errore: "La pagina del paziente sul PC è di un altro episodio: niente stampato" };
+      if (findEpisodeId(doc, fin) !== p.ep) return { errore: `La pagina del paziente sul PC è di un altro episodio: ${niente}` };
       return { doc, fin, url };
     } catch (e) { return { errore: `Richieste non lette: ${e?.head || e?.message || e}` }; }
   }
@@ -567,6 +575,15 @@
     const r = await ponteFogli(job, "Etichetta anagrafica");
     if (!r.ok) return r;
     return { ok: true, dati: { ordini: [{ id: r.id, ep: p.ep, paziente: p.name, n }] }, registro: `etichetta anagrafica ×${n} dal telefono` };
+  }
+  // «Vedi» sul telefono: la pagina del paziente riletta qui (come la ristampa,
+  // di QUESTO episodio) e le sue fotocamere (immaginiModel: il link della
+  // pagina, mai costruito né ritoccato). Al service worker, che sa quale studio
+  // vuole il telefono (un gettone, mai l'indirizzo) e apre il link così com'è.
+  async function ponteImmagine(p) {
+    const g = await pontePaginaStampe(p, "niente aperto");
+    if (!g.doc) return { ok: false, errore: g.errore, ...(g.sessione ? { sessione: true } : {}) };
+    return { ok: true, dati: { immagini: immaginiModel(g.doc, g.fin).map((x) => ({ id: x.id, url: x.url })) } };
   }
   // Un comando del telefono, eseguito qui. `no`: questa scheda non può (il
   // service worker prova la prossima).
@@ -714,6 +731,7 @@
     if (cmd === "ristampe") return ponteRistampe(p);
     if (cmd === "ristampa") return fatto(await ponteRistampa(p, a));
     if (cmd === "anagrafica") return fatto(await ponteAnagrafica(p, a));
+    if (cmd === "immagine") return ponteImmagine(p);
     return { ok: false, errore: "Comando sconosciuto" };
   }
   // In ogni scheda del gestionale: i comandi, e lo stato per l'intestazione.

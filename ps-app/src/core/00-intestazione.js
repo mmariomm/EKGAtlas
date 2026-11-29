@@ -85,6 +85,7 @@
     "pazienti", "mappa", "eo", "triage", "esiti", "aggiornaValori",
     "richieste", "cartella", "terapie", "ristampe", "ristampa",
     "anagrafica",   // (l'etichetta anagrafica dal telefono: come la ristampa, legge la pagina e stampa)
+    "immagine",   // («Vedi» sul telefono: legge la pagina del paziente e dà le sue fotocamere al service worker)
     "visto",   // (visto sul telefono: solo la memoria dell'estensione, niente nel gestionale)
     "listaChi",   // (chi il PC conosce solo dalla smart: chi è e il link della lista della sua area — una lettura, dietro)
     "pinDati", "pinApri",   // (i pin «Da rivedere»: chi è un paziente, e se il PC lo conosce — letture)

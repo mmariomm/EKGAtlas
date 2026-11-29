@@ -2698,6 +2698,9 @@ catch (e) { console.error("PS Assist: l'aggiornamento non parte", e); }
 // caricato una seconda volta con la stazione, non si rifà)
 try { importScripts("cassa.js", "ponte-host.js", "ponte-cripto.js", "archivio.js", "ponte-sw.js"); }
 catch (e) { console.error("PS Assist: il ponte verso l'iPhone non parte", e); }
+// «Vedi» sul telefono (immagine-sw.js): il visualizzatore aperto col link della pagina, l'immagine copiata, la finestra chiusa.
+try { importScripts("immagine-sw.js"); }
+catch (e) { console.error("PS Assist: «Vedi» non parte", e); }
 // I pin «Da rivedere» (appunti-sw.js): cifrati sul ripetitore del ponte, con la chiave che dà l'iPhone.
 try { importScripts("appunti-sw.js"); }
 catch (e) { console.error("PS Assist: i pin «Da rivedere» non partono", e); }
