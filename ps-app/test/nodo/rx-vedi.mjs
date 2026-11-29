@@ -147,7 +147,7 @@ const VA = (acc) => (url) => [{ url, status: "complete" }, { url: VISORE(acc ?? 
 // ------------------------------------------------------------ il PC: service worker vero, chrome finto
 function pcFinto({ disco = discoNuovo(), percorso = VA(), pg = pagine(), html = HTML, epPagina, solo = false, ff: ff0 } = {}) {
   const ff = ff0 || finestreFinte({ percorso, pagina: pg.pagina, passo: 12 });
-  const mandati = [];
+  const mandati = [], errori = [];
   const s = scheda({ html, ...(epPagina ? { epPagina } : {}) });
   class PresaFinta { constructor() { this.readyState = 3; } send() {} close() {} addEventListener() {} }
   const sw = swNuovo(disco, {
@@ -166,11 +166,12 @@ function pcFinto({ disco = discoNuovo(), percorso = VA(), pg = pagine(), html = 
       PSA_CASSA: new Map(), PONTE_HOST_FISSO: "", CONFERMATA: "Confermata", DA_CONTROLLARE: "Da controllare", NON_PARTITA: "Non partita", GUARDA: "guarda",
       ordLeggi: async () => [], sulGestionale: (u) => { try { return new URL(u).origin === GEST; } catch { return false; } }, leggibileOrd: () => true,
       corto: (x, n = 160) => String(x == null ? "" : x).slice(0, n), KEY: (id) => "ref:" + id, REF_TTL: 6e5, stampaScelte: async () => ({ attiva: true }),
+      segnaErrore: (tipo, dati) => { errori.push({ tipo, dati: JSON.parse(JSON.stringify(dati)) }); },
       ospite: async () => ({ ok: true }), stampaPdf: async () => ({ ok: true, esito: "stampato" }), ruotaDi: () => 0, altaDi: () => "", STAMPA_PDF_MAX: 15e6,
     }),
   });
   for (const f of ["ponte-cripto.js", "presa.js", "fuori-sw.js", "cassa.js", "archivio.js", "ponte-sw.js", "immagine-sw.js"]) sw.carica("extension/" + f);
-  Object.assign(sw, { ff, pg, mandati, sc: s });
+  Object.assign(sw, { ff, pg, mandati, errori, sc: s });
   return sw;
 }
 let idc = 1;
@@ -341,11 +342,12 @@ console.log("\nil canvas: vuoto o uniforme no, uno che cambia si aspetta, uno sp
 console.log("\nla scheda deve arrivare sul visualizzatore");
 {
   const corri = async (percorso, rq) => {
-    const pc = await avvia(pcFinto({ percorso, pg: pagine({ canvas: () => [tela(300, 200, prova)] }) }));
+    const pg = pagine({ canvas: () => [tela(300, 200, prova)] });
+    const pc = await avvia(pcFinto({ percorso, pg }));
     const g = await gettoni(pc);
     const t0 = Date.now();
     const r = await comando(pc, "immagine", { ep: "E7", tok: g[0].tok, nato: Date.now() }, rq);
-    return { pc, r, ms: Date.now() - t0 };
+    return { pc, pg, r, ms: Date.now() - t0 };
   };
   const NO = "Il visualizzatore non si è aperto";
   let x = await corri((u) => [{ url: u, status: "complete" }, { url: "https://altro.esempio.invalid/e4cure/eviewer/viewer", status: "complete" }], "rq-imm-altro-001");
@@ -356,16 +358,40 @@ console.log("\nla scheda deve arrivare sul visualizzatore");
   check(x.r && !x.r.ok && x.r.errore === NO && finestraChiusa(x.pc), "il gestionale manda al login: stop, finestra chiusa");
   x = await corri((u) => [{ url: u, status: "complete" }], "rq-imm-fermo-001");
   check(x.r && !x.r.ok && x.r.errore === NO && x.ms >= 500 && finestraChiusa(x.pc), `resta sul rinvio: al tetto (scalato: ${x.ms} ms) «${x.r && x.r.errore}», finestra chiusa`);
-  // lo studio: il visualizzatore deve dire quello della fotocamera, uno solo — mai la copia di un altro studio
-  const STU = "Il visualizzatore ha aperto un altro studio: immagine non mandata";
+  // lo studio che il visualizzatore dice: uguale al REFERTO_ID o no (non si sa ancora) — annotato coi soli numeri, l'immagine va;
+  // uno che CAMBIA a metà, o più d'uno: niente
+  const annotato = (pc) => pc.errori.filter((e) => e.tipo === "immagine studio");
+  const pulito = (pc) => !/00000001-3|99999999-9/.test(json(pc.errori));
+  x = await corri(VA(), "rq-imm-studio-00");
+  check(x.r && x.r.ok && json(annotato(x.pc).map((e) => e.dati)) === json([{ esito: "uguale", lungViewer: 10, lungReferto: 10 }]) && pulito(x.pc),
+    `uguale al REFERTO_ID: l'immagine va, e nel registro degli errori una riga coi soli numeri (${json(annotato(x.pc).map((e) => e.dati))})`);
   x = await corri(VA("99999999-9"), "rq-imm-studio-01");
-  check(x.r && !x.r.ok && x.r.errore === STU && finestraChiusa(x.pc) && !x.pc.ff.chiamate.script.length, `il visualizzatore su un altro studio: «${x.r && x.r.errore}», niente guardato, finestra chiusa`);
+  check(x.r && x.r.ok && json(annotato(x.pc).map((e) => e.dati.esito)) === json(["diverso"]) && pulito(x.pc), `un numero diverso dal REFERTO_ID: l'immagine va, annotato «diverso» (mai i valori)`);
   x = await corri((u) => [{ url: u, status: "complete" }, { url: `http://${HOST}:18188/e4cure/eviewer/viewer?requestType=STUDY&account=`, status: "complete" }], "rq-imm-studio-02");
-  check(x.r && !x.r.ok && x.r.errore === "Non so quale studio ha aperto il visualizzatore: immagine non mandata" && !x.pc.ff.chiamate.script.length, `senza accessionNumber: «${x.r && x.r.errore}»`);
+  check(x.r && x.r.ok && json(annotato(x.pc).map((e) => e.dati)) === json([{ esito: "manca", lungViewer: 0, lungReferto: 10 }]), "senza accessionNumber: l'immagine va, annotato «manca»");
   x = await corri((u) => [{ url: u, status: "complete" }, { url: `${VISORE("00000001-3")}&accessionNumber=99999999-9`, status: "complete" }], "rq-imm-studio-03");
-  check(x.r && !x.r.ok && !x.pc.ff.chiamate.script.length, "due accessionNumber: non si sa quale, niente");
-  x = await corri((u) => [...VA()(u), { url: VISORE("99999999-9"), status: "complete" }], "rq-imm-studio-04");
-  check(x.r && !x.r.ok && x.r.errore === STU && finestraChiusa(x.pc), `arrivato giusto, poi passato a un altro studio prima della copia: «${x.r && x.r.errore}»`);
+  check(x.r && !x.r.ok && x.r.errore === "Non so quale studio ha aperto il visualizzatore: immagine non mandata" && !x.pc.ff.chiamate.script.length && finestraChiusa(x.pc), "due accessionNumber: non si sa quale, niente");
+  const CAM = "Il visualizzatore ha cambiato studio: immagine non mandata";
+  {
+    // (un disegno che non si ferma mai, così nessuna copia parte prima dell'ultimo passo; `fermo`: dieci passi uguali, ~120 ms di sguardi)
+    const fermo = (url) => Array.from({ length: 10 }, () => ({ url, status: "complete" }));
+    const cambia = async (percorso, rq) => {
+      const pg = pagine({ canvas: () => [muove] }), muove = tela(300, 200, (px, py, n) => prova(px + n, py));
+      const pc = await avvia(pcFinto({ percorso, pg }));
+      const g = await gettoni(pc);
+      const r = await comando(pc, "immagine", { ep: "E7", tok: g[0].tok, nato: Date.now() }, rq);
+      return { r, ok: !!r && !r.ok && r.errore === CAM && !pg.codifiche.length && muove.letture > 3 && finestraChiusa(pc) };
+    };
+    let y = await cambia((u) => [{ url: u, status: "complete" }, ...fermo(VISORE("00000001-3")), { url: VISORE("99999999-9"), status: "complete" }], "rq-imm-studio-04");
+    check(y.ok, `arrivato su uno studio, poi passato a un altro prima della copia: «${y.r && y.r.errore}», niente copiato, finestra chiusa`);
+    y = await cambia((u) => [{ url: u, status: "complete" }, ...fermo(VISORE("00000001-3")), { url: `${VISORE("00000001-3")}&accessionNumber=00000001-3`, status: "complete" }], "rq-imm-studio-05");
+    check(y.ok, "…o che a metà ne dice due: niente");
+    y = await cambia((u) => [{ url: u, status: "complete" }, ...fermo(`http://${HOST}:18188/e4cure/eviewer/viewer?requestType=STUDY`),
+      ...fermo(VISORE("00000001-3")), { url: VISORE("99999999-9"), status: "complete" }], "rq-imm-studio-06");
+    check(y.ok, `arrivato senza numero, poi uno, poi un altro: niente (il primo visto non deve cambiare) — «${y.r && y.r.errore}»`);
+  }
+  x = await corri((u) => [...VA()(u), { url: `http://${HOST}:18188/e4cure/eviewer/viewer`, status: "complete" }], "rq-imm-studio-07");
+  check(x.r && x.r.ok, "il numero che sparisce dall'indirizzo (la pagina lo ripulisce): nessun cambio, l'immagine va");
   // arrivato, poi portato altrove: lo vede la funzione nella pagina
   x = await corri((u) => [...VA()(u), { url: "https://altro.esempio.invalid/", status: "complete" }], "rq-imm-via-0001");
   check(x.r && (x.r.ok || x.r.errore === NO) && finestraChiusa(x.pc), "arrivato e poi portato via: o copiato prima, o «non si è aperto» — e la finestra chiusa");

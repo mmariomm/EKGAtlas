@@ -17,9 +17,11 @@
  *     SENZA prendere il fuoco); il numero della finestra in storage.session;
  *  4. la sua scheda deve arrivare sulla pagina del visualizzatore
  *     (PONTE_IMM_HOST, che è nel manifest, e PONTE_IMM_PAGINA) entro
- *     PONTE_IMM_TEMPI.arrivo: altrove, o tardi, ci si ferma; e il visualizzatore
- *     deve dire (accessionNumber nel suo indirizzo, uno solo) lo studio della
- *     fotocamera — il REFERTO_ID del link —: un altro, o nessuno, e ci si ferma;
+ *     PONTE_IMM_TEMPI.arrivo: altrove, o tardi, ci si ferma; lo studio che il
+ *     visualizzatore dice (accessionNumber nel suo indirizzo) dev'essere uno solo
+ *     e non cambiare fino alla copia; se è uguale al REFERTO_ID del link per ora
+ *     si annota soltanto (segnaErrore «immagine studio»: uguale/diverso/manca e
+ *     le lunghezze, mai i valori);
  *  5. dentro la pagina (chrome.scripting.executeScript, solo in quella scheda:
  *     ponteImmLeggi) si guarda il <canvas> visibile più grande (o, se è vuoto, il
  *     primo disegnato grande almeno la metà), copiato in un canvas nostro — mai
@@ -99,7 +101,7 @@ const PONTE_IMM_FRASI = {
   fine: "Sessione chiusa: immagine non mandata",
   gettone: "Immagine non disponibile: riapri gli esiti",
   vuota: "Il visualizzatore non ha dato un'immagine da copiare (resta vuota): guardala sul PC",
-  studio: "Il visualizzatore ha aperto un altro studio: immagine non mandata",
+  cambiato: "Il visualizzatore ha cambiato studio: immagine non mandata",
   chi: "Non so quale studio ha aperto il visualizzatore: immagine non mandata",
 };
 const ponteImmSoloStazione = () => typeof self !== "undefined" && self.PSA_SOLO_STAZIONE === true;
@@ -117,10 +119,17 @@ function ponteImmRinvio(u) {
 function ponteImmVisore(u) {
   try { const x = new URL(u); return (x.protocol === "http:" || x.protocol === "https:") && x.hostname === PONTE_IMM_HOST && x.pathname === PONTE_IMM_PAGINA; } catch { return false; }
 }
-// Lo studio che il visualizzatore dice di aver aperto: il suo accessionNumber, uno solo (se no "").
-// Il rinvio del gestionale lo porta dal REFERTO_ID della fotocamera: deve essere quello, o niente si copia.
-function ponteImmStudio(u) {
-  try { const l = new URL(u).searchParams.getAll("accessionNumber"); return l.length === 1 ? l[0] : ""; } catch { return ""; }
+// Lo studio che il visualizzatore dice di aver aperto: gli accessionNumber del suo indirizzo (di solito uno).
+// Se c'è, dev'essere uno solo e non deve CAMBIARE fra l'arrivo, gli sguardi e la copia (un visualizzatore
+// che passa a un altro studio a metà: niente). Che sia uguale al REFERTO_ID della fotocamera non lo si sa
+// ancora (le pagine di prova non lo dicono): per ora lo si annota soltanto, una volta per lettura, coi soli
+// numeri delle lunghezze (ponteImmAnnotaStudio) — mai i valori.
+function ponteImmStudi(u) {
+  try { return new URL(u).searchParams.getAll("accessionNumber"); } catch { return []; }
+}
+function ponteImmAnnotaStudio(viewer, referto) {
+  const esito = !viewer ? "manca" : viewer === referto ? "uguale" : "diverso";
+  if (typeof segnaErrore === "function") segnaErrore("immagine studio", { esito, lungViewer: String(viewer || "").length, lungReferto: String(referto || "").length });
 }
 
 // ------------------------------------------------------------ i gettoni
@@ -178,7 +187,8 @@ async function ponteImmFerma() {
 
 // Dentro la pagina del visualizzatore (executeScript: questa funzione va da sola,
 // senza niente di qui intorno). Uno sguardo: { via } non è la pagina del
-// visualizzatore; { altro } il visualizzatore dice (accessionNumber) un altro studio;
+// visualizzatore; { altro } il visualizzatore dice (accessionNumber) più di uno studio, o
+// uno diverso da `acc` (quello fissato all'arrivo); ogni sguardo riporta il suo (`acc`);
 // { niente } nessun canvas visibile; { vuota } c'è ma è vuoto o tutto uguale;
 // { firma } disegnato. Con `prendi` (la firma di prima): se è ancora quella, il JPEG
 // ({ jpeg, w, h }); se no { cambiata }. { errore } un canvas che non si lascia leggere
@@ -196,7 +206,8 @@ async function ponteImmLeggi(o) {
   try {
     if (location.hostname !== o.host || location.pathname !== o.pagina) return { via: true };
     const acc = new URLSearchParams(location.search).getAll("accessionNumber");
-    if (o.acc && acc.length && (acc.length !== 1 || acc[0] !== o.acc)) return { altro: true };
+    if (acc.length > 1 || (o.acc && acc.length === 1 && acc[0] !== o.acc)) return { altro: true };
+    const studio = acc[0] || "";
     const vis = [];
     for (const el of document.querySelectorAll("canvas")) {
       const r = el.getBoundingClientRect(), st = getComputedStyle(el);
@@ -239,9 +250,9 @@ async function ponteImmLeggi(o) {
       try { f = guarda(v.el); } catch (e) { return no(e); }
       if (f) { c = v.el; firma = f; break; }
     }
-    if (!c) return { vuota: true };
+    if (!c) return { vuota: true, acc: studio };
     const W = c.width, H = c.height;
-    if (!o.prendi) return { firma };
+    if (!o.prendi) return { firma, acc: studio };
     if (o.prendi !== firma) return { cambiata: true, firma };
     const k = Math.min(1, o.lato / Math.max(W, H)), w = Math.max(1, Math.round(W * k)), hh = Math.max(1, Math.round(H * k));
     const t = document.createElement("canvas");
@@ -262,7 +273,7 @@ async function ponteImmLeggi(o) {
 async function ponteImmInietta(tab, opz) {
   try {
     const r = await chrome.scripting.executeScript({ target: { tabId: tab }, func: ponteImmLeggi,
-      args: [{ host: PONTE_IMM_HOST, pagina: PONTE_IMM_PAGINA, acc: (ponteImmLavoro && ponteImmLavoro.acc) || "", lato: PONTE_IMM_LATO, qualita: PONTE_IMM_QUALITA, byte: PONTE_IMM_BYTE, prendi: "", ...opz }] });
+      args: [{ host: PONTE_IMM_HOST, pagina: PONTE_IMM_PAGINA, acc: (ponteImmLavoro && ponteImmLavoro.vAcc) || "", lato: PONTE_IMM_LATO, qualita: PONTE_IMM_QUALITA, byte: PONTE_IMM_BYTE, prendi: "", ...opz }] });
     return r && r[0] && r[0].result && typeof r[0].result === "object" ? r[0].result : null;
   } catch { return null; }
 }
@@ -274,9 +285,12 @@ async function ponteImmArrivo(l, tab) {
     if (!t) return { ok: false, errore: PONTE_IMM_FRASI.chiusa };
     const u = t.url || "";
     if (t.status === "complete" && ponteImmVisore(u)) {
-      // lo studio della fotocamera, e solo quello: mai la copia di un altro (una sessione del visualizzatore rimasta su un altro paziente)
-      const acc = ponteImmStudio(u);
-      return acc && acc === l.acc ? { ok: true } : { ok: false, errore: acc ? PONTE_IMM_FRASI.studio : PONTE_IMM_FRASI.chi };
+      // lo studio che dice: uno solo (o nessuno), fissato qui; uguale al REFERTO_ID o no, solo annotato
+      const acc = ponteImmStudi(u);
+      if (acc.length > 1) return { ok: false, errore: PONTE_IMM_FRASI.chi };
+      l.vAcc = acc[0] || "";
+      ponteImmAnnotaStudio(l.vAcc, l.acc);
+      return { ok: true };
     }
     // finita su un'altra pagina (il login del gestionale, un errore, un altro sito): stop
     if (t.status === "complete" && u && !ponteImmVisore(u) && !ponteImmRinvio(u)) return { ok: false, errore: PONTE_IMM_FRASI.aperto };
@@ -299,8 +313,9 @@ async function ponteImmGuarda(l, tab) {
     const r = await ponteImmInietta(tab, {});
     if (!r) return { ok: false, errore: (await chrome.tabs.get(tab).catch(() => null)) ? PONTE_IMM_FRASI.aperto : PONTE_IMM_FRASI.chiusa };
     if (r.via) return { ok: false, errore: PONTE_IMM_FRASI.aperto };
-    if (r.altro) return { ok: false, errore: PONTE_IMM_FRASI.studio };
+    if (r.altro) return { ok: false, errore: PONTE_IMM_FRASI.cambiato };
     if (r.errore) return { ok: false, errore: PONTE_IMM_FRASI.letta };
+    if (!l.vAcc && r.acc) l.vAcc = r.acc;   // (arrivato senza numero, e ora c'è: da qui non deve cambiare)
     vuoti = r.vuota ? vuoti + (davanti ? 1 : 0) : 0;
     if (r.firma) {
       visto = true;
@@ -309,7 +324,7 @@ async function ponteImmGuarda(l, tab) {
         if (c && c.jpeg) return { ok: true, b: c.jpeg, w: c.w, h: c.h };
         if (c && c.grande) return { ok: false, errore: PONTE_IMM_FRASI.grande };
         if (!c || c.via) return { ok: false, errore: PONTE_IMM_FRASI.aperto };
-        if (c.altro) return { ok: false, errore: PONTE_IMM_FRASI.studio };
+        if (c.altro) return { ok: false, errore: PONTE_IMM_FRASI.cambiato };
         if (c.errore) return { ok: false, errore: PONTE_IMM_FRASI.letta };
       }
       prima = r.firma;
