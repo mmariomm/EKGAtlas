@@ -730,6 +730,7 @@ async function ponteFine(perche) {
 // Revoca: la chiave se ne va.
 async function ponteVia(perche, nota) {
   await ponteFine(perche);
+  if (typeof appuntiTimbra === "function") await appuntiTimbra().catch(() => {});   // (di chi sono i pin: finché lo si sa)
   // (Revoca: i pin «Da rivedere» passano a una chiave nuova — adesso, finché c'è la stanza per crearla lassù, al
   // più 8 secondi; oltre, o senza ripetitore, resta da fare: appunti-sw.js, appuntiRuotaEntro. L'associazione si
   // toglie comunque, qui sotto: mai aspettando il ripetitore)
@@ -934,6 +935,9 @@ const PONTE_AZZERATO = "ponte.azzerato";
 async function ponteAzzera() {
   const n = Number((await chrome.storage.local.get(PONTE_AZZERATO).catch(() => ({})))[PONTE_AZZERATO]) || 0;
   await chrome.storage.local.set({ [PONTE_AZZERATO]: (n + 1) % 1e9 }).catch(() => {});
+  // (anche chi era nel gestionale: dopo un logout o «Dimentica i dati…» non lo si sa più, finché una pagina con la
+  // testata non lo dice — i pin, appunti-sw.js appPuoQui, non si aprono col nome di chi è uscito)
+  await chrome.storage.session.remove(PONTE_OPERATORE).catch(() => {});
 }
 async function ponteChiSono() {
   const o = await chrome.storage.local.get(PONTE_NOME_PC).catch(() => ({}));
@@ -3013,7 +3017,10 @@ function ponteDaPagina(msg, sender, reply) {
       await ponteFine("nuova associazione");
       // (un QR nuovo al posto di un'associazione che un telefono ha usato: quel telefono ha la chiave dei pin — come
       // con «Revoca», passano a una nuova; il primo QR di un PC senza telefono no: appunti-sw.js, appuntiRuotaEntro)
-      if (pt.coppia && pt.coppia.usata && typeof appuntiRuotaEntro === "function") await appuntiRuotaEntro().catch(() => {});
+      // (non quando quel telefono è di chi ha i pin e il QR lo fa un altro utente: appunti-sw.js, appuntiRuotaServe)
+      if (typeof appuntiTimbra === "function") await appuntiTimbra().catch(() => {});
+      if (pt.coppia && pt.coppia.usata && typeof appuntiRuotaEntro === "function"
+        && (typeof appuntiRuotaServe !== "function" || await appuntiRuotaServe().catch(() => true))) await appuntiRuotaEntro().catch(() => {});
       const raw = PonteCripto.casuale(32);
       const ora = ponteOra(), id = ponteNuovoId(), K = await PonteCripto.chiaveDa(raw);
       const stanza = (await PonteCripto.chiaviCoppia(raw)).stanza, operatore = await ponteOperatoreOra();

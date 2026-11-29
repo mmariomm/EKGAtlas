@@ -64,15 +64,18 @@ const leggiLassu = (rel, c) => P.appuntiFai(c, (b) => rel.fetch("", { body: b })
 const pinFinto = (cognome, mod, nota = "") => ({ cognome, nome: "ANNA", paziente: cognome + " ANNA", cf: "", nascita: "", nato: "", ep: "", url: "", nota, quando: mod, mod });
 
 // ------------------------------------------------------------------ il PC
+// (tutto di un medico solo: è lui nel gestionale e nell'associazione — i pin d'altri: appunti-operatore.mjs)
+const MEDICO = "ROSSI MARIO";
+const discoDelMedico = () => { const d = discoNuovo(); d.session["ponte.operatore"] = { nome: MEDICO, ts: Date.now() }; return d; };
 function pc(rel) {
   const note = [];
   const sw = swNuovo(discoNuovo(), {
     chrome: () => ({ runtime: { onMessage: { addListener() {} } } }),
     globali: () => ({
       crypto: webcrypto, TextEncoder, TextDecoder, btoa, atob, URL, AbortSignal, PSA_CASSA: new Map(), fetch: rel.fetch,
-      pt: { coppia: { id: "c1" }, entra: entra() }, ponteStanza: () => "ab".repeat(16), ponteIndirizzo: async () => "https://ripetitore.finto",
+      pt: { coppia: { id: "c1", operatore: MEDICO }, entra: entra() }, ponteStanza: () => "ab".repeat(16), ponteIndirizzo: async () => "https://ripetitore.finto",
       ponteSuScheda: async () => null, ponteNota: (t) => note.push(t), ponteScriviStato: async () => {}, sulGestionale: () => false,
-      corto: (s, n = 160) => String(s == null ? "" : s).slice(0, n), ponteOperatoreOra: async () => "", ponteChi: (n) => String(n || "").trim().toUpperCase(),
+      corto: (s, n = 160) => String(s == null ? "" : s).slice(0, n), ponteOperatoreOra: async () => MEDICO, ponteChi: (n) => String(n || "").trim().toUpperCase(),
     }),
   });
   for (const f of ["ponte-cripto.js", "cassa.js", "appunti-sw.js"]) sw.carica("extension/" + f);
@@ -82,7 +85,7 @@ function pc(rel) {
 function pcPonte(rel) {
   const note = [];
   class PresaFinta { constructor() { this.readyState = 3; } send() {} close() {} addEventListener() {} }
-  const sw = swNuovo(discoNuovo(), {
+  const sw = swNuovo(discoDelMedico(), {
     chrome: () => ({
       runtime: { id: "abc", onMessage: { addListener() {} }, onStartup: { addListener() {} }, onInstalled: { addListener() {} }, getURL: (p) => "chrome-extension://abc/" + p,
         getManifest: () => ({ version: "3.92.0" }), getContexts: async () => [] },
@@ -259,7 +262,7 @@ console.log("\n2. «Revoca» (e il cambio di telefono): i pin passano a una chia
   await sw.ev("pt.coppia = null");   // (l'associazione revocata: nessuna stanza per creare A″)
   await sw.ev("appFai()");
   check((await sw.chiave()) === b64(A) && rel.ha(cA), "senza un'associazione, una lettura non lo può fare (il nuovo id lassù lo crea solo chi prova una stanza)");
-  await sw.ev("pt.coppia = { id: 'c2' }");   // (un QR nuovo, un telefono che si associa)
+  await sw.ev(`pt.coppia = { id: "c2", operatore: "${MEDICO}" }`);   // (un QR nuovo, un telefono che si associa)
   const tel = telefono(rel);
   tel.cassa.set("appunti", await P.appuntiAvvolgi(A));
   await tel.con(sw);
