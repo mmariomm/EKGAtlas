@@ -1,0 +1,63 @@
+<!doctype html>
+<!-- Solo per test/nodo/rx-immagini.mjs. Pazienti, numeri e operatori INVENTATI.
+     La prima riga RICH è quella della registrazione anonimizzata (valori sintetici,
+     struttura vera): una RX con le immagini e senza referto. Le altre: una RX non
+     ancora fatta, quattro fotocamere false (altra origine, altra pagina, senza
+     REFERTO_ID, REFERTO_SISTEMA di laboratorio), un laboratorio in attesa, una RX
+     refertata (fotocamera e referto nella stessa cella, come in esempi-gestionale/). -->
+<html><head><meta charset="utf-8"><title>Episodio di esempio</title></head><body>
+<table class="AFCFormTABLE"><tbody>
+<tr id="RICH">
+ <td class="AFCDataTD" valign="top" width="1%" nowrap="" align="center"><a class="myButtonList" href="javascript:void(0)" onclick="window.open('/sa4rcs/restrict/RcsSession.do?PSO_ID=900001&amp;ASSISTITO_ID=ESEMPIO00000002&amp;RICHIESTA_ID=900012&amp;RICHIESTA_PROG=1&amp;BRANCA=69&amp;RISORSA_ID=00120001P&amp;REPARTO=001PS','Apri Prestazioni');"><img style="border-style: none" title="Radiologia" src="../images/radiologia.png" width="18" heigth="18"></a>&nbsp;<a class="myButtonList" title="Stampa Prenotazione Esterna" target="_blank" href="/jasperserverSAN/jasperservlet?PROJECT=sa4pso&amp;REPORT=PsoRichiestaAccertamentiRadiografici&amp;CONN=jdbc/sa4web&amp;&amp;RICHIESTA_ID=900012&amp;RICHIESTA_PROG=1&amp;BRANCA=69&amp;REPARTO=001PS&amp;EPISODIO_ID=900001&amp;STAMPA_ID=18&amp;RISORSA_ID=00010001P"><img width="18" heigth="18" src="../images/to_report.gif" border="0"></a> </td>
+ <td class="AFCDataTD" valign="top" width="1%" nowrap="" align="center">10:54</td>
+ <td class="AFCDataTD" title="69-120 RADIOGRAFIA IN REPARTO (6903); 69-36 RX TORACE 1 PROIEZIONE (6980)" valign="top"><a href="#" title="IMMAGINE" onclick="javascript:window.open('../../sa4/restrict2/Sa4ViewerExtRedirect.do?ASSISTITO_ID=ESEMPIO00000002&amp;REFERTO_SISTEMA=HL7RIS&amp;REFERTO_ID=00000001-3','HL7RIS')"><img src="../images/foto.png" width="18" heigth="18" border="0"></a> 69-120 RADIOGRAFIA IN REPARTO (6903); 69-36 RX TORACE 1 PROIEZIONE (6980)<input value="RICH" type="hidden" name="TIPO"><input value="2026-11-09 10:54:00.0" type="hidden" name="DATA_ORD"><input value="OPERATORE 12" type="hidden" name="NOMINATIVO"><input value="69-120 RADIOGRAFIA IN REPARTO (6903); 69-36 RX TORACE 1 PROIEZIONE (6980)" type="hidden" name="DESCRIZIONE_TITLE"></td>
+ <td class="AFCDataTD" title="OPERATORE 12" valign="top" width="1%" nowrap="" align="center"><b>UTENTE13</b>&nbsp;</td>
+</tr>
+<tr id="RICH">
+ <td class="AFCDataTD"><a class="myButtonList" href="javascript:void(0)" onclick="window.open('/sa4rcs/restrict/RcsSession.do?RICHIESTA_ID=900013&amp;RICHIESTA_PROG=1&amp;BRANCA=69','Apri Prestazioni');"><img title="Radiologia" src="../images/radiologia.png"></a></td>
+ <td class="AFCDataTD">11:20</td>
+ <td class="AFCDataTD" title="69-40 RX BACINO (6990)">69-40 RX BACINO (6990)<input value="RICH" type="hidden" name="TIPO"><input value="2026-11-09 11:20:00.0" type="hidden" name="DATA_ORD"><input value="69-40 RX BACINO (6990)" type="hidden" name="DESCRIZIONE_TITLE"></td>
+ <td class="AFCDataTD">UTENTE13</td>
+</tr>
+<tr id="RICH">
+ <td class="AFCDataTD"><a class="myButtonList" href="javascript:void(0)" onclick="window.open('/sa4rcs/restrict/RcsSession.do?RICHIESTA_ID=900014&amp;RICHIESTA_PROG=1&amp;BRANCA=69','Apri Prestazioni');"><img title="Radiologia" src="../images/radiologia.png"></a></td>
+ <td class="AFCDataTD">11:21</td>
+ <td class="AFCDataTD" title="69-41 RX CAVIGLIA (6991)"><a href="#" title="IMMAGINE" onclick="javascript:window.open('https://altro.esempio.invalid/sa4/restrict2/Sa4ViewerExtRedirect.do?ASSISTITO_ID=ESEMPIO00000002&amp;REFERTO_SISTEMA=HL7RIS&amp;REFERTO_ID=00000002-1','HL7RIS')"><img src="../images/foto.png"></a> 69-41 RX CAVIGLIA (6991)<input value="RICH" type="hidden" name="TIPO"><input value="2026-11-09 11:21:00.0" type="hidden" name="DATA_ORD"><input value="69-41 RX CAVIGLIA (6991)" type="hidden" name="DESCRIZIONE_TITLE"></td>
+ <td class="AFCDataTD">UTENTE13</td>
+</tr>
+<tr id="RICH">
+ <td class="AFCDataTD"><a class="myButtonList" href="javascript:void(0)" onclick="window.open('/sa4rcs/restrict/RcsSession.do?RICHIESTA_ID=900015&amp;RICHIESTA_PROG=1&amp;BRANCA=69','Apri Prestazioni');"><img title="Radiologia" src="../images/radiologia.png"></a></td>
+ <td class="AFCDataTD">11:22</td>
+ <td class="AFCDataTD" title="69-42 RX GINOCCHIO (6992)"><a href="#" title="IMMAGINE" onclick="javascript:window.open('../../sa4/restrict2/Sa4ViewerAltro.do?ASSISTITO_ID=ESEMPIO00000002&amp;REFERTO_SISTEMA=HL7RIS&amp;REFERTO_ID=00000003-1','HL7RIS')"><img src="../images/foto.png"></a> 69-42 RX GINOCCHIO (6992)<input value="RICH" type="hidden" name="TIPO"><input value="2026-11-09 11:22:00.0" type="hidden" name="DATA_ORD"><input value="69-42 RX GINOCCHIO (6992)" type="hidden" name="DESCRIZIONE_TITLE"></td>
+ <td class="AFCDataTD">UTENTE13</td>
+</tr>
+<tr id="RICH">
+ <td class="AFCDataTD"><a class="myButtonList" href="javascript:void(0)" onclick="window.open('/sa4rcs/restrict/RcsSession.do?RICHIESTA_ID=900016&amp;RICHIESTA_PROG=1&amp;BRANCA=69','Apri Prestazioni');"><img title="Radiologia" src="../images/radiologia.png"></a></td>
+ <td class="AFCDataTD">11:23</td>
+ <td class="AFCDataTD" title="69-43 RX SPALLA (6993)"><a href="#" title="IMMAGINE" onclick="javascript:window.open('../../sa4/restrict2/Sa4ViewerExtRedirect.do?ASSISTITO_ID=ESEMPIO00000002&amp;REFERTO_SISTEMA=HL7RIS','HL7RIS')"><img src="../images/foto.png"></a><a href="#" title="IMMAGINE" onclick="javascript:window.open('../../sa4/restrict2/Sa4ViewerExtRedirect.do?ASSISTITO_ID=ESEMPIO00000002&amp;REFERTO_SISTEMA=HL7RIS&amp;REFERTO_ID=','HL7RIS')"><img src="../images/foto.png"></a> 69-43 RX SPALLA (6993)<input value="RICH" type="hidden" name="TIPO"><input value="2026-11-09 11:23:00.0" type="hidden" name="DATA_ORD"><input value="69-43 RX SPALLA (6993)" type="hidden" name="DESCRIZIONE_TITLE"></td>
+ <td class="AFCDataTD">UTENTE13</td>
+</tr>
+<tr id="RICH">
+ <td class="AFCDataTD"><a class="myButtonList" href="javascript:void(0)" onclick="window.open('/sa4rcs/restrict/RcsSession.do?RICHIESTA_ID=900017&amp;RICHIESTA_PROG=1&amp;BRANCA=69','Apri Prestazioni');"><img title="Radiologia" src="../images/radiologia.png"></a></td>
+ <td class="AFCDataTD">11:24</td>
+ <td class="AFCDataTD" title="69-44 RX POLSO (6994)"><a href="#" title="IMMAGINE" onclick="javascript:window.open('../../sa4/restrict2/Sa4ViewerExtRedirect.do?ASSISTITO_ID=ESEMPIO00000002&amp;REFERTO_SISTEMA=HL7LIS&amp;REFERTO_ID=00000005-1','HL7RIS')"><img src="../images/foto.png"></a> 69-44 RX POLSO (6994)<input value="RICH" type="hidden" name="TIPO"><input value="2026-11-09 11:24:00.0" type="hidden" name="DATA_ORD"><input value="69-44 RX POLSO (6994)" type="hidden" name="DESCRIZIONE_TITLE"></td>
+ <td class="AFCDataTD">UTENTE13</td>
+</tr>
+<tr id="RICH">
+ <td class="AFCDataTD"><a class="myButtonList" href="javascript:void(0)" onclick="window.open('/sa4rcs/restrict/RcsSession.do?RICHIESTA_ID=900018&amp;RICHIESTA_PROG=1&amp;BRANCA=0','Apri Prestazioni');"><img title="Laboratorio" src="../images/laboratorio.png"></a></td>
+ <td class="AFCDataTD">10:40</td>
+ <td class="AFCDataTD" title="0-324 TROPONINA ULTRASENSIBILE (POC3001)">0-324 TROPONINA ULTRASENSIBILE (POC3001)<input value="RICH" type="hidden" name="TIPO"><input value="2026-11-09 10:40:00.0" type="hidden" name="DATA_ORD"><input value="0-324 TROPONINA ULTRASENSIBILE (POC3001)" type="hidden" name="DESCRIZIONE_TITLE"></td>
+ <td class="AFCDataTD">UTENTE13</td>
+</tr>
+<tr id="RICH">
+ <td class="AFCDataTD"><a class="myButtonList" href="javascript:void(0)" onclick="window.open('/sa4rcs/restrict/RcsSession.do?RICHIESTA_ID=900010&amp;RICHIESTA_PROG=1&amp;BRANCA=69','Apri Prestazioni');"><img title="Radiologia" src="../images/radiologia.png"></a></td>
+ <td class="AFCDataTD">09:10</td>
+ <td class="AFCDataTD" title="69-36 RX TORACE 1 PROIEZIONE (6980)"><a href="#" title="IMMAGINE" onclick="javascript:window.open('../../sa4/restrict2/Sa4ViewerExtRedirect.do?ASSISTITO_ID=ESEMPIO00000002&amp;REFERTO_SISTEMA=HL7RIS&amp;REFERTO_ID=00000000-7','HL7RIS')"><img src="../images/foto.png"></a>&nbsp;<a href="#" title="REFERTO" onclick="javascript:window.open('../../sa4/restrict2/Sa4ViewerExtRedirect.do?ASSISTITO_ID=ESEMPIO00000002&amp;REFERTO_SISTEMA=HL7RIS&amp;REFERTO_ID=bbbb0001-0000-0000-0000-000000000001','HL7RIS')"><img src="../images/referto.gif"></a> 69-36 RX TORACE 1 PROIEZIONE (6980)<input value="RICH" type="hidden" name="TIPO"><input value="2026-11-09 09:10:00.0" type="hidden" name="DATA_ORD"><input value="69-36 RX TORACE 1 PROIEZIONE (6980)" type="hidden" name="DESCRIZIONE_TITLE"></td>
+ <td class="AFCDataTD">UTENTE13</td>
+</tr>
+<tr id="NOTA">
+ <td class="AFCDataTD">10:55</td>
+ <td class="AFCDataTD" title="la stessa fotocamera, ripetuta fuori dalle richieste"><a href="#" title="IMMAGINE" onclick="javascript:window.open('../../sa4/restrict2/Sa4ViewerExtRedirect.do?ASSISTITO_ID=ESEMPIO00000002&amp;REFERTO_SISTEMA=HL7RIS&amp;REFERTO_ID=00000001-3','HL7RIS')"><img src="../images/foto.png"></a></td>
+</tr>
+</tbody></table>
+</body></html>
