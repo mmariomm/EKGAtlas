@@ -2870,14 +2870,19 @@
     await cassaScrivi(APPUNTI, x);
     S.appunti = { x, c: await P.appuntiChiavi(x.hk) };
   }
-  // dopo il saluto: la chiave, d'accordo col PC (la nostra se l'abbiamo; se no la sua; se nessuno, una nuova)
+  // dopo il saluto: la chiave, d'accordo col PC (la nostra se l'abbiamo; se no la sua; se nessuno, una nuova).
+  // Il PC risponde con quella che si tiene da adesso: diversa dalla nostra (i pin riuniti sotto la sua, o la sua
+  // più nuova dopo una revoca: appunti-sw.js, appRiunisci), si prende la sua.
   async function appuntiAvvia() {
     if (senzaCassa) return;
     try {
       const mia = await appuntiTenuta();
       const k = mia ? P.b64u(await P.appuntiSvolgi(mia.x)) : "";
       const r = await chiedi("appuntiChiave", { k }, TEMPO, true);
-      if (!mia) {
+      if (mia && r && typeof r.k === "string" && r.k && r.k !== k) {
+        const raw = P.daB64u(r.k);
+        if (raw.length === 32) { S.appunti = null; await appuntiTieni(raw); }
+      } else if (!mia) {
         if (r && typeof r.k === "string" && r.k) await appuntiTieni(P.daB64u(r.k));
         else { const nuova = P.casuale(32); await appuntiTieni(nuova); await chiedi("appuntiChiave", { k: P.b64u(nuova) }, TEMPO, true); }
       }

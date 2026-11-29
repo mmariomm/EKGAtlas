@@ -648,6 +648,9 @@ async function ponteCambio(m, quale) {
   await ponteScriviCoppia({ ...c, cambi, dev: m.dev, usata: true, nTel: m.n, cambiata: ora, rinnovaOk: true });   // (il telefono nuovo rinnova anche lui, nella finestra)
   ponteAvviso(`iPhone cambiato alle ${hhmmPonte(ora)}: un altro telefono ha preso il posto («Usa questo telefono»)`);
   await ponteScriviStato();
+  // (come con «Revoca»: i pin passano a una chiave nuova, e il telefono nuovo riceve quella — in fila prima della
+  // sua domanda della chiave: appunti-sw.js, appuntiRuota)
+  if (typeof appuntiRuota === "function") appuntiRuota().catch(() => {});
   return null;
 }
 async function ponteDati(b) {
@@ -727,6 +730,9 @@ async function ponteFine(perche) {
 // Revoca: la chiave se ne va.
 async function ponteVia(perche, nota) {
   await ponteFine(perche);
+  // (Revoca: i pin «Da rivedere» passano a una chiave nuova — adesso, finché c'è la stanza per crearla lassù;
+  // senza ripetitore resta da fare, e si fa alla prossima associazione: appunti-sw.js, appuntiRuota)
+  if (perche === "revocata" && typeof appuntiRuota === "function") await appuntiRuota().catch(() => {});
   await chrome.storage.local.remove(PONTE_COPPIA);
   await cassaTogli(PONTE_CASSA).catch(() => {});
   ponteNota(nota);
