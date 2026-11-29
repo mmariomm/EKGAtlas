@@ -7,7 +7,9 @@
   // Quello che è stato chiesto e non è ancora refertato, dalla pagina del
   // paziente: le righe «RICH» del diario senza l'icona del referto. Chi ha la
   // finestra Risultati è un esame di laboratorio già in lavorazione (parziale).
-  function richiesteInAttesa(doc) {
+  // Una radiologia con la fotocamera del gestionale (linkImmagine) è
+  // «eseguita»: le immagini ci sono, il referto non ancora.
+  function richiesteInAttesa(doc, baseUrl = location.href) {
     const out = [];
     for (const tr of doc.querySelectorAll('tr[id="RICH"]')) {
       if (tr.querySelector('a[title="REFERTO"]')) continue;
@@ -19,7 +21,8 @@
       const tipo = esami.some((x) => /ELETTROCARDIOGRAMM|\bECG\b/i.test(x)) ? "ecg"
         : icone.includes("Radiologia") || esami.some((x) => /\bRX\b|RADIOGRAF|\bTC\b|\bTAC\b|ECOGRAF|RISONANZA|\bRMN\b/i.test(x)) ? "rx"
         : icone.includes("Laboratorio") ? "lab" : "altro";
-      out.push({ tipo, esami, ts: dt ? dt.ts : 0, when: dt ? dt.when : "", parziale: icone.includes("Visualizza Risultati") });
+      const eseguita = tipo === "rx" && [...tr.querySelectorAll('a[title="IMMAGINE"]')].some((a) => !!linkImmagine(a, baseUrl));
+      out.push({ tipo, esami, ts: dt ? dt.ts : 0, when: dt ? dt.when : "", parziale: icone.includes("Visualizza Risultati"), ...(eseguita ? { eseguita: true } : {}) });
     }
     return out.sort((a, b) => b.ts - a.ts);
   }

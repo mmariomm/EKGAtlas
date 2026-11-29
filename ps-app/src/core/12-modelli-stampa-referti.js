@@ -176,6 +176,45 @@
     return out;
   }
 
+  // ------------------------------------------------------------ IMMAGINI MODEL
+  // Appena le immagini ci sono, la riga della RICHIESTA nel diario prende la
+  // fotocamera: <a title="IMMAGINE" onclick="window.open('…/sa4/restrict2/
+  // Sa4ViewerExtRedirect.do?ASSISTITO_ID=…&REFERTO_SISTEMA=HL7RIS&REFERTO_ID=
+  // <accession>','HL7RIS')"> — anche senza referto. Vale solo l'indirizzo che
+  // la pagina dà, risolto contro la pagina e mai ritoccato: la STESSA origine
+  // della pagina, il rinvio del gestionale (…/Sa4ViewerExtRedirect.do), un
+  // solo REFERTO_SISTEMA ed è HL7RIS, un solo REFERTO_ID e non vuoto.
+  // Qualunque altra cosa: "" (non è una fotocamera che conosciamo).
+  function linkImmagine(a, baseUrl) {
+    const m = /window\.open\(\s*['"]([^'"]+)['"]/.exec(a?.getAttribute("onclick") || "");
+    if (!m) return "";
+    let u, base;
+    try { base = new URL(baseUrl); u = new URL(m[1], base); } catch { return ""; }
+    if (base.origin === "null" || u.origin !== base.origin || !/\/Sa4ViewerExtRedirect\.do$/.test(u.pathname)) return "";
+    const sis = u.searchParams.getAll("REFERTO_SISTEMA"), id = u.searchParams.getAll("REFERTO_ID");
+    if (sis.length !== 1 || sis[0] !== "HL7RIS" || id.length !== 1 || !id[0].trim()) return "";
+    return u.href;
+  }
+  // Le fotocamere della pagina, una per REFERTO_ID (l'accession), con l'ora
+  // e gli esami della riga in cui stanno — come refertiModel.
+  function immaginiModel(doc, baseUrl) {
+    const out = [], seen = new Set();
+    for (const a of doc.querySelectorAll('a[title="IMMAGINE"]')) {
+      const url = linkImmagine(a, baseUrl);
+      if (!url) continue;
+      const id = new URL(url).searchParams.get("REFERTO_ID");
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const td = a.closest("td");
+      const label = (td?.querySelector('input[name="DESCRIZIONE_TITLE"]')?.value || td?.getAttribute("title") || "immagini")
+        .replace(/\s+/g, " ").trim().replace(/^\d+-\d+\s+/, "");
+      const dt = istanteDa(td?.querySelector('input[name="DATA_ORD"]')?.value) || istanteRiga(a.closest("tr"));
+      out.push({ id, url, label, ts: dt ? dt.ts : 0, when: dt ? dt.when : "—" });
+    }
+    out.sort((a, b) => b.ts - a.ts || a.label.localeCompare(b.label));
+    return out;
+  }
+
   // Viewers often navigate (by script) to a DIRECT pdf endpoint, e.g. the
   // field-observed label URL:
   //   /UploadDownload/uploaddownloadservlet.rra2?…&mimetype=application/pdf

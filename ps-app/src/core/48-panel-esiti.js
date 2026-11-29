@@ -443,7 +443,7 @@
           : `<div class="wuwait" title="${tit}">
             <b>${esc(attesaDa(x.ts) || x.when || "—")}</b>
             <span class="wuwlab">${esc(x.esami.join(", "))}</span>
-            <span class="wuwq">${x.parziale ? "parziale" : "richiesto"}${x.when && attesaDa(x.ts) ? ` ${esc(x.when.slice(-5))}` : ""}</span>
+            <span class="wuwq">${x.eseguita ? "immagini pronte · referto non ancora" : `${x.parziale ? "parziale" : "richiesto"}${x.when && attesaDa(x.ts) ? ` ${esc(x.when.slice(-5))}` : ""}`}</span>
           </div>`;
       };
       // niente valori, solo referti di laboratorio: la loro lista sta nella scheda Lab, non in fondo
