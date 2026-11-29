@@ -180,19 +180,41 @@ console.log("\nC6 · uscire da un paziente e tornarci: i valori già letti non s
 
   // la scheda dietro del telefono (ponteValoriQui), vera, con un pannello finto: quante letture dei valori
   const P76 = leggi("ps-app/src/core/76-ponte-gestionale.js");
-  const qui = taglia(P76, "  async function ponteValoriQui(", "  // ---- la cartella dal telefono");
-  const prova = async (modo, firma, aMeta = false) => {
-    let letture = 0, referti = 0;
-    const panel = { pageType: "patient", episodeId: "E7", nomePaziente: () => "ROSSI MARIO", log() {},
+  const qui = taglia(P76, "  // Perché questa non è (ancora) la pagina del paziente", "  // ---- la cartella dal telefono");
+  // la scheda dietro, vera; `pagina`: che cosa la pagina è a ogni sguardo (classify, i link delle Richieste)
+  const scheda = (modo, firma, { aMeta = false, pagina = () => ({ tipo: "patient", link: true }) } = {}) => {
+    let letture = 0, referti = 0, sguardi = 0;
+    const p0 = pagina(0);
+    const panel = { pageType: p0.tipo, episodeId: "E7", entry: { labUrl: p0.link ? "x" : null }, log() {},
+      nomePaziente() { return this.pageType === "patient" && this.entry && this.entry.labUrl ? "ROSSI MARIO" : ""; },
       esiti: [{ kind: "valori", storico: !aMeta }, { kind: "referto" }], caricaValori: async () => { letture++; return true; }, caricaReferti: async () => { referti++; } };
-    const fatto = [];
+    const fatto = [], errori = [];
+    const loc = { href: "https://g.invalid/sa4pso/menuPsoEpisodio.do?MVPG=PsoEpisodioClinicoAmbulatorio&EPISODIO_ID=E7" };
+    const param = (u, k) => new URL(u).searchParams.get(k) || "";
     const f = new Function("PONTE_VALORI", "eListaArea", "param", "segnaErrore", "ask", "anagraficaPagina", "rememberPatient", "nomeInPagina", "triageDi", "improntaNascita", "nascitaInPagina",
-      "cartellaLettaQui", "now", "firmaLab", "refertoTipo", "labLetto", "togliFallito", "segnaFallito", "serveLab", "document", "location", qui + "\nreturn ponteValoriQui;")(
-      { ep: "E7", modo }, () => false, () => "", () => {}, async (m) => { fatto.push(m); }, () => ({}), () => {}, () => "", () => "", () => "", () => "",
-      () => {}, () => "", () => firma, () => "lab", (ep, fi) => labLetto(ep, fi, NOW), () => {}, () => {}, (ep, fi, l, a) => serveLab(ep, fi, l, a, NOW), {}, { href: "" });
-    await f(panel);
-    return { letture, referti, fatto };
+      "cartellaLettaQui", "now", "firmaLab", "refertoTipo", "labLetto", "togliFallito", "segnaFallito", "serveLab", "document", "location",
+      "sleep", "classify", "findEpisodeId", "patientModel", "esitiModel", qui + "\nreturn ponteValoriQui;")(
+      { ep: "E7", modo }, () => false, param, (t, d) => errori.push(d), async (m) => { fatto.push(m); }, () => ({}), () => {}, () => "", () => "", () => "", () => "",
+      () => {}, () => "", () => firma, () => "lab", (ep, fi) => labLetto(ep, fi, NOW), () => {}, () => {}, (ep, fi, l, a) => serveLab(ep, fi, l, a, NOW), {}, loc,
+      async () => { sguardi++; }, () => pagina(sguardi).tipo, () => "E7", () => ({ labUrl: pagina(sguardi).link ? "x" : null }), () => panel.esiti);
+    return { f, panel, conta: () => ({ letture, referti, fatto, errori, sguardi }) };
   };
+  const prova = async (modo, firma, aMeta = false) => { const t = scheda(modo, firma, { aMeta }); await t.f(t.panel); return t.conta(); };
+  // LA CAUSA, sul PC del medico: la pagina del paziente nella scheda dietro, presa prima che avesse finito di
+  // comporsi (i link delle Richieste non ancora lì): «aperta un'altra pagina», niente letto, e si riprovava a ogni ritorno
+  {
+    const t = scheda("auto", "F-NUOVA", { pagina: (n) => (n < 2 ? { tipo: "other", link: false } : { tipo: "patient", link: true }) });
+    await t.f(t.panel);
+    const c = t.conta();
+    check(c.letture === 1 && !c.fatto.some((m) => m.t === "ponteValoriAltrove") && c.fatto.some((m) => m.t === "ponteValoriFatto" && m.ok) && serveLab("E7", "F-NUOVA", true, false, NOW + 60e3) === false,
+      "la pagina del paziente che si compone tardi: la si aspetta (2 s), si legge, la firma si scrive — niente «altra pagina»");
+    const t2 = scheda("auto", "F-NUOVA", { pagina: () => ({ tipo: "patient", link: false }) });
+    await t2.f(t2.panel);
+    const c2 = t2.conta();
+    check(c2.letture === 0 && c2.sguardi === 8 && c2.fatto.some((m) => m.t === "ponteValoriAltrove") && c2.errori[0] && c2.errori[0].perche === "nome",
+      "una pagina che non diventa mai quella del paziente: 8 sguardi, poi come prima, col perché nel registro («nome»)");
+    labLetto("E7", "F1", NOW - 60e3);   // (com'era, per le prove qui sotto)
+  }
   let r = await prova("auto", "F1");
   check(r.letture === 0 && r.referti === 1 && r.fatto.some((m) => m.t === "ponteValoriFatto" && m.ok), "dal telefono, da sé, la pagina non è cambiata: nessuna lettura dei valori (solo i referti che mancano)");
   r = await prova("auto", "F2");
