@@ -145,16 +145,14 @@ async function apriPannello(p) {
 }
 async function voce(p) {
   await apriPannello(p);
-  // (diagnosi, una volta: la pill «Al passaggio» copre ⋯? — i rettangoli di pill, ⋯, — e intestazione, e il suo padding)
-  if (!voce.detto) {
-    voce.detto = true;
-    const dove = await p.evaluate(() => {
-      const r = document.querySelector("#psassist-host")?.shadowRoot;
-      const q = (sel) => { const e = r && r.querySelector(sel); if (!e) return null; const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom].map(Math.round); };
-      return { pill: q("#pinpill"), menu: q("#menubtn"), riduci: q("#collapse"), hd: q("#draghd"), pr: (r && r.querySelector("#draghd")?.style.paddingRight) || "", finestra: [innerWidth, innerHeight] };
-    }).catch((e) => ({ errore: String(e) }));
-    console.log("  (diagnosi pill/⋯) " + JSON.stringify(dove));
-  }
+  // (diagnosi: la pill «Al passaggio» copre ⋯? — i rettangoli di pill, ⋯, — e intestazione, a ogni apertura del menu)
+  console.log("  (diagnosi pill/⋯) " + JSON.stringify(await p.evaluate(() => {
+    const r = document.querySelector("#psassist-host")?.shadowRoot;
+    const q = (sel) => { const e = r && r.querySelector(sel); if (!e) return null; const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom].map(Math.round); };
+    const hd = r && r.querySelector("#draghd");
+    return { pill: q("#pinpill"), chi: r && r.querySelector("#pinpill .who")?.textContent, menu: q("#menubtn"), riduci: q("#collapse"), hd: q("#draghd"), pr: (hd && hd.style.paddingRight) || "",
+      stretta: !!(hd && hd.classList.contains("stretta")), figli: hd ? [...hd.children].map((e) => (e.id || String(e.className || "").slice(0, 12) || e.tagName) + ":" + Math.round(e.getBoundingClientRect().left) + "-" + Math.round(e.getBoundingClientRect().right)) : [] };
+  }).catch((e) => ({ errore: String(e) }))));
   await $panel(p, "#menubtn").click();
   const t = (await $panel(p, "#regmenu").innerText().catch(() => "")).trim();
   return t;

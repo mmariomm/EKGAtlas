@@ -155,6 +155,8 @@
     .stauto.ko { color: var(--err); background: var(--err-f); }
     .stauto.no, .stauto.sta { display: inline-flex; align-items: center; gap: 4px; width: auto; padding: 0 8px; font-size: 11px; font-weight: 700; white-space: nowrap; }
     .stauto.sta:not(.ko) { color: var(--azione); background: #E8F0FA; }
+    /* l'intestazione non ci sta (45-panel-viste.js, «stretta»): la stampantina è la sola icona, ⋯ e — restano liberi */
+    .hd.stretta .stauto.sta, .hd.stretta .stauto.no { width: 36px; max-width: 36px; padding: 0; gap: 0; font-size: 0; justify-content: center; flex: none; }
     .stauto.tolta { color: #7A4B00; background: #FFF1D6; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
     .menuw { position: relative; }
     .menu { position: absolute; right: 0; top: 40px; z-index: 20; min-width: 200px; background: #fff; border: 1px solid #E3E8EF;
