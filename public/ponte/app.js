@@ -3187,22 +3187,24 @@
     try { x = x || (JSON.parse(localStorage.getItem(DOVE) || "null") || {})[id] || ""; } catch { /* solo quella del PC */ }
     return typeof x === "string" ? x : "";
   }
-  // la stazione che vale qui: quella toccata (se c'è ancora), se no quella scelta sul PC, se no la prima
-  function staTel() {
-    const l = staTutte();
-    if (l.length <= 1) return l[0] || null;
-    const x = doveMemo(), st = S.catalogo.stampa;
-    return (x.startsWith("sta:") && l.find((s) => s.id === x.slice(4))) || l.find((s) => s.id === st.doveSta) || l[0];
+  // Dove stampa il telefono: la sua scelta (l'ultima toccata, per questo PC) se il PC elenca ancora quella
+  // stazione, se no quella del PC — tutt'e due come il PC le pubblica (il `stampa` del catalogo: `stazioni`,
+  // `dove`, `doveSta`, e `stazione`, il nome della sua scelta o della prima). Il telefono non decide niente:
+  // cerca la sua nell'elenco, e se non c'è prende quella del PC. `sta`: la stazione (col nome), anche quando si
+  // stampa sul PC; la chiave di una voce è quella che si ricorda ("stazione" con una sola, "sta:<numero>" con più).
+  function staChiave(s, l = staTutte()) { return l.length > 1 ? "sta:" + s.id : "stazione"; }
+  function doveRisolta() {
+    const st = (S.catalogo && S.catalogo.stampa) || {}, l = staTutte();
+    if (!l.length) return { dest: "qui", sta: null };
+    const delPc = { dest: st.dove === "stazione" ? "stazione" : "qui", sta: (l.length > 1 && l.find((s) => s.id === st.doveSta)) || { id: "", nome: st.stazione } };
+    const x = doveMemo();
+    if (x === "qui") return { dest: "qui", sta: delPc.sta };
+    const mia = l.find((s) => staChiave(s, l) === x);
+    return mia ? { dest: "stazione", sta: mia } : delPc;
   }
+  function staTel() { return doveRisolta().sta; }
   const staArg = () => (staTutte().length > 1 ? { sta: staTel().id } : {});
-  function doveTel() {
-    if (!staDi()) return "qui";
-    const x = doveMemo(), l = staTutte();
-    if (x === "qui") return x;
-    if (x === "stazione" && l.length <= 1) return x;
-    if (x.startsWith("sta:") && l.length > 1 && l.some((s) => s.id === x.slice(4))) return "stazione";
-    return S.catalogo && S.catalogo.stampa && S.catalogo.stampa.dove === "stazione" ? "stazione" : "qui";
-  }
+  function doveTel() { return doveRisolta().dest; }
   function scegliDoveTel(d) {
     const id = S.coppia && S.coppia.id, v = d === "stazione" ? "stazione" : /^sta:[\w-]{1,24}$/.test(d) ? d : "qui";
     doveMem[id] = v;
@@ -3231,7 +3233,7 @@
     const stampaQui = S.catalogo && S.catalogo.stampa && S.catalogo.stampa.auto === false ? "col dialogo, sul PC" : "";
     return `<div class="foglio" role="dialog" aria-modal="true" aria-label="Dove stampa"><button type="button" class="velo" data-a="dovechiudi" aria-label="Chiudi"></button>
       <div class="pannello"><div class="capo"><b>Dove stampa</b><button type="button" class="chiudi" data-a="dovechiudi">Fine</button></div>
-      ${voce("qui", "PC · locale", stampaQui, d === "qui")}${l.map((s) => voce(l.length > 1 ? "sta:" + s.id : "stazione", s.nome, stato(s), d === "stazione" && (l.length === 1 || (t && t.id === s.id)))).join("")}
+      ${voce("qui", "PC · locale", stampaQui, d === "qui")}${l.map((s) => voce(staChiave(s, l), s.nome, stato(s), d === "stazione" && (l.length === 1 || (t && t.id === s.id)))).join("")}
       ${l.length ? "" : `<p class="stdesc">Per aggiungere una stazione: sul suo PC apri «Stazione di stampa», e qui ⋯ → Scansiona il QR.</p>`}</div></div>`;
   }
   function ctaHtml(p) {

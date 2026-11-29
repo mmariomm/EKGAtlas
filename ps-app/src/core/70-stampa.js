@@ -59,27 +59,43 @@
     // conferma e l'etichetta anagrafica). Alla stazione non serve l'aiutante qui.
     const dest = opzioni.dest || (opzioni.tag === "Confermata" ? "ricordata" : "qui");
     const motivo = jobs.some((j) => j.motivo);
-    if (!motivo && (dest === "stazione" || (dest === "ricordata" && await allaStazione())) && await stampaAltrove(jobs, { ...opzioni, dest })) return;
-    // (i fogli per QUELLA stazione che il service worker non ha preso — si aggiorna, la scheda dei PDF non si
+    const rifiuto = {};   // (il no del service worker: dove andava, e perché)
+    if (!motivo && (dest === "stazione" || (dest === "ricordata" && await allaStazione())) && await stampaAltrove(jobs, { ...opzioni, dest, rifiuto })) return;
+    // (i fogli per una stazione che il service worker non ha preso — si aggiorna, la scheda dei PDF non si
     // apre, la pagina del paziente non c'è qui —: mai qui da soli, né l'aiutante né il dialogo. Regola 21.)
-    if (dest === "stazione") {
-      const { panel = null } = opzioni, nome = opzioni.destNome || "Infermeria";
-      panel?.log(`${now()}  ${jobs.map((j) => j.name).join(", ")}: non partiti per ${nome} — niente stampato qui`);
-      if (panel) {
-        panel.segnala({ tag: opzioni.tag || "Stampa", testo: `${nome} non ha ricevuto il foglio: niente stampato.`, tono: "warn", paziente: opzioni.paziente || "", ...panel.avvisoVisto() });
-        panel.render();
-      }
-      return;
-    }
+    if (dest === "stazione" || rifiuto.dest === "stazione") return nonRicevuto(jobs, opzioni, rifiuto);
     if (!motivo && await stampaAutomatica() && await stampaAltrove(jobs, { ...opzioni, dest: "qui" })) return;
     openPrintWizard(jobs, opzioni);
   }
-  // la stazione di stampa collegata, e scelta («Stampa: PC · Infermeria»)
+  // «<Stazione> non ha ricevuto il foglio: niente stampato.» Nessun ordine è nato, e niente è uscito: la via
+  // d'uscita è un tocco del medico — «Stampa qui» rifà la STESSA stampa su questo PC, come una richiesta nuova
+  // (un numero nuovo: una stampa sola, mai una seconda copia); «Riprova in <Stazione>», più quieto, quando il no
+  // era di passaggio (si aggiorna, la scheda dei PDF non si è aperta). Mentre PS Assist si aggiorna non stampa
+  // nemmeno qui: lo si dice, niente «Stampa qui». Un tocco solo per striscia (due tocchi non fanno due stampe).
+  function nonRicevuto(jobs, opzioni, r = {}) {
+    const { panel = null } = opzioni;
+    const nome = r.destNome || opzioni.destNome || "Infermeria", sta = String(r.destSta || opzioni.sta || "");
+    panel?.log(`${now()}  ${jobs.map((j) => j.name).join(", ")}: non partiti per ${nome}${r.aggiorna ? " (PS Assist si aggiorna)" : r.scheda ? " (la scheda dei PDF non si è aperta)" : r.pagina ? " (la pagina del paziente non c'è)" : ""} — niente stampato qui`);
+    if (!panel) return;
+    const { jobId, sta: _s, destNome: _n, rifiuto: _r, ...di } = opzioni;   // (la stessa stampa, ma un numero nuovo)
+    let tocco = false;
+    const una = (fn) => () => { if (tocco) return; tocco = true; panel.segnala(null); fn(); };
+    const qui = r.aggiorna ? null : { label: "Stampa qui", titolo: `${nome} non ha ricevuto niente: stampa su questo PC, una volta`,
+      fn: una(() => avviaStampa(jobs, { ...di, dest: "qui" })) };
+    const ancora = r.aggiorna || r.scheda ? { label: `Riprova in ${nome}`, titolo: `Manda di nuovo i fogli a ${nome}`, quieta: true,
+      fn: una(() => avviaStampa(jobs, { ...di, dest: "stazione", sta, destNome: nome })) } : null;
+    const testo = `${nome} non ha ricevuto il foglio: niente stampato.${r.aggiorna ? " PS Assist si sta aggiornando: nemmeno qui si stampa, riprova fra un minuto." : ""}`;
+    panel.segnala({ tag: opzioni.tag || "Stampa", testo, tono: "warn", paziente: opzioni.paziente || "",
+      ...(qui ? { azione: qui, ...(ancora ? { azione2: ancora } : {}) } : ancora ? { azione: ancora } : {}), ...panel.avvisoVisto() });
+    panel.render();
+  }
+  // la stazione di stampa collegata, e scelta («Stampa: PC · Infermeria»): com'è decisa e pubblicata dal service
+  // worker (`stampa.scelta`, PsaArchivio.staDecidi). Se non c'è ancora, decide lui: «ricordata» va a lui.
   async function allaStazione() {
     if (!hasExt()) return false;
     try {
-      const [l, x] = await Promise.all([chrome.storage.local.get("stampa"), chrome.storage.session.get("stazione")]);
-      return (l.stampa || {}).dove === "stazione" && !!x.stazione;
+      const c = (await chrome.storage.session.get("stampa.scelta"))["stampa.scelta"];
+      return c && typeof c === "object" ? c.dest === "stazione" : true;
     } catch { return false; }
   }
   // I fogli al service worker. Un no detto (spenta per lui, la scheda dei
@@ -97,7 +113,7 @@
       jobs: jobs.map(({ name, printer, url, diretto, breve }) => ({ name, printer, url, ...(breve ? { breve } : {}), ...(diretto ? { diretto: true } : {}) })) };
     let r = { ok: false };
     for (let k = 0; k < 3 && !r.ok && !r.no; k++) r = await ask({ t: "ordineFogli", job });
-    if (r.no) return false;
+    if (r.no) { if (opzioni.rifiuto) Object.assign(opzioni.rifiuto, r); return false; }
     // (le etichette di un ordine prese qui: i PDF li prende adesso la scheda della stampa — la coda non aspetta questa)
     if (opzioni.presi) ask({ t: "ordinePresi", id: opzioni.presi }).catch(() => {});
     panel?.log(`${now()}  ${jobs.map((j) => j.name).join(", ")}: alla stampa automatica, senza anteprima${r.ok ? "" : " — il service worker non risponde"}`);

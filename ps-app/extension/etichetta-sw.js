@@ -26,10 +26,10 @@ async function etichettaMisura() {
 // Dove può andare: l'etichettatrice di questo PC (la stampa automatica impostata) e/o una stazione collegata —
 // quella scelta sul PC («Stampa su»), o la prima (`staId`: il suo numero, che il pannello rimanda con «Stampa»)
 async function etichettaDove() {
-  const o = await chrome.storage.local.get("stampa").catch(() => ({}));
-  const s = o.stampa || {}, l = PsaArchivio.staNomi(await PsaArchivio.stazioniLeggi().catch(() => []));
-  const c = PsaArchivio.staScelta(s, l) || l[0] || null;
-  return { qui: !!(s.etichette && s.a4) ? corto(s.etichette, 80) : "", stazione: c ? corto(c.etichetta, 40) : "", ...(c && l.length > 1 ? { staId: c.id } : {}), misura: await etichettaMisura() };
+  // (la stazione: la scelta, o la prima — com'è decisa per tutti, PsaArchivio.staDecidi)
+  const o = await chrome.storage.local.get([...PsaArchivio.STA_DECIDI_CHIAVI]).catch(() => ({}));
+  const s = o.stampa || {}, sc = PsaArchivio.staDecidi(o);
+  return { qui: sc.pronta ? corto(s.etichette, 80) : "", stazione: sc.nome ? corto(sc.nome, 40) : "", ...(sc.vista && sc.tutte.length > 1 ? { staId: sc.vista } : {}), misura: await etichettaMisura() };
 }
 async function etichettaAnteprima(testo) {
   const dove = await etichettaDove();
