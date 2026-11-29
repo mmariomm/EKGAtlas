@@ -748,6 +748,10 @@ if (await prova("aiutante disinstallato con le stampanti ancora scelte: dialogo,
   // installato per un'altra copia dell'estensione (ricaricata da un'altra cartella: l'ID cambia)
   installa(true);
   writeFileSync(MANIFEST, readFileSync(MANIFEST, "utf8").replace(ID, "a".repeat(32)));
+  // (una ristampa NUOVA, non il doppio clic della prima: due tocchi nella stessa finestra di 2 s hanno lo stesso
+  // numero, `rist-<rid>-<finestra>`, e il service worker ne stampa uno solo — 53-panel-finestra.js. Si aspetta la
+  // finestra dopo, sull'orologio della pagina)
+  await doc.evaluate(() => new Promise((r) => setTimeout(r, 2000 - (Date.now() % 2000) + 100)));
   await ristampaDallaPagina(doc, false);
   await aspettaScheda(doc, "s.stato === 'stampo'");
   const f = await scheda(doc);
