@@ -590,10 +590,10 @@
         .map((g) => ({ ...g, righe: g.righe.filter((r) => !this.soloAlterati || r.valori.some((v) => v.v && v.stato)) }))
         .filter((g) => g.righe.length);
 
-      const rigaEsame = (r) => {
+      const rigaEsame = (r, cols = col) => {
         const p = provenienze(r, simboli);
         const um = unitaChiara((r.valori.find((v) => v && v.um) || {}).um || "", r.nome);
-        const celle = col.map((c) => {
+        const celle = cols.map((c) => {
           const v = r.valori[c.i] || { v: "", stato: 0 };
           if (!v.v) return `<td class="vuoto">·</td>`;
           const sg = p.segno(v);
@@ -647,9 +647,14 @@
       const corpo = gruppi.map((g) => {
         // niente conteggio dei fuori norma sulla riga di sezione: tanti sono
         // insignificanti, e il numero distrae da quelli che contano
-        const sez = `<tr class="stsez"><th class="stn">${esc(g.nome)}</th>${griglia ? ore.map((o) => ora(o, "td")).join("") : `<td colspan="${col.length}"></td>`}</tr>`;
+        // A blocchi, ogni sezione mostra solo i prelievi che LÌ hanno almeno un valore: una colonna tutta
+        // vuota non dice niente (e «ultimo» sopra il vuoto fa cercare un valore che non c'è). Le celle
+        // restano le stesse (data-cella): cambia solo quali colonne si disegnano in quel blocco.
+        const sue = griglia ? col.filter((c) => g.righe.some((r) => !!(r.valori[c.i] || {}).v)) : col;
+        const cols = sue.length ? sue : col;
+        const sez = `<tr class="stsez"><th class="stn">${esc(g.nome)}</th>${griglia ? cols.map((c) => ora(ore[col.indexOf(c)], "td")).join("") : `<td colspan="${col.length}"></td>`}</tr>`;
         // (il blocco è largo almeno quanto le sue colonne: con tre prelievi non ci stanno in 230 px)
-        return griglia ? `<tbody class="stblk">${sez}${g.righe.map(rigaEsame).join("")}</tbody>` : sez + g.righe.map(rigaEsame).join("");
+        return griglia ? `<tbody class="stblk">${sez}${g.righe.map((r) => rigaEsame(r, cols)).join("")}</tbody>` : sez + g.righe.map((r) => rigaEsame(r)).join("");
       }).join("");
       const nRighe = gruppi.reduce((n, g) => n + g.righe.length, 0);
       const legenda = [...simboli].map(([esame, segno]) => ({ segno, esame }));
