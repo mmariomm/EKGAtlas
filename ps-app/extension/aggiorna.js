@@ -258,8 +258,10 @@ async function aggZipTenuto(v) {
   if (why) { await caches.delete(AGG_CACHE).catch(() => {}); return { why }; }
   return { buf };
 }
-// Andata male: quella versione aspetta sei ore (aggAuto), mai un giro dopo l'altro.
+// Andata male: quella versione aspetta sei ore (aggAuto), mai un giro dopo l'altro. Il perché resta: nel
+// registro degli errori (errori.json delle Registrazioni) e in fondo al ⋯, accanto alla versione.
 async function aggNo(v, why) {
+  try { if (typeof segnaErrore === "function") segnaErrore("aggiornamento", { v, perche: corto(why, 200) }); } catch { /* il registro non c'è: resta la pausa */ }
   await chrome.storage.local.set({ [AGG_PAUSA]: { v, ts: Date.now(), why: corto(why, 200) } }).catch(() => {});
   return { ok: false, why };
 }
