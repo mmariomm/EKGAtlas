@@ -1813,7 +1813,32 @@
     }
     // il registro degli errori dell'estensione (dall'ultima registrazione
     // esportata): i tempi come il flusso, il resto passa dalla ripulitura e dal cancello
-    const errori = (Array.isArray(raccolta.errori) ? raccolta.errori : []).map(({ ts, ...x }) => ({ t: Math.round(((ts || 0) - (raccolta.inizio || 0)) / 1000), ...x }));
+    // Gli identificativi dentro gli errori — l'episodio, la richiesta, il referto — sono spesso di ALTRI momenti
+    // del turno: non stanno nelle pagine registrate, quindi remapCifre non li conosceva e uscivano com'erano.
+    // Si rimappano sempre: prima si segnano (i valori delle chiavi che portano un paziente, e ogni UUID), poi
+    // si sostituiscono dovunque compaiano, lo stesso numero sempre con lo stesso finto. Dell'errore non si
+    // perde niente: tipo, motivo, pagina, versione, tempi, e i numeri che non sono identificativi (durate, misure).
+    const ERR_ID = /^(?:episodio|ep|richiesta|rid|referto|paziente|assistito)$/i;
+    const errSegna = (v, chiave = "", d = 0) => {
+      if (v == null || d > 6) return;
+      if (typeof v === "string") {
+        for (const u of v.match(UUID_RE) || []) idOriginali.add(u);
+        if (ERR_ID.test(chiave) && /\d/.test(v) && v.trim().length >= 4) idOriginali.add(v.trim());
+      } else if (typeof v === "number") { if (ERR_ID.test(chiave) && Number.isFinite(v) && String(Math.abs(Math.trunc(v))).length >= 4) idOriginali.add(String(v)); }
+      else if (Array.isArray(v)) for (const x of v) errSegna(x, chiave, d + 1);
+      else if (typeof v === "object") for (const [k, x] of Object.entries(v)) errSegna(x, k, d + 1);
+    };
+    const errFinto = (v, d = 0) => {
+      if (v == null || typeof v === "boolean" || d > 6) return v == null || typeof v === "boolean" ? v : null;
+      if (typeof v === "number") return idOriginali.has(String(v)) ? (conta.id++, visto.id.add(String(v)), fintoId(String(v))) : v;
+      if (typeof v === "string") return idOriginali.has(v.trim()) ? (conta.id++, visto.id.add(v.trim()), fintoId(v.trim())) : remapCifre(v);
+      if (Array.isArray(v)) return v.map((x) => errFinto(x, d + 1));
+      if (typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, errFinto(x, d + 1)]));
+      return null;
+    };
+    const erroriGrezzi = Array.isArray(raccolta.errori) ? raccolta.errori : [];
+    for (const x of erroriGrezzi) errSegna(x && x.dati);
+    const errori = erroriGrezzi.map(({ ts, ...x }) => ({ t: Math.round(((ts || 0) - (raccolta.inizio || 0)) / 1000), ...x, ...(x.dati != null ? { dati: errFinto(x.dati) } : {}) }));
     files["errori.json"] = JSON.stringify({ unita: "secondi dall'inizio della registrazione", errori }, null, 1);
     // i testi liberi: riga per riga indirizzi, codici fiscali, email, telefoni, numeri e date
     // come per il resto; i nomi li sostituisce la ripulitura qui sotto, come per ogni file.

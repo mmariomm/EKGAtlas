@@ -689,6 +689,27 @@ const riga = (inizio) => { const i = core.indexOf(inizio); return core.slice(i, 
     `il cancello vede ogni parola di un nome conosciuto da sola, una volta; mai le particelle (${JSON.stringify(cz.dove)})`);
 }
 
+// ---- gli errori dell'estensione (errori.json): gli identificativi sempre rimappati, l'errore intero
+{
+  const T7 = Date.UTC(2026, 10, 20, 10, 0, 0), UU = "9c0fde1c-90bc-4005-84fb-962aad295c1f";
+  const r = anonimizza({ versione: "9.9.9", inizio: T7, fine: T7 + 60e3, origini: { gestionale: G }, flusso: [], pdf: [], schede: [], clic: [], pagine: [],
+    errori: [
+      { ts: T7 - 7000e3, tipo: "ponte valori", versione: "9.9.9", pagina: "PsoEpisodioClinicoAmbulatorio", dati: { episodio: "777123", motivo: "aperta un'altra pagina" } },
+      { ts: T7 - 6000e3, tipo: "referto", versione: "9.9.9", pagina: "PsoEpisodioClinicoAmbulatorio",
+        dati: { episodio: 777123, referto: UU, sistema: "AMB", motivo: "Referto non letto dal portale — il portale non l'ha mostrato in tempo, dopo 30000 ms [episodio 777123, " + UU + "]" } },
+      { ts: T7 - 5000e3, tipo: "stampa", versione: "9.9.9", pagina: "", dati: { richiesta: "8801", byte: 1508323, passi: [{ ep: "777999", esito: "fallito" }] } },
+    ] }, { vocabolario, sfasamento: 30 });
+  const testo = r.files["errori.json"] || "", e = JSON.parse(testo || "{}").errori || [];
+  check(!/777123|777999|9c0fde1c|8801/.test(testo), "errori.json: nessun episodio, richiesta o referto vero — nemmeno quelli che non stanno nelle pagine registrate, né dentro il testo del motivo");
+  check(e.length === 3 && e[0].tipo === "ponte valori" && e[0].pagina === "PsoEpisodioClinicoAmbulatorio" && e[0].versione === "9.9.9" && e[0].dati.motivo === "aperta un'altra pagina" && e[0].t === -7000,
+    "…e l'errore resta intero: tipo, pagina, versione, motivo, tempo");
+  check(String(e[0].dati.episodio) === String(e[1].dati.episodio) && /^9\d{5}$/.test(String(e[0].dati.episodio)) && e[1].dati.motivo.includes(String(e[0].dati.episodio)) && e[1].dati.motivo.includes(e[1].dati.referto),
+    `lo stesso episodio ha lo stesso numero finto in ogni voce e dentro il motivo; il referto anche (${e[0].dati.episodio} · ${String(e[1].dati.referto).slice(0, 13)}…)`);
+  check(e[1].dati.motivo.includes("dopo 30000 ms") && e[1].dati.sistema === "AMB" && e[2].dati.byte === 1508323 && e[2].dati.passi[0].esito === "fallito",
+    "i numeri che non sono identificativi (una durata, una misura) e i codici restano com'erano");
+  check(String(e[2].dati.passi[0].ep) !== "777999" && String(e[2].dati.richiesta) !== "8801", "anche un identificativo annidato, e uno corto sotto una chiave che porta un paziente");
+}
+
 // --------------------------------------------------------------- lo zip
 const zip = creaZip({ "a.txt": "ciao", "pagine/001-x.html": "<p>è</p>" });
 const dir = mkdtempSync(join(tmpdir(), "psa-zip-"));
