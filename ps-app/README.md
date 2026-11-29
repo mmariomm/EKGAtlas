@@ -557,7 +557,7 @@ posti da rimettere) se ne vanno con «Dimentica i dati…». Chi è noto solo da
 lette stanno in `sessionStorage` (`smart.giro.v1`) e muoiono con lei.
 
 ### Richieste
-1. **Quesito diagnostico** — casella su una riga, suggerimenti a fianco; l'ultimo resta scritto.
+1. **Quesito diagnostico** — casella su una riga, suggerimenti a fianco; dentro lo stesso paziente resta scritto, un paziente nuovo parte vuoto (i recenti sono i chip).
    La **radiologia ha il suo**: casella «Quesito RX» nel gruppo RX. Se è vuota, la richiesta di
    radiologia prende quello sopra; se è scritta, il laboratorio usa quello sopra e la radiologia
    il suo.
@@ -2197,7 +2197,9 @@ Salva / Registra, e il PDF di **Stampa RE**.
 in `storage.local`; niente del paziente) o **Cerca nel SISS**, che scrive nella casella «Ricerca
 specialistica/farmaco» del Prescrittivo e ti mostra le voci della sua tendina — poi quantità,
 «non sostituibile», il quesito (preso da un campo «Diagnosi» della pagina se ce n'è uno, se no
-vuoto) e **Prepara nel SISS** (o Ctrl+Invio).
+vuoto) e **Prepara nel SISS** (o Ctrl+Invio). I campi imparati di un farmaco (posologia, nota…)
+si vedono sotto la sua riga, in parole, ognuno col suo ✕: va nel SISS solo quello che vedi, e un
+campo tolto col ✕ (o svuotato nel SISS) quel farmaco non lo ricorda più.
 
 - **Dove lavora**: in una scheda del Prescrittivo **già aperta e già entrata** (con la carta). Se
   non c'è, o è sulla pagina d'accesso, si apre il menu del SISS e il pannello dice «Entra nel SISS
