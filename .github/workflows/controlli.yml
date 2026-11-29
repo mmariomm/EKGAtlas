@@ -49,3 +49,34 @@ jobs:
       - name: I pacchetti sono quelli della build
         if: github.ref == 'refs/heads/main'
         run: npm run verifica-build
+
+  # I PC dell'ospedale hanno Windows PowerShell 5.1: qui ogni .ps1 dell'aiutante viene letto (non eseguito)
+  # proprio da lui — un costrutto che il 5.1 non capisce ferma l'installazione o la stampa su tutti i PC.
+  powershell-51:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ogni .ps1 si legge con Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          "PowerShell $($PSVersionTable.PSVersion)"
+          if ($PSVersionTable.PSVersion.Major -ne 5) { throw "questo non è Windows PowerShell 5.x" }
+          $rotti = 0
+          Get-ChildItem -Path ps-app -Recurse -Include *.ps1 -File | Where-Object { $_.FullName -notmatch '\\node_modules\\|\\dist\\' } | ForEach-Object {
+            $errori = $null; $pezzi = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$pezzi, [ref]$errori)
+            if ($errori -and $errori.Count) { $rotti++; "ROTTO  $($_.FullName)"; $errori | ForEach-Object { "   riga $($_.Extent.StartLineNumber): $($_.Message)" } }
+            else { "ok     $($_.FullName)" }
+          }
+          # (la parte PowerShell dentro «Installa Stampa Infermeria.cmd», dopo il segno #PSA-INIZIO)
+          $cmd = Join-Path 'ps-app' 'infermeria\Installa Stampa Infermeria.cmd'
+          if (Test-Path -LiteralPath $cmd) {
+            $t = [IO.File]::ReadAllText($cmd); $i = $t.IndexOf('#PSA-INIZIO')
+            if ($i -ge 0) {
+              $errori = $null; $pezzi = $null
+              [void][System.Management.Automation.Language.Parser]::ParseInput($t.Substring($i), [ref]$pezzi, [ref]$errori)
+              if ($errori -and $errori.Count) { $rotti++; "ROTTO  $cmd (parte PowerShell)"; $errori | ForEach-Object { "   riga $($_.Extent.StartLineNumber): $($_.Message)" } } else { "ok     $cmd (parte PowerShell)" }
+            }
+          }
+          if ($rotti) { throw "$rotti file non si leggono con Windows PowerShell 5.1" }

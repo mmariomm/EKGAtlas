@@ -1,0 +1,80 @@
+# PS Assist: le prove nel browser (Chromium vero, con l'estensione caricata), su GitHub: una prova per lavoro,
+# tutte insieme. Non partono a ogni push (durano): partono a mano («Run workflow»), ogni notte su main, e quando
+# sul ramo di lavoro cambia ps-app/test/browser-richiesta.txt (una riga con la data basta a chiederle).
+name: Prove nel browser PS Assist
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 2 * * *"
+  push:
+    branches: ["claude/**"]
+    paths: ["ps-app/test/browser-richiesta.txt", ".github/workflows/prove-browser.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: prove-browser-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  prova:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        prova:
+          - tools/verifica-esempi.mjs
+          - test/valori.mjs
+          - test/pdftesto.mjs
+          - test/registra-siss.mjs
+          - test/storico.mjs
+          - test/editor.mjs
+          - test/run.mjs
+          - test/aree.mjs
+          - test/tabellone.mjs
+          - test/ext-referti.mjs
+          - test/ext-storico.mjs
+          - test/ext-ordine.mjs
+          - test/ext-sessione.mjs
+          - test/ext-nascosta.mjs
+          - test/ext-ponte.mjs
+          - test/ext-registro.mjs
+          - test/ext-sicurezza.mjs
+          - test/ext-fuori.mjs
+          - test/ext-mini.mjs
+          - test/ext-tabellone-pagina.mjs
+          - test/ext-ovunque.mjs
+          - test/ext-registra.mjs
+          - test/ext-registra-siss.mjs
+          - test/ext-registra-eviewer.mjs
+          - test/ext-registrazioni.mjs
+          - test/ext-ricetta-siss.mjs
+          - test/ext-terapia.mjs
+          - test/ext-accetta.mjs
+          - test/ext-area-tel.mjs
+          - test/ext-stampa.mjs
+          - test/ext-stazione.mjs
+          - test/ext-aggiorna.mjs
+    defaults:
+      run:
+        working-directory: ps-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Dipendenze e Chromium
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+          echo "CHROMIUM_PATH=$(node -e "import('playwright').then((p) => console.log(p.chromium.executablePath()))")" >> "$GITHUB_ENV"
+      - name: Build
+        run: node tools/build.mjs
+      - name: ${{ matrix.prova }}
+        env:
+          PSA_CHROMIUM_ARGS: "--disable-features=PdfOopif --disable-dev-shm-usage --no-sandbox"
+        run: |
+          set -o pipefail
+          node "${{ matrix.prova }}" 2>&1 | tee prova.log || { c=$?; [ "$c" = 77 ] && echo "SALTATA (77)" || exit "$c"; }
+      - name: Le righe rosse, in fondo
+        if: failure()
+        run: grep -n "✗" prova.log | head -60 || true
