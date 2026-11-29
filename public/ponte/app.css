@@ -605,3 +605,7 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .immnota { font-size: 13px; color: var(--grigio); margin: 8px 4px 2px; }
 .foglio.imm .etierr { margin: 14px 4px 0; }
 .foglio.imm .immriprova { display: block; width: 100%; min-width: 0; margin-top: 12px; }
+/* la copia degli esiti, finché il PC non risponde: in grigio, con la sua ora */
+.copia { opacity: .75; }
+.copiat { margin: 0 0 8px; color: var(--grigio); font-size: 13px; font-weight: 650; }
+.copiat .btnmini { margin-left: 6px; }

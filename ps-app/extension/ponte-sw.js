@@ -917,6 +917,13 @@ const ponteSolaLettura = () => typeof self !== "undefined" && self.PSA_SOLA_LETT
 // blocco: se non si legge, semplicemente non c'è.
 const PONTE_NOME_PC = "ponte.nomePc";       // storage.local: il nome breve del PC
 const PONTE_OPERATORE = "ponte.operatore";  // storage.session: chi è loggato nel gestionale (solo il nome, un'ora)
+// Quante volte su questo PC si è fatto «Dimentica i dati…» o un logout: il telefono lo legge nel saluto, e se è
+// cambiato da quando ha tenuto una copia degli esiti (in memoria), la butta. Solo un numero.
+const PONTE_AZZERATO = "ponte.azzerato";
+async function ponteAzzera() {
+  const n = Number((await chrome.storage.local.get(PONTE_AZZERATO).catch(() => ({})))[PONTE_AZZERATO]) || 0;
+  await chrome.storage.local.set({ [PONTE_AZZERATO]: (n + 1) % 1e9 }).catch(() => {});
+}
 async function ponteChiSono() {
   const o = await chrome.storage.local.get(PONTE_NOME_PC).catch(() => ({}));
   const n = o[PONTE_NOME_PC];
@@ -924,9 +931,10 @@ async function ponteChiSono() {
   const s = (await chrome.storage.session.get(PONTE_OPERATORE).catch(() => ({})))[PONTE_OPERATORE];
   const operatore = s && typeof s.nome === "string" && Date.now() - (s.ts || 0) < 36e5 ? s.nome.slice(0, 60) : "";
   const versione = ponteVersione();
+  const azzerato = Number((await chrome.storage.local.get(PONTE_AZZERATO).catch(() => ({})))[PONTE_AZZERATO]) || 0;
   // (P3: in pausa — un altro utente nel gestionale — il telefono non sa chi è: né il suo nome, né quello di prima)
   const pausa = !!(pt.coppia && pt.coppia.pausa);
-  return { kind: ponteSolaLettura() ? "lettura" : "completo", nome, ...(versione ? { versione } : {}), ...(operatore && !pausa ? { operatore } : {}),
+  return { kind: ponteSolaLettura() ? "lettura" : "completo", nome, ...(versione ? { versione } : {}), azzerato, ...(operatore && !pausa ? { operatore } : {}),
     ...(pausa ? { pausa: PONTE_PAUSA } : {}) };
 }
 // Il cambio turno (3.87): l'associazione ricorda chi era entrato nel gestionale quando si è fatta (il nome
@@ -1896,6 +1904,7 @@ const ponteTerapiaMemoScrivi = (ep, l) => (ponteFilaTerapiaMemo = ponteFilaTerap
 async function ponteDimentica() {
   // (3.87) la sessione col telefono, se c'è, finisce: l'associazione resta (la scelta del medico)
   await ponteCaricato;
+  await ponteAzzera();
   await ponteFine("dimentica").catch(() => {});
   if (typeof ponteImmDimentica === "function") await ponteImmDimentica();   // (le copie delle immagini)
   ponteFilaCartella = ponteFilaCartella.then(() => chrome.storage.session.remove(PONTE_CARTELLA)).catch(() => {});
@@ -2644,6 +2653,7 @@ function ponteDaPagina(msg, sender, reply) {
   if (msg.t === "ponteLogin" && gestionale) {
     return fai(async () => {
       await ponteSegnaAccesso(sender.tab.id, true);
+      await ponteAzzera();   // (prima della fine: il telefono, ricollegandosi, butta le copie degli esiti)
       await ponteFine("login");
       if (typeof ponteImmDimentica === "function") await ponteImmDimentica();   // (le copie delle immagini: col turno)
       await ponteAssicura();

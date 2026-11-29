@@ -82,7 +82,7 @@
     scarto: 0,           // l'orologio del PC meno quello del telefono, misurato al saluto (in memoria)
     coda: new Map(),     // oid → un ordine toccato senza collegamento: { ep, oid, quando, paziente, n, sel, stato: "coda" | "scaduta" }
     fase: "avvio", perche: "", testoFine: "", scaduta: 0,
-    pazienti: null, triage: null, aggiornato: 0, erroreLista: "", rinfresca: false, catalogo: null, esiti: new Map(), ristampe: new Map(), ristApri: null, ordini: new Map(), nascosti: new Set(),
+    pazienti: null, triage: null, aggiornato: 0, erroreLista: "", rinfresca: false, catalogo: null, esiti: new Map(), esitiTs: new Map(), copie: new Map(), azzerato: new Map(), ristampe: new Map(), ristApri: null, ordini: new Map(), nascosti: new Set(),
     legge: new Map(),    // ep → { modo, dal }: una lettura dei valori sul PC che sta andando («↻ Rileggi», o da sé)
     nonLetti: new Map(), // ep → perché la lettura partita da sé non è riuscita (una riga piccola)
     daSolo: new Map(),   // ep → quando è partita da sé l'ultima volta (al più ogni 10 minuti)
@@ -123,7 +123,37 @@
   };
   const MODO = "psassist.ponte.modo";
   try { const m = localStorage.getItem(MODO); if (m === "mappa" || m === "dafare" || m === "triage") S.modo = m; } catch { /* solo in memoria */ }
-  function svuota() {
+  // Le copie degli esiti (solo in memoria, mai su disco): quello che il PC ha mandato, tenuto dopo una sessione
+  // chiusa per i 3 minuti o per l'estensione riavviata — al più COPIA_MS —, da mostrare subito come copia
+  // («Copia delle HH:MM · controllo sul PC…») finché il PC non risponde. La risposta la SOSTITUISCE (mai fusa);
+  // un no del PC (il paziente non c'è più, un altro episodio) la toglie. Via con Scollega, un altro PC,
+  // «Dimentica i dati…» (la sessione finita così, o il contatore del PC cambiato) e pagehide.
+  const COPIA_MS = 15 * 60e3;
+  function tieniCopie() {
+    const ora = Date.now();
+    for (const [ep, e] of S.esiti) {
+      const ts = S.esitiTs.get(ep) || 0;
+      if (e && !e.mai && ts && ora - ts < COPIA_MS) S.copie.set(ep, { e, ts });
+    }
+  }
+  // chi non è più nell'elenco del PC: la sua copia va
+  function potaCopie() {
+    if (!Array.isArray(S.pazienti)) return;
+    for (const ep of [...S.copie.keys()]) if (!S.pazienti.some((p) => p && p.ep === ep)) S.copie.delete(ep);
+  }
+  function copiaDi(ep) {
+    const c = S.copie.get(ep);
+    if (!c) return null;
+    if (!(Date.now() - c.ts < COPIA_MS) || Date.now() < c.ts) { S.copie.delete(ep); return null; }
+    return c;
+  }
+  // Una copia si guarda e basta: niente PDF né immagini (i loro numeri valevano per la sessione di prima), niente
+  // «nuovo» da spegnere, niente lettura da sé.
+  const copiaDaMostrare = (c) => ({ ...c.e, referti: (c.e.referti || []).map((r) => { const { pdf, ...x } = r; return { ...x, nuovo: false }; }),
+    immagini: [], leggi: "", valoriNuovi: 0, nuovo: false, dopoOrdine: false, copia: c.ts });
+  function svuota(tieni = false) {
+    if (tieni) tieniCopie(); else S.copie.clear();
+    S.esitiTs.clear();
     S.pazienti = null; S.triage = null; S.mappa = null; S.mappaSel = ""; S.zoom = 1; S.eo = null; S.eoVecchio = false; S.eoSheet = false; S.eoQ = ""; if (S.eoAnnulla) clearTimeout(S.eoAnnulla.t); S.eoAnnulla = null; S.aggiornato = 0; S.erroreLista = ""; S.catalogo = null; S.esiti.clear(); S.ristampe.clear(); S.ordini.clear(); S.nascosti.clear();
     S.legge.clear(); S.nonLetti.clear();   // (S.daSolo resta: i 10 minuti valgono anche dopo una sessione ricollegata allo stesso PC; cambiando PC lo svuota attivaPc)
     S.sel.clear(); S.bloccati.clear(); S.aperti.clear(); S.occupato.clear(); S.inviati.clear(); S.promTesto = ""; S.arma = null;
@@ -287,6 +317,12 @@
     const nome = d && typeof d.nome === "string" && d.nome.trim() ? d.nome.trim().slice(0, 40) : (S.coppia.nome || "");
     S.coppia.kind = "completo"; S.coppia.nome = nome;
     if (verOk(d && d.versione)) S.coppia.ver = d.versione;   // (la versione di PS Assist sul PC: ⋯ → Dispositivi)
+    // «Dimentica i dati…» o un logout sul PC mentre il telefono non c'era: il suo contatore è cambiato — via le copie
+    if (d && Number.isSafeInteger(d.azzerato)) {
+      const prima = S.azzerato.get(S.coppia.id);
+      if (prima !== undefined && prima !== d.azzerato) S.copie.clear();
+      S.azzerato.set(S.coppia.id, d.azzerato);
+    }
     const altri = S.pcs.filter((p) => p.id !== S.coppia.id);
     if (S.classifica) {
       S.classifica = false;
@@ -515,7 +551,8 @@
   document.addEventListener("visibilitychange", copri);
   window.addEventListener("pagehide", () => document.documentElement.classList.add("coperto"));
   window.addEventListener("pageshow", copri);
-  window.addEventListener("pagehide", () => sottofondo(true));   // (la pagina si congela: non c'è tempo per la grazia)
+  window.addEventListener("pagehide", () => sottofondo(true));
+  window.addEventListener("pagehide", () => S.copie.clear());   // (le copie degli esiti: solo finché la pagina vive)   // (la pagina si congela: non c'è tempo per la grazia)
   // Il battito: se il «pong» non torna, la presa è morta anche se sembra
   // aperta (una rete che la lascia cadere senza dirlo): se ne apre un'altra.
   // Su una rete lenta il «pong» arriva dopo quello che è già per strada (un
@@ -723,7 +760,7 @@
     // («Vedi»: il visualizzatore è aperto sul PC, adesso si aspetta il disegno)
     if (d.evento === "immagine" && d.fase === "aspetto" && S.imm && S.imm.stato === "apro" && S.occupato.has("imm")) { S.imm.stato = "aspetto"; render(); }
   }
-  const errDa = (d) => Object.assign(new Error(d.errore || "Non riuscito sul PC"), { dati: d.dati, incerto: !!d.incerto, dimesso: !!d.dimesso, scaduta: !!d.scaduto, smart: d.smart || null, occupato: !!d.occupato,
+  const errDa = (d) => Object.assign(new Error(d.errore || "Non riuscito sul PC"), { dalPc: true, dati: d.dati, incerto: !!d.incerto, dimesso: !!d.dimesso, scaduta: !!d.scaduto, smart: d.smart || null, occupato: !!d.occupato,
     ricarica: Array.isArray(d.cambiati) || Array.isArray(d.chiusi) ? [...(d.cambiati || []), ...(d.chiusi || [])] : null });
   // Un comando al PC. `auto`: lo manda l'app da sé (non il medico), e non
   // tiene aperta la sessione — né qui né sul PC. `tempo`: quanto può volerci,
@@ -816,9 +853,11 @@
     for (const a of S.attese.values()) { clearTimeout(a.t); a.no(new Error("Sessione chiusa")); }
     S.attese.clear();
     // i 3 minuti senza comandi, o l'estensione del PC riavviata: del paziente dov'eri resta solo quale era e su che
-    // scheda (in memoria); lo si riapre quando il PC risponde, se è ancora nel suo elenco — dei suoi dati non resta niente
+    // scheda (in memoria); lo si riapre quando il PC risponde, se è ancora nel suo elenco — dei suoi dati resta solo la
+    // copia degli esiti (tieniCopie: in memoria, 15 minuti, mostrata come copia finché il PC non risponde)
+    // (e una copia degli esiti, in memoria, per al più 15 minuti: tieniCopie — mostrata come copia finché il PC risponde)
     const rip = (perche === "inattivo" || perche === "riavvio") && S.vista.nome === "paziente" ? { ep: S.vista.ep, scheda: S.scheda } : null;
-    svuota();
+    svuota(perche === "inattivo" || perche === "riavvio");
     S.riprendi = rip;
     S.perche = perche || "";
     S.testoFine = testo || PERCHE[perche] || "La sessione è finita";
@@ -938,7 +977,7 @@
     S.occupato.add("lista"); render();
     try {
       const [pazienti, catalogo, ordini, triage] = await Promise.all([chiedi("pazienti", {}, TEMPO, true), chiedi("richieste", {}, TEMPO, true), chiedi("ordini", {}, TEMPO, true), chiediTriage(true, true), chiediMappa(), chiediTerapia()]);
-      S.pazienti = pazienti; S.triage = triage; S.catalogo = catalogo; S.aggiornato = Date.now(); S.erroreLista = "";
+      S.pazienti = pazienti; S.triage = triage; S.catalogo = catalogo; S.aggiornato = Date.now(); S.erroreLista = ""; potaCopie();
       for (const o of ordini || []) if (!S.ordini.has(o.id) || !S.ordini.get(o.id).fine || S.ordini.get(o.id).locale) ordineVisto(o);
     } catch (e) { S.erroreLista = e.message; }
     S.occupato.delete("lista"); render();
@@ -952,7 +991,7 @@
   async function aggiornaLista(auto = false, rileggi = false) {
     if (!S.catalogo) return carica();
     S.occupato.add("lista"); render();
-    try { [S.pazienti, S.triage] = await Promise.all([chiedi("pazienti", {}, TEMPO, auto), chiediTriage(auto, rileggi), chiediMappa(auto), chiediTerapia()]); S.aggiornato = Date.now(); S.erroreLista = ""; }
+    try { [S.pazienti, S.triage] = await Promise.all([chiedi("pazienti", {}, TEMPO, auto), chiediTriage(auto, rileggi), chiediMappa(auto), chiediTerapia()]); S.aggiornato = Date.now(); S.erroreLista = ""; potaCopie(); }
     catch (e) { if (S.pazienti) { if (!auto) errore(e); } else S.erroreLista = e.message; }
     S.occupato.delete("lista"); render();
   }
@@ -1186,7 +1225,8 @@
     if (S.occupato.has("esiti" + ep)) return;
     S.occupato.add("esiti" + ep); render();
     let qui = ep;
-    try { const e = await chiedi("esiti", { ep }, 40e3, auto); qui = nuovoEp(ep, e); esitiArrivati(qui, e); } catch (e) { if (!auto) errore(e); }
+    try { const e = await chiedi("esiti", { ep }, 40e3, auto); qui = nuovoEp(ep, e); esitiArrivati(qui, e); }
+    catch (e) { if (e && e.dalPc) S.copie.delete(ep); if (!auto) errore(e); }   // (il PC ha risposto no — non c'è più, un altro episodio: la copia va; la rete caduta no)
     S.occupato.delete("esiti" + ep); render();
     leggiDaSolo(qui, auto);
   }
@@ -1200,13 +1240,15 @@
     if (p && !paziente(a)) { p.ep = a; delete p.smart; }
     else if (p) S.pazienti = S.pazienti.filter((x) => x !== p);
     if (S.vista.ep === da) S.vista = { ...S.vista, ep: a };
-    for (const m of [S.esiti, S.cartelle, S.terapie, S.ristampe, S.areaTel]) m.delete(da);
+    for (const m of [S.esiti, S.esitiTs, S.copie, S.cartelle, S.terapie, S.ristampe, S.areaTel]) m.delete(da);
     return a;
   }
   const nuovoEp = (ep, d) => (d && d.rinomina && d.rinomina.da === ep && typeof d.rinomina.a === "string" ? rinomina(ep, d.rinomina.a) : ep);
   // Gli esiti arrivati dal PC: con la riga del paziente (le allergie e lo stato, dopo una lettura sono nuovi)
   function esitiArrivati(ep, e) {
     S.esiti.set(ep, e);
+    S.esitiTs.set(ep, Date.now());
+    S.copie.delete(ep);   // (la risposta del PC prende il posto della copia: mai fuse)
     if (e && e.riga) aggiornaRiga(e.riga);
     guardaEsiti(ep);
   }
@@ -2892,6 +2934,8 @@
     return `<div class="carta"><div class="rxpronte k-img" role="status"><b>RX</b>${x && x.t ? ` <i class="${esc(x.banda || "")}">${esc(x.t)}</i>` : ""} · immagini pronte · referto non ancora</div>${vedi}</div>`;
   }
   function vistaEsiti(p) {
+    const c = S.esiti.has(p.ep) ? null : copiaDi(p.ep);
+    if (c) return vistaCopia(p, c);
     const e = S.esiti.get(p.ep);
     const carica = S.occupato.has("esiti" + p.ep), legge = S.occupato.has("valori" + p.ep), lg = S.legge.get(p.ep);
     if (!e) return carica ? `<div class="carica"><div class="giro"></div></div>` : `<div class="vuoto">Esiti non caricati.</div>`;
@@ -2926,6 +2970,15 @@
         r.pdf ? `<button class="prn" data-a="stampaRef" data-id="${esc(r.id)}" aria-label="${esc(stampaNo() || "Stampa il referto")}" ${(S.stampa && !S.stampa.fine) || stampaNo() ? "disabled" : ""}>🖨️</button><button class="pdf" data-a="pdf" data-id="${esc(r.id)}" data-n="${Number(r.pdf) || 0}" ${S.occupato.has("pdf" + r.id) ? "disabled" : ""}>PDF</button>` : ""}</div>`;
     }).join("")}</div>` : "");
     return `${valori}${rxPronteHtml(p)}${carta(altri)}${lab.length ? `<div class="lbl">Laboratorio</div>${carta(lab)}` : ""}${e.nota ? `<p class="piede">${esc(e.nota)}</p>` : ""}`;
+  }
+  // La copia, finché il PC non risponde: in grigio, con l'ora in cui era arrivata, nessun comando dentro.
+  function vistaCopia(p, c) {
+    const controllo = S.occupato.has("esiti" + p.ep) ? "controllo sul PC…" : "non ancora ricontrollata";
+    const salva = S.esiti;
+    S.esiti = new Map([[p.ep, copiaDaMostrare(c)]]);
+    let h;
+    try { h = vistaEsiti(p); } finally { S.esiti = salva; }
+    return `<div class="copia" aria-live="polite"><p class="copiat" role="status">Copia delle ${esc(hhmm(c.ts))} · ${controllo}</p>${h}</div>`;
   }
   // Accanto al nome di un esame, come nelle Richieste del PC (le stesse parole): «✓ 11:40» le richieste già tornate,
   // in verde; «40′» quella in attesa, in ambra (rosso oltre la seconda soglia del suo tipo), «in attesa» senza l'ora;
