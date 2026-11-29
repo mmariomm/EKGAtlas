@@ -21,7 +21,7 @@ const appoggi = {
   store: { get: (k, d) => (k in mem ? mem[k] : d), set: (k, v) => { mem[k] = v; return true; } },
   righeTabella: (x) => x, sigleAmbigue: () => new Set(), siglaCurata: () => true, chiaveAmbigua: (r) => r.nome,
   raggruppaStorico: (righe) => [...new Set(righe.map((r) => r.gruppo))].map((nome) => ({ nome, righe: righe.filter((r) => r.gruppo === nome) })),
-  provenienze: () => ({ segno: () => "", solita: "" }), unitaChiara: (um) => um, chiaveCol: (c) => c.label, valKey: (n) => String(n).toLowerCase(),
+  provenienze: () => ({ segno: (x) => (x.esame === "POC" ? "*" : ""), solita: "LAB" }), unitaChiara: (um) => um, chiaveCol: (c) => c.label, valKey: (n) => String(n).toLowerCase(),
   eEga: () => false, sigla: (n) => n, esc: (s) => String(s),
 };
 const Panel = new Function(...Object.keys(appoggi), `return class {\n${src}\n};`)(...Object.values(appoggi));
@@ -33,7 +33,7 @@ const v = (x, stato = 0) => (x ? { v: x, stato } : { v: "", stato: 0 });
 // tre prelievi (date: dal più vecchio): 08:00, 12:00, 16:00. «Coagulazione» non ha l'ultimo.
 const st = { date: [data("08:00"), data("12:00"), data("16:00")], righe: [
   { nome: "Hb", gruppo: "Emocromo", valori: [v("120"), v("110", -1), v("92", -1)] },
-  { nome: "PLT", gruppo: "Emocromo", valori: [v("250"), v(""), v("198")] },
+  { nome: "PLT", gruppo: "Emocromo", valori: [v("250"), v(""), { ...v("198"), esame: "POC", parziale: true }] },
   { nome: "INR", gruppo: "Coagulazione", valori: [v(""), v("1.4", 1), v("")] },
   { nome: "Cr", gruppo: "Organi", valori: [v("1.0"), v(""), v("1.9", 1)] },
 ] };
@@ -66,6 +66,11 @@ console.log("\nVista compatta: le colonne, i marchi, le righe, l'interruttore");
   check(/\bfuori\b/.test(hb.celle[1].cls) && hb.celle[1].testo.includes("↓"), "fuori range in un prelievo vecchio: segnato anche lui, con la freccia (Hb 110↓)");
   check(!/\bfuori\b/.test(cr.celle[2].cls) && !/[↑↓]/.test(cr.celle[2].testo), "nel range in un prelievo vecchio: nessun marchio (Cr 1.0)");
   check(t.nCol === 3 && t.nTot === 4 && t.nAlt === 3, "i conti per la barra: 3 prelievi, 4 esami, 3 con almeno un fuori range");
+  // la provenienza diversa e il parziale restano segnati sulla cella (la legenda scritta è piedeStorico, come nella Classica)
+  const cellaPlt = /<td class="cu[^"]*"[^>]*data-cella="[^"]*\|plt"[^>]*>([\s\S]*?)<\/td>/.exec(t.html);
+  check(!!cellaPlt && /class="prov"[^>]*>\*</.test(cellaPlt[1]) && /class="pz"/.test(cellaPlt[0]) && /\bparz\b/.test(cellaPlt[0]),
+    "un valore di un'altra macchina porta il suo segno, un parziale è marcato");
+  check(plt.celle[0].testo === "198*", `…e il testo della cella è il valore col suo segno, senza la «p» (la scrive lo stile) (got ${plt.celle[0].testo})`);
 }
 {
   delete mem["esiti.vista.v1"];

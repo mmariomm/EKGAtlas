@@ -76,7 +76,8 @@
           // non deve sembrare normale. L'ultimo si riconosce dalla colonna (fondo, testa, corpo), non dal rosso.
           const freccia = v.stato ? (v.stato < 0 ? "↓" : "↑") : "";
           // attaccati al numero, nell'angolo della freccia (le cifre restano in colonna): «p» parziale, il segno di provenienza
-          const apici = `${v.parziale ? `<b title="parziale">p</b>` : ""}${sg ? `<b title="${esc(daChi ? "fatto con " + daChi + (p.solita ? " — gli altri con " + p.solita : "") : "")}">${esc(sg)}</b>` : ""}`;
+          // (la «p» la scrive lo stile: il testo della cella resta il valore, anche copiato)
+          const apici = `${v.parziale ? `<b class="pz" title="parziale" aria-label="parziale"></b>` : ""}${sg ? `<b class="prov" title="${esc(daChi ? "fatto con " + daChi + (p.solita ? " — gli altri con " + p.solita : "") : "")}">${esc(sg)}</b>` : ""}`;
           return `<td class="c${t}${v.stato ? " fuori" : ""}${v.parziale ? " parz" : ""}${n === "nuovo" ? " nuovo" : n === "cambiato" ? " agg" : ""}${segno}" data-cella="${esc(cella)}"${
             tip ? ` title="${esc(tip)}"` : ""}><span class="val">${esc(v.v)}${k === 0 && v.pct ? `<span class="pct"> ${esc(v.pct)}%</span>` : ""}<i class="fr">${freccia}${
             apici ? `<sup class="ap">${apici}</sup>` : ""}</i></span></td>`;
