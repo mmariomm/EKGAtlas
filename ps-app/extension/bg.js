@@ -1517,7 +1517,7 @@ function ordPubblico(rec, l = []) {
   const dove = (xs) => [...new Set(xs.map((x) => x.stampante).filter(Boolean))].join(" e ") || "la stampante";
   // (i fogli della stazione di stampa: «in Infermeria», non «su Zebra ZD421»)
   const sta = (xs) => xs.length > 0 && xs.every((x) => x.stazione);
-  const su = (xs) => `${sta(xs) ? "in" : "su"} ${dove(xs)}`, a = (xs) => `${sta(xs) ? "in" : "a"} ${dove(xs)}`;
+  const su = (xs) => `${sta(xs) ? "in" : "su"} ${dove(xs)}`;
   const etichette = (xs) => xs.some((x) => x.tipo === "etichette");
   const cosa = (xs) => (etichette(xs) ? "Etichette NON stampate" : "Fogli NON stampati");
   const alle = `${st.riassunto ? st.riassunto + " " : ""}alle ${ORA(rec.agg)}`;
@@ -1611,25 +1611,20 @@ function ordPubblico(rec, l = []) {
       // (un foglio tolto col suo ✕ l'ha voluto il medico: non è «non uscito»)
       const ignoti = f.filter((x) => x.stato === "sconosciuto"), non = f.filter((x) => !usciti(x) && x.stato !== "sconosciuto" && x.stato !== "tolto");
       // (la stazione: il foglio le è arrivato, la risposta no — o la sua stampante non ha detto com'è andata)
-      if (ignoti.length && sta(ignoti)) {
-        const e = etichette(ignoti) ? "e" : "i";
-        return alTel(E("warn", /non risponde/.test(ignoti[0].why) ? `${dove(ignoti)} non risponde` : `Esito sconosciuto ${su(ignoti)}`,
-          `forse stampat${e}: guarda lì prima di stamparl${e} qui`, st.riassunto),
-        E("warn", etichette(ignoti) ? `Etichette forse stampate ${su(ignoti)}` : `Fogli forse stampati ${su(ignoti)}`, `guarda lì prima di ristamparl${e} dal PC`, st.riassunto));
-      }
+      // (una frase sola, sul PC e sul telefono, con la stazione o con la stampante: il titolo dice dove, l'invito è uno)
       if (ignoti.length) {
-        return alTel(E("warn", "Esito della stampa sconosciuto", `controlla ${dove(ignoti)}: ${ignoti[0].why || "l'aiutante non ha detto com'è andata"}`, st.riassunto),
-          E("warn", etichette(ignoti) ? "Etichette forse stampate" : "Fogli forse stampati",
-            `guarda ${dove(ignoti)} prima di ristamparl${etichette(ignoti) ? "e" : "i"} dal PC`, st.riassunto));
+        const forse = `${etichette(ignoti) ? "Etichette forse stampate" : "Foglio forse stampato"} ${su(ignoti)}`, guarda = `guarda lì prima di ristampar${etichette(ignoti) ? "le" : "lo"}`;
+        const perche = sta(ignoti) ? (/non risponde/.test(ignoti[0].why) ? `${dove(ignoti)} non risponde` : "") : ignoti[0].why || "l'aiutante non ha detto com'è andata";
+        return alTel(E("warn", forse, guarda, perche, st.riassunto), E("warn", forse, guarda, st.riassunto));
       }
       if (non.length) return E("warn", "Stampa interrotta", `non usciti: ${non.map((x) => x.name).join(", ")}`, rec.interrotta, st.riassunto);
       // (tutto tolto col ✕: non è uscito niente, e lo ha voluto il medico)
       if (f.every((x) => x.stato === "tolto")) return E("ok", "Niente stampato", "tolto col ✕");
       const stampati = f.filter((x) => x.stato === "stampato"), mandati = f.filter((x) => x.stato === "mandato");
-      if (soloBracciale(rec)) return mandati.length ? P("warn", `Mandata ${a(mandati)}`, alle, "è nella coda di Windows: controlla che sia uscita")
+      if (soloBracciale(rec)) return mandati.length ? P("warn", `In coda ${su(mandati)}: guarda che esca`, alle, "è nella coda di Windows")
         : P("ok", `Etichetta stampata ${su(stampati)}`, alle);
       if (!mandati.length) return E("ok", `Stampato ${su(stampati)}`, alle, tel);
-      return E("warn", `Mandato ${a(mandati)}`, alle, "è nella coda di Windows: controlla che sia uscito",
+      return E("warn", `In coda ${su(mandati)}: guarda che esca`, alle, "è nella coda di Windows",
         stampati.length ? `stampato ${su(stampati)}` : "", tel);
     }
   }

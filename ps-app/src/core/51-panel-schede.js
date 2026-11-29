@@ -200,7 +200,7 @@
         if (this._eti !== e || e.nAnt !== n) return;
         e.ant = r && (r.ok || r.errore) ? r : { ok: false, errore: "PS Assist non risponde: ricarica la pagina" };
         const d = (r && r.dove) || {};
-        if (!e.dest || (e.dest !== "stazione" && !d.qui) || (e.dest !== "qui" && !d.stazione)) e.dest = d.qui ? "qui" : d.stazione ? "stazione" : "";
+        if (!e.dest || (e.dest !== "stazione" && !d.qui) || (e.dest !== "qui" && !d.stazione)) e.dest = this.etiDestIniziale(d);
         if (this.view !== "etichetta") return;
         // (mentre si scrive: solo l'anteprima e Stampa, il campo non si ridisegna)
         const box = this.root.getElementById("etiant");
@@ -211,6 +211,8 @@
         } else this.render();
       });
     }
+    // la sua partenza: dove stampa già il resto (la scelta della stampantina), se lì c'è una stampante; se no la prima che c'è
+    etiDestIniziale(d) { const g = this.stampaDove(); return d[g] ? g : d.qui ? "qui" : d.stazione ? "stazione" : ""; }
     etiPronta() { const e = this._eti; return !!(e && e.ant && e.ant.ok && e.dest && !e.occ); }
     etiAntHtml() {
       const e = this._eti, a = e && e.ant;
@@ -222,7 +224,7 @@
     viewEtichetta() {
       const e = this._eti || (this._eti = { testo: "", copie: 1, dest: "", ant: null, occ: false, esito: null, rid: "" });
       const d = (e.ant && e.ant.dove) || {};
-      const dove = [d.qui ? ["qui", `Questo PC (${d.qui})`] : null, d.stazione ? ["stazione", d.stazione] : null, d.qui && d.stazione ? ["entrambi", "Tutt'e due"] : null].filter(Boolean);
+      const dove = [d.qui ? ["qui", `Questo PC · locale (${d.qui})`] : null, d.stazione ? ["stazione", d.stazione] : null, d.qui && d.stazione ? ["entrambi", "Tutt'e due"] : null].filter(Boolean);
       const x = e.esito;
       return `
         <div class="sec eti">

@@ -1020,13 +1020,13 @@ await blocco(async () => {
     && chiusaMeta.titolo === "Da controllare" && chiusaMeta.tono === "warn" && chiusaPrima.titolo === "Non partita" && /Mancano: EMOCROMO/.test(chiusaPrima.dettaglio),
     `tre parole: «Non partita · niente inviato», la scheda chiusa dopo l'ultimo invio «Da controllare», prima «Non partita» (${[nonPartita, chiusaMeta, chiusaPrima].map(tutto).join(" // ")})`);
   const mandato = pub(rec("pc2", "avviso", fogli(["etichette", "mandato", "Zebra ZD421"], ["a4", "stampato", "HP LaserJet A4"])));
-  check(mandato.tono === "warn" && mandato.titolo === "Mandato a Zebra ZD421" && /nella coda di Windows/.test(mandato.dettaglio),
+  check(mandato.tono === "warn" && mandato.titolo === "In coda su Zebra ZD421: guarda che esca" && /nella coda di Windows/.test(mandato.dettaglio),
     `«Mandato»: in ambra, mai il verde di «Stampato» — è solo nella coda di Windows (${mandato.tono}: ${tutto(mandato)})`);
   const ignoto = pub(rec("telabc12345l", "avviso", fogli(["etichette", "sconosciuto", "Zebra ZD421", "SumatraPDF non ha finito in 24 secondi: il foglio può essere uscito lo stesso"], ["a4", "stampato", "HP LaserJet A4"])));
-  check(ignoto.tono === "warn" && ignoto.titolo === "Esito della stampa sconosciuto" && /controlla Zebra ZD421: SumatraPDF non ha finito/.test(ignoto.testo),
-    `esito sconosciuto, sul PC: che cosa controllare, e perché (${tutto(ignoto)})`);
-  check(ignoto.tel && ignoto.tel.titolo === "Etichette forse stampate" && ignoto.tel.testo === "guarda Zebra ZD421 prima di ristamparle dal PC" && !/SumatraPDF|Ristampa/.test(tutto(ignoto.tel)),
-    `…e sul telefono: «Etichette forse stampate: guarda Zebra ZD421 prima di ristamparle dal PC», senza gergo (${ignoto.tel && tutto(ignoto.tel)})`);
+  check(ignoto.tono === "warn" && ignoto.titolo === "Etichette forse stampate su Zebra ZD421" && ignoto.testo === "guarda lì prima di ristamparle" && /SumatraPDF non ha finito/.test(ignoto.dettaglio),
+    `forse stampate, sul PC: dove, l'invito, e perché (${tutto(ignoto)})`);
+  check(ignoto.tel && ignoto.tel.titolo === "Etichette forse stampate su Zebra ZD421" && ignoto.tel.testo === "guarda lì prima di ristamparle" && !/SumatraPDF|Ristampa/.test(tutto(ignoto.tel)),
+    `…e sul telefono: lo stesso titolo e lo stesso invito, senza gergo (${ignoto.tel && tutto(ignoto.tel)})`);
   const aspetta = pub(rec("telabc12345l", "stampa", fogli(["etichette", "attesa", ""])));
   check(aspetta.titolo === "Etichette NON stampate" && aspetta.testo === "tocca Stampa" && !/aspettano qualcuno/.test(tutto(aspetta))
     && aspetta.tel && aspetta.tel.titolo === "Confermata" && aspetta.tel.testo === "etichette al PC" && !/NON stampate|tocca Stampa|striscia|aspettano/.test(tutto(aspetta.tel)),

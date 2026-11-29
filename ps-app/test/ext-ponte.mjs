@@ -3173,13 +3173,13 @@ sezione("«Stampa un PDF» dal telefono, sull'A4 del PC");
   check(!nonPdf.ok && /Non è un PDF/.test(nonPdf.errore) && !grosso.ok && /troppo grande/.test(grosso.errore) && lavori().length === 1,
     `sul PC: un file che non è un PDF, o oltre 15 MB, è rifiutato (${nonPdf.errore} / ${grosso.errore})`);
 
-  // 6. finito nella coda di Windows: «Mandato a …», in ambra
+  // 6. finito nella coda di Windows: «In coda su …», in ambra
   comportati({ esito: { "HP LaserJet A4": "mandato" } });
   await tocca(tel, '[data-a="stampaVia"]');
   await scegli({ ...comePdf, buffer: refertoRxPdf(["Foglio corto"]) });
-  const mandato = await carta(/Mandato a/, 40000);
-  check(/Mandato a HP LaserJet A4/.test(mandato) && /coda di Windows/.test(mandato) && await tel.locator(".stampa.warn").count() === 1 && lavori().length === 2,
-    `nella coda di Windows: «Mandato a HP LaserJet A4», in ambra (${mandato.replace(/\s+/g, " ")})`);
+  const mandato = await carta(/In coda su/, 40000);
+  check(/In coda su HP LaserJet A4/.test(mandato) && /coda di Windows/.test(mandato) && await tel.locator(".stampa.warn").count() === 1 && lavori().length === 2,
+    `nella coda di Windows: «In coda su HP LaserJet A4», in ambra (${mandato.replace(/\s+/g, " ")})`);
   await shot(tel, "tel-stampa-2-mandato");
   comportati();
   await tocca(tel, '[data-a="stampaVia"]');
@@ -3322,7 +3322,7 @@ sezione("⋯ → Dispositivi: i PC associati, chi c'è, chi è collegato a quest
   check(pronta && /Dispositivi/.test(await tel.locator("header").innerText()) && righe.map((r) => r.id).join() === [vero.id, mini.id, spento.id].join(),
     `una riga per PC associato, l'attivo in cima (${righe.map((r) => r.t).join(" | ")})`);
   const [r0 = "", r1 = "", r2 = ""] = righe.map((r) => r.t);
-  check(new RegExp(`^💻 PC v${versionePc.replace(/\./g, "\\.")} Associato a questo iPhone Collegato a questo iPhone .{1,3} Infermeria · raggiungibile · ultimo foglio stampato alle \\d\\d:\\d\\d$`).test(r0),
+  check(new RegExp(`^💻 PC v${versionePc.replace(/\./g, "\\.")} Associato a questo iPhone Collegato a questo iPhone .{1,3} Infermeria · risponde · ultimo foglio stampato alle \\d\\d:\\d\\d$`).test(r0),
     `il PC attivo: «PC», la sua versione, «Collegato a questo iPhone», e la sua stazione con l'ultimo foglio (${r0})`);
   check(/^💻 Infermeria PC v3\.85\.3 Associato a questo iPhone Disponibile$/.test(r1), `l'altro PC acceso: il suo nome, «PC», la versione che dice adesso, «Disponibile» (${r1})`);
   check(/^💻 Studio medici PC v3\.84\.0 Associato a questo iPhone PC non raggiungibile · visto ieri alle 18:40$/.test(r2), `quello spento: «PC non raggiungibile», e quando si è fatto sentire (${r2})`);
