@@ -1526,7 +1526,11 @@ che non può leggere niente: cifrato da un capo all'altro, nessun dato su nessun
   `stampaReferto`, solo stampa); la stazione si collega da qui, **⋯ → Scansiona il QR**, inquadrando il suo QR.
   Il ⋯ del telefono tiene solo quello che non c'è altrove: i PC (con due o più), Stampa PDF, Scansiona il
   QR, Registrazioni, **Scollega** (l'elenco si rilegge da solo, la sessione finisce da sola). Nelle «Richieste fatte», **Ristampa** su una richiesta con etichette
-  e foglio apre **🏷️ Etichette · 📄 Foglio · Entrambi**.
+  e foglio apre **🏷️ Etichette · 📄 Foglio · Entrambi**. Sotto, **🏷️ Etichetta anagrafica**: il numero si sceglie
+  (1–10, un tocco, non un tocco per copia come sul PC), poi **«Stampa 3 etichette»** — sul PC è la stampa del bottone
+  del pannello (il «Stampa Bracciale» della pagina, solo se è di quell'episodio; le copie in una stampa, dove dice
+  «Stampa: PC · Infermeria»). Comando `anagrafica`, una volta per numero come una ristampa; «non so se è stampata»
+  resta in testa finché non la chiudi. Un PC più vecchio: «aggiorna PS Assist sul PC».
 - **Cartella dal telefono**: anamnesi, remota, farmaci, allergie ed esame obiettivo, scrivibili dove
   la pagina del paziente li lascia scrivere; «Salva» li scrive col «Conferma» della pagina, in una
   scheda di sottofondo, e rilegge. Mai sopra un testo cambiato sul PC o non ancora salvato in una

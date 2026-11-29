@@ -570,3 +570,13 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .pinr .pinnota { font-size: 14.5px; color: var(--testo2); white-space: pre-wrap; overflow-wrap: anywhere; }
 .pinr .pinvia { border: 0; background: none; padding: 0 14px; }
 .foglio .pinin { display: block; width: 100%; margin: 6px 0 10px; border: 1px solid var(--campo); border-radius: 10px; background: var(--carta); padding: 8px 12px; font-size: 16px; font-family: inherit; resize: vertical; }
+/* «Etichetta anagrafica» (Richieste): una riga quieta, e il foglio — quante (1…10, un tocco), dove, «Stampa N etichette» */
+.anagapri { display: flex; align-items: center; justify-content: center; gap: 4px; width: 100%; min-height: 48px; margin: 14px 0 0; border: 1px solid var(--campo); border-radius: 12px;
+            background: var(--carta); color: var(--testo); font-size: 15px; font-weight: 650; }
+.anagapri:active { background: var(--fondo); }
+.carta.anag { padding: 12px; }
+.anagn { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin: 0 0 12px; }
+.anagn button { min-height: 48px; border: 1px solid var(--campo); border-radius: 12px; background: var(--carta); color: var(--testo); font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.anagn button.on { background: var(--azione); border-color: var(--azione); color: #fff; box-shadow: 0 0 0 2px var(--azione); }
+.anagdove { font-size: 14px; color: var(--grigio); font-weight: 650; margin: 0 4px 8px; }
+.carta.anag .grande { display: block; width: 100%; min-width: 0; margin-top: 12px; }

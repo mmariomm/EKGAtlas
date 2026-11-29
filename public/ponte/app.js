@@ -87,6 +87,7 @@
     nonLetti: new Map(), // ep → perché la lettura partita da sé non è riuscita (una riga piccola)
     daSolo: new Map(),   // ep → quando è partita da sé l'ultima volta (al più ogni 10 minuti)
     vista: { nome: "lista", ep: "" }, scheda: "esiti", dfFoglio: false, precAperti: false,
+    anag: null,          // «Etichetta anagrafica», il foglio: { ep, n, errore }
     sel: new Map(), bloccati: new Map(), aperti: new Set(),
     riprendi: null,      // dopo i 3 minuti (o il riavvio del PC): { ep, scheda } dell'ultimo paziente — solo in memoria, mai su disco, e solo finché il PC non risponde
     occupato: new Set(), vitAperti: "", promTesto: "", menu: false, arma: null, viaArma: null, avviso: null,
@@ -125,7 +126,7 @@
     S.pazienti = null; S.triage = null; S.mappa = null; S.mappaSel = ""; S.zoom = 1; S.eo = null; S.eoVecchio = false; S.eoSheet = false; S.eoQ = ""; if (S.eoAnnulla) clearTimeout(S.eoAnnulla.t); S.eoAnnulla = null; S.aggiornato = 0; S.erroreLista = ""; S.catalogo = null; S.esiti.clear(); S.ristampe.clear(); S.ordini.clear(); S.nascosti.clear();
     S.legge.clear(); S.nonLetti.clear();   // (S.daSolo resta: i 10 minuti valgono anche dopo una sessione ricollegata allo stesso PC; cambiando PC lo svuota attivaPc)
     S.sel.clear(); S.bloccati.clear(); S.aperti.clear(); S.occupato.clear(); S.inviati.clear(); S.promTesto = ""; S.arma = null;
-    S.dfFoglio = false; S.precAperti = false; S.riprendi = null;
+    S.dfFoglio = false; S.precAperti = false; S.riprendi = null; S.anag = null;
     S.stampa = null; S.cartelle.clear(); S.cbozze.clear(); S.cstato.clear(); S.coda.clear();
     S.terapiaSi = null; S.terapie.clear(); S.tf = null; S.acc.clear(); S.accArma = null; S.areaTel.clear();
     S.zip = null; S.zipErr = ""; S.zipArma = null; S.zipStato.clear();
@@ -924,7 +925,7 @@
     try {
       const [pazienti, catalogo, ordini, triage] = await Promise.all([chiedi("pazienti", {}, TEMPO, true), chiedi("richieste", {}, TEMPO, true), chiedi("ordini", {}, TEMPO, true), chiediTriage(true, true), chiediMappa(), chiediTerapia()]);
       S.pazienti = pazienti; S.triage = triage; S.catalogo = catalogo; S.aggiornato = Date.now(); S.erroreLista = "";
-      for (const o of ordini || []) if (!S.ordini.has(o.id) || !S.ordini.get(o.id).fine) ordineVisto(o);
+      for (const o of ordini || []) if (!S.ordini.has(o.id) || !S.ordini.get(o.id).fine || S.ordini.get(o.id).locale) ordineVisto(o);
     } catch (e) { S.erroreLista = e.message; }
     S.occupato.delete("lista"); render();
     // (chiusa per i 3 minuti: il PC ha risposto — se il paziente c'è ancora e non si è già andati altrove, ci si riapre)
@@ -975,7 +976,7 @@
   // (`auto`: riaperto da sé, dopo una sessione ricollegata — non un tocco: niente «apri» sul PC)
   function apriPaziente(ep, auto = false) {
     S.vista = { nome: "paziente", ep };
-    S.menu = false; S.arma = null; S.promTesto = ""; S.vitAperti = ""; S.dfFoglio = false;
+    S.menu = false; S.arma = null; S.promTesto = ""; S.vitAperti = ""; S.dfFoglio = false; S.anag = null;
     window.scrollTo(0, 0);
     render();
     caricaEsiti(ep, auto);
@@ -1298,6 +1299,60 @@
       S.occupato.has("ris" + p.ep + "." + r.id) || no ? "disabled" : ""}>Ristampa</button>${
       apri === r.id && !no ? `<div class="quali" role="group" aria-label="Che cosa ristampare">${q(r, "etichette", "🏷️ Etichette")}${q(r, "foglio", "📄 Foglio")}${q(r, "tutto", "Entrambi")}</div>` : ""}</div>`).join("")}</div>${
       no ? `<p class="piede">${esc(no)}: si ristampa dal PC</p>` : ""}`;
+  }
+  // «Etichetta anagrafica» (nelle Richieste, sotto le «Richieste fatte»): quante — un tocco sul numero, da 1 a 10,
+  // non un tocco per copia come sul PC —, dove (come una ristampa) e «Stampa N etichette». Sul PC è la stampa del
+  // bottone del pannello: il «Stampa Bracciale» di quell'episodio, N copie in una stampa (comando `anagrafica`, col
+  // suo numero e i 30 secondi di una ristampa). Com'è andata la dice la carta in testa; «non so» resta finché non la chiudi.
+  const ANAG_MAX = 10;
+  const ANAG_VECCHIO = "Il PC non sa ancora stampare l'etichetta anagrafica dal telefono: aggiorna PS Assist sul PC";
+  const anagSi = () => !!(S.catalogo && S.catalogo.stampa && S.catalogo.stampa.anag);
+  const anagTesto = (n) => `Stampa ${n} ${n === 1 ? "etichetta" : "etichette"}`;
+  const anagRiga = () => `<button type="button" class="anagapri" data-a="anagapri">${em("🏷️")}Etichetta anagrafica</button>`;
+  function foglioAnag(p) {
+    const x = S.anag, occ = S.occupato.has("ana" + p.ep), no = !anagSi() ? ANAG_VECCHIO : stampaNo(staDi() ? doveDi(p.ep) : "qui");
+    const nums = Array.from({ length: ANAG_MAX }, (_, i) => i + 1).map((k) => `<button type="button" role="radio" aria-checked="${k === x.n}" class="${k === x.n ? "on" : ""}" data-a="anagn" data-n="${k}"${occ ? " disabled" : ""}>${k}</button>`).join("");
+    return `<div class="foglio" role="dialog" aria-modal="true" aria-label="Etichetta anagrafica"><button type="button" class="velo" data-a="anagchiudi" aria-label="Chiudi"></button>
+      <div class="pannello" data-k="anag"><div class="capo"><b>Etichetta anagrafica · ${esc(p.breve || p.nome)}</b><button type="button" class="chiudi" data-a="anagchiudi">Chiudi</button></div>
+      <div class="carta anag"><div class="anagn" role="radiogroup" aria-label="Quante etichette">${nums}</div>
+      ${staDi() ? doveHtml(p) : `<div class="anagdove">Sull'etichettatrice del PC</div>`}${no ? `<p class="etierr">${esc(no)}</p>` : x.errore ? `<p class="etierr" role="alert">${esc(x.errore)}</p>` : ""}
+      <button type="button" class="grande" data-a="anagstampa"${occ || no ? " disabled" : ""}>${occ ? "Stampo…" : anagTesto(x.n)}</button></div></div></div>`;
+  }
+  async function anagStampa(ep) {
+    const k = "ana" + ep, x = S.anag;
+    if (!x || x.ep !== ep || S.occupato.has(k) || !anagSi()) return;   // (un doppio tocco è un tocco solo)
+    const n = x.n, dest = staDi() ? doveDi(ep) : "qui";
+    if (!Number.isInteger(n) || n < 1 || n > ANAG_MAX || stampaNo(dest)) return;
+    const oid = P.b64u(P.casuale(12)), id = "ana" + oid + "x", p = paziente(ep);
+    S.occupato.add(k); x.errore = ""; render();
+    // la carta del telefono finché il PC non dà la sua (che, arrivata, prende il posto di questa)
+    const carta = (o) => ordineVisto({ id, ep, paziente: (p && p.nome) || "", n, ts: Date.now(), locale: true, fine: true, ...o });
+    const nuovi = (d) => {
+      if (S.ordini.has(id) && S.ordini.get(id).locale) S.ordini.delete(id);
+      for (const o of (d && d.ordini) || []) {
+        if (!S.ordini.has(o.id) || S.ordini.get(o.id).locale) ordineVisto(o.titolo ? o : { ...o, stato: "stampo", tono: "run", titolo: "Stampo",
+          testo: n === 1 ? "Mando l'etichetta anagrafica al PC…" : `Mando ${n} etichette anagrafiche al PC…`, fine: false, ts: Date.now() });
+      }
+    };
+    const forse = () => carta({ stato: "forse", tono: "warn", titolo: "Etichetta anagrafica: non so se è stampata", testo: "guarda la stampante prima di rifarla" });
+    const fine = () => { if (S.anag === x) S.anag = null; window.scrollTo(0, 0); };
+    const di = (t) => { if (S.anag === x) x.errore = t; else avviso(t, "err"); };
+    try {
+      const quando = Date.now();   // (come una ristampa: oltre 30 secondi dal tocco non parte più)
+      nuovi(await chiedi("anagrafica", { ep, n, oid, nato: Math.round(quando + S.scarto), ...(staDi() ? { dest } : {}) }, 60e3, false, {
+        rq: nuovoRq(), scade: quando + CODA_MAX,
+        tardi: (r) => {
+          if (r.ok) nuovi(r.dati);
+          else if (r.incerto) forse();
+          else carta({ stato: "no", tono: "err", titolo: "Etichetta anagrafica NON stampata", testo: r.errore || "" });
+          render();
+        } }));
+      fine();
+    } catch (e) {
+      if (e.tempo || e.incerto) { forse(); fine(); }
+      else di(/sconosciuto/i.test(e.message) ? ANAG_VECCHIO : e.message);
+    }
+    S.occupato.delete(k); render();
   }
   // Tornati sull'app: l'elenco e, sulla pagina di un paziente, i suoi esiti
   // (un referto arrivato intanto). Li chiede l'app da sé: non tengono aperta la sessione.
@@ -2782,7 +2837,7 @@
     }).join("")}</div>` : ""}<div class="griglia">${g.esami.map((k) => { const u = suffissoEsame(p.ep, k); return `<button class="esame${s.esami.has(k) ? " on" : ""}" data-a="esame" data-k="${esc(k)}"${
       u ? ` aria-label="${esc(`${c.nomi[k] || k} · ${u.titolo}`)}"` : ""}><span class="nm">${esc(c.nomi[k] || k)}</span>${u ? u.html : ""}</button>`; }).join("")}</div></div>`).join("");
     return `<div class="carta q-w"><input id="quesito" type="text" enterkeyhint="done" autocomplete="off" placeholder="Quesito diagnostico" value="${esc(s.q)}"><div class="chips">${quesiti}</div></div>
-      <div class="carta">${gruppi}</div>${ristampeHtml(p)}`;
+      <div class="carta">${gruppi}</div>${ristampeHtml(p)}${anagRiga()}`;
   }
   // La stazione di stampa collegata al PC (il suo nome) e dove vanno i fogli:
   // la scelta del PC, o l'ultima toccata qui.
@@ -2889,7 +2944,8 @@
     const ter = S.terapiaSi && S.scheda === "terapia";
     return `<main>${allergieHtml(p)}${dfRiga(p)}${vitaliHtml(p)}${accPazHtml(p)}${barraOrdini(p.ep)}${stampaHtml()}<div class="seg" role="tablist">${tab("richieste", "Richieste")}${tab("esiti", "Esiti")}${tab("cartella", "Cartella")}${S.terapiaSi ? tab("terapia", "Terapia") : ""}</div>
       ${ordini}${S.scheda === "esiti" ? vistaEsiti(p) : S.scheda === "cartella" ? vistaCartella(p) : ter ? vistaTerapia(p) : vistaRichieste(p)}</main>${ctaHtml(p)}${
-      S.eoSheet && S.scheda === "cartella" && S.eo ? foglioEo() : ""}${ter ? foglioTerapia(p) : ""}${S.dfFoglio ? foglioDf(p) : ""}${S.pinFoglio === p.ep ? foglioPin(p) : ""}`;
+      S.eoSheet && S.scheda === "cartella" && S.eo ? foglioEo() : ""}${ter ? foglioTerapia(p) : ""}${S.dfFoglio ? foglioDf(p) : ""}${S.pinFoglio === p.ep ? foglioPin(p) : ""}${
+      S.anag && S.anag.ep === p.ep && S.scheda === "richieste" ? foglioAnag(p) : ""}`;
   }
   // La cartella: i campi della pagina del paziente sul PC, ognuno com'è là.
   // Si scrive dove il gestionale lascia scrivere; il resto si legge e basta.
@@ -3248,6 +3304,10 @@
       if (r && r.et > 0 && r.fo > 0) { S.ristApri = S.ristApri && S.ristApri.ep === ep && S.ristApri.id === r.id ? null : { ep, id: r.id }; render(); }
       else ristampa(ep, b.dataset.id);
     }
+    else if (a === "anagapri") { S.anag = { ep, n: 1, errore: "" }; render(); }
+    else if (a === "anagn") { const v = Number(b.dataset.n); if (S.anag && Number.isInteger(v) && v >= 1 && v <= ANAG_MAX) { S.anag.n = v; S.anag.errore = ""; } render(); }
+    else if (a === "anagchiudi") { S.anag = null; render(); }
+    else if (a === "anagstampa") anagStampa(ep);
     else if (a === "ristampaQ") ristampa(ep, b.dataset.id, ["etichette", "foglio"].includes(b.dataset.q) ? b.dataset.q : "tutto");
     else if (a === "ordQui") ordQui(b.dataset.id);
     else if (a === "trileggi") { if (S.tf && !S.tf.stato) S.tf = null; caricaTerapie(ep, false, true); }
