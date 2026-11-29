@@ -20,6 +20,11 @@
     : /^richiesta radiologia/i.test(job.name) ? "la richiesta RX"
     : `«${job.name}»`;
 
+  // Le parole di «può essere uscito» (la stessa frase di bg.js, sul telefono e in striscia): un titolo, un invito.
+  // `dove`: «in Infermeria» (una stazione) o «su Zebra ZD421».
+  const titoloForse = (etichette, dove) => `${etichette ? "Etichette forse stampate" : "Foglio forse stampato"} ${dove}`;
+  const invitoForse = (etichette) => `guarda lì prima di ristampar${etichette ? "le" : "lo"}`;
+
   // «6 esami confermati 14:32»: il resoconto che resta sulla pill
   // (per l'ordine in sottofondo senza l'ora: la dice com'è finita la stampa)
   const confermati = (fine) => (fine.n ? `${fine.n} ${fine.n === 1 ? "esame confermato" : "esami confermati"}` : "Richiesta confermata");
@@ -33,8 +38,8 @@
   // (bg.js, ordStampaFogli: ogni foglio annotato prima di partire, una volta
   // sola), e i PDF glieli dà una scheda sua, aperta dietro sulla pagina del
   // paziente. Il medico può andare dove vuole subito. La striscia dice «Stampo
-  // … su …», poi com'è andata: «Stampato su», «Mandato a» (è nella coda di
-  // Windows), «Esito sconosciuto» (può essere uscito: mai un secondo foglio da
+  // … su …», poi com'è andata: «Stampato su», «In coda su» (è nella coda di
+  // Windows), «forse stampate» (può essere uscito: mai un secondo foglio da
   // solo), «NON stampate». Solo un foglio che non è partito per un no detto
   // (`motivo`) torna qui, alla scheda col dialogo. Spenta, non configurata,
   // col bookmarklet: la scheda di sempre.
@@ -61,7 +66,7 @@
       const { panel = null } = opzioni, nome = opzioni.destNome || "Infermeria";
       panel?.log(`${now()}  ${jobs.map((j) => j.name).join(", ")}: non partiti per ${nome} — niente stampato qui`);
       if (panel) {
-        panel.segnala({ tag: opzioni.tag || "Stampa", testo: `Non partita per ${nome}: niente stampato, riprova`, tono: "warn", paziente: opzioni.paziente || "", ...panel.avvisoVisto() });
+        panel.segnala({ tag: opzioni.tag || "Stampa", testo: `${nome} non ha ricevuto il foglio: niente stampato.`, tono: "warn", paziente: opzioni.paziente || "", ...panel.avvisoVisto() });
         panel.render();
       }
       return;
@@ -105,8 +110,13 @@
       if (panel.striscia && !panel.striscia.daOrdine) panel.segnala(null);
     }
     if (r.ok) panel.ordiniAggiorna(r.ordini || panel.ordini);
-    else panel.segnala({ tag, testo: "Esito della stampa sconosciuto: controlla la stampante", tono: "warn", paziente: job.paziente,
-      azione: { label: "Ristampa", titolo: "Stampa di nuovo, dal dialogo", fn: () => openPrintWizard(jobs, opzioni) }, ...panel.avvisoVisto() });
+    else {
+      // (dove può essere uscito: la stazione per nome, o la stampante di qui per il suo ruolo)
+      const etichette = jobs.some((j) => j.printer === "etichettatrice");
+      const dove = job.dest === "stazione" ? `in ${job.destNome || "Infermeria"}` : await stampaAutomatica().then((s) => `su ${(s && (etichette ? s.etichette : s.a4)) || "la stampante"}`);
+      panel.segnala({ tag, testo: `${titoloForse(etichette, dove)}: ${invitoForse(etichette)}`, tono: "warn", paziente: job.paziente,
+        azione: { label: "Ristampa", titolo: "Stampa di nuovo, dal dialogo", fn: () => openPrintWizard(jobs, opzioni) }, ...panel.avvisoVisto() });
+    }
     panel.render();
     return true;
   }

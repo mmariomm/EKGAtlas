@@ -220,8 +220,9 @@ pagina non ha voci non c'è. Ci sta solo quello che serve durante il turno:
   **Consegne** (vedi sotto); in fondo, sulla stanza, **Modifica la
   stanza**;
 - **Questo PC**: **Impostazioni** (una voce, l'ingranaggio, una pagina sola: la forma del pannello,
-  le stampanti, la stazione di stampa, l'indirizzo del portale, l'iPhone); **Stampa su: PC ·
-  Infermeria**, solo con una stazione di stampa collegata (vedi «Stazione di stampa»);
+  le stampanti, la stazione di stampa, l'indirizzo del portale, l'iPhone); dove stampano gli
+  ordini si sceglie toccando la **stampantina** in alto nel pannello (**Questo PC · locale** o la
+  stazione, solo se ce n'è una collegata: vedi «Stazione di stampa»);
   **Registrazioni** (vedi «Registrazioni») e per ultimo, da solo sulla sua riga e in rosso,
   **Dimentica i dati…** (l'unico comando che cancella: vedi «Chi c'è, e chi è stato dimesso»);
 
@@ -1774,9 +1775,9 @@ Windows), con **Stampa una pagina di prova** per ciascuna. Da lì:
   secondo la coda di stampa di Windows:
   - **«Stampato su Zebra ZD421»** (alla fine «Stampato · 6 esami confermati 14:32»): il foglio è
     uscito dalla coda senza errori — stampato, per quanto Windows può dire;
-  - **«Mandato a Zebra ZD421»**, in ambra: finita l'attesa (10 secondi per un'etichetta, 4 per
+  - **«In coda su Zebra ZD421: guarda che esca»**, in ambra: finita l'attesa (10 secondi per un'etichetta, 4 per
     l'A4) è ancora nella coda; Windows l'ha preso, non si sa se è uscito;
-  - **«Esito della stampa sconosciuto»**, con **Ristampa**: l'aiutante non ha risposto, il tempo
+  - **«Etichette forse stampate su Zebra ZD421»** (o «Foglio forse stampato…»: «in Infermeria» per una stazione), con l'invito «guarda lì prima di ristamparle» e **Ristampa**: l'aiutante non ha risposto, il tempo
     è scaduto (lui ha 35 secondi, l'estensione ne aspetta 90), SumatraPDF è stato fermato a metà,
     o la stampante si è fermata in errore **mentre stampava**. Il foglio **può essere uscito**:
     non riparte mai da solo, né dal dialogo. Si controlla la stampante, e se non c'è, **Ristampa**.
@@ -1820,7 +1821,7 @@ Windows), con **Stampa una pagina di prova** per ciascuna. Da lì:
   il suo ✕ «Togli solo questo»; l'ordine che stampa, il ⏹; la scheda della stampa, ✕ Chiudi (o
   Esc); le etichette pronte, «Non stamparle adesso» o «Annulla: non stamparle». Nuovi, dove non
   c'era niente: il ✕ «Visto: togli» sulle righe dei fogli non usciti, su «Etichette non stampate»
-  (la stampa dal dialogo annullata), su «Esito della stampa sconosciuto» e su «Errore grave» —
+  (la stampa dal dialogo annullata), su «Etichette forse stampate» e su «Errore grave» —
   via dalla striscia; il Registro, e il registro degli errori, lo tengono.
 - **Si vede che è accesa**: in intestazione, accanto al menu **⋯**, una stampantina; passandoci
   sopra, «Stampa automatica attiva: etichette su Zebra ZD421, A4 su HP LaserJet». Diventa
@@ -1860,7 +1861,7 @@ Windows), con **Stampa una pagina di prova** per ciascuna. Da lì:
   (bookmarklet), tutto è esattamente com'era — il dialogo, «Stampa finita». (Chi l'aveva spenta
   dal ⋯ di prima resta col dialogo: con la scelta vecchia se ne vanno i nomi delle due stampanti,
   finché non le risceglie; una stazione dell'infermeria le tiene.) Le stampanti si
-  scelgono solo in **Impostazioni**; dove stampano gli ordini, **Stampa su**, solo nel ⋯.
+  scelgono solo in **Impostazioni**; dove stampano gli ordini, solo toccando la stampantina in alto nel pannello.
 - **In Windows non resta acceso niente.** Nessun programma che gira, nessuna icona: Chrome avvia
   l'aiutante solo per il secondo in cui stampa un foglio, e l'aiutante esce appena ha risposto.
   Non c'è niente da chiudere; per tornare al dialogo di stampa, `disinstalla.cmd`.
@@ -1921,7 +1922,7 @@ telefono), li stampa sulle sue stampanti e dice com'è andata.
   spento, «non risponde».
 - **Scegliere dove: la stampantina**, in intestazione, dice sempre dove vanno i fogli —
   «🖨 Questo PC · locale» o «🖨 Infermeria OBI» (rossa quando non risponde) —, e un tocco apre la
-  scelta: prima «Questo PC · locale», poi ogni stazione com'è («raggiungibile», «non risponde»,
+  scelta: prima «Questo PC · locale», poi ogni stazione com'è («risponde», «non risponde»,
   «si toglie alle 20:15»), quella di adesso spuntata. Un tocco sceglie e si ricorda; non stampa niente
   e non cambia un ordine già partito. Il bottone dell'ordine lo dice («Conferma e stampa · 2 esami →
   Infermeria OBI»). Vale per le etichette e i fogli A4 di un ordine (e per la loro **Ristampa**) e per
@@ -1943,7 +1944,7 @@ telefono), li stampa sulle sue stampanti e dice com'è andata.
   automatica di questo PC, o il dialogo), una volta. Sul telefono la carta dell'ordine ha lo
   stesso tocco, **Stampa sul PC** (solo se il PC stampa da solo: un dialogo su un PC che nessuno
   guarda non è una stampa). Mai stampati qui da soli, nemmeno per un ordine dal telefono. Il foglio arrivato e la risposta no:
-  «Infermeria non risponde · forse stampate: guarda lì prima di stamparle qui» — mai rimandato da
+  «Etichette forse stampate in Infermeria: guarda lì prima di ristamparle» — mai rimandato da
   solo, mai due volte, e dal telefono niente «Stampa sul PC»: si guarda lì, si decide al PC. Una stazione che non risponde si dice **in pochi secondi**, «niente mandato»,
   non dopo due minuti di «forse»: se non si sente da un po', il PC la mette alla prova (in sola
   lettura) prima di mandare il foglio, e la stazione tiene sveglio da sé il suo service worker.
@@ -3014,7 +3015,7 @@ lui solo; l'aiutante che non risponde in tempo → «esito sconosciuto», mai il
 dell'ordine ricaricata, chiusa o fermata col ⏹ mentre il service worker stampa → «Stampa
 interrotta → Ristampa», e la coda che va avanti; il service worker ripartito a metà, col foglio in
 volo «sconosciuto»; la consegna dei fogli ripetuta, che stampa una volta; gli ordini dal telefono
-che non aprono mai da soli il dialogo; «Mandato a»; la stampantina «non installata»; l'ID fisso)
+che non aprono mai da soli il dialogo; «In coda su»; la stampantina «non installata»; l'ID fisso)
 e l'aiutante stesso (`test/stampa-host.mjs`, con PowerShell 7 se c'è, avviato come lo avvia
 `host.cmd` e con stdin aperto come lo tiene Chrome: il filo a pezzi, i controlli, la stampante
 offline o dal nome impossibile, un SumatraPDF finto con la rotazione giusta, la coda di Windows

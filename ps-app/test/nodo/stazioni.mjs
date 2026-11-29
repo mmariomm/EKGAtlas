@@ -220,7 +220,7 @@ console.log("\nla stampantina del pannello: dice sempre dove, e un tocco apre la
   check(testo(pan({ dove: "stazione", doveSta: "AAAAAAAAAAAA" }, una("Infermeria OBI")).chipStampa()) === "🖨Infermeria OBI", "rinominata sul PC: «🖨 Infermeria OBI»");
   p.staPop = true;
   const v = [...p.chipStampa().matchAll(/data-stsc="(\w+)"[^>]*><b>([^<]*)<\/b>(?:<small>([^<]*)<\/small>)?/g)].map((m) => [m[1], m[2], m[3] || ""]);
-  check(v.length === 2 && v[0][0] === "qui" && v[0][1] === "Questo PC · locale" && v[1][0] === "AAAAAAAAAAAA" && v[1][1] === "✓ Infermeria" && v[1][2] === "raggiungibile · si toglie alle 20:15",
+  check(v.length === 2 && v[0][0] === "qui" && v[0][1] === "Questo PC · locale" && v[1][0] === "AAAAAAAAAAAA" && v[1][1] === "✓ Infermeria" && v[1][2] === "risponde · si toglie alle 20:15",
     `la scelta: prima «Questo PC · locale», poi la stazione com'è, quella di adesso spuntata (${JSON.stringify(v)})`);
   disco = { stampa: { etichette: "Z", a4: "A", ruota: "no", dove: "stazione", doveSta: "AAAAAAAAAAAA" }, altro: 1 };
   await p.staScegli("qui");

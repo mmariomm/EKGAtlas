@@ -245,7 +245,7 @@ if (pagina) {
   });
   check(vis.titolo === "PS Assist · Stampa Infermeria" && vis.qr && vis.etic && vis.a4 && vis.prove === 2 && vis.stato && !vis.nome && !vis.lavori && JSON.stringify(vis.h2) === '["Stampanti"]',
     `solo il QR, lo stato e le due stampanti con la prova: niente nome, niente elenco (${JSON.stringify(vis)})`);
-  check(/puoi chiuderla/.test(await pagina.locator("#piede").innerText()) && /Non collegata/.test(await pagina.locator("#stato").innerText()), "«Non collegata», e la pagina si può chiudere");
+  check(/puoi chiuderla/.test(await pagina.locator("#piede").innerText()) && /Non ancora pronta: manca il collegamento/.test(await pagina.locator("#stato").innerText()), "«Non ancora pronta: manca il collegamento», e la pagina si può chiudere");
 }
 await nuovaCtx.close();
 

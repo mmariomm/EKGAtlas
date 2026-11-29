@@ -1993,7 +1993,7 @@
       ? `<div class="starin"><input id="starin" type="text" maxlength="40" enterkeyhint="done" autocomplete="off" value="${esc(S.rinomina.testo)}" aria-label="Il nome della stazione su questo PC" placeholder="${esc(String(y.nome || "").slice(0, 40))}"><button type="button" data-a="starinok">Salva</button><button type="button" class="quiet" data-a="starinvia">Annulla</button></div>${
         S.rinomina.errore ? `<p class="etierr" role="alert">${esc(S.rinomina.errore)}</p>` : `<p class="stdesc">Il nome vale sul PC e qui: sulla stazione resta il suo. Vuoto, torna il suo.</p>`}`
       : ` <button type="button" class="quiet starin1" data-a="starin" data-sta="${esc(y.id || "")}" data-nome="${esc(String(y.nome || "").slice(0, 40))}">Rinomina</button>`) : "");
-    const sta = ss.length ? ss.map((y) => { const f = foglioDi(y.ultimo); return `<div class="d3">🖨️ <b>${esc(String(y.nome || "Stazione di stampa").slice(0, 40))}</b> · <span class="${y.presente ? "ok" : "warn"}">${y.presente ? "raggiungibile" : "non raggiungibile"}</span>${
+    const sta = ss.length ? ss.map((y) => { const f = foglioDi(y.ultimo); return `<div class="d3">🖨️ <b>${esc(String(y.nome || "Stazione di stampa").slice(0, 40))}</b> · <span class="${y.presente ? "ok" : "warn"}">${y.presente ? "risponde" : "non risponde"}</span>${
       f ? ` · <span class="${f.tono}">${esc(f.testo)}</span>` : ""}${rin(y)}</div>`; }).join("")
       : r && Array.isArray(r.stas) && r.stas.length > 1 ? r.stas.map((y) => `<div class="d3">🖨️ Stampa su <b>${esc(String(y.nome).slice(0, 40))}</b></div>`).join("")
       : r && r.sta ? `<div class="d3">🖨️ Stampa su <b>${esc(String(r.sta.nome).slice(0, 40))}</b></div>` : "";
@@ -2367,7 +2367,7 @@
     return `<header class="top">${sx}${nome}${statoPc()}${pinBtn}<button class="ico" data-a="menu" aria-label="Altro" aria-expanded="${S.menu}">${ICO.altro}</button>
       ${S.menu ? `<div class="menu" role="menu">
         ${listaPc}
-        <button data-a="stampaPdf" ${stampaNo() ? "disabled" : ""}>${em("📄")}Stampa PDF${staDi() ? ` · ${esc(doveTel() === "stazione" ? staDi() : "PC")}` : ""}${stampaNo() ? ` <small>${esc(stampaNo())}</small>` : ""}</button>
+        <button data-a="stampaPdf" ${stampaNo() ? "disabled" : ""}>${em("📄")}Stampa PDF${staDi() ? ` · ${esc(doveTel() === "stazione" ? staDi() : "PC · locale")}` : ""}${stampaNo() ? ` <small>${esc(stampaNo())}</small>` : ""}</button>
         <button data-a="etichetta">${em("🏷️")}Etichetta</button>
         <button data-a="scansiona">${em("📷")}Scansiona il QR</button>
         <button data-a="dispositivi">${em("🖥️")}Dispositivi</button>
@@ -2678,7 +2678,9 @@
   // catalogo: stampa.eti); il PC rifà la stessa impaginazione, e se la sua misura intanto è cambiata non
   // stampa. «Stampa» è una scrittura: un tocco, un numero (rq, e rid per i fogli), 30 secondi per partire.
   // Il testo resta in questa pagina, mai in memoria.
-  const ETI_DOVE = { qui: "PC", stazione: "", entrambi: "Tutt'e due" };
+  const ETI_DOVE = { qui: "PC · locale", stazione: "", entrambi: "Tutt'e due" };
+  // (la sua partenza: dove stampa già il resto — la scelta globale, se tra le disponibili —, non la prima della lista)
+  const etiDestIniziale = (ds, globale) => (ds.includes(globale) ? globale : ds[0] || "");
   const etiMisura = () => (S.catalogo && S.catalogo.stampa && Array.isArray(S.catalogo.stampa.eti) ? S.catalogo.stampa.eti : null);
   const etiDisponibili = () => {
     const st = (S.catalogo && S.catalogo.stampa) || {}, l = [];
@@ -2696,7 +2698,7 @@
   }
   function vistaEtichetta() {
     const e = S.eti, mis = etiMisura(), ds = etiDisponibili();
-    if (!ds.includes(e.dest)) e.dest = ds[0] || "";
+    if (!ds.includes(e.dest)) e.dest = etiDestIniziale(ds, doveTel());
     const imp = mis && typeof PSEtichetta !== "undefined" ? PSEtichetta.impagina(e.testo, mis) : null;
     const ant = !mis ? `<p class="etierr">Il PC non sa ancora fare le etichette: aggiorna PS Assist sul PC</p>`
       : !imp ? `<p class="etierr">Anteprima non disponibile: ricarica l'app</p>`
@@ -3167,7 +3169,7 @@
     const hh = (fra) => { const x = new Date(Date.now() + fra); return `${String(x.getHours()).padStart(2, "0")}:${String(x.getMinutes()).padStart(2, "0")}`; };
     const stato = (s) => {
       const vivo = "presente" in s ? s.presente : uno && typeof uno.presente === "boolean" ? uno.presente : null;
-      return [vivo === true ? "raggiungibile" : vivo === false ? "non risponde" : "", Number.isFinite(s.fra) ? `si toglie alle ${hh(s.fra)}` : ""].filter(Boolean).join(" · ");
+      return [vivo === true ? "risponde" : vivo === false ? "non risponde" : "", Number.isFinite(s.fra) ? `si toglie alle ${hh(s.fra)}` : ""].filter(Boolean).join(" · ");
     };
     const voce = (k, nome, sotto, on) => `<button type="button" class="voce${on ? " on" : ""}" data-a="dove" data-d="${esc(k)}" aria-pressed="${on}"><b>${on ? "✓ " : ""}${esc(nome)}</b>${sotto ? `<span>${esc(sotto)}</span>` : ""}</button>`;
     const stampaQui = S.catalogo && S.catalogo.stampa && S.catalogo.stampa.auto === false ? "col dialogo, sul PC" : "";

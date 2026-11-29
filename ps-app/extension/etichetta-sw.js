@@ -63,7 +63,7 @@ async function etichettaStampa({ testo, copie, dest, rid, misura, sta }) {
     const id = typeof sta === "string" && /^[\w-]{1,24}$/.test(sta) ? sta : l.length === 1 ? l[0].id : "";
     if (!id) return { ok: false, errore: "Più stazioni sul PC: chiudi e riapri l'app del telefono. Niente stampato" };
     const c = l.find((x) => x.id === id);
-    if (!c) return { ok: false, errore: "Quella stazione non è più collegata a questo PC. Niente stampato" };
+    if (!c) return { ok: false, errore: "Quella stazione non è più collegata: niente stampato. Cambia destinazione (la stampantina) e riprova." };
     staId = c.id; staNome = corto(c.etichetta, 40);
   }
   const pdf = PSEtichetta.pdf(imp);

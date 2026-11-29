@@ -926,18 +926,18 @@ if (await prova("l'aiutante che non risponde in tempo: esito sconosciuto, niente
   await suPagina(doc, A.patientUrl);
   await azzeraStampe(doc);
   const { rec: r1 } = await ristampaSenzaScheda(doc);
-  check(!!r1 && r1.stato === "avviso" && stampaDi(r1.pubblico) === "Esito della stampa sconosciuto" && /^controlla Zebra ZD421 e HP LaserJet A4: l'aiutante di stampa non ha risposto in tempo/.test(sottoDi(r1.pubblico))
+  check(!!r1 && r1.stato === "avviso" && stampaDi(r1.pubblico) === "Etichette forse stampate su Zebra ZD421 e HP LaserJet A4" && sottoDi(r1.pubblico) === "guarda lì prima di ristamparle" && /l'aiutante di stampa non ha risposto in tempo/.test(r1.pubblico.dettaglio)
     && r1.fogli.every((f) => f.stato === "sconosciuto"),
-  `senza risposta: «Esito della stampa sconosciuto · controlla Zebra ZD421 e HP LaserJet A4: …» (got ${JSON.stringify(r1 && r1.pubblico)})`);
-  const s1 = await striscia(doc, /Esito della stampa sconosciuto/, 8000);
-  check(/controlla Zebra ZD421/.test(s1) && (await azione(doc)) === "Ristampa", `la striscia lo dice, con «Ristampa» (got ${s1})`);
+  `senza risposta: «Etichette forse stampate su Zebra ZD421 e HP LaserJet A4 · guarda lì prima di ristamparle» (got ${JSON.stringify(r1 && r1.pubblico)})`);
+  const s1 = await striscia(doc, /forse stampate su Zebra ZD421/, 8000);
+  check(/guarda lì prima di ristamparle/.test(s1) && (await azione(doc)) === "Ristampa", `la striscia lo dice, con «Ristampa» (got ${s1})`);
   await shot(doc, "esito-sconosciuto");
   await finche(() => lavori().length === 2, 10000);
   await sospendi(1500);
   check(lavori().length === 2 && (await stampe(doc)).length === 0, `l'aiutante (lento) li ha stampati, una volta ciascuno: niente doppioni dal dialogo (got ${lavori().length})`);
   await apriPannello(doc);
   const rossa = await stampantina(doc);
-  check(!!rossa && rossa.ko && /esito sconosciuto/.test(rossa.titolo), `la stampantina lo dice (got ${JSON.stringify(rossa)})`);
+  check(!!rossa && rossa.ko && /forse è uscita/.test(rossa.titolo), `la stampantina lo dice (got ${JSON.stringify(rossa)})`);
   // lo stesso per un ordine in sottofondo
   azzeraLavori();
   await nessunOrdine();
@@ -947,23 +947,23 @@ if (await prova("l'aiutante che non risponde in tempo: esito sconosciuto, niente
   await nasce;
   await suPagina(doc, B.patientUrl);
   const rec = await finche(async () => (await ordini()).find((x) => x.stato === "avviso" && x.fogli), 60000);
-  check(!!rec && stampaDi(rec.pubblico) === "Esito della stampa sconosciuto" && /^controlla Zebra ZD421 e HP LaserJet A4: /.test(sottoDi(rec.pubblico)) && rec.fogli.every((f) => f.stato === "sconosciuto"),
-    `ordine in sottofondo: «Esito della stampa sconosciuto · controlla Zebra ZD421 e HP LaserJet A4: …» (got ${JSON.stringify(rec && rec.pubblico)})`);
+  check(!!rec && stampaDi(rec.pubblico) === "Etichette forse stampate su Zebra ZD421 e HP LaserJet A4" && sottoDi(rec.pubblico) === "guarda lì prima di ristamparle" && rec.fogli.every((f) => f.stato === "sconosciuto"),
+    `ordine in sottofondo: «Etichette forse stampate su Zebra ZD421 e HP LaserJet A4 · guarda lì prima di ristamparle» (got ${JSON.stringify(rec && rec.pubblico)})`);
   await sospendi(5000);
   check(lavori().length === 2 && (await stampe(doc)).length === 0, `e nessun dialogo: ogni foglio è uscito una volta, dall'aiutante (got ${lavori().length} fogli, ${(await stampe(doc)).length} dialoghi)`);
-  const str = await striscia(doc, /Esito della stampa sconosciuto/, 8000);
-  check(/ROSSI MARIO/.test(str) && (await azione(doc)) === "Ristampa", `la striscia: «Esito della stampa sconosciuto», con «Ristampa» (got ${str})`);
+  const str = await striscia(doc, /forse stampate su Zebra ZD421/, 8000);
+  check(/ROSSI MARIO/.test(str) && (await azione(doc)) === "Ristampa", `la striscia: «Etichette forse stampate su …», con «Ristampa» (got ${str})`);
   // sotto, le righe dei fogli: rosse, «Ristampa» e accanto il ✕ «Visto: togli» — un tocco, e via le righe e la
   // striscia; niente ristampato, e il giornale lo tiene com'era
   const rr = await finche(async () => { const r = await righeOra(doc); return r.length === 2 && r.every((x) => x.err && x.rist && x.x.join() === "v|Visto: togli") ? r : null; }, 8000);
   check(!!rr, `le due righe: rosse, «Ristampa», ✕ «Visto: togli» (got ${JSON.stringify(await righeOra(doc))})`);
   const primaDiVisto = lavori().length;
   await $panel(doc, '.pjx[data-pjx^="v:"]').first().click().catch(() => {});
-  const via = await finche(async () => !(await righeOra(doc)).length && !/Esito della stampa sconosciuto/.test(await strisciaOra(doc)), 8000);
+  const via = await finche(async () => !(await righeOra(doc)).length && !/forse stampate su Zebra ZD421/.test(await strisciaOra(doc)), 8000);
   await sospendi(1500);
   const tenuto = await ordine(rec.id);
   check(via && lavori().length === primaDiVisto && (await stampe(doc)).length === 0 && !!tenuto && tenuto.visto === true && tenuto.fogli.every((f) => f.stato === "sconosciuto")
-    && stampaDi(tenuto.pubblico) === "Esito della stampa sconosciuto",
+    && stampaDi(tenuto.pubblico) === "Etichette forse stampate su Zebra ZD421 e HP LaserJet A4",
   `un tocco sul ✕: righe e striscia via, niente ristampato; nel giornale resta «sconosciuto», com'era (got ${via} · ${lavori().length} fogli · ${JSON.stringify(tenuto && [tenuto.visto, stampaDi(tenuto.pubblico)])} · «${await strisciaOra(doc)}»)`);
   await pazienza(0);
 }
@@ -1162,25 +1162,25 @@ if (await prova("un ordine dal telefono: le etichette aspettano un tocco al PC, 
 }
 
 // ---- 13. «Mandato»: nella coda di Windows, non si sa se uscito --------------
-if (await prova("il foglio rimasto nella coda di Windows: «Mandato a», non «Stampato»")) {
+if (await prova("il foglio rimasto nella coda di Windows: «In coda su», non «Stampato»")) {
   installa(true);
   await scelte(ATTIVA);
   comportati({ esito: { "Zebra ZD421": "mandato" } });
   await suPagina(doc, A.patientUrl);
   await azzeraStampe(doc);
   const { rec: r1 } = await ristampaSenzaScheda(doc);
-  check(!!r1 && stampaDi(r1.pubblico) === "Mandato a Zebra ZD421" && r1.pubblico.tono === "warn" && /è nella coda di Windows/.test(r1.pubblico.dettaglio)
+  check(!!r1 && stampaDi(r1.pubblico) === "In coda su Zebra ZD421: guarda che esca" && r1.pubblico.tono === "warn" && /è nella coda di Windows/.test(r1.pubblico.dettaglio)
     && /stampato su HP LaserJet A4/.test(r1.pubblico.dettaglio) && (await stampe(doc)).length === 0,
-  `etichette: «Mandato a Zebra ZD421» in ambra, non «Stampato»; la lista «stampato su HP LaserJet A4» (got ${JSON.stringify(r1 && r1.pubblico)})`);
+  `etichette: «In coda su Zebra ZD421: guarda che esca» in ambra, non «Stampato»; la lista «stampato su HP LaserJet A4» (got ${JSON.stringify(r1 && r1.pubblico)})`);
   await nessunOrdine();
   const nasce = nuovaPagina();
   await ordina(doc, ["TROPONINA"]);
   await nasce;
   const rec = await finche(async () => (await ordini()).find((x) => x.stato === "avviso" && x.fogli), 60000);
-  check(!!rec && stampaDi(rec.pubblico) === "Mandato a Zebra ZD421" && /alle \d\d:\d\d$/.test(sottoDi(rec.pubblico)) && /stampato su HP LaserJet A4/.test(rec.pubblico.dettaglio),
-    `ordine in sottofondo: «Mandato a Zebra ZD421 · … alle HH:MM», e la lista «stampato su HP LaserJet A4» (got ${JSON.stringify(rec && rec.pubblico)})`);
-  check(!!rec && rec.pubblico.tono === "warn", `«Mandato» in ambra, non col verde di «Stampato» (got ${rec && rec.pubblico.tono})`);
-  const str = await striscia(doc, /Mandato a Zebra ZD421/, 8000);
+  check(!!rec && stampaDi(rec.pubblico) === "In coda su Zebra ZD421: guarda che esca" && /alle \d\d:\d\d$/.test(sottoDi(rec.pubblico)) && /stampato su HP LaserJet A4/.test(rec.pubblico.dettaglio),
+    `ordine in sottofondo: «In coda su Zebra ZD421: guarda che esca · … alle HH:MM», e la lista «stampato su HP LaserJet A4» (got ${JSON.stringify(rec && rec.pubblico)})`);
+  check(!!rec && rec.pubblico.tono === "warn", `«In coda» in ambra, non col verde di «Stampato» (got ${rec && rec.pubblico.tono})`);
+  const str = await striscia(doc, /In coda su Zebra ZD421/, 8000);
   // (la striscia, o a pannello aperto il chip in intestazione)
   const segno = await doc.evaluate(() => { const r = document.getElementById("psassist-host")?.shadowRoot; const p = r?.querySelector(".pill.run, .gchip"); return p?.className + " " + p?.querySelector(".tick, .gtick")?.textContent; });
   check(/warn/.test(segno) && !/✓/.test(segno), `sulla striscia: ambra, senza ✓ (got ${segno} · ${str})`);
@@ -1284,8 +1284,8 @@ if (await prova("il service worker che riparte a metà stampa: il foglio in volo
   }, [PDF, A.patientUrl]);
   const fine = await finche(async () => (await ordini()).find((x) => x.id === "riparte1" && x.stato === "avviso"), 30000);
   check(!!fine && fine.fogli[0].stato === "sconosciuto" && /si è persa/.test(fine.fogli[0].why) && fine.fogli[1].stato === "stampato"
-    && stampaDi(fine.pubblico) === "Esito della stampa sconosciuto",
-  `ripreso: le etichette in volo «sconosciuto», la lista stampata, «Esito della stampa sconosciuto» (got ${JSON.stringify(fine && [fine.fogli.map((f) => f.stato), fine.pubblico])})`);
+    && /^Etichette forse stampate su Zebra ZD421/.test(stampaDi(fine.pubblico)),
+  `ripreso: le etichette in volo «sconosciuto», la lista stampata, «Etichette forse stampate su Zebra ZD421» (got ${JSON.stringify(fine && [fine.fogli.map((f) => f.stato), fine.pubblico])})`);
   await sospendi(1000);
   check(lavori().length === 1 && lavori()[0].tipo === "a4", `all'aiutante solo la lista: il foglio in volo non si rimanda (got ${JSON.stringify(lavori().map((x) => x.tipo))})`);
   check(await aspettaChiusa(w), "e la scheda dell'ordine si chiude");

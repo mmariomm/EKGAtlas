@@ -700,7 +700,7 @@
         e.stopPropagation();
         if (v) { this.staPop = false; this.staScegli(v.getAttribute("data-stsc")); this.render(); return; }
         if (e.target.closest("[data-stimp]")) { this.staPop = false; if (w) w.innerHTML = this.chipStampa(); this.apriStampanti(); return; }
-        if (e.target.closest("#stauto")) { this.staPop = !this.staPop; if (w) w.innerHTML = this.chipStampa(); }
+        if (e.target.closest("#stauto")) { this.staPop = !this.staPop; this.staAvvisoVisto = true; if (w) w.innerHTML = this.chipStampa(); }
       });
       const qEl = $("#q");
       // «Quesito o esame…». Scritto a mano nella casella è il quesito del

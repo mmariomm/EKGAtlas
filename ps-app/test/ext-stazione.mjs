@@ -180,7 +180,7 @@ let pSta = await staCtx.newPage();
 await pSta.goto(EXTURL("stazione.html"));
 await pSta.waitForSelector("#qr svg", { timeout: 10000 });
 const testoSta = () => pSta.locator(".box").innerText().catch(() => "");
-check(/PS Assist · Stazione di stampa/.test(await pSta.title()) && /Non collegata/.test(await testoSta()) && /⋯ → Scansiona il QR/.test(await testoSta()),
+check(/PS Assist · Stazione di stampa/.test(await pSta.title()) && /Non ancora pronta: manca il collegamento/.test(await testoSta()) && /⋯ → Scansiona il QR/.test(await testoSta()),
   "«PS Assist · Stazione di stampa»: non collegata, il QR, e come si inquadra (⋯ → Scansiona il QR)");
 const codiceQr = (await pSta.locator("#qrcodice").innerText()).trim();
 check(/^\d{3} \d{3}$/.test(codiceQr), `sotto il QR un codice di sei cifre (got «${codiceQr}»)`);
@@ -896,7 +896,7 @@ await pSta.locator("#scollega").click();
 check(/Scollego\?/.test(await pSta.locator("#scollega").innerText()), "«Scollega» chiede conferma");
 await pSta.locator("#scollega").click();
 check(!!(await finche(async () => !(await coppiaPc()) && !(await pubblicoPc()), 10000)), "scollegata dalla stazione: il PC lo sa subito, e dimentica la chiave");
-check(!!(await finche(async () => /Non collegata/.test(await testoSta()) && await pSta.locator("#qr svg").count() === 1, 10000)) && !(await quiSta()), "la stazione: «Non collegata», e un QR nuovo");
+check(!!(await finche(async () => /Non ancora pronta: manca il collegamento/.test(await testoSta()) && await pSta.locator("#qr svg").count() === 1, 10000)) && !(await quiSta()), "la stazione: «Non ancora pronta: manca il collegamento», e un QR nuovo");
 await imp.reload();
 await imp.waitForSelector("#stano:not([hidden])", { timeout: 8000 });
 check(await imp.locator("#stasi").isHidden(), "sul PC, le Stampanti: niente stazione, i passi per collegarne una");
@@ -917,7 +917,7 @@ await imp.waitForSelector("#stasi:not([hidden])", { timeout: 8000 });
 await imp.locator("#stavia").click();
 await imp.locator("#stavia").click();
 check(!!(await finche(async () => !(await pubblicoPc()) && !(await coppiaPc()), 10000)), "«Scollega» sul PC (due tocchi): niente più stazione");
-check(!!(await finche(async () => /Non collegata/.test(await testoSta()) && !(await quiSta()), 10000)), "e la stazione lo sa subito: «Non collegata»");
+check(!!(await finche(async () => /Non ancora pronta: manca il collegamento/.test(await testoSta()) && !(await quiSta()), 10000)), "e la stazione lo sa subito: «Non ancora pronta: manca il collegamento»");
 // con la stazione spenta: il PC la scollega lo stesso, e lei lo sa quando si riaccende
 await tel.evaluate((u) => { location.hash = new URL(u).hash; }, (await finche(async () => (await statoSta())?.offerta, 8000)).qr);
 await aspettaTel(/Collegala al PC/, 10000);

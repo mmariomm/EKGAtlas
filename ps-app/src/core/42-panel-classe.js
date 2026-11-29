@@ -448,6 +448,8 @@
       if (!hasExt()) return "";
       const sc = this.staScelta(), aperta = !!this.staPop;
       let chip;
+      // la stazione scelta si è tolta da sola: la stampantina lo dice (ambra), finché il medico non la tocca una volta
+      const tolta = !sc && this.stampaAuto && this.stampaAuto.avviso && !this.staAvvisoVisto ? this.stampaAuto.avviso : "";
       if (sc) {
         const nome = this.nomeStazione();
         const titolo = `I fogli degli ordini e l'etichetta anagrafica vanno in ${nome} (stazione di stampa)${sc.presente ? "" : ` · adesso ${nome} non risponde`}. Tocca per scegliere dove stampare`;
@@ -455,22 +457,27 @@
       } else {
         const { s, esito } = this.stampaAuto || {};
         const pronta = this.stampaPronta(), ko = pronta && !!esito && esito.ok === false, no = pronta && !!esito && !!esito.nonInstallata;
-        const titolo = !pronta ? "I fogli su questo PC, col dialogo di stampa. Tocca per scegliere dove stampare"
+        const titolo = tolta ? `${tolta}. Tocca per scegliere dove stampare`
+          : !pronta ? "I fogli su questo PC, col dialogo di stampa. Tocca per scegliere dove stampare"
           : no ? `Stampa automatica non installata: ${esito.why}`
-          : `Stampa automatica attiva: etichette su ${s.etichette}, A4 su ${s.a4}${ko ? ` · l'ultima stampa ${esito.esito === "sconosciuto" ? "ha un esito sconosciuto" : "non è uscita"}: ${esito.why}` : ""}. Tocca per scegliere dove stampare`;
-        chip = `<button class="iconbtn stauto sta loc${ko ? " ko" : ""}${no ? " no" : ""}" id="stauto" aria-haspopup="true" aria-expanded="${aperta}" title="${esc(titolo)}" aria-label="${esc(titolo)}">${ICO.stampante}Questo PC · locale${no ? " · non installata" : ""}</button>`;
+          : `Stampa automatica attiva: etichette su ${s.etichette}, A4 su ${s.a4}${ko ? ` · l'ultima stampa ${esito.esito === "sconosciuto" ? "forse è uscita, guarda lì prima di ristamparla" : "non è uscita"} · ${esito.why}` : ""}. Tocca per scegliere dove stampare`;
+        chip = `<button class="iconbtn stauto sta loc${ko ? " ko" : ""}${no ? " no" : ""}${tolta ? " tolta" : ""}" id="stauto" aria-haspopup="true" aria-expanded="${aperta}" title="${esc(titolo)}" aria-label="${esc(titolo)}">${ICO.stampante}${tolta ? esc(this.staToltaChip(tolta)) : `${esc(this.chipPC(pronta))}${no ? " · non installata" : ""}`}</button>`;
       }
       return `<span class="stapopw">${chip}${aperta ? this.staPopHtml() : ""}</span>`;
     }
+    // «Questo PC · locale» se stampa da solo, «Questo PC · col dialogo» se non ha stampanti scelte (si apre il dialogo)
+    chipPC(pronta = this.stampaPronta()) { return pronta ? "Questo PC · locale" : "Questo PC · col dialogo"; }
+    // l'avviso della stazione (stazione-sw.js: «Infermeria si è tolta da sola: ora si stampa su questo PC»), detto sul chip
+    staToltaChip(avviso) { const m = /^(.+?) si è tolta/.exec(avviso || ""); return m ? `${m[1]} si è tolta: ora ${this.chipPC()}` : String(avviso || ""); }
     // La scelta, sotto la stampantina: «Questo PC · locale» per primo, poi ogni stazione col suo nome e com'è
-    // («raggiungibile», «non risponde», «si toglie alle 20:15»), quella di adesso con la spunta. Un tocco sceglie
+    // («risponde», «non risponde», «si toglie alle 20:15»), quella di adesso con la spunta. Un tocco sceglie
     // (data-stsc) e chiude; non stampa niente e non cambia un ordine già nato. Una che non risponde si può
     // scegliere lo stesso: la voce lo dice.
     staPopHtml() {
       const l = this.stazioni(), sc = this.staScelta(), a = this.stampaAuto || {};
       const hh = (ts) => { const d = new Date(ts); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
       const voce = (k, nome, stato, on) => `<button role="menuitemradio" aria-checked="${on}" data-stsc="${esc(k)}"${on ? ' class="on"' : ""}><b>${on ? "✓ " : ""}${esc(nome)}</b>${stato ? `<small>${esc(stato)}</small>` : ""}</button>`;
-      const stato = (x) => `${x.presente ? "raggiungibile" : "non risponde"}${Number.isFinite(x.fino) ? ` · si toglie alle ${hh(x.fino)}` : ""}`;
+      const stato = (x) => `${x.presente ? "risponde" : "non risponde"}${Number.isFinite(x.fino) ? ` · si toglie alle ${hh(x.fino)}` : ""}`;
       return `<div class="stapop" role="menu" aria-label="Dove stampano gli ordini">${voce("qui", "Questo PC · locale", this.stampaPronta() ? "stampa da solo" : "col dialogo di stampa", !sc)}${
         l.map((x) => voce(x.id || "uno", x.etichetta || x.nome, stato(x), !!sc && sc === x)).join("")}${
         a.avviso ? `<p class="stanota">${esc(a.avviso)}</p>` : ""}${
@@ -493,6 +500,7 @@
         const prima = this.stampaDove() + "|" + this.nomeStazione() + "|" + this.stazioni().length;
         // (`avviso`: la stazione scelta si è tolta da sola — il menu lo dice, mezza giornata)
         const av = o["stazione.avviso"];
+        if (av && av.ts !== this.staAvvisoTs) { this.staAvvisoTs = av.ts; this.staAvvisoVisto = false; }   // (un avviso nuovo si vede di nuovo)
         this.stampaAuto = { s: o.stampa || null, esito: o.stampaEsito || null, sta: x.stazione || null, avviso: av && Date.now() - (av.ts || 0) < 12 * 3600e3 ? av.testo : "" };
         const w = this.root.querySelector("#stautow");
         if (w) w.innerHTML = this.chipStampa();
