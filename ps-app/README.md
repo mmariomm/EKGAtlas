@@ -2017,7 +2017,7 @@ mai attaccati a un referto (niente li collega). Il referto in PDF resta lì acca
   → suo endpoint PDF) e a salvare i byte nella memoria dell'estensione, su questa macchina.
   Solo con l'**estensione**: il bookmarklet non può farlo. Se un referto non è
   salvabile resta senza pallino e il **motivo** compare passandoci sopra col mouse (e nel Registro).
-  Scadono in **8 ore**, massimo 200, e si azzerano al **riavvio** del browser (chiuso, restano su
+  Scadono in **24 ore** (come le schede cliniche: un referto non cambia), massimo 200, e si azzerano al **riavvio** del browser (chiuso, restano su
   disco fino alla prossima apertura); **⋯ → Dimentica i dati…**, subito.
 
 > **Da configurare una volta**: l'host del visualizzatore è dichiarato in
@@ -2638,7 +2638,7 @@ nella tendina del gestionale») — poi **Prepara nel gestionale** (o Ctrl+Invio
     nessuna parte: non c'è una richiesta, né una notifica fuori dal pannello. Ma valori e testi dei referti letti in un turno stanno nel
     `sessionStorage` della scheda: **Chrome lo tiene anche su disco**, nel profilo, per poter
     ripristinare le schede — muore chiudendo la scheda, non prima. I PDF salvati stanno nella
-    memoria dell'estensione (su disco), scadono dopo 8 ore, massimo 200, e si azzerano al
+    memoria dell'estensione (su disco), scadono dopo 24 ore, massimo 200, e si azzerano al
     riavvio del browser (fra la chiusura e la prossima apertura restano su disco). Le **schede cliniche** (tabella multi-prelievo, testi dei referti letti)
     stanno nella memoria dell'estensione, quindi **su disco**: un turno dura dodici ore e non si
     può perdere tutto chiudendo il browser. Scadono da sole **24 ore** dopo l'ultima lettura, al
@@ -2836,7 +2836,7 @@ nella tendina del gestionale») — poi **Prepara nel gestionale** (o Ctrl+Invio
 
 > **Postazione condivisa**: `localStorage` e la memoria dell'estensione sono legati al **profilo
 > Chrome**, non al login dell'ospedale. Usa l'estensione in un profilo tuo. Se il profilo è
-> davvero condiviso, non usare **↻ Rileggi** né **⭳ Carica i valori**, né aprire i referti (i PDF resterebbero su disco fino a 8 ore), e a fine turno **⋯ → Dimentica i dati…**.
+> davvero condiviso, non usare **↻ Rileggi** né **⭳ Carica i valori**, né aprire i referti (i PDF resterebbero su disco fino a 24 ore, o al riavvio del browser), e a fine turno **⋯ → Dimentica i dati…**.
 
 ---
 
