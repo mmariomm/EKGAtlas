@@ -516,18 +516,25 @@
       } catch { /* senza la memoria dell'estensione la stampa automatica non c'è: il pannello sì */ }
     }
     // L'app si aggiorna da sola (aggiorna.js, nel service worker). Qui solo la
-    // riga in fondo al ⋯, quando c'è una versione nuova ma da questa cartella non
-    // si può applicare: dice come rimediare (niente puntino, niente tocco).
+    // riga in fondo al ⋯, accanto alla versione, quando c'è una versione nuova ma
+    // da questa cartella non si può applicare (dice come rimediare), o quando
+    // l'ultimo tentativo è andato male (perché, e quando riprova: `aggiornaPausa`,
+    // sei ore). Niente puntino, niente tocco.
     seguiAggiorna() {
-      const leggi = () => chrome.storage.local.get("aggiorna").then((o) => {
+      const leggi = () => chrome.storage.local.get(["aggiorna", "aggiornaPausa"]).then((o) => {
         const prima = this.agg && this.agg.come;
-        const a = o.aggiorna || null;
-        this.agg = a && a.nuova && !a.puo && a.come ? a : null;
+        const a = o.aggiorna || null, p = o.aggiornaPausa || null;
+        const dopo = p && Number(p.ts) + 6 * 3600e3;
+        // (solo per una versione più nuova di questa: una pausa rimasta da prima non dice niente)
+        const piuNuova = (x, y) => { const u = String(x).split(".").map(Number), w = String(y).split(".").map(Number); for (let i = 0; i < 4; i++) { const d = (u[i] || 0) - (w[i] || 0); if (d) return d > 0; } return false; };
+        const no = p && p.v && piuNuova(p.v, VERSION) && dopo > Date.now() && Date.now() >= Number(p.ts)
+          ? { come: `Aggiornamento alla ${p.v} non riuscito: ${String(p.why || "senza motivo").replace(/\.$/, "")} — riprovo alle ${hhmm(dopo)}` } : null;
+        this.agg = a && a.nuova && !a.puo && a.come ? a : no;
         if (this.menuAperto && (this.agg && this.agg.come) !== prima) this.render();
       }).catch(() => {});
       try {
         leggi();
-        chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.aggiorna) leggi(); });
+        chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && (ch.aggiorna || ch.aggiornaPausa)) leggi(); });
       } catch { /* senza la memoria dell'estensione niente aggiornamenti: il pannello sì */ }
     }
     // ⋯ → Registrazioni (registra.js): finché il medico registra, «● REC» sulla
