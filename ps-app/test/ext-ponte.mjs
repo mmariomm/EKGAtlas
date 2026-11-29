@@ -1143,8 +1143,8 @@ const esitiDi = async (ep, re = /./) => {
   check(pagineB().length === prima && !/Apro sul PC/.test(await testoTel(tel)), "riaperto: già aperto in questo turno, niente scheda nuova");
   ALLERGIE_B = false;
 }
-// Cambiare PC dal telefono: i 10 minuti del tocco su un paziente sono del PC di prima. Sull'altro, lo stesso
-// paziente non aperto in questo turno si apre con un tocco (qui l'«altro PC» è lo stesso PC con un altro nome in lista).
+// Cambiare PC dal telefono: quando leggere lo decide il PC (il telefono non conta minuti suoi). Sull'altro, lo
+// stesso paziente non aperto in questo turno si apre con un tocco (qui l'«altro PC» è lo stesso PC con un altro nome in lista).
 {
   const c0 = await chiaveNota(tel);
   const clone = { ...c0, id: "ZZclone0001", nome: "Altro PC" };
@@ -1168,7 +1168,7 @@ const esitiDi = async (ep, re = /./) => {
   const n1 = aperteB();
   await tocca(tel, '.paz[data-ep="999002"]');
   check(await finche(() => aperteB() === n1 + 1, 60000),
-    `passato all'altro PC, lo stesso tocco sullo stesso paziente lo apre: i 10 minuti dell'«apri» erano dell'altro PC (${aperteB() - n1} aperture)`);
+    `passato all'altro PC, lo stesso tocco sullo stesso paziente lo apre: decide il PC che risponde, non un conto del telefono (${aperteB() - n1} aperture)`);
   await aspettaTel(tel, /Allergie: PENICILLINA/, 150000);
   await finche(async () => await dietroSu("999002") === 0, 30000);
   // La navigazione che si perde davvero (la scheda dietro resta vuota: il comando di andare alla pagina non ha portato da
@@ -1177,7 +1177,7 @@ const esitiDi = async (ep, re = /./) => {
   await tocca(tel, '[data-a="indietro"]'); await aspettaTel(tel, /BIANCHI ANNA/);
   await resetB();
   await tocca(tel, '[data-a="menu"]');
-  await tocca(tel, `[data-a="pc"][data-id="${c0.id}"]`);   // (di nuovo l'altro PC: i 10 minuti ripartono da capo)
+  await tocca(tel, `[data-a="pc"][data-id="${c0.id}"]`);   // (di nuovo l'altro PC)
   await aspettaTel(tel, /BIANCHI ANNA/, 30000);
   await sw.evaluate(() => {
     const vero = chrome.tabs.update.bind(chrome.tabs);
@@ -2639,9 +2639,8 @@ sezione("l'app in sottofondo: la presa si chiude, al ritorno si riprende da sola
   const mostra = (t) => t.evaluate(() => { delete document.visibilityState; document.dispatchEvent(new Event("visibilitychange")); window.dispatchEvent(new Event("pageshow")); });
   const usciteTel = (da) => relay.eventi().filter((e) => e.ruolo === "tel" && e.tipo === "esce" && e.ts >= da);
   const eseguiti = () => sw.evaluate(() => self.__cmdPc.slice());
-  // (i tocchi della prova su ROSSI non leggono da sé: gli esiti senza `leggi`. Il «nuovi» al più ogni 10 minuti
-  // per paziente è del telefono, e quando cadono i 10 minuti dipende da quanto è durato il resto della prova —
-  // qui si guarda solo che il ritorno sull'app non faccia partire niente)
+  // (i tocchi della prova su ROSSI non leggono da sé: gli esiti senza `leggi` — quando leggere lo dice il PC
+  // — e qui si guarda solo che il ritorno sull'app non faccia partire niente)
   await sw.evaluate(() => {
     self.__cmdPc = []; self.__ritardoEsiti = 0; self.__senzaLeggi = true;
     if (!self.__suSchedaSf) {
