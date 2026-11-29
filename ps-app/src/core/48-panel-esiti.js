@@ -451,13 +451,22 @@
       const legge = !!(ra || sotto || (au && !au.labFatto));
       const soloReferti = !t && !grande && !attesaLab.length && !prelievi.length && (!conPortale || (vuotoLab && !legge));
       const lettoLab = conPortale && soloReferti ? this.storico?.letto || this._labLetto || 0 : 0;
+      // Ogni copia dice quando è stata letta: «Letti alle HH:MM» (ambra dopo un'ora). E se la pagina dice del
+      // laboratorio qualcosa che nessuna lettura ha ancora visto (labNuovoInPagina) e non si sta leggendo, lo si
+      // dice: la tabella mostrata NON è aggiornata.
+      const lettiAlle = t ? Math.max(Number(this.storico?.letto) || 0, Number(this._labLetto) || 0) : 0;
+      const ep = this.epDiQuesta();
+      const nuoviPagina = hasExt() && !!ep && this.pageType === "patient" && !legge && !(au && !au.labFatto)
+        && labNuovoInPagina(this.esiti.some((e) => !e.storico && (e.kind === "valori" || refertoTipo(e) === "lab")), firmaLab(document, location.href), (store.get(AUTO_CARICA, {}) || {})[ep]);
       const valori = `
         <section class="sec wusec wulab" aria-label="Laboratorio">
-          <div class="lbl wuh"><span class="wut"${t ? ` title="Tocca un valore per segnarlo: giallo, poi arancio, poi via"` : ""}>Lab</span>${t ? `<span class="wucnt"> (${righeTabella(st.righe).length} esami · ${t.nCol} prelievi)</span>` : ""}
+          <div class="lbl wuh"><span class="wut"${t ? ` title="Tocca un valore per segnarlo: giallo, poi arancio, poi via"` : ""}>Lab</span>${t ? `<span class="wucnt"> (${righeTabella(st.righe).length} esami · ${t.nCol} prelievi)</span>` : ""}${
+              lettiAlle ? `<span class="wuletti${Date.now() - lettiAlle > 3600e3 ? " amb" : ""}" title="Quando il pannello ha letto questi valori">Letti alle ${hhmm(lettiAlle)}</span>` : ""}
             ${nAuto > 0 ? `<span class="wuauto" role="status" title="Carico da solo i valori e i referti nuovi: ne restano ${nAuto}">↓ ${nAuto}</span>` : ""}
             ${t ? `<button class="mini" id="storfiltro">${this.soloAlterati ? "tutti" : "solo alterati"}</button>` : ""}
             ${infoSenzaData}
           </div>
+          ${nuoviPagina && !grande ? `<div class="wunuovi" role="status" title="La pagina del paziente è cambiata dall'ultima lettura dei valori">Nuovi risultati nella pagina, non ancora letti · ${rilegge}Rileggi</div>` : ""}
           ${grande ? `<div class="carica"><button type="button" class="grande" id="risall" ${ra || sotto || salva ? `disabled ${this.dopoOrdine(etLeggi, titLeggi, true)}` : `title="${esc(titLeggi)}">${etLeggi}`}</button></div>` : ""}
           ${attesaLab.length ? `<div class="wuwaits">${attesaLab.map(rigaAttesa).join("")}</div>` : ""}
           ${!t && (ra || sotto || (au && !au.labFatto)) ? `<div class="wuvuoto" role="status">Leggo i valori…</div>` : ""}

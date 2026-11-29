@@ -2900,7 +2900,9 @@
     const leggo = legge ? `<small class="leggo" role="status">${lg && lg.modo === "apri" ? "Apro sul PC…" : lg && lg.modo === "auto" ? "Leggo i valori nuovi sul PC…" : "Leggo sul PC…"}${
       lg && lg.modo && e.dopoOrdine ? " dopo l'ordine" : ""} · ${hhmm(lg ? lg.dal : Date.now())}</small>` : "";
     const non = !legge && S.nonLetti.get(p.ep) ? `<small class="amb">Non letti da soli: ${esc(S.nonLetti.get(p.ep))}</small>` : "";
-    const valori = `<div class="carta val-lab"><div class="sezt"><div class="tv">${letti}${nuovi}${leggo}${non}</div>
+    // la pagina sul PC dice del laboratorio qualcosa che nessuna lettura ha ancora visto: la tabella qui NON è aggiornata
+    const daLeggere = !legge && e.daLeggere ? `<small class="amb daleggere">Nuovi risultati nella pagina, non ancora letti · ↻ Rileggi</small>` : "";
+    const valori = `<div class="carta val-lab"><div class="sezt"><div class="tv">${letti}${nuovi}${leggo}${non}${daLeggere}</div>
         <button class="agg lab" data-a="valori" ${legge ? "disabled" : ""}>↻ Rileggi</button></div>
       ${e.tabella ? tabellaHtml(e.tabella) : legge ? "" : `<div class="vuoto stretto">${e.lab === false ? "Nella sua pagina non ci sono prelievi." : "Valori non ancora letti sul PC: ↻ Rileggi li legge."}</div>`}</div>`;
     // i referti del laboratorio (emogas, emocromo…) non fra ECG, immagini e visite: a parte, in fondo

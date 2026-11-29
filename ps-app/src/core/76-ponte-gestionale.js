@@ -43,9 +43,7 @@
           const letto = await panel.caricaValori();
           // come all'apertura sul PC: la firma del laboratorio letto, così nessuno lo rilegge da solo
           if (letto) {
-            const t = store.get(AUTO_CARICA, {}) || {};
-            t[ep] = { ...(t[ep] || {}), ts: Date.now(), lab: firma, parz: Date.now() };
-            store.set(AUTO_CARICA, t);
+            labLetto(ep, firma);
             togliFallito(ep, "lab");
           } else if (daSe && lab) segnaFallito(ep, "lab", { firma });
           // i valori ci sono (lo si dice: allo scadere, il telefono ha almeno
