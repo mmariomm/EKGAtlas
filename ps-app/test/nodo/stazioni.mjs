@@ -191,12 +191,15 @@ console.log("\nil telefono: quale stazione (ponte-sw.js, ponteVerso); con una, l
   a = { dest: "stazione", sta: "BBBBBBBBBBBB" };
   check(await ver(due)(a) === "" && a.sta === "BBBBBBBBBBBB", "un telefono nuovo dice quale: quella");
   // quello che il telefono legge del PC (`stampa` del catalogo): con una stazione, com'era alla 02403c6
-  const dove = new Function("PsaArchivio", "PONTE_K", "chrome", "stampaScelte", "corto",
+  const dove = new Function("PsaArchivio", "PONTE_K", "chrome", "stampaScelte", "corto", "staDecidiOra",
     da("async function ponteStampaDove()", "// Dove stampano i fogli di un comando") + "\nreturn ponteStampaDove;");
   // (la regola vera, PsaArchivio.staDecidi di archivio.js, su una stazione sola scelta «di prima», senza il numero)
   const A = swNuovo(discoNuovo()).carica("extension/archivio.js").ev("PsaArchivio");
   const o = { stampa: { dove: "stazione" }, "stazione.coppie": { AAAAAAAAAAAA: { id: "AAAAAAAAAAAA", nome: "Infermeria", codice: "123 456", dal: 1 } } };
-  const f = dove(A, A.CHIAVE, { storage: { local: { get: async () => structuredClone(o) }, session: { get: async () => ({}) } } }, async () => ({}), (s, n) => String(s).slice(0, n));
+  const chromeF = { storage: { local: { get: async () => structuredClone(o) }, session: { get: async () => ({}) } } };
+  const bg = leggi("extension/bg.js"), i = bg.indexOf("async function staDecidiOra()");   // (quella vera, di bg.js)
+  const staDecidiOra = new Function("PsaArchivio", "chrome", bg.slice(i, bg.indexOf("// …e la pubblica, decisa", i)) + "\nreturn staDecidiOra;")(A, chromeF);
+  const f = dove(A, A.CHIAVE, chromeF, async () => ({}), (s, n) => String(s).slice(0, n), staDecidiOra);
   check(JSON.stringify(await f()) === JSON.stringify({ stazione: "Infermeria", dove: "stazione", auto: true, anag: true }),
     `con una stazione il telefono legge quello di prima: ${JSON.stringify(await f())}`);
 }
