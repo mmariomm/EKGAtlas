@@ -145,6 +145,16 @@ async function apriPannello(p) {
 }
 async function voce(p) {
   await apriPannello(p);
+  // (diagnosi, una volta: la pill «Al passaggio» copre ⋯? — i rettangoli di pill, ⋯, — e intestazione, e il suo padding)
+  if (!voce.detto) {
+    voce.detto = true;
+    const dove = await p.evaluate(() => {
+      const r = document.querySelector("#psassist-host")?.shadowRoot;
+      const q = (sel) => { const e = r && r.querySelector(sel); if (!e) return null; const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom].map(Math.round); };
+      return { pill: q("#pinpill"), menu: q("#menubtn"), riduci: q("#collapse"), hd: q("#draghd"), pr: (r && r.querySelector("#draghd")?.style.paddingRight) || "", finestra: [innerWidth, innerHeight] };
+    }).catch((e) => ({ errore: String(e) }));
+    console.log("  (diagnosi pill/⋯) " + JSON.stringify(dove));
+  }
   await $panel(p, "#menubtn").click();
   const t = (await $panel(p, "#regmenu").innerText().catch(() => "")).trim();
   return t;
