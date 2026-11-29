@@ -582,3 +582,19 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .anagn button.on { background: var(--azione); border-color: var(--azione); color: #fff; box-shadow: 0 0 0 2px var(--azione); }
 .anagdove { font-size: 14px; color: var(--grigio); font-weight: 650; margin: 0 4px 8px; }
 .carta.anag .grande { display: block; width: 100%; min-width: 0; margin-top: 12px; }
+/* «Vedi»: la riga delle RX con le immagini, il bottone sul referto, il foglio dell'immagine (due dita, un dito) */
+.rxvedi { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 14px 12px; }
+.vedi { position: absolute; right: 10px; top: 0; z-index: 1; min-width: 52px; min-height: 44px; border: 0; background: none; color: var(--blu); font-weight: 700; font-size: 13.5px; border-radius: 9px; }
+.vedi.dopo { right: 112px; }
+.vedi:active { background: var(--fondo); }
+.vedi:disabled { opacity: .4; }
+.ref.conimm { padding-right: 70px; }
+.ref.conpdf.conimm { padding-right: 172px; }
+.foglio.imm .pannello { max-height: 92vh; }
+.immvista { position: relative; overflow: hidden; touch-action: none; background: #000; border-radius: 12px; margin-top: 8px; }
+.immvista img { display: block; width: 100%; height: auto; transform-origin: 0 0; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.immpasso { display: flex; align-items: center; gap: 12px; padding: 22px 6px; font-size: 15px; color: var(--testo2); }
+.immpasso .giro { width: 24px; height: 24px; margin: 0; flex: none; }
+.immnota { font-size: 13px; color: var(--grigio); margin: 8px 4px 2px; }
+.foglio.imm .etierr { margin: 14px 4px 0; }
+.foglio.imm .immriprova { display: block; width: 100%; min-width: 0; margin-top: 12px; }

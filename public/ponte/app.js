@@ -88,6 +88,7 @@
     daSolo: new Map(),   // ep → quando è partita da sé l'ultima volta (al più ogni 10 minuti)
     vista: { nome: "lista", ep: "" }, scheda: "esiti", dfFoglio: false, precAperti: false,
     anag: null,          // «Etichetta anagrafica», il foglio: { ep, n, errore }
+    imm: null,           // «Vedi», il foglio dell'immagine: { ep, tok, titolo, stato, errore, url (blob:, solo in memoria), z: { s, x, y } }
     sel: new Map(), bloccati: new Map(), aperti: new Set(),
     riprendi: null,      // dopo i 3 minuti (o il riavvio del PC): { ep, scheda } dell'ultimo paziente — solo in memoria, mai su disco, e solo finché il PC non risponde
     occupato: new Set(), vitAperti: "", promTesto: "", menu: false, arma: null, viaArma: null, avviso: null,
@@ -133,6 +134,7 @@
     for (const f of S.zipFile.values()) try { URL.revokeObjectURL(f.url); } catch { /* già via */ }
     S.zipFile.clear();
     chiudiPdf();
+    immChiudi(false);
     S.vista = { nome: "lista", ep: "" };
   }
 
@@ -718,6 +720,8 @@
     // (le stampe del PC cambiate: i bottoni di stampa si accendono o si spengono, col perché)
     if (d.evento === "stampa" && d.stampa && typeof d.stampa === "object") { if (S.catalogo) { S.catalogo = { ...S.catalogo, stampa: d.stampa }; render(); } return; }
     if (d.evento === "avviso") avviso(d.testo);
+    // («Vedi»: il visualizzatore è aperto sul PC, adesso si aspetta il disegno)
+    if (d.evento === "immagine" && d.fase === "aspetto" && S.imm && S.imm.stato === "apro" && S.occupato.has("imm")) { S.imm.stato = "aspetto"; render(); }
   }
   const errDa = (d) => Object.assign(new Error(d.errore || "Non riuscito sul PC"), { dati: d.dati, incerto: !!d.incerto, dimesso: !!d.dimesso, scaduta: !!d.scaduto, smart: d.smart || null, occupato: !!d.occupato,
     ricarica: Array.isArray(d.cambiati) || Array.isArray(d.chiusi) ? [...(d.cambiati || []), ...(d.chiusi || [])] : null });
@@ -1434,6 +1438,81 @@
     S.occupato.delete("pdf" + id); render();
   }
   window.addEventListener("pagehide", chiudiPdf);
+  // «Vedi» (Esiti): la prima immagine di uno studio, copiata dallo schermo del PC — il PC apre il suo
+  // visualizzatore col link della pagina, copia quello che disegna e chiude la finestra. Il telefono non sa
+  // l'indirizzo né il numero dello studio: manda il gettone che il PC ha dato con gli esiti (`immagini`).
+  // L'immagine arriva a pezzi come un referto PDF e sta SOLO in memoria (un blob: in questo foglio): via
+  // quando il foglio si chiude o non si vede più, a sessione finita, mai su disco (il service worker
+  // dell'app tiene solo il guscio). Una richiesta alla volta: un doppio tocco è un tocco.
+  const IMM_MAX = 3 * 1024 * 1024;   // come il PC (immagine-sw.js, PONTE_IMM_BYTE)
+  const IMM_ATTESA = 100e3;          // il PC: la pagina del paziente (25 s), il visualizzatore (al più 40 s), e la rete
+  const IMM_VECCHIO = "Il PC non sa ancora mandare le immagini al telefono: aggiorna PS Assist sul PC";
+  const IMM_PASSI = { apro: "Apro il visualizzatore sul PC…", aspetto: "Aspetto l'immagine…", scarico: "La mando al telefono…" };
+  const immDi = (ep) => { const e = S.esiti.get(ep); return e && Array.isArray(e.immagini) ? e.immagini.filter((x) => x && typeof x.tok === "string" && /^[\w-]{16}$/.test(x.tok)) : []; };
+  const vediHtml = (x, cls = "btnmini", testo = "Vedi") => `<button type="button" class="${cls}" data-a="vedi" data-tok="${esc(x.tok)}"${S.occupato.has("imm") ? " disabled" : ""}>${esc(testo)}</button>`;
+  function immChiudi(ridisegna = true) {
+    const x = S.imm;
+    S.imm = null;
+    if (x && x.url) try { URL.revokeObjectURL(x.url); } catch { /* già via */ }
+    if (x) x.url = "";
+    if (ridisegna) render();
+  }
+  function vediApri(ep, tok) {
+    if (S.occupato.has("imm")) return;   // (un doppio tocco, o un'altra in corso: una sola)
+    const x = immDi(ep).find((y) => y.tok === tok);
+    if (!x) return;
+    immChiudi(false);
+    S.imm = { ep, tok, titolo: x.titolo || "Immagini", stato: "apro", errore: "", url: "", z: { s: 1, x: 0, y: 0 } };
+    immCarica(S.imm);
+  }
+  async function immCarica(x) {
+    if (S.occupato.has("imm") || S.imm !== x) return;
+    S.occupato.add("imm"); x.stato = "apro"; x.errore = ""; render();
+    const qui = () => S.imm === x;   // (chiuso intanto: quello che arriva si butta)
+    try {
+      const quando = Date.now();
+      const d = await chiedi("immagine", { ep: x.ep, tok: x.tok, nato: Math.round(quando + S.scarto) }, IMM_ATTESA, false, { rq: nuovoRq(), scade: quando + CODA_MAX });
+      if (!qui()) return;
+      if (!d || !Number.isSafeInteger(d.size) || d.size < 1 || !Number.isSafeInteger(d.n) || d.n < 1 || d.n > 16) throw new Error("Immagine non arrivata bene: riprova");
+      if (d.size > IMM_MAX) throw new Error("Immagine troppo grande");
+      x.stato = "scarico"; render();
+      const parti = [], entro = Date.now() + 60e3 + perRete(d.size * 4 / 3);
+      let tot = 0;
+      for (let i = 0; i < d.n; i++) {
+        const p = await pezzo(() => chiedi("immaginePezzo", { i }, 40e3 + perRete(PEZZO_B64), false, { grosso: PEZZO_B64 }), entro, "Immagine non arrivata: la rete è troppo lenta, riprova");
+        if (!qui()) return;
+        if (!p || p.i !== i || typeof p.b !== "string" || p.n !== d.n || p.size !== d.size) throw new Error("Immagine non arrivata bene: riprova");
+        const bin = atob(p.b), u = new Uint8Array(bin.length);
+        for (let k = 0; k < bin.length; k++) u[k] = bin.charCodeAt(k);
+        tot += u.length; parti.push(u);
+      }
+      if (tot !== d.size || parti[0][0] !== 0xff || parti[0][1] !== 0xd8 || parti[0][2] !== 0xff) throw new Error("Immagine non arrivata bene: riprova");
+      if (!qui()) return;
+      x.url = URL.createObjectURL(new Blob(parti, { type: "image/jpeg" }));
+      x.stato = "pronta";
+    } catch (e) {
+      if (qui()) {
+        x.stato = "errore";
+        x.errore = /sconosciuto/i.test(e.message) ? IMM_VECCHIO
+          : e.incerto ? "Il PC si è riavviato mentre apriva l'immagine: riprova"
+          : e.tempo ? "Il PC non ha risposto in tempo: riprova" : e.message || "Immagine non arrivata: riprova";
+      }
+    } finally {
+      S.occupato.delete("imm");
+      render();
+    }
+  }
+  function foglioImm(p) {
+    const x = S.imm, z = x.z;
+    const corpo = x.stato === "pronta" && x.url
+      ? `<div class="immvista"><img src="${esc(x.url)}" alt="${esc(x.titolo)}" draggable="false" style="transform: translate(${z.x}px, ${z.y}px) scale(${z.s})"></div>
+        <p class="immnota">Copia dallo schermo del PC: la prima immagine dello studio. Non per la diagnosi.</p>`
+      : x.stato === "errore"
+        ? `<p class="etierr" role="alert">${esc(x.errore)}</p><button type="button" class="grande immriprova" data-a="immriprova">Riprova</button>`
+        : `<div class="immpasso" role="status"><div class="giro"></div><span>${esc(IMM_PASSI[x.stato] || IMM_PASSI.apro)}</span></div>`;
+    return `<div class="foglio imm" role="dialog" aria-modal="true" aria-label="Immagine"><button type="button" class="velo" data-a="immchiudi" aria-label="Chiudi"></button>
+      <div class="pannello" data-k="imm"><div class="capo"><b>${esc(p.breve || p.nome)} · ${esc(x.titolo)}</b><button type="button" class="chiudi" data-a="immchiudi">Chiudi</button></div>${corpo}</div></div>`;
+  }
   // «Stampa un PDF» (⋯): il file scelto va al PC a pezzi, dentro la stessa
   // sessione cifrata (come i referti, al contrario); il PC lo ricompone, lo
   // controlla e lo stampa sull'A4 senza dialogo, una volta sola per richiesta
@@ -2771,10 +2850,15 @@
   // Una radiografia fatta e non ancora refertata: il PC lo dice con `imm` sul pezzo RX di quello che
   // aspetta (la fotocamera del gestionale nella riga della richiesta). Solo parole, e l'attesa che corre:
   // l'indirizzo delle immagini il PC non lo manda. Un PC che non manda `imm`: niente, come prima.
+  // «Vedi»: con gli esiti il PC dà un gettone per ogni studio in attesa che ha le immagini (`immagini`, `attesa`) —
+  // un bottone per studio (col suo nome, se sono più d'uno). Un PC che non dà gettoni: solo le parole.
   function rxPronteHtml(p) {
     const l = p && p.stato && Array.isArray(p.stato.esami) ? p.stato.esami : [];
     const x = l.find((e) => e && e.nome === "RX" && e.imm === 1);
-    return x ? `<div class="carta"><div class="rxpronte k-img" role="status"><b>RX</b>${x.t ? ` <i class="${esc(x.banda || "")}">${esc(x.t)}</i>` : ""} · immagini pronte · referto non ancora</div></div>` : "";
+    const att = immDi(p && p.ep).filter((y) => y.attesa);
+    if (!x && !att.length) return "";
+    const vedi = att.length ? `<div class="rxvedi">${att.map((y) => vediHtml(y, "btnmini pri", att.length > 1 ? `Vedi · ${y.titolo || "RX"}` : "Vedi")).join("")}</div>` : "";
+    return `<div class="carta"><div class="rxpronte k-img" role="status"><b>RX</b>${x && x.t ? ` <i class="${esc(x.banda || "")}">${esc(x.t)}</i>` : ""} · immagini pronte · referto non ancora</div>${vedi}</div>`;
   }
   function vistaEsiti(p) {
     const e = S.esiti.get(p.ep);
@@ -2796,9 +2880,12 @@
     // i referti del laboratorio (emogas, emocromo…) non fra ECG, immagini e visite: a parte, in fondo
     // (con la tabella dei valori il PC non li manda: lì quello che dicono c'è già)
     const lab = e.referti.filter((r) => r.tipo === "lab"), altri = e.referti.filter((r) => r.tipo !== "lab");
+    const imm = immDi(p.ep);
     const carta = (l) => (l.length ? `<div class="carta">${l.map((r) => {
       const aperto = S.aperti.has(r.id);
-      return `<div class="refw${["lab", "ecg", "img"].includes(r.tipo) ? " k-" + r.tipo : ""}"><button class="ref${r.pdf ? " conpdf" : ""}" data-a="referto" data-id="${esc(r.id)}" aria-expanded="${aperto}"><span class="r1"><span class="q">${esc(r.quando)}</span><span class="t">${esc(r.titolo)}</span>${r.nuovo ? `<span class="nuovo">nuovo</span>` : ""}</span>${
+      // (le immagini di questo referto: solo se il PC è certo che sono sue — la fotocamera nella stessa cella)
+      const vi = r.tipo !== "lab" ? imm.find((y) => y.ref === r.id) : null;
+      return `<div class="refw${["lab", "ecg", "img"].includes(r.tipo) ? " k-" + r.tipo : ""}">${vi ? vediHtml(vi, `vedi${r.pdf ? " dopo" : ""}`) : ""}<button class="ref${r.pdf ? " conpdf" : ""}${vi ? " conimm" : ""}" data-a="referto" data-id="${esc(r.id)}" aria-expanded="${aperto}"><span class="r1"><span class="q">${esc(r.quando)}</span><span class="t">${esc(r.titolo)}</span>${r.nuovo ? `<span class="nuovo">nuovo</span>` : ""}</span>${
         aperto ? (r.testo ? `<div class="testo">${esc(r.testo)}</div>` : `<div class="manca">${r.lungo ? "Testo troppo lungo per il telefono: leggilo sul PC."
           : r.senzaTesto && !r.pdf ? "PDF senza testo: aprilo sul PC."
           : r.soloPdf ? (r.pdf ? "Di TC, ecografie e visite c'è il PDF, non il testo: tocca «PDF»." : "Di TC, ecografie e visite c'è il PDF, non il testo: sul PC non è ancora salvato.")
@@ -2953,7 +3040,7 @@
     return `<main>${allergieHtml(p)}${dfRiga(p)}${vitaliHtml(p)}${accPazHtml(p)}${barraOrdini(p.ep)}${stampaHtml()}<div class="seg" role="tablist">${tab("richieste", "Richieste")}${tab("esiti", "Esiti")}${tab("cartella", "Cartella")}${S.terapiaSi ? tab("terapia", "Terapia") : ""}</div>
       ${ordini}${S.scheda === "esiti" ? vistaEsiti(p) : S.scheda === "cartella" ? vistaCartella(p) : ter ? vistaTerapia(p) : vistaRichieste(p)}</main>${ctaHtml(p)}${
       S.eoSheet && S.scheda === "cartella" && S.eo ? foglioEo() : ""}${ter ? foglioTerapia(p) : ""}${S.dfFoglio ? foglioDf(p) : ""}${S.pinFoglio === p.ep ? foglioPin(p) : ""}${
-      S.anag && S.anag.ep === p.ep && S.scheda === "richieste" ? foglioAnag(p) : ""}`;
+      S.anag && S.anag.ep === p.ep && S.scheda === "richieste" ? foglioAnag(p) : ""}${S.imm && S.imm.ep === p.ep && S.scheda === "esiti" ? foglioImm(p) : ""}`;
   }
   // La cartella: i campi della pagina del paziente sul PC, ognuno com'è là.
   // Si scrive dove il gestionale lascia scrivere; il resto si legge e basta.
@@ -3088,9 +3175,11 @@
   // le azioni che senza il PC non vanno
   // (l'ordine no: senza collegamento va in coda)
   const SERVE_PC = new Set(["pin", "pinsalva", "valori", "pdf", "aggiornaLista", "stampaPdf", "stampaRef", "ordQui", "dfck", "dftogli", "csalva", "cricarica", "crileggi", "registrazioni", "zipLista", "zipScarica", "zipVia",
-    "trileggi", "tconferma", "accetta", "areaApri", "etistampa"]);
+    "trileggi", "tconferma", "accetta", "areaApri", "etistampa", "vedi", "immriprova"]);
   function render() {
     if (premuto || trascino) { rinviato = true; return; }
+    // «Vedi»: un foglio che non si vede più (altro paziente, altra scheda, l'elenco) è chiuso — l'immagine va
+    if (S.imm && !(S.vista.nome === "paziente" && S.vista.ep === S.imm.ep && S.scheda === "esiti")) immChiudi(false);
     // il cursore resta dov'era: un ridisegno non deve rubare il campo a chi scrive
     const att = document.activeElement && document.activeElement.id ? document.activeElement : null;
     const fuoco = att ? { id: att.id, a: att.selectionStart, b: att.selectionEnd } : null;
@@ -3148,6 +3237,41 @@
       const r = mp.getBoundingClientRect(), cx = e.clientX - r.left, cy = e.clientY - r.top;
       mp.scrollLeft = (mp.scrollLeft + cx) * S.zoom / prima - cx; mp.scrollTop = (mp.scrollTop + cy) * S.zoom / prima - cy;
     });
+  }
+  // «Vedi»: l'immagine si ingrandisce con due dita (da 1 a 6, ferma sotto le dita) e si sposta con un dito;
+  // il punto e l'ingrandimento stanno in S.imm.z (in memoria, col foglio), così un ridisegno non li perde.
+  {
+    let g = null;
+    const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    const mezzo = (t) => ({ x: (t[0].clientX + t[1].clientX) / 2, y: (t[0].clientY + t[1].clientY) / 2 });
+    const parti = (e) => {
+      const z = S.imm && S.imm.z;
+      if (!z) { g = null; return; }
+      if (e.touches.length >= 2) { const m = mezzo(e.touches); g = { d0: dist(e.touches) || 1, s0: z.s, mx: m.x, my: m.y, x0: z.x, y0: z.y }; }
+      else if (e.touches.length === 1) g = { px: e.touches[0].clientX, py: e.touches[0].clientY, x0: z.x, y0: z.y };
+      else g = null;
+    };
+    $app.addEventListener("touchstart", (e) => { if (e.target.closest && e.target.closest(".immvista")) parti(e); }, { passive: true });
+    $app.addEventListener("touchmove", (e) => {
+      const v = g && $app.querySelector(".immvista"), img = v && v.querySelector("img"), z = S.imm && S.imm.z;
+      if (!v || !img || !z) return;
+      e.preventDefault();
+      const r = v.getBoundingClientRect();
+      if (g.d0 && e.touches.length >= 2) {
+        const m = mezzo(e.touches), s = Math.min(6, Math.max(1, g.s0 * dist(e.touches) / g.d0));
+        // il punto dell'immagine che stava sotto le dita resta sotto le dita
+        const ux = (g.mx - r.left - g.x0) / g.s0, uy = (g.my - r.top - g.y0) / g.s0;
+        z.s = s; z.x = m.x - r.left - s * ux; z.y = m.y - r.top - s * uy;
+      } else if (!g.d0 && e.touches.length === 1) {
+        z.x = g.x0 + e.touches[0].clientX - g.px; z.y = g.y0 + e.touches[0].clientY - g.py;
+      } else return;
+      // dentro i bordi: l'immagine copre sempre la sua cornice
+      z.x = Math.min(0, Math.max(r.width * (1 - z.s), z.x)); z.y = Math.min(0, Math.max(r.height * (1 - z.s), z.y));
+      if (z.s <= 1.01) { z.s = 1; z.x = 0; z.y = 0; }
+      img.style.transform = `translate(${z.x}px, ${z.y}px) scale(${z.s})`;
+    }, { passive: false });
+    $app.addEventListener("touchend", (e) => { if (g) parti(e); }, { passive: true });
+    $app.addEventListener("touchcancel", () => { g = null; }, { passive: true });
   }
   // Mappa modificabile: un nome tenuto premuto (mezzo secondo) si porta su un letto o un'area; lasciato fuori dalla
   // mappa torna fra «Senza posto». Lo fa il PC, con lo stesso gesto della sua mappa; il telefono ridisegna dalla sua risposta.
@@ -3315,6 +3439,9 @@
     else if (a === "anagapri") { S.anag = { ep, n: 1, errore: "" }; render(); }
     else if (a === "anagn") { const v = Number(b.dataset.n); if (S.anag && Number.isInteger(v) && v >= 1 && v <= ANAG_MAX) { S.anag.n = v; S.anag.errore = ""; } render(); }
     else if (a === "anagchiudi") { S.anag = null; render(); }
+    else if (a === "vedi") vediApri(ep, b.dataset.tok);
+    else if (a === "immchiudi") immChiudi();
+    else if (a === "immriprova") { if (S.imm && S.imm.ep === ep) immCarica(S.imm); }
     else if (a === "anagstampa") anagStampa(ep);
     else if (a === "ristampaQ") ristampa(ep, b.dataset.id, ["etichette", "foglio"].includes(b.dataset.q) ? b.dataset.q : "tutto");
     else if (a === "ordQui") ordQui(b.dataset.id);
