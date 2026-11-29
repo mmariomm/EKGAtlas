@@ -486,8 +486,10 @@ spawnSync("zip", ["-q", "-j", ZIP, join(STAGE, "SumatraPDF-3.6.1-64.exe")]);
     `copia l'aiutante, sé stesso, disinstalla.cmd e SumatraPDF in %LOCALAPPDATA%\\PSAssist\\stampa: per toglierla non serve lo zip (got ${existsSync(DOVE) ? readdirSync(DOVE).join(", ") : "niente"})`);
   check(/SUMATRA-FINTO-GIUSTO/.test(readFileSync(join(DOVE, "SumatraPDF.exe"), "utf8")) && /Uso .*Downloads.*SumatraPDF-3\.6\.1-64\.zip/.test(r.out) && !traccia().some((x) => /^scarico/.test(x)),
     "SumatraPDF dallo zip in Download (impronta controllata), senza scaricare niente");
-  check(man && man.name === "it.psassist.stampa" && man.path === "host.cmd" && man.type === "stdio" && JSON.stringify(man.allowed_origins) === JSON.stringify([`chrome-extension://${ID}/`]),
-    `il manifest accanto: host.cmd, e solo PS Assist, con l'ID fisso — niente profili da frugare, niente ID da incollare (got ${JSON.stringify(man)})`);
+  // (due ID fissi, e solo quelli: PS Assist, e la «Stampa Infermeria» — la build della stazione, dalla 3.88)
+  check(man && man.name === "it.psassist.stampa" && man.path === "host.cmd" && man.type === "stdio"
+    && JSON.stringify(man.allowed_origins) === JSON.stringify([`chrome-extension://${ID}/`, "chrome-extension://afheakecoidbgjomgfnjmnkblgfhehbl/"]),
+    `il manifest accanto: host.cmd, e solo PS Assist e la Stampa Infermeria, con gli ID fissi — niente profili da frugare, niente ID da incollare (got ${JSON.stringify(man)})`);
   const reg = registro();
   check(CHIAVI.every((k) => reg[k] === join(DOVE, "it.psassist.stampa.json")) && Object.keys(reg).length === 2,
     `le due chiavi dell'utente (HKCU), per Chrome e per Edge, puntano alla copia (got ${JSON.stringify(reg)})`);
