@@ -5537,8 +5537,8 @@ async function scenarioAggiornaTutti(browser) {
   await $panel(page, "#risall").click();
   await attendiTabella(page, 2);
   const soli = await page.evaluate(() => [...document.getElementById("psassist-host").shadowRoot.querySelectorAll(".wusum .wutools > *")].map((b) => b.id || b.className));
-  check(scen, (await $panel(page, "#risall").innerText()).trim() === "Rileggi" && (await $panel(page, "#risall svg").count()) === 1 && JSON.stringify(soli) === '["risall"]',
-    `letti i prelievi, in cima agli Esiti un bottone solo, «↻ Rileggi» (la freccia è l'icona, non il glifo) (got ${soli.join(", ")})`);
+  check(scen, (await $panel(page, "#risall").innerText()).trim() === "Rileggi" && (await $panel(page, "#risall svg").count()) === 1 && JSON.stringify(soli) === '["ctsw","risall"]',
+    `letti i prelievi, in cima agli Esiti la scelta della vista («Classica | Compatta») e un bottone solo, «↻ Rileggi» (la freccia è l'icona, non il glifo) (got ${soli.join(", ")})`);
   const prima = hits(mock, "RcsAccessiRisultatiElenco");
   // the lab has updated a value since the prefetch
   mock.state.hbNuova = "92";
