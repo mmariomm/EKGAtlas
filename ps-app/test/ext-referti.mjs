@@ -627,6 +627,11 @@ for (const modo of ["prima", "solo"]) {
   await pA.waitForSelector("#psassist-host .wu", { state: "attached", timeout: 15000 });
   await rxPronta(pA);
   await finito(pA);
+  // (con una copia del testo già salvata la riga ha un testo subito: «solo» finisce quando il portale ha mostrato il PDF dell'altro, e la riga dice perché)
+  if (modo === "solo") await pA.waitForFunction(() => {
+    const it = [...document.getElementById("psassist-host").shadowRoot.querySelectorAll(".wuimg .wuitem")].find((x) => /RX TORACE/.test(x.querySelector(".rlab")?.textContent || ""));
+    return !!it?.querySelector(".rrow.err");
+  }, null, { timeout: 90000 }).catch(() => {});
   const r = await rxRiga(pA);
   if (modo === "prima") {
     check(!!r.testo && !r.rosso && !/BIANCHI|BNCNNA/.test(r.testo),
