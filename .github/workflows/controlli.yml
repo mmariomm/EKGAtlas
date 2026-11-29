@@ -29,10 +29,12 @@ jobs:
       - name: Ogni file dell'estensione e dell'app del telefono si carica
         run: |
           for f in extension/*.js ../public/ponte/*.js; do node --check "$f" || exit 1; done
-      - name: La build in archivio è quella dei sorgenti
-        run: |
-          node tools/build.mjs
-          git diff --exit-code -- extension/content.js bookmarklet
+      - name: La build riesce
+        run: node tools/build.mjs
+      # (sul ramo di lavoro la build non è in archivio fra un rilascio e l'altro: il confronto vale solo su main)
+      - name: Su main, la build in archivio è quella dei sorgenti
+        if: github.ref == 'refs/heads/main'
+        run: git diff --exit-code -- extension/content.js bookmarklet
       - name: Prove senza browser (test/nodo)
         run: npm run test:nodo
       - name: Cifratura, ripetitore, prese, anonimizzazione
