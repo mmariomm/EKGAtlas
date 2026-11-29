@@ -3441,6 +3441,7 @@
   // Un ridisegno sotto il dito ruberebbe il tocco (il bottone sparisce fra
   // pressione e rilascio): mentre si preme, aspetta — e, sulla mappa, finché il dito porta un nome.
   let premuto = 0, rinviato = false, disegno = false, trascino = false;
+  let disegnata = "";   // l'ultima schermata senza sessione messa in pagina (render)
   // le azioni che senza il PC non vanno
   // (l'ordine no: senza collegamento va in coda)
   const SERVE_PC = new Set(["pin", "pinsalva", "valori", "pdf", "aggiornaLista", "stampaPdf", "stampaRef", "ordQui", "dfck", "dftogli", "csalva", "cricarica", "crileggi", "registrazioni", "zipLista", "zipScarica", "zipVia",
@@ -3455,8 +3456,15 @@
     const mp = $app.querySelector(".mappa"), scorri = mp ? { x: mp.scrollLeft, y: mp.scrollTop } : null;
     const fg = $app.querySelector(".foglio .pannello"), fgy = fg ? { k: fg.dataset.k, y: fg.scrollTop } : null;   // (un foglio aperto resta dov'era)
     const corpo = S.fase === "pronta" ? (S.vista.nome === "paziente" ? vistaPaziente() : S.vista.nome === "registrazioni" ? vistaRegistrazioni() : S.vista.nome === "dispositivi" ? vistaDispositivi() : S.vista.nome === "etichetta" && S.eti ? vistaEtichetta() : S.vista.nome === "rivedere" ? vistaRivedere() : vistaLista()) : S.vista.nome === "dispositivi" ? vistaDispositivi() : schermata();
+    const tutto = testata() + corpo + foglioStazione() + (S.avviso ? `<div class="avviso ${esc(S.avviso.tono)}${S.avviso.alto ? " alto" : ""}" role="alert"><span>${esc(S.avviso.testo)}</span>${S.avviso.azione ? `<button type="button" data-a="avvisoAz">${esc(S.avviso.azione.testo)}</button>` : ""}</div>` : "");
+    // Le schermate senza sessione («Mi collego al PC…», «PC non raggiungibile»…) uguali a prima non si ridisegnano:
+    // il PC che non c'è fa rifare la presa ogni 4–60 secondi (presenza, GIRO_MS), e ogni volta la schermata tornava
+    // identica — con bottoni nuovi al posto di quelli sotto il dito. (Lì niente si ritocca fuori da qui.)
+    const senza = S.fase !== "pronta" && S.vista.nome !== "dispositivi";
+    if (senza && tutto === disegnata) return;
+    disegnata = senza ? tutto : "";
     disegno = true;   // (un campo tolto dal ridisegno non è un campo lasciato)
-    try { $app.innerHTML = testata() + corpo + foglioStazione() + (S.avviso ? `<div class="avviso ${esc(S.avviso.tono)}${S.avviso.alto ? " alto" : ""}" role="alert"><span>${esc(S.avviso.testo)}</span>${S.avviso.azione ? `<button type="button" data-a="avvisoAz">${esc(S.avviso.azione.testo)}</button>` : ""}</div>` : ""); }
+    try { $app.innerHTML = tutto; }
     finally { disegno = false; }
     for (const t of $app.querySelectorAll(".cc textarea")) alza(t);
     misureMappa();
