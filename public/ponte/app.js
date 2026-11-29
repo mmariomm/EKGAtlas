@@ -2912,7 +2912,7 @@
       // (le immagini di questo referto: solo se il PC è certo che sono sue — la fotocamera nella stessa cella)
       const vi = r.tipo !== "lab" ? imm.find((y) => y.ref === r.id) : null;
       return `<div class="refw${["lab", "ecg", "img"].includes(r.tipo) ? " k-" + r.tipo : ""}">${vi ? vediHtml(vi, `vedi${r.pdf ? " dopo" : ""}`) : ""}<button class="ref${r.pdf ? " conpdf" : ""}${vi ? " conimm" : ""}" data-a="referto" data-id="${esc(r.id)}" aria-expanded="${aperto}"><span class="r1"><span class="q">${esc(r.quando)}</span><span class="t">${esc(r.titolo)}</span>${r.nuovo ? `<span class="nuovo">nuovo</span>` : ""}</span>${
-        aperto ? (r.testo ? `<div class="testo">${esc(r.testo)}</div>` : `<div class="manca">${r.lungo ? "Testo troppo lungo per il telefono: leggilo sul PC."
+        aperto ? (r.testo ? `${Number(r.letto) > 0 ? `<small class="letti">Letto sul PC ${alle(Number(r.letto))}</small>` : ""}<div class="testo">${esc(r.testo)}</div>` : `<div class="manca">${r.lungo ? "Testo troppo lungo per il telefono: leggilo sul PC."
           : r.senzaTesto && !r.pdf ? "PDF senza testo: aprilo sul PC."
           : r.soloPdf ? (r.pdf ? "Di TC, ecografie e visite c'è il PDF, non il testo: tocca «PDF»." : "Di TC, ecografie e visite c'è il PDF, non il testo: sul PC non è ancora salvato.")
           : legge ? "Lo leggo sul PC…" : "Testo non ancora letto sul PC: ↻ Rileggi lo prende."}</div>`) : ""}</button>${

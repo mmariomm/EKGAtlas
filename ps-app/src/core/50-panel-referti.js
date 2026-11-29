@@ -183,6 +183,7 @@
           delete c[e.id];
           this.refCache = c;
         }
+        await this.togliRefertoDaScheda(e.id);   // (e il suo testo salvato: mai più mostrato come copia)
         this.erroreIdentita(e, id, righe);
         return { altro: true, letto };
       }
@@ -195,16 +196,20 @@
       tabStore.set(this.txtKey(e.id), { ts: Date.now(), righe });
       // nella scheda del paziente va quello che si mostra: di un ECG, il referto scritto
       const mostra = refertoMostrato(e, righe, this.identitaPaz());
-      if (mostra.length) this.archiviaReferto(e, mostra);
+      if (mostra.length) this.archiviaReferto(e, mostra, id.esito === "ok");
       this.log(`${now()}  ${shortLabel(e.label)}: testo letto (${righe.length} righe, ${letto.lettore}${letto.motivo ? `; ${letto.motivo}` : ""}${id.esito === "ok" ? `; intestazione verificata: ${id.via}` : "; intestazione non verificata"})`);
       return { righe, letto };
     }
 
     // Cosa si mostra di un referto letto. L'identità si ricontrolla a ogni
     // disegno: il codice fiscale del paziente può arrivare dopo il testo.
+    // Non letto in questa scheda: il testo salvato nella scheda del paziente (testoSalvato), subito, con
+    // l'ora in cui è stato letto (`copia`) — finché il PDF di questa scheda non lo rilegge. Mai di un
+    // referto segnato di un altro paziente; mai se il testo stesso sembra di un altro (allora si rilegge il PDF).
     testoDi(e) {
       const t = tabStore.get(this.txtKey(e.id), null);
-      if (!t || t.soloId) return null;
+      if (!t) return this.testoCopia(e);
+      if (t.soloId) return null;
       if (t.altro) return { stato: "altro" };
       const righe = t.righe || [];
       const id = identitaReferto(righe, this.identitaPaz());
@@ -215,6 +220,13 @@
         return s.righe.length ? { stato: "testo", righe: s.righe, verificato } : { stato: "macchina", verificato };
       }
       return { stato: "testo", righe: refertoScrittoRx(righe, this.identitaPaz()).righe, verificato };
+    }
+
+    testoCopia(e) {
+      if (!testoAuto(e)) return null;
+      const c = testoSalvato(this.storico, e.id, !!fallito(this.episodeId, e.id)?.altro);
+      if (!c || identitaReferto(c.righe, this.identitaPaz()).esito === "altro") return null;
+      return { stato: "testo", righe: c.righe, verificato: c.verificato, copia: c.letto };
     }
 
     // In fila per scaricare: al massimo due insieme (un tocco e «Salva» stanno

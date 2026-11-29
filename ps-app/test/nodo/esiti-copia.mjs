@@ -41,5 +41,46 @@ console.log("\nC1 · salvare un referto non rinfresca l'ora dei valori");
   check(/refertoInScheda\(vecchio,/.test(P75), "gli esiti del telefono (ponteEsiti) usano refertoInScheda");
 }
 
+// ---------------------------------------------------------------- C2
+console.log("\nC2 · il testo salvato di un referto, subito, con la sua ora");
+{
+  const SR = leggi("ps-app/src/core/14-storico-risultati.js");
+  const { testoSalvato, senzaReferto } = new Function(taglia(SR, "  function senzaReferto(", "  function unisciStorico(") + "\nreturn { testoSalvato, senzaReferto };")();
+  const scheda = { letto: 1, referti: [
+    { id: "a", testo: "Non focolai.\nSeni liberi.", mostrato: true, letto: 5000, verificato: true },
+    { id: "b", testo: "senza ora", mostrato: true },
+    { id: "c", testo: "INTESTAZIONE\nnon mostrato", letto: 5000 },
+  ] };
+  const a = testoSalvato(scheda, "a", false);
+  check(a && a.letto === 5000 && a.righe.length === 2 && a.verificato === true, "il testo mostrato, con l'ora in cui è stato letto");
+  check(testoSalvato(scheda, "b", false) === null, "senza l'ora non si mostra: una copia dice sempre quando è stata letta");
+  check(testoSalvato(scheda, "c", false) === null, "un testo salvato prima del taglio (non «mostrato») non si mostra come copia");
+  check(testoSalvato(scheda, "a", true) === null, "segnato di un altro paziente: niente copia");
+  check(testoSalvato(null, "a", false) === null && testoSalvato(scheda, "z", false) === null, "nessuna scheda, nessun referto: niente");
+  const via = senzaReferto(scheda, "a");
+  check(via && via.referti.length === 2 && !via.referti.some((r) => r.id === "a") && via.letto === 1, "un referto di un altro paziente esce dalla scheda (il resto resta)");
+  check(senzaReferto(scheda, "z") === null && senzaReferto(null, "a") === null, "niente da togliere: nessuna scrittura");
+
+  // il metodo vero del pannello, con uno stato inventato
+  const P50 = leggi("ps-app/src/core/50-panel-referti.js");
+  const metodo = taglia(P50, "    testoCopia(e) {", "    // In fila per scaricare");
+  const fai = (opz) => new Function("testoAuto", "testoSalvato", "fallito", "identitaReferto", `return ({ ${metodo} });`)(
+    () => opz.auto !== false, testoSalvato, () => (opz.altro ? { altro: true } : null), () => ({ esito: opz.esito || "nv" }));
+  const pan = (o) => Object.assign(fai(o), { storico: scheda, episodeId: "9", identitaPaz: () => ({}) });
+  const t = pan({}).testoCopia({ id: "a" });
+  check(t && t.stato === "testo" && t.copia === 5000 && t.verificato === true, "pannello: non letto in questa scheda → la copia, con `copia` = l'ora");
+  check(pan({ altro: true }).testoCopia({ id: "a" }) === null, "pannello: segnato di un altro paziente (autoFalliti) → niente copia");
+  check(pan({ esito: "altro" }).testoCopia({ id: "a" }) === null, "pannello: il testo stesso sembra di un altro → niente copia (si rilegge il PDF)");
+  check(pan({ auto: false }).testoCopia({ id: "a" }) === null, "pannello: TC, ecografie, visite: nessun testo, nemmeno salvato");
+  check(/if \(!t\) return this\.testoCopia\(e\);\s*\n\s*if \(t\.soloId\) return null;/.test(P50), "testoDi: la copia solo se in questa scheda non c'è niente (mai al posto di un «altro»)");
+  check(/await this\.togliRefertoDaScheda\(e\.id\);[\s\S]{0,120}this\.erroreIdentita/.test(P50), "leggiTesto: un PDF di un altro paziente toglie anche il testo salvato");
+  check(/!t \|\| t\.copia \|\|/.test(leggi("ps-app/src/core/52-panel-eo-esami.js")), "visore: con la sola copia del testo, il PDF si guarda di chi è prima di aprirlo");
+  check(/testo\.copia \? `<div class="wuver"[^`]*>letto alle \$\{hhmm\(testo\.copia\)\}/.test(leggi("ps-app/src/core/48-panel-esiti.js")), "il pannello scrive «letto alle HH:MM» sulla copia");
+  const P75 = leggi("ps-app/src/core/75-ponte.js");
+  check(/const t = diAltro\(e\) \? "" : testi\.get\(e\.id\)/.test(P75), "telefono: mai il testo salvato di un referto segnato di un altro paziente");
+  check(/senzaReferto\(vecchio, e\.id\)/.test(P75) && /letto: testiOra\.get\(e\.id\)/.test(P75), "telefono: «altro» toglie il testo salvato; il testo va con la sua ora");
+  check(/Letto sul PC \$\{alle\(Number\(r\.letto\)\)\}/.test(leggi("public/ponte/app.js")), "il telefono scrive «Letto sul PC alle HH:MM» sul testo");
+}
+
 console.log(`\nesiti-copia: ${ok} ✓, ${ko} ✗`);
 process.exit(ko ? 1 : 0);

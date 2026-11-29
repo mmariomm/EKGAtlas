@@ -133,7 +133,8 @@
     // resta finché una lettura non dice altro; una copia di prima segnata così non si apre)
     async vediReferto(e, buf, nuova = false) {
       let t = this.testoDi(e);
-      if (!t || (nuova && t.stato === "altro")) {
+      // (una copia del testo salvato non dice di chi è QUESTO PDF: lo si guarda, come senza testo)
+      if (!t || t.copia || (nuova && t.stato === "altro")) {
         const l = await this.leggiTesto(e, buf, { soloIdentita: !testoAuto(e) }).catch(() => null);
         t = l && l.altro ? { stato: "altro" } : this.testoDi(e);
       }
