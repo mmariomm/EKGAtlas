@@ -696,7 +696,7 @@ await blocco(async () => {
   const r = await pc.ev("stazioneCollega")({ sta: offerta, nome: "Finta" });
   check(r && !r.ok && !r.conferma && pc.ev("stmAttive()").length === 1 && pc.ev("stmAttive()")[0].nome === "Infermeria" && !pc.ev("stazioneChiesta()"),
     "il telefono inquadra il QR di un'altra stazione che non risponde: niente collegato, niente sostituito");
-  check(pc.ev("stazioneDelTelefono()") === "Infermeria", "«Revoca l'iPhone» sa della stazione collegata dal telefono (la pagina chiede se scollegarla)");
+  check(pc.ev("stazioneDelTelefono()") === "Infermeria", "«Scollega l'iPhone» sa della stazione collegata dal telefono (la pagina chiede se scollegarla)");
   await pc.ev(`${X}.presa.ferma()`);
 });
 

@@ -1489,10 +1489,10 @@ che non può leggere niente: cifrato da un capo all'altro, nessun dato su nessun
 
 - **Una volta**: ⋯ → **iPhone** → **Associa l'iPhone**, e si inquadra il QR con la
   fotocamera (accanto, un codice di sei cifre: lo stesso compare sul telefono). **Non scade**: dura
-  finché non la togli (**Revoca l'iPhone** sul PC, «Scollega» nel ⋯ del telefono); vale per un
+  finché non la togli (**Scollega l'iPhone** sul PC, «Scollega» nel ⋯ del telefono); vale per un
   telefono solo, il primo che entra; il QR si rivede solo nei primi due minuti e il suo link vale
   pochi minuti, una volta sola. Regge il browser chiuso e riaperto, il logout e il rientro; una scheda del gestionale alla pagina d'accesso chiude la sessione, non
-  l'associazione. Telefono perso sbloccato: **Revoca l'iPhone** sul PC.
+  l'associazione. Telefono perso sbloccato: **Scollega l'iPhone** sul PC.
   La pagina dell'iPhone si apre **dentro il pannello**, al posto del corpo (nessuna scheda nuova): ‹ o
   una scheda la lasciano, ridotto il pannello resta com'era, col QR davanti. È la pagina
   dell'estensione in una cornice, non un disegno del pannello: la pagina del gestionale vede la
@@ -1576,7 +1576,7 @@ che non può leggere niente: cifrato da un capo all'altro, nessun dato su nessun
   «Incerto: controlla sul PC» (dopo il clic la pagina non l'ha mostrato): allora niente bottone, e
   non si ripreme. Le regole: [Perché è robusto](#perché-è-robusto-regole-di-sicurezza-nel-codice), 22.
 - **Si vede sul PC**: finché il telefono è collegato, ogni scheda mostra **«iPhone collegato ·
-  Scollega»** (la spia è ferma), e ogni comando va nel **Registro**. Dopo **3 minuti senza comandi** del medico la
+  Chiudi la sessione»** (la spia è ferma), e ogni comando va nel **Registro**. Dopo **3 minuti senza comandi** del medico la
   sessione si chiude da sola — un tocco col telefono in mano (anche per scorrere) conta come un comando (al più
   uno al minuto, `tocco`): mentre leggi non si chiude —; tornando sull'app si riapre da sola, sul paziente e sulla scheda dov'eri
   (in memoria, mai su disco, dopo che il PC ha risposto). Riaperto da sé sulla Terapia non la legge (si leggerebbe aprendo una scheda sul PC senza un tocco): «Tocca per leggere la terapia»; né la rilegge tornando sull'app, finché non è stata letta. Così anche se l'estensione sul PC si riavvia: il

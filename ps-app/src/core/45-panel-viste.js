@@ -25,7 +25,7 @@
 
     // Il distintivo della build mini (sola lettura): niente pannello, solo una
     // riga discreta in basso a sinistra. Dice che il PC è in sola lettura e,
-    // quando il telefono è collegato, lo mostra con «Scollega» — come la spia
+    // quando il telefono è collegato, lo mostra con «Chiudi la sessione» — come la spia
     // del pannello pieno, perché chi è davanti al PC lo veda e la possa chiudere.
     renderBadge() {
       const viva = !!(PONTE_STATO && PONTE_STATO.sessione);
@@ -40,7 +40,7 @@
         button{border:0;background:transparent;color:inherit;font:inherit;font-weight:700;cursor:pointer;text-decoration:underline;padding:0 0 0 4px}</style>
         <div class="b${viva ? " viva" : ""}" role="status" title="PS Assist · questo PC è una porta d'ingresso in sola lettura per l'iPhone del medico">
           <span class="dot"></span><span>${viva ? "👁️ iPhone collegato · sola lettura" : "👁️ PS Assist · sola lettura"}</span>${
-          viva ? `<button id="solaoff" title="Chiude la sessione dell'iPhone">Scollega</button>` : ""}</div>`;
+          viva ? `<button id="solaoff" title="Chiude la sessione: l'iPhone resta associato">Chiudi la sessione</button>` : ""}</div>`;
       const off = this.root.getElementById("solaoff");
       if (off) off.addEventListener("click", (e) => { e.stopPropagation(); ask({ t: "ponteScollega" }); });
     }
@@ -60,7 +60,7 @@
     }
     render() {
       // La build mini non ha il pannello degli ordini: solo un distintivo
-      // discreto «sola lettura», che diventa «iPhone collegato · Scollega»
+      // discreto «sola lettura», che diventa «iPhone collegato · Chiudi la sessione»
       // quando una sessione del telefono è aperta (chi passa davanti al PC lo
       // sa e la può chiudere). Ogni chiamata a render() finisce qui.
       if (SOLA_LETTURA) return this.renderBadge();
