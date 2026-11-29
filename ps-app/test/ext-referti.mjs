@@ -254,7 +254,7 @@ const finito = (p) => p.waitForFunction(() => { const r = document.getElementByI
   await pW.waitForSelector("#psassist-host", { state: "attached", timeout: 15000 });
   await finito(pW);
   check(storici() === s0 + 1, `la firma del laboratorio è cambiata: i valori si rileggono (storici ${storici() - s0})`);
-  // un laboratorio a metà (la finestra Risultati): si ricontrolla aprendo gli Esiti, al più ogni 10 minuti
+  // un laboratorio a metà (la finestra Risultati): si ricontrolla aprendo gli Esiti, al più ogni 30 minuti (serveLab)
   extraRis = ["20260010040701"];
   await pW.reload();
   await pW.waitForSelector("#psassist-host", { state: "attached", timeout: 15000 });
@@ -263,17 +263,25 @@ const finito = (p) => p.waitForFunction(() => { const r = document.getElementByI
   await pW.locator('#psassist-host [data-seg="richieste"]').click();
   await pW.locator('#psassist-host [data-seg="esiti"]').click();
   await pW.waitForTimeout(2500);
-  check(storici() === s1, `a metà, gli Esiti riaperti entro 10 minuti: non si rilegge (storici ${storici() - s1})`);
-  await pW.evaluate(() => {
+  check(storici() === s1, `a metà, gli Esiti riaperti subito: non si rilegge (storici ${storici() - s1})`);
+  const indietro = (min) => pW.evaluate((min) => {
     const k = "psassist:autoCarica.v1", t = JSON.parse(localStorage.getItem(k) || "{}");
-    for (const ep of Object.keys(t)) t[ep].parz -= 11 * 60e3;
+    for (const ep of Object.keys(t)) t[ep].parz -= min * 60e3;
     localStorage.setItem(k, JSON.stringify(t));
-  });
+  }, min);
+  await indietro(11);   // (i 10 minuti di prima: non bastano più)
+  await pW.locator('#psassist-host [data-seg="richieste"]').click();
+  await pW.locator('#psassist-host [data-seg="esiti"]').click();
+  await pW.waitForTimeout(2500);
+  check(storici() === s1, `a metà, gli Esiti riaperti dopo 11 minuti: non si rilegge ancora (storici ${storici() - s1})`);
+  await indietro(20);   // (31 minuti)
   await pW.locator('#psassist-host [data-seg="richieste"]').click();
   await pW.locator('#psassist-host [data-seg="esiti"]').click();
   await finito(pW);
   await pW.waitForTimeout(1500);
-  check(storici() === s1 + 1, `passati 10 minuti, gli Esiti aperti ricontrollano il laboratorio a metà (storici ${storici() - s1})`);
+  check(storici() === s1 + 1, `passati 30 minuti, gli Esiti aperti ricontrollano il laboratorio a metà (storici ${storici() - s1})`);
+  check(/Letti alle \d\d:\d\d · parziale/.test(await pW.locator("#psassist-host .wuletti").innerText().catch(() => "")),
+    "e l'ora della lettura dice che è a metà: «Letti alle HH:MM · parziale»");
   extraLab = []; extraRis = [];
   await senzaCopie(pW);   // qui sotto si riparte senza copie
   await pW.close();
@@ -824,7 +832,7 @@ check(/non si vede da qui/.test(rosso) && /portale \/clin-port\/loginPC\.jsp/.te
 
 // Quello che, preso da solo, non è riuscito non si riprova a ogni giro: gli
 // Esiti riaperti non riaprono il portale (un tocco sì); i valori, falliti, si
-// riprovano da soli al più dopo 2 minuti (e poi dopo 10), non a ogni apertura;
+// riprovano da soli una volta sola, dopo 2 minuti, non a ogni apertura — poi solo a mano;
 // e finché la tabella non c'è i referti del laboratorio restano in vista.
 {
   const [sw] = ctx.serviceWorkers();
@@ -856,6 +864,7 @@ check(/non si vede da qui/.test(rosso) && /portale \/clin-port\/loginPC\.jsp/.te
     const r = t[ep] && t[ep].lab;
     if (r && fn === "ora") Object.assign(r, { ts: Date.now(), n: 1 });
     if (r && fn === "-3min") r.ts -= 3 * 60e3;
+    if (r && fn === "-60min") r.ts -= 60 * 60e3;
     localStorage.setItem(k, JSON.stringify(t));
   }, [ep, fn]);
   await lab("ora");   // fallito adesso, la prima volta
@@ -885,6 +894,12 @@ check(/non si vede da qui/.test(rosso) && /portale \/clin-port\/loginPC\.jsp/.te
   const q3 = await apri();
   await q3.close();
   check(storici() === s0 + 1, `dopo 2 minuti i valori si riprovano da soli una volta, non a ogni apertura (storici ${storici() - s0})`);
+  // fallita anche la riprova: da sé mai più — un'ora dopo, riaprendo, niente; solo ↻ (o una pagina cambiata)
+  for (let i = 0; i < 120 && !(((await labFallito()) || {}).n >= 2); i++) await p3.waitForTimeout(500);
+  await lab("-60min");
+  const q4 = await apri();
+  await q4.close();
+  check(storici() === s0 + 1 && ((await labFallito()) || {}).n === 2, `fallita anche la riprova: un'ora dopo, riaprendo, i valori non si riprovano più da soli (storici ${storici() - s0})`);
 }
 
 // Le copie dei referti: un turno intero (30 qui) resta, non solo le ultime 25
