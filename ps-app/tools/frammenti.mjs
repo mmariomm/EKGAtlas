@@ -40,6 +40,7 @@ export const FRAMMENTI = [
   "46-panel-tabellone.js",
   "47-panel-stanza.js",
   "48-panel-esiti.js",
+  "48b-esiti-compatta.js",
   "49-panel-dafare.js",
   "50-panel-referti.js",
   "51-panel-schede.js",

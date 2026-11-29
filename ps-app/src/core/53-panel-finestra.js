@@ -421,6 +421,7 @@
       });
       const filtra = () => { this.soloAlterati = !this.soloAlterati; this.render(); };
       $("#storfiltro")?.addEventListener("click", filtra);
+      this.legaVistaEsiti();   // «Classica | Compatta», e quanti fuori range stanno nella barra (48b)
       this.root.querySelectorAll("[data-dcopy]").forEach((b) => b.addEventListener("click", async () => {
         const d = dimissioni()[b.getAttribute("data-dcopy")];
         if (!d) return;
