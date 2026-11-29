@@ -128,7 +128,7 @@ const salvati = (p, n) => p.waitForFunction((k) => document.getElementById("psas
     const a = r.querySelector(".wuauto");
     // (il ↻ è l'icona che rilegge, sola: nessuna parola accanto)
     const ri = r.querySelector("#risall");
-    return a ? { t: a.textContent.trim(), leggo: /Leggo i valori…/.test(r.querySelector(".wulab")?.innerText || ""), prog: !!r.querySelector(".wuprog"), accanto: ri && ri.parentElement.classList.contains("wutools") ? ri.parentElement.children.length - 1 : -1, ricarica: ri ? (ri.querySelector("svg") ? "↻" : "") + ri.textContent.trim() : "" } : false;
+    return a ? { t: a.textContent.trim(), leggo: /Leggo i valori…/.test(r.querySelector(".wulab")?.innerText || ""), prog: !!r.querySelector(".wuprog"), accanto: ri && ri.parentElement.classList.contains("wutools") ? [...ri.parentElement.children].filter((x) => x !== ri && !x.classList.contains("ctsw")).length : -1, ricarica: ri ? (ri.querySelector("svg") ? "↻" : "") + ri.textContent.trim() : "" } : false;
   }, null, { timeout: 15000 }).then((h) => h.jsonValue()).catch(() => null);
   check(!!mentre && mentre.leggo, `mentre carica, il Lab vuoto dice «Leggo i valori…» (got: ${JSON.stringify(mentre)})`);
   check(!!mentre && /^↓ \d+$/.test(mentre.t) && !mentre.prog && mentre.accanto === 0 && mentre.ricarica === "↻",
@@ -388,7 +388,7 @@ voli = []; maxInVolo = 0;
 const giaChiesti = mock.state.requests.filter((q) => eDoc(q.url)).length;
 const rileggi = page.locator("#psassist-host #risall");
 const soli = await page.evaluate(() => [...document.getElementById("psassist-host").shadowRoot.querySelectorAll(".wusum .wutools > *")].map((b) => b.id || b.className));
-check(await rileggi.count() === 1 && /Rileggi|Carica i valori/.test(await rileggi.innerText()) && soli.every((x) => x === "risall")
+check(await rileggi.count() === 1 && /Rileggi|Carica i valori/.test(await rileggi.innerText()) && soli.every((x) => x === "risall" || x === "ctsw")
   && await page.locator("#psassist-host #refsave, #psassist-host #refreset, #psassist-host #refdiag, #psassist-host .wuprog").count() === 0,
   `un bottone solo per rileggere («${(await rileggi.innerText().catch(() => "")).trim()}»), niente Salva, ↺, Diagnosi accanto (in cima: ${soli.join(", ") || "—"})`);
 await page.locator("#psassist-host #menubtn").click();

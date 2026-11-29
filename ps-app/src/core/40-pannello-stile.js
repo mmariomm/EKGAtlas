@@ -1071,6 +1071,8 @@
     .sttab.ctv td.parz .val { font-style: italic; }
     .ctv .fr { display: inline-block; width: 15px; margin-left: 1px; text-align: left; font-style: normal; white-space: nowrap; }
     .ctv .pct { font-size: 10.5px; font-weight: 400; }
+    .ctv .ap .pz::after { content: "p"; }
+    .ctv .ap .prov { vertical-align: baseline; font-size: inherit; font-weight: 700; font-style: normal; margin-left: 1px; }
     .ctv .ap { vertical-align: 3px; margin-left: 1px; line-height: 0; font-size: 9.5px; font-weight: 600; font-style: italic; color: inherit; cursor: help; }
     .ctv .ap b + b { margin-left: 1px; }
     /* I referti nella vista compatta (.ctref): una lista calma che riempie la larghezza. I gruppi sono una
