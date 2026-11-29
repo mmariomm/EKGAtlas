@@ -229,6 +229,23 @@ console.log("\nla stampantina del pannello: dice sempre dove, e un tocco apre la
   check(disco.stampa.dove === "stazione" && disco.stampa.doveSta === "AAAAAAAAAAAA" && disco.stampa.etichette === "Z", "un tocco sulla stazione: il suo numero (doveSta)");
 }
 
+console.log("\nla Ristampa per una stazione che il service worker non prende: niente qui (70-stampa.js, avviaStampa)");
+{
+  const src = leggi("src/core/70-stampa.js");
+  const i = src.indexOf("  async function avviaStampa("), j = src.indexOf("  function openPrintWizard(", i);
+  const chiesti = [], dialoghi = [], strisce = [];
+  // il service worker dice di no (si aggiorna, la scheda dei PDF non si apre, la pagina del paziente non c'è): `no`
+  const ask = async (m) => { chiesti.push(m); return { ok: false, no: true }; };
+  const chrome = { storage: { local: { get: async () => ({ stampa: { etichette: "E", a4: "A", dove: "stazione", doveSta: "BBBBBBBBBBBB" } }) }, session: { get: async () => ({ stazione: { nome: "Sala" } }) } } };
+  const avvia = new Function("hasExt", "chrome", "extPersa", "ask", "urlPaziente", "tuttiPazienti", "confermati", "now", "stampaAutomatica", "openPrintWizard",
+    `${src.slice(i, j)}\nreturn avviaStampa;`)(() => true, chrome, () => false, ask, () => "https://gestionale/x?EPISODIO_ID=1", () => [], () => "", () => "00:00",
+    async () => ({ etichette: "E", a4: "A" }), (jobs) => { dialoghi.push(jobs); });
+  const panel = { log() {}, render() {}, segnala: (s) => strisce.push(s), avvisoVisto: () => ({}) };
+  await avvia([{ name: "Etichette", printer: "etichettatrice", url: "https://gestionale/e" }], { dest: "stazione", sta: "BBBBBBBBBBBB", destNome: "Sala", tag: "Stampa", panel });
+  check(chiesti.length >= 1 && chiesti.every((m) => m.job.dest === "stazione" && m.job.sta === "BBBBBBBBBBBB") && !dialoghi.length && strisce.some((s) => s && s.tono === "warn"),
+    `rifiutata: niente alla stampa automatica di qui, niente dialogo, e la striscia lo dice (${JSON.stringify(chiesti.map((m) => m.job.dest))}, dialoghi ${dialoghi.length})`);
+}
+
 function __salto(sw, ms) { sw.ev(`globalThis.__salto = ${ms}`); }
 await giri(5);
 console.log(`\n${ko ? "STAZIONI: " + ko + " NON VANNO" : "STAZIONI: TUTTO OK"} (${ok} controlli)`);
