@@ -938,6 +938,9 @@ async function ponteAzzera() {
   // (anche chi era nel gestionale: dopo un logout o «Dimentica i dati…» non lo si sa più, finché una pagina con la
   // testata non lo dice — i pin, appunti-sw.js appPuoQui, non si aprono col nome di chi è uscito)
   await chrome.storage.session.remove(PONTE_OPERATORE).catch(() => {});
+  // (e gli esiti controllati che il service worker tiene un minuto, coi valori e i testi: dopo non si ridanno)
+  ponteEsitiGen++;
+  ponteEsitiVisti.clear();
 }
 async function ponteChiSono() {
   const o = await chrome.storage.local.get(PONTE_NOME_PC).catch(() => ({}));
@@ -1151,8 +1154,8 @@ async function ponteRisposta(s, d) {
     if (d.cmd === "pin") return typeof appuntiPinDalTel === "function" ? await appuntiPinDalTel(d) : { ok: false, errore: "Pin non disponibili su questo PC" };
     if (d.cmd === "pinApri") { const r = await ponteSuScheda("pinApri", ponteArgomenti(d)); return r && r.ok ? r : { ok: true, dati: { ep: "" } }; }
     if (d.cmd === "aggiornaValori") {
-      const a = ponteArgomenti(d), r = await ponteConLista(d, a, ponteAggiornaValori);
-      ponteEsitiTieni(ponteEpDi(r, a.ep), r);   // (appena riletti: un controllo che vale per un minuto)
+      const gen = ponteEsitiGen, a = ponteArgomenti(d), r = await ponteConLista(d, a, ponteAggiornaValori);
+      ponteEsitiTieni(ponteEpDi(r, a.ep), r, gen);   // (appena riletti: un controllo che vale per un minuto)
       return await ponteOffriPdf(s, r, ponteEpDi(r, a.ep));
     }
     if (d.cmd === "ordina") {
@@ -1235,8 +1238,11 @@ async function ponteRisposta(s, d) {
 // (una domanda di prima, o «Aggiorna i valori») si riusa: nessuna nuova richiesta.
 const PONTE_ESITI_RIUSO = 60e3;
 const ponteEsitiVisti = new Map();   // ep → { ts, r }: gli esiti controllati (com'erano PRIMA di ponteOffriPdf), in memoria
-function ponteEsitiTieni(ep, r) {
-  if (!ep || !r || !r.ok || !r.dati) return;
+// («Dimentica i dati…» e il logout del gestionale, ponteAzzera, la svuotano e avanzano `ponteEsitiGen`: un
+// controllo partito prima e finito dopo non si tiene — gli esiti di prima non si ridanno a nessuno)
+let ponteEsitiGen = 0;
+function ponteEsitiTieni(ep, r, gen = ponteEsitiGen) {
+  if (!ep || !r || !r.ok || !r.dati || gen !== ponteEsitiGen) return;
   ponteEsitiVisti.set(ep, { ts: ponteOra(), r: JSON.parse(JSON.stringify(r)) });
   while (ponteEsitiVisti.size > 30) ponteEsitiVisti.delete(ponteEsitiVisti.keys().next().value);
 }
@@ -1250,12 +1256,13 @@ function ponteEsitiRiuso(ep) {
 }
 // la strada di sempre: la pagina del paziente, poi i PDF e gli studi per questa sessione
 async function ponteEsitiPieni(s, d, a) {
+  const gen = ponteEsitiGen;
   const r = await ponteConLista(d, a, (x) => ponteSuScheda("esiti", x));
   if (r.registro) { ponteNota(r.registro); delete r.registro; await ponteScriviStato(); }
   const ep = ponteEpDi(r, a.ep);
   // (chi il PC conosce solo dalla smart non si tiene: niente di controllato, e il tocco dopo una domanda da sé
   // deve arrivare a ponteConLista — se no la lista dell'area non si legge mai, per un minuto)
-  if (r && r.ok && r.dati) { r.dati.controllato = ponteOra(); if (!r.dati.smart) ponteEsitiTieni(ep, r); }
+  if (r && r.ok && r.dati) { r.dati.controllato = ponteOra(); if (!r.dati.smart) ponteEsitiTieni(ep, r, gen); }
   return await ponteOffriPdf(s, r, ep);
 }
 async function ponteEsitiDomanda(s, d, a) {
