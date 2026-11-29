@@ -371,17 +371,16 @@
     // (lo storico del portale, o le finestre Risultati) e poi i referti che non
     // sono di laboratorio, due alla volta con la pausa a caso, quelli già
     // salvati mai più, l'identità controllata come sempre. Solo quando c'è
-    // qualcosa di nuovo: un referto non ancora salvato (salvato non cambia
-    // più); il laboratorio quando la sua firma nella pagina è cambiata, e — a
-    // metà, dove la pagina non lo dice — aprendo gli Esiti, al più ogni 10
-    // minuti. Mai mentre un ordine si prepara, parte, si conferma o stampa (di
-    // qualunque paziente): aspetta e riprende da sé. Si ferma se il medico
-    // lascia il paziente.
+    // qualcosa di nuovo: un referto non ancora salvato (una volta, più una
+    // riprova; salvato non cambia più); i valori secondo serveLab (mai letti,
+    // la firma cambiata, a metà da più di 30 minuti). Mai mentre un ordine si
+    // prepara, parte, si conferma o stampa (di qualunque paziente): aspetta e
+    // riprende da sé. Si ferma se il medico lascia il paziente.
     // (`referti: false`: solo i valori — il ⟳ del tabellone, che rilegge dietro chi è stato aperto: lo stato e il laboratorio, niente PDF)
-    async autoCarica({ esiti = false, referti = true } = {}) {
+    async autoCarica({ referti = true } = {}) {
       const ep = this.epDiQuesta();
       if (!hasExt() || !ep || this._auto || this._salva || this._refreshAll || this._sotto) return;
-      if (this.ordineInCorso()) return this.autoDopoOrdine(esiti);
+      if (this.ordineInCorso()) return this.autoDopoOrdine();
       await Promise.all([this.refreshRefCache().catch(() => {}), this.caricaStorico().catch(() => {})]);
       if (this.epDiQuesta() !== ep || this._auto || this._salva || this._refreshAll || this._sotto) return;
       const tutti = store.get(AUTO_CARICA, {}) || {};
@@ -391,9 +390,8 @@
       const labInPagina = this.esiti.some((e) => !e.storico && (e.kind === "valori" || refertoTipo(e) === "lab"));
       const aMeta = this.esiti.some((e) => e.kind === "valori" && !e.storico);   // la finestra Risultati: il laboratorio non ha finito
       const cambiato = labInPagina && firma !== prima.lab;
-      const ricontrolla = esiti && aMeta && ora - (prima.parz || 0) >= PARZ_MS;
-      // (quello che non è riuscito si riprova da solo solo più tardi: riprovaDaSolo)
-      const leggiLab = (cambiato || ricontrolla) && riprovaDaSolo(ep, "lab", firma);
+      // (la regola sola — serveLab: mai letto, la firma cambiata, a metà da più di 30 minuti; una riprova sola)
+      const leggiLab = serveLab(ep, firma, labInPagina, aMeta, ora);
       const daSalvare = !referti ? [] : this.refertiMostrati().filter((e) => !(this.refCache || {})[e.id] && riprovaDaSolo(ep, e.id));
       if (!leggiLab && !daSalvare.length) return;
       for (const k of Object.keys(tutti)) if (ora - (tutti[k]?.ts || 0) > 24 * 3600e3) delete tutti[k];
@@ -408,7 +406,7 @@
       const aspetta = async () => { while (this.ordineInCorso() && !ferma()) await sleep(2000); };
       const via = () => { au.stop = true; };
       window.addEventListener("pagehide", via, { once: true });
-      this.log(`${now()}  apertura: carico da solo ${[leggiLab ? `i valori (${cambiato ? "la pagina è cambiata" : "a metà: gli Esiti aperti"})` : "", daSalvare.length ? `${daSalvare.length} referti` : ""].filter(Boolean).join(" e ")}`);
+      this.log(`${now()}  apertura: carico da solo ${[leggiLab ? `i valori (${!prima.lab ? "mai letti" : cambiato ? "la pagina è cambiata" : "a metà, letti più di 30 minuti fa"})` : "", daSalvare.length ? `${daSalvare.length} referti` : ""].filter(Boolean).join(" e ")}`);
       this.render();
       let letto = false;
       try {
@@ -418,10 +416,7 @@
           if (letto) {
             labLetto(ep, firma);
             togliFallito(ep, "lab");
-          } else if (!ferma()) {
-            if (fallito(ep, "lab")?.firma !== firma) togliFallito(ep, "lab");   // (una pagina cambiata: si riconta da uno)
-            segnaFallito(ep, "lab", { firma });
-          }
+          } else if (!ferma()) segnaFallito(ep, "lab", { firma });   // (una pagina cambiata: si riconta da uno — segnaFallito)
         }
         au.labFatto = true;
         if (!ferma() && referti) await this.caricaReferti({ ferma, aspetta, auto: true });
@@ -439,14 +434,12 @@
     // (un motore che manda, qui o altrove; non un ordine in coda o le etichette che aspettano)
     ordineInCorso() { return this.giroQui() || motoreOvunque() || !!tabStore.get("confirm.v1", null) || wizardOpen; }
     // …finito l'ordine, il caricamento riparte da sé
-    autoDopoOrdine(esiti) {
-      this._autoEsiti = this._autoEsiti || esiti;
+    autoDopoOrdine() {
       if (this._autoAttende) return;
       this._autoAttende = setInterval(() => {
         if (this.ordineInCorso()) return;
         clearInterval(this._autoAttende); this._autoAttende = null;
-        const e = this._autoEsiti; this._autoEsiti = false;
-        this.autoCarica({ esiti: e }).catch(() => {});
+        this.autoCarica().catch(() => {});
       }, 3000);
     }
 

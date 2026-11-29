@@ -238,7 +238,7 @@
       else if (!VISTE_MENU[v]) this._daVista = null;
       this.view = v; this.viewId = id || null; this.persistUi(); this.render();
       if (v === "esiti") this.caricaStorico();   // letto sul portale intanto? e l'identità è cambiata?
-      if (v === "esiti" && !LAVORO && !PONTE_VALORI) this.autoCarica({ esiti: true }).catch(() => {});   // un laboratorio a metà: si ricontrolla qui
+      if (v === "esiti" && !LAVORO && !PONTE_VALORI) this.autoCarica().catch(() => {});   // (gli Esiti aperti: la stessa regola, serveLab — a metà, dopo 30 minuti)
     }
     // Una schermata del menu ⋯ (Registrazioni, Consegne…) al posto delle schede
     // dice dov'è: «‹ [icona] Nome». Solo dove la sua schermata si mostra davvero.

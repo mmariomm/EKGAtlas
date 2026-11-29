@@ -275,13 +275,6 @@
       if (tabella || (this.conPortale() && !this.notaPortale && !fallito(this.epDiQuesta(), "lab"))) return [];
       return this.esiti.filter((e) => e.kind === "referto" && refertoTipo(e) === "lab");
     }
-    // I valori che il pannello ha di questo paziente, in una stringa: cambia
-    // quando arriva un valore nuovo (per il ricontrollo ogni 10 minuti).
-    impValori() {
-      const s = this.storico;
-      return JSON.stringify([s ? [s.date || [], s.righe || []] : null,
-        this.esiti.filter((e) => e.kind === "valori").map((e) => (tabStore.get(this.risKey(e.id), null) || {}).rows || [])]);
-    }
     // I referti che ↻ Rileggi (solo estensione) può ancora tenere: sulla
     // schermata Esiti, quelli non ancora salvati.
     refertiDaSalvare() {

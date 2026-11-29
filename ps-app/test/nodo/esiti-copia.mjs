@@ -170,12 +170,13 @@ console.log("\nC6 · uscire da un paziente e tornarci: i valori già letti non s
   const mem = {};
   const store = { get: (k, d) => (k in mem ? JSON.parse(mem[k]) : d), set: (k, v) => { mem[k] = JSON.stringify(v); } };
   const NOW = 1_800_000_000_000;
-  const { serveLab, labLetto } = new Function("store", "AUTO_CARICA", "PARZ_MS",
-    taglia(EC, "  function labLetto(", "  const labNuovoInPagina") + "\nreturn { serveLab, labLetto };")(store, "autoCarica.v1", 10 * 60e3);
+  // (il codice vero, coi suoi numeri: PARZ_MS, la riprova sola)
+  const { serveLab, labLetto } = new Function("store", "AUTO_CARICA",
+    taglia(EC, "  const FALLITI = ", "  const labNuovoInPagina") + "\nreturn { serveLab, labLetto };")(store, "autoCarica.v1");
   labLetto("E7", "F1", NOW - 60e3);
   check(serveLab("E7", "F1", true, false, NOW) === false, "stessa firma, laboratorio finito: non si rilegge");
   check(serveLab("E7", "F2", true, false, NOW) === true, "la pagina è cambiata: si rilegge");
-  check(serveLab("E7", "F1", true, true, NOW) === false && serveLab("E7", "F1", true, true, NOW + 10 * 60e3) === true, "a metà: si ricontrolla solo dopo 10 minuti");
+  check(serveLab("E7", "F1", true, true, NOW) === false && serveLab("E7", "F1", true, true, NOW + 20 * 60e3) === false && serveLab("E7", "F1", true, true, NOW + 30 * 60e3) === true, "a metà: si ricontrolla solo dopo 30 minuti");
   check(serveLab("E9", "F1", true, false, NOW) === true, "mai letto: si legge");
 
   // la scheda dietro del telefono (ponteValoriQui), vera, con un pannello finto: quante letture dei valori

@@ -290,22 +290,9 @@
     const daSolo = !PONTE_VALORI;
     if (!daSolo || panel.ordineInCorso()) panel.refreshRefCache();
     panel.caricaStorico();
-    if (daSolo) panel.autoCarica({ esiti: panel.view === "esiti" }).catch(() => {});
-    // finché la pagina resta aperta, un laboratorio a metà si ricontrolla (solo
-    // mentre la si guarda, e dopo due giri a vuoto basta) — come la build piena
-    if (!PONTE_VALORI && !TABELLONE) {
-      let vuoti = 0, ultimo = Date.now();
-      const ricontrolla = async () => {
-        if (vuoti >= 2 || document.visibilityState !== "visible") return;
-        if (!panel.esiti.some((e) => e.kind === "valori" && !e.storico)) return;
-        ultimo = Date.now();
-        const prima = panel.impValori();
-        const r = await panel.autoCarica({ esiti: true }).catch(() => null);
-        if (r && r.lab) vuoti = panel.impValori() === prima ? vuoti + 1 : 0;
-      };
-      setInterval(ricontrolla, PARZ_MS + 5e3);
-      document.addEventListener("visibilitychange", () => { if (Date.now() - ultimo >= PARZ_MS) ricontrolla(); });
-    }
+    // (all'apertura, e basta: nessun orologio che ricontrolla — un laboratorio a metà si rilegge aprendo il
+    // paziente o i suoi Esiti dopo 30 minuti, serveLab; ↻ subito)
+    if (daSolo) panel.autoCarica().catch(() => {});
     if (PONTE_VALORI) { ponteValoriQui(panel); return; }
   }
 
@@ -561,24 +548,9 @@
       // (i salvati li chiede già il caricamento da solo, se parte subito)
       if (!daSolo || panel.ordineInCorso()) panel.refreshRefCache();
       panel.caricaStorico();
-      if (daSolo) panel.autoCarica({ esiti: panel.view === "esiti" }).catch(() => {});
-      // e finché la pagina resta aperta ogni 10 minuti il laboratorio a metà si
-      // ricontrolla (i referti no: salvati, non cambiano più) — ma solo mentre
-      // la si guarda (tornandoci, se ne sono passati 10), e dopo due
-      // ricontrolli senza niente di nuovo, basta: lo rifà aprire gli Esiti
-      if (!LAVORO && !PONTE_VALORI && !TABELLONE) {
-        let vuoti = 0, ultimo = Date.now();
-        const ricontrolla = async () => {
-          if (vuoti >= 2 || document.visibilityState !== "visible") return;
-          if (!panel.esiti.some((e) => e.kind === "valori" && !e.storico)) return;
-          ultimo = Date.now();
-          const prima = panel.impValori();
-          const r = await panel.autoCarica({ esiti: true }).catch(() => null);
-          if (r && r.lab) vuoti = panel.impValori() === prima ? vuoti + 1 : 0;
-        };
-        setInterval(ricontrolla, PARZ_MS + 5e3);
-        document.addEventListener("visibilitychange", () => { if (Date.now() - ultimo >= PARZ_MS) ricontrolla(); });
-      }
+      // (all'apertura, e basta: nessun orologio che ricontrolla — un laboratorio a metà si rilegge aprendo il
+      // paziente o i suoi Esiti dopo 30 minuti, serveLab; i referti salvati non cambiano più; ↻ subito)
+      if (daSolo) panel.autoCarica().catch(() => {});
       // (la scheda dei valori del ponte legge e basta: niente conferme né stampe da qui)
       if (PONTE_VALORI) { ponteValoriQui(panel); return; }
       if (ripresa) return;   // il giro ripreso arriva da sé a conferma e stampa
