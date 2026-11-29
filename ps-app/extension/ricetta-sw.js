@@ -188,7 +188,8 @@ async function ricAvvia(j) {
 // suo ordine, 1, 2, …) stanno davanti e non se ne vanno mai. Un farmaco: codice, descrizione,
 // quantità, «non sostituibile» e i campi scritti a mano, dall'Anteprima; una
 // visita: codice, descrizione e tipo, quando la ricetta l'ha inserita davvero.
-// I campi che non arrivano (una ricetta fatta da noi) restano quelli imparati.
+// I campi che non arrivano (una ricetta fatta da noi) restano quelli imparati,
+// tranne quelli che la riga mostrava vuoti (`visti`): tolti dal medico.
 async function ricImpara(voci) {
   const l = ((await chrome.storage.local.get(RIC_PREF))[RIC_PREF]) || [];
   let pref = Array.isArray(l) ? l.filter((x) => x && ricCodiceBuono(String(x.codice || ""))) : [];
@@ -199,7 +200,9 @@ async function ricImpara(voci) {
     if (!descr) continue;
     const prima = pref.find((x) => x.codice === codice) || {};
     const n = Math.min(9999, (Number(prima.n) || (prima.codice ? 1 : 0)) + 1);
-    const campi = ricCampi(v.campi) || ricCampi(prima.campi);
+    // (un campo che la riga aveva — `visti` — ma vuoto il medico l'ha tolto: non torna da prima)
+    const visti = Array.isArray(v.visti) ? v.visti.map(String) : [];
+    const campi = ricCampi(v.campi) || ricCampi(Object.fromEntries(Object.entries(prima.campi || {}).filter(([k]) => !visti.includes(k))));
     const pin = Number(prima.pin) > 0 ? { pin: Number(prima.pin) } : {};
     const voce = ricTipo(codice) === "farmaco"
       ? { codice, descr, tipo: "farmaco", qta: Math.max(1, Math.min(99, Math.round(Number(v.qta) || 1))), ns: !!v.ns, ...(campi ? { campi } : {}), n, ts: Date.now(), ...pin }
@@ -231,6 +234,17 @@ async function ricPrefFissa(msg) {
   await ricPrefSalva(pref);
   return true;
 }
+// ✕ su un campo imparato nella riga del pannello: per quel farmaco non si ricorda più
+async function ricPrefDimentica(msg) {
+  const l = ((await chrome.storage.local.get(RIC_PREF))[RIC_PREF]) || [];
+  const pref = Array.isArray(l) ? l.filter((x) => x && ricCodiceBuono(String(x.codice || ""))) : [];
+  const x = pref.find((y) => y.codice === msg.codice);
+  if (!x || !x.campi || typeof x.campi !== "object" || !Object.prototype.hasOwnProperty.call(x.campi, msg.campo)) return true;
+  delete x.campi[msg.campo];
+  if (!Object.keys(x.campi).length) delete x.campi;
+  await ricPrefSalva(pref);
+  return true;
+}
 
 // La scheda del SISS davanti (e la sua finestra).
 async function ricDavanti(id) {
@@ -255,8 +269,9 @@ function ricMessaggio(msg, sender, reply) {
   const daSiss = !!tab && dalPrescrittivo(sender.url);
 
   // ---- dal pannello (la pagina del paziente) ------------------------------
-  if (["ricettaNuova", "ricettaCerca", "ricettaPrepara", "ricettaFerma", "ricettaApri", "ricettaFissa"].includes(msg.t) && !daGestionale) return reply({ ok: false, why: "non dal gestionale" }), true;
+  if (["ricettaNuova", "ricettaCerca", "ricettaPrepara", "ricettaFerma", "ricettaApri", "ricettaFissa", "ricettaDimentica"].includes(msg.t) && !daGestionale) return reply({ ok: false, why: "non dal gestionale" }), true;
   if (msg.t === "ricettaFissa") return fai(async () => reply({ ok: await ricPrefFissa(msg) }));
+  if (msg.t === "ricettaDimentica") return fai(async () => reply({ ok: await ricPrefDimentica(msg) }));
   // «apri il SISS» dalla striscia: la scheda del SISS di questa ricetta, davanti (un tocco del medico)
   if (msg.t === "ricettaApri") return fai(async () => {
     const j = await ricLeggi();

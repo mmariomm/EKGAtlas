@@ -400,16 +400,17 @@
   function rigaImparata(tr) {
     const h = intestazione() || {};
     const suoi = [h.cf, ...norm(`${h.cognome || ""} ${h.nome || ""}`).split(" ")].filter((x) => x && x.length >= 3).map(norm);
-    const campi = {};
+    const campi = {}, visti = [];
     for (const el of $$("input, textarea", tr)) {
       const k = el.getAttribute("formcontrolname") || "";
       if (!k || /^(quantity|substitutability)$/.test(k) || el.type === "radio" || el.type === "checkbox" || el.type === "hidden") continue;
+      if (!visti.includes(k)) visti.push(k);   // (il campo c'è: vuoto vuol dire tolto)
       const t = String(el.value || "").replace(/\s+/g, " ").trim();
       if (!t || suoi.some((x) => norm(t).split(" ").includes(x))) continue;
       campi[k] = t.slice(0, 120);
     }
     const ns = !!$$("td.mat-column-substitutability mat-radio-button", tr).find((r) => /^non sostituibile$/i.test(testo(r)) && $("input[type=radio]", r)?.checked);
-    return { codice: codiceRiga(tr), descr: testo($("td.mat-column-description", tr)), qta: Number($("input[formcontrolname=quantity]", tr)?.value) || 1, ns, campi };
+    return { codice: codiceRiga(tr), descr: testo($("td.mat-column-description", tr)), qta: Number($("input[formcontrolname=quantity]", tr)?.value) || 1, ns, campi, visti };
   }
   // il medico preme Anteprima da sé (fuori da una nostra ricetta): la ricetta
   // com'era scritta, per i farmaci frequenti (l'Anteprima può non mostrare i campi)
@@ -435,7 +436,7 @@
       const pv = $("app-prescription-previews");
       const voci = pv ? righeFarmaci(pv).map((tr) => {
         const x = rigaImparata(tr), w = scritta[x.codice];
-        return w ? { ...x, ns: x.ns || w.ns, campi: { ...w.campi, ...x.campi } } : x;
+        return w ? { ...x, ns: x.ns || w.ns, campi: { ...w.campi, ...x.campi }, visti: [...new Set([...(w.visti || []), ...(x.visti || [])])] } : x;
       }).filter((x) => /^\d{9}$/.test(x.codice) && x.descr) : [];
       const firma = location.href + "|" + voci.map((x) => `${x.codice}:${x.qta}`).join(",");
       if (voci.length && firma !== imparato) { imparato = firma; ask({ t: "ricettaImpara", voci }); }

@@ -658,6 +658,12 @@
     .ricbtn:disabled, .ricetta .btn:disabled { opacity: .45; cursor: default; }
     .ricvoci { display: flex; flex-direction: column; gap: 4px; }
     .ricv { display: flex; align-items: center; gap: 8px; border: 1px solid #EDF1F6; border-radius: 8px; padding: 5px 6px 5px 9px; font-size: 12px; }
+    .ricv.concampi { flex-wrap: wrap; }
+    .ricv.concampi .ricvd { flex-basis: 0; }
+    .riccampi { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 4px; margin-top: -4px; }
+    .riccampo { display: inline-flex; align-items: center; max-width: 100%; background: var(--att-f); color: var(--testo); border-radius: 6px; padding: 0 0 0 6px; font-size: 11px; line-height: 18px; white-space: nowrap; }
+    .riccampot { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .riccampo .ricx { font-size: 11px; padding: 0 4px; }
     .ricvd { flex: 1 1 auto; min-width: 0; font-weight: 600; color: var(--testo); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .ricvd i { font-style: normal; font-weight: 400; color: var(--neutro); font-variant-numeric: tabular-nums; }
     .ricq { display: flex; align-items: center; gap: 4px; color: var(--neutro); }

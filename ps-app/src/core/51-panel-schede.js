@@ -525,6 +525,11 @@
     // prestazione): una ricetta alla volta, mai mescolati (non è provato che il
     // SISS li tenga insieme). Una visita non ha quantità né «non sostituibile».
     ricTipoDi(codice) { return /^\d{9}$/.test(String(codice || "")) ? "farmaco" : "visita"; }
+    // il nome di un campo imparato del SISS (formcontrolname), in parole
+    ricCampoNome(k) {
+      const s = String(k || "");
+      return /^note?s?$/i.test(s) ? "Nota" : /posolog|dosag|dose/i.test(s) ? "Posologia" : /durat/i.test(s) ? "Durata" : /freq/i.test(s) ? "Frequenza" : s;
+    }
     ricVoce(codice, descr, qta, cerca) {
       const r = this.ric;
       if (r.voci.some((v) => v.codice === codice) || r.voci.length >= 10) return;
@@ -545,17 +550,18 @@
       const cf = this.ricCf(), nome = nomeInPagina();
       const scelti = new Set(r.voci.map((v) => v.codice));
       const visite = this.ricConVisite();
-      const pref = (this.ricPref || []).map((p) => `<span class="ricchipw${p.pin ? " fisso" : ""}" data-ricw="${esc(p.codice)}"${p.pin ? ` draggable="true" title="Trascina per cambiare l'ordine (o Alt+← →)"` : ""}><button class="ricchip${scelti.has(p.codice) ? " on" : ""}" data-ricpref="${esc(p.codice)}" aria-pressed="${scelti.has(p.codice)}" title="${esc(p.codice)}${this.ricTipoDi(p.codice) === "visita" ? " · visita/esame" : ` · quantità ${esc(p.qta || 1)}${p.ns ? " · non sostituibile" : ""}${Object.entries(p.campi || {}).map(([k, v]) => ` · ${esc(k)}: ${esc(v)}`).join("")}`} · ${esc(p.n || 1)} volte">${esc(p.descr)}</button><button class="ricpin${p.pin ? " on" : ""}" data-ricpin="${esc(p.codice)}" aria-pressed="${!!p.pin}" aria-label="${p.pin ? "Togli da" : "Fissa fra"} i preferiti: ${esc(p.descr)}" title="${p.pin ? "Fissato: tocca per toglierlo (Alt+← → lo sposta)" : "Fissa in testa"}">📌</button></span>`).join("");
+      const pref = (this.ricPref || []).map((p) => `<span class="ricchipw${p.pin ? " fisso" : ""}" data-ricw="${esc(p.codice)}"${p.pin ? ` draggable="true" title="Trascina per cambiare l'ordine (o Alt+← →)"` : ""}><button class="ricchip${scelti.has(p.codice) ? " on" : ""}" data-ricpref="${esc(p.codice)}" aria-pressed="${scelti.has(p.codice)}" title="${esc(p.codice)}${this.ricTipoDi(p.codice) === "visita" ? " · visita/esame" : ` · quantità ${esc(p.qta || 1)}${p.ns ? " · non sostituibile" : ""}${Object.entries(p.campi || {}).map(([k, v]) => ` · ${esc(this.ricCampoNome(k))}: ${esc(v)}`).join("")}`} · ${esc(p.n || 1)} volte">${esc(p.descr)}</button><button class="ricpin${p.pin ? " on" : ""}" data-ricpin="${esc(p.codice)}" aria-pressed="${!!p.pin}" aria-label="${p.pin ? "Togli da" : "Fissa fra"} i preferiti: ${esc(p.descr)}" title="${p.pin ? "Fissato: tocca per toglierlo (Alt+← → lo sposta)" : "Fissa in testa"}">📌</button></span>`).join("");
       const ris = attiva && j.risultati && j.cerca && j.risultati.n === j.cerca.n ? j.risultati : null;
       const risHtml = !ris ? "" : `<div class="ricris">${ris.voci.map((v) => `<button class="ricrisv${scelti.has(v.codice) ? " on" : ""}" data-ricadd="${esc(v.codice)}" data-descr="${esc(v.descr)}" data-tipo="${this.ricTipoDi(v.codice)}"><b>${esc(v.codice)}</b> ${esc(v.descr)}${this.ricTipoDi(v.codice) === "visita" ? ` <i class="rictipo">visita/esame</i>` : ""}</button>`).join("")
         || `<div class="ricnota">Niente per «${esc(ris.q)}»${ris.why ? ` (${esc(ris.why)})` : ""}.</div>`}</div>`;
       const righe = r.voci.map((v, i) => `
-        <div class="ricv" data-ricriga="${esc(v.codice)}">
+        <div class="ricv${v.tipo !== "visita" && v.campi && Object.keys(v.campi).length ? " concampi" : ""}" data-ricriga="${esc(v.codice)}">
           <span class="ricvd" title="${esc(v.codice)}">${esc(v.descr || v.codice)} <i>${esc(v.codice)}</i></span>
           ${v.tipo === "visita" ? `<i class="rictipo">visita/esame</i>` : `
           <label class="ricq">Qtà <input type="number" min="1" max="99" id="ricqta${i}" data-ricqta="${i}" value="${esc(v.qta)}" aria-label="Quantità di ${esc(v.descr)}"></label>
           <label class="ricns"><input type="checkbox" id="ricns${i}" data-ricns="${i}"${v.ns ? " checked" : ""}> non sostituibile</label>`}
           <button class="ricx" data-ricvia="${i}" title="Togli" aria-label="Togli ${esc(v.descr)}">✕</button>
+          ${v.tipo !== "visita" && v.campi && Object.keys(v.campi).length ? `<div class="riccampi">${Object.entries(v.campi).map(([k, val]) => `<span class="riccampo" title="${esc(this.ricCampoNome(k))}: ${esc(val)} (imparato: va nella ricetta)"><span class="riccampot">${esc(this.ricCampoNome(k))}: ${esc(val)}</span><button class="ricx" data-riccampo="${i}" data-k="${esc(k)}" title="Non metterlo in questa ricetta (e non ricordarlo più)" aria-label="Togli ${esc(this.ricCampoNome(k))} da ${esc(v.descr)}">✕</button></span>`).join("")}</div>` : ""}
         </div>`).join("");
       const puo = !!cf && !!nome && r.voci.length > 0 && !altro && !(attiva && j.voci);
       const tono = !j ? "" : j.grave || j.stato === "errore" ? "err" : (j.vista && j.vista.tono) || "";
@@ -648,6 +654,15 @@
         if (v) v.ns = !!x.checked;
       }));
       this.root.querySelectorAll("[data-ricvia]").forEach((b) => b.addEventListener("click", () => { r.voci.splice(Number(b.getAttribute("data-ricvia")), 1); ridisegna(); }));
+      // ✕ su un campo imparato: fuori da questa ricetta, e il farmaco non lo ricorda più
+      this.root.querySelectorAll("[data-riccampo]").forEach((b) => b.addEventListener("click", () => {
+        const v = r.voci[Number(b.getAttribute("data-riccampo"))], k = b.getAttribute("data-k");
+        if (!v || !v.campi) return;
+        delete v.campi[k];
+        if (!Object.keys(v.campi).length) delete v.campi;
+        ask({ t: "ricettaDimentica", codice: v.codice, campo: k });
+        ridisegna();
+      }));
       $("#ricprepara")?.addEventListener("click", () => this.ricPrepara());
       $("#ricferma")?.addEventListener("click", () => { const j = this.ricQui(); if (j) ask({ t: "ricettaFerma", id: j.id }); });
     }

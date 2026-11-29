@@ -618,13 +618,16 @@
       const k = this.uiKey();
       const s = k ? tabStore.get(k, null) : null;
       if (!s || Date.now() - (s.ts || 0) > 6 * 3600e3) {
-        this._q = store.get("lastQ", "") || ""; // keep the last quesito typed
-        this.quesitoMio = false;   // l'ultimo quesito di un altro giro: non scritto per questo paziente
+        // un paziente nuovo (nessuno stato suo, o scaduto) parte con la casella VUOTA:
+        // il quesito di un altro paziente non si ripropone (e il motore lo scriverebbe
+        // nella richiesta se il triage non ne ha). I recenti restano i chip.
+        this._q = "";
+        this.quesitoMio = false;
         this._qrx = "";
         this.view = this.defaultView() === "home" ? "home" : (this.view || this.defaultView());
         return;
       }
-      this._q = s.q || store.get("lastQ", "") || "";
+      this._q = s.q || ""; // lo stesso episodio: quello che il medico ha scritto qui
       this.quesitoMio = !!(s.q && s.qMio);
       this._qrx = s.qrx || "";
       this.eoSel = s.eoSel || "";
