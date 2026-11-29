@@ -14,7 +14,10 @@ console.log("\nle chiavi lette da più file: un nome");
   const K = sw.ev("PsaArchivio.CHIAVE");
   // chi le legge ancora a mano (fuori dal ponte e dalla stazione) le scrive come archivio.js
   const aMano = {
-    stazioneCoppia: ["bg.js", "etichetta-sw.js", "registro-sw.js"],
+    // (le stazioni di stampa: nessuno le legge a mano — PsaArchivio.stazioni / stazioniLeggi, qui sotto)
+    stazioneCoppia: [],
+    stazioneCoppie: [],
+    stazioneAvviso: ["stampanti.js"],
     stazionePubblico: ["stampanti.js"],
     stampa: ["bg.js", "etichetta-sw.js", "stampanti.js"],
     aggiornaUltima: ["aggiorna.js", "ponte.js"],
@@ -36,6 +39,13 @@ console.log("\nle chiavi lette da più file: un nome");
   const ricopiate = ["stazione.coppia", "aggiornaUltima", "ponte.ordini", "ponte.valori"].filter((k) => sw2.includes(`"${k}"`) || st.includes(`"${k}"`));
   check(!ricopiate.length && /coppia: PsaArchivio\.CHIAVE\.stazioneCoppia/.test(st) && /pubblico: PsaArchivio\.CHIAVE\.stazionePubblico/.test(st),
     `ponte-sw.js e stazione-sw.js usano i nomi, non le stringhe${ricopiate.length ? " — ricopiate: " + ricopiate : ""}`);
+  // le stazioni di stampa (fino a quattro): chi le legge fuori da stazione-sw.js usa PsaArchivio, mai la chiave a mano
+  const aManoSta = ["bg.js", "etichetta-sw.js", "registro-sw.js", "ponte-sw.js"].filter((f) => {
+    const t = senzaNote(leggi("extension/" + f));
+    return t.includes('"stazione.coppia"') || t.includes('"stazione.coppie"') || !/PsaArchivio\.stazioni(Leggi)?\(/.test(t);
+  });
+  check(!aManoSta.length && /coppie: PsaArchivio\.CHIAVE\.stazioneCoppie/.test(st),
+    `le stazioni di stampa si leggono con PsaArchivio.stazioni, non a mano${aManoSta.length ? " — NO: " + aManoSta.join(", ") : ""}`);
   const bg = leggi("extension/bg.js");
   check(/importScripts\("cassa\.js", "ponte-host\.js", "ponte-cripto\.js", "archivio\.js", "ponte-sw\.js"\)/.test(bg) && /importScripts\("archivio\.js", "stazione-sw\.js"\)/.test(bg),
     "bg.js carica archivio.js prima del ponte e della stazione");
