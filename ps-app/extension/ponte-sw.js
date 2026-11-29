@@ -1249,7 +1249,9 @@ async function ponteEsitiPieni(s, d, a) {
   const r = await ponteConLista(d, a, (x) => ponteSuScheda("esiti", x));
   if (r.registro) { ponteNota(r.registro); delete r.registro; await ponteScriviStato(); }
   const ep = ponteEpDi(r, a.ep);
-  if (r && r.ok && r.dati) { r.dati.controllato = ponteOra(); ponteEsitiTieni(ep, r); }
+  // (chi il PC conosce solo dalla smart non si tiene: niente di controllato, e il tocco dopo una domanda da sé
+  // deve arrivare a ponteConLista — se no la lista dell'area non si legge mai, per un minuto)
+  if (r && r.ok && r.dati) { r.dati.controllato = ponteOra(); if (!r.dati.smart) ponteEsitiTieni(ep, r); }
   return await ponteOffriPdf(s, r, ep);
 }
 async function ponteEsitiDomanda(s, d, a) {
