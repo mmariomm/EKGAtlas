@@ -682,7 +682,7 @@ try {
   // ---- 19. Conferma premuta ma la terapia non si vede: «Incerto», mai di nuovo
   srv.ignora = true;
   const c19 = conferme();
-  check(/Incerto: controlla sul PC/.test(await dalTelefono("KETOROLAC")) && conferme() === c19 + 1, `la Conferma che non si vede fra le confermate: «${await esito()}», un Conferma solo`);
+  check(/Non so se la terapia è andata a buon fine: il PC non ha risposto/.test(await dalTelefono("KETOROLAC")) && conferme() === c19 + 1, `la Conferma che non si vede fra le confermate: «${await esito()}», un Conferma solo`);
   await sospendi(2500);
   check(conferme() === c19 + 1 && await tel.locator('[data-a="tconferma"]').count() === 0 && await tel.locator('.triep [data-a="trileggi"]').count() === 1,
     "…e non si ripreme: sul telefono niente «Conferma», solo «Rileggi la Terapia»");
