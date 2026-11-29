@@ -10,10 +10,32 @@
   //                (autoCarica, senza i PDF dei referti: quelli li prende chi apre il paziente).
   // Lo stato della pagina (Lab · ECG · RX, le allergie, i parametri) l'ha già letto la partenza della
   // scheda. Solo «apri» conta come «visto adesso»: è il medico che l'ha aperto, dal telefono.
+  // Perché questa non è (ancora) la pagina del paziente: "" se lo è.
+  const nonPronta = (panel, ep) => !panel ? "pannello" : panel.pageType !== "patient" ? "pagina" : panel.episodeId !== ep ? "episodio"
+    : eListaArea(document, location.href) ? "lista" : !panel.nomePaziente() ? "nome" : "";
+  // All'indirizzo del paziente, la sua pagina può finire di comporsi dopo che lo script è partito (in una scheda
+  // dietro Chrome la rallenta): i link delle Richieste — senza i quali non è «la pagina di un paziente» — o il
+  // riquadro col nome arrivano un momento dopo. Prima si rinunciava subito: il service worker aspettava 5
+  // secondi, ricaricava una volta, e finiva «niente letto» — la firma del laboratorio mai scritta, e ogni
+  // ritorno sul paziente dal telefono riprovava. Ora la si riguarda, una volta al secondo, per al più 8 secondi.
+  const PRONTA_GIRI = 8, PRONTA_MS = 1000;
+  async function aspettaPronta(panel, ep) {
+    for (let i = 0; i < PRONTA_GIRI && nonPronta(panel, ep); i++) {
+      if (param(location.href, "MVPG") !== "PsoEpisodioClinicoAmbulatorio" || param(location.href, "EPISODIO_ID") !== ep) return;   // (un'altra pagina: non si aspetta)
+      await sleep(PRONTA_MS);
+      if (classify(document) !== "patient") continue;
+      panel.pageType = "patient";
+      panel.episodeId = findEpisodeId(document, location.href);
+      panel.entry = eListaArea(document, location.href) ? { labUrl: null, radioUrl: null } : patientModel(document, location.href);
+      panel.esiti = esitiModel(document, location.href);
+    }
+  }
   async function ponteValoriQui(panel) {
     const v = PONTE_VALORI, modo = v.modo || "", daSe = modo === "auto" || modo === "apri";
     let esito;
-    if (!panel || panel.pageType !== "patient" || panel.episodeId !== v.ep || !panel.nomePaziente() || eListaArea(document, location.href)) {
+    if (panel && nonPronta(panel, v.ep)) await aspettaPronta(panel, v.ep).catch(() => {});
+    const perche = nonPronta(panel, v.ep);
+    if (perche) {
       // Non è (ancora) la pagina del paziente: il gestionale a volte passa da
       // un'altra pagina prima (la lista, un passaggio). Lo si dice al service
       // worker, che aspetta la pagina dopo, o riapre l'indirizzo una volta.
@@ -21,7 +43,7 @@
       const mvpg = param(location.href, "MVPG") || location.pathname.split("/").pop() || "";
       const pagina = mvpg === "PsoEpisodioClinicoAmbulatorio" ? "" : mvpg;
       const altro = !!(panel && panel.pageType === "patient" && panel.episodeId && panel.episodeId !== v.ep);
-      segnaErrore("ponte valori", { episodio: v.ep, motivo: altro ? "aperta la pagina di un altro paziente" : `aperta ${pagina || "un'altra pagina"}` });
+      segnaErrore("ponte valori", { episodio: v.ep, motivo: altro ? "aperta la pagina di un altro paziente" : `aperta ${pagina || "un'altra pagina"}`, perche });   // (perche: pagina, episodio, lista, nome — dopo l'attesa)
       ask({ t: "ponteValoriAltrove", pagina, altro });
       return;
     } else {
