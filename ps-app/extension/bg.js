@@ -2277,11 +2277,12 @@ function ordMessaggio(msg, sender, reply) {
     const l = await ordLeggi();
     // gli stessi fogli che si stanno già stampando (un doppio clic): una stampa sola
     const firma = (xs) => xs.map((x) => x.url).join(" ");
-    // (l'etichetta anagrafica di questo link che si sta già stampando, con qualunque numero di copie: anche)
+    // (l'etichetta anagrafica di questo link che si sta già stampando: anche — ma solo con lo stesso numero
+    // di copie; ×1 e poi ×2 sono due stampe, chieste dal medico, mai una sola detta «stampata»)
     // (solo verso lo stesso posto: un'altra destinazione, scelta dal medico, è un'altra stampa)
     const stessoPosto = (x) => (x.dest || "qui") === (dove.dest || "qui") && (x.destSta || "") === (dove.destSta || "");
     const stessi = l.find((x) => x.stato === "stampo" && x.stampa && stessoPosto(x) && (firma(x.stampa.jobs) === firma(jobs)
-      || (soloBracciale(x) && jobs.every((y) => braccialeUrl(y.url)) && x.stampa.jobs[0].url === jobs[0].url)));
+      || (soloBracciale(x) && jobs.every((y) => braccialeUrl(y.url)) && x.stampa.jobs[0].url === jobs[0].url && x.stampa.jobs.length === jobs.length)));
     if (stessi) return reply({ ok: true, id: stessi.id, ordini: l });
     const rec = { id, ep: corto(j.ep, 20), paziente: corto(j.paziente, 60), n: 0, url: diretti ? null : j.url, opener: tab.id, worker: null, ...dove,
       stato: "stampo", pronta: diretti, ts: Date.now(), agg: Date.now(), vista: null, resto: { mancano: [], controllare: [], nel: [] },
