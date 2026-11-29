@@ -128,5 +128,26 @@ console.log("\nregola-letture (c) · una riprova sola, poi a mano; «altro» mai
     "↻ e il tocco (auto falso) ci provano sempre; solo il caricamento da sé guarda le riprove");
 }
 
+console.log("\nregola-letture (d) · il telefono non decide da sé: fa quello che dice il PC, una volta per risposta");
+{
+  const APP = leggi("public/ponte/app.js");
+  const src = taglia(APP, "  function leggiDaSolo(", "  // Visto qui = visto sul PC");
+  const S = { esiti: new Map(), occupato: new Set(), scheda: "esiti", vista: { nome: "paziente", ep: "E7" } };
+  const chieste = [];
+  const leggiDaSolo = new Function("S", "aggiornaValori", src + "\nreturn leggiDaSolo;")(S, (ep, modo) => chieste.push(modo));
+  S.esiti.set("E7", { leggi: "nuovi" });
+  leggiDaSolo("E7"); leggiDaSolo("E7"); leggiDaSolo("E7", true);   // (e tornando sugli Esiti, e la domanda da sé)
+  check(chieste.join() === "auto", `il PC dice «nuovi»: una lettura, non una a ogni ritorno sugli Esiti (${chieste.join() || "nessuna"})`);
+  S.esiti.set("E7", { leggi: "" });
+  leggiDaSolo("E7");
+  check(chieste.length === 1, "il PC non dice niente: niente (nessun orologio del telefono)");
+  S.esiti.set("E7", { leggi: "apri" });
+  leggiDaSolo("E7", true);
+  check(chieste.length === 1, "«apri» solo dopo un tocco: la domanda da sé non apre la pagina");
+  leggiDaSolo("E7");
+  check(chieste.join() === "auto,apri", "…il tocco sì");
+  check(!/DA_SOLO_OGNI|daSolo/.test(APP), "nessun «10 minuti» del telefono");
+}
+
 console.log(`\nregola-letture: ${ok} ✓, ${ko} ✗`);
 process.exit(ko ? 1 : 0);
