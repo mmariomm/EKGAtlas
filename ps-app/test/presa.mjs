@@ -9,7 +9,11 @@
  *   - 4001: nessun tentativo fino alla prossima richiesta;
  *   - 4403: ferma, finché un'altra stanza o una richiesta `subito`;
  *   - `fino`: si chiude da sé alla sua ora, e non riprova;
- *   - mai due: la vecchia si chiude (1000) prima di aprire la nuova.
+ *   - mai due: la vecchia si chiude (1000) prima di aprire la nuova;
+ *   - con l'orologio finto (presa.js e fuori.js in un contesto loro): dopo un
+ *     guasto della rete mai più di 1 minuto di attesa, «online» e una pagina
+ *     del gestionale (subito "ora") riprovano adesso, e una presa che non si
+ *     apre in 15 secondi si chiude e si riprova.
  *   node test/presa.mjs
  */
 import { WebSocketServer } from "ws";
@@ -73,7 +77,8 @@ regola({ battito: 150, pong: 120, primo: 40, max: 400, tenuta: 600 });
 
 // ===========================================================================
 sezione("caduta: i tentativi, sempre più radi, col caso; il conto da capo solo dopo una presa che ha tenuto");
-regola({ battito: 10e3, pong: 5e3, primo: 40, max: 400, tenuta: 600 });
+// (max 600: la base arriva a 400, i due terzi, e col caso l'attesa non passa mai i 600)
+regola({ battito: 10e3, pong: 5e3, primo: 40, max: 600, tenuta: 600 });
 {
   srv.entrate.length = 0;
   srv.all = (w) => w.close(1011, "giù");   // il ripetitore non regge: ogni presa cade subito
@@ -173,6 +178,111 @@ sezione("fino: si chiude da sé alla sua ora, e non riprova; mai due prese");
 }
 
 regola(PRIMA);
+
+// ===========================================================================
+// Con l'orologio finto: presa.js e fuori.js (il documento fuori schermo) in un contesto loro, una rete finta che
+// cade e torna. Le regole del ritorno: mai più di 1 minuto fra un tentativo e l'altro (col caso: le attese non
+// sono tutte uguali), la rete che torna («online») e una pagina del gestionale che si carica (subito "ora")
+// riprovano adesso, una presa che non si apre entro 15 secondi si chiude e si riprova.
+function mondo() {
+  let t = 1e12, seq = 0;
+  const timer = new Map();
+  const metti = (f, ms, ogni) => { const id = ++seq; timer.set(id, { f, quando: t + Math.max(0, Number(ms) || 0), ogni }); return id; };
+  const togli = (id) => { timer.delete(id); };
+  const rete = { su: true, appesa: false, aperte: 0, entrate: 0, chiuse: [] };
+  class WsFinta {
+    constructor(url) {
+      this.url = url; this.readyState = 0; rete.entrate++; rete.ultima = this;
+      if (rete.appesa) return;                                   // (né si apre né cade: la rete appena tornata)
+      metti(() => {
+        if (this.readyState !== 0) return;
+        if (rete.su) { this.readyState = 1; rete.aperte++; this.onopen && this.onopen(); }
+        else { this.readyState = 3; this.onclose && this.onclose({ code: 1006 }); }
+      }, rete.su ? 80 : 30);
+    }
+    send(d) { if (d === "ping" && rete.su) metti(() => { if (this.readyState === 1) this.onmessage && this.onmessage({ data: "pong" }); }, 40); }
+    close(code) { if (this.readyState === 1) rete.aperte--; this.readyState = 3; rete.chiuse.push(code); }
+  }
+  const ascolta = { online: [] }, messaggi = [];
+  const ctx = vm.createContext({
+    setTimeout: (f, ms) => metti(f, ms), clearTimeout: togli, setInterval: (f, ms) => metti(f, ms, ms), clearInterval: togli,
+    Date: class extends Date { static now() { return t; } }, Math: Object.create(Math), WebSocket: WsFinta, btoa, atob, console, URLSearchParams,
+    addEventListener: (tipo, f) => { (ascolta[tipo] ||= []).push(f); },
+    chrome: { runtime: { id: "io", getURL: (x) => "chrome-extension://io/" + x, sendMessage: () => Promise.resolve(), onMessage: { addListener: (f) => messaggi.push(f) } } },
+  });
+  vm.runInContext(readFileSync(join(root, "extension/presa.js"), "utf8"), ctx, { filename: "presa.js" });
+  vm.runInContext(readFileSync(join(root, "extension/fuori.js"), "utf8"), ctx, { filename: "fuori.js" });
+  const avanza = (ms) => {
+    const fine = t + ms;
+    for (;;) {
+      let id = 0, x = null;
+      for (const [k, v] of timer) if (v.quando <= fine && (!x || v.quando < x.quando || (v.quando === x.quando && k < id))) { id = k; x = v; }
+      if (!x) break;
+      t = x.quando;
+      if (x.ogni) x.quando = t + x.ogni; else timer.delete(id);
+      x.f();
+    }
+    t = fine;
+  };
+  // al documento, come il service worker: la risposta
+  const chiedi = (m) => { let r = null; for (const f of messaggi) f(m, { id: "io", url: "chrome-extension://io/bg.js" }, (x) => { r = x; }); return r; };
+  const stato = () => chiedi({ t: "fuoriPing" }).prese.pc || {};
+  return { rete, avanza, chiedi, stato, online: () => ascolta.online.forEach((f) => f({})), ora: () => t, ctx };
+}
+const URLF = "wss://ripetitore.finto/ponte/ws?r=" + "c".repeat(32) + "&ruolo=pc";
+// Su, la rete giù per `guasto` ms, poi torna: quanto ci mette la presa a tornare su (ms), con `poi(m)` appena torna.
+function ritorno(guasto, poi = () => {}) {
+  const m = mondo();
+  m.chiedi({ t: "fuoriTieni", nome: "pc", url: URLF, fino: null });
+  m.avanza(1000);
+  if (!m.stato().su) return { m, ms: -1 };
+  m.rete.su = false;
+  m.avanza(45e3);                            // (il battito se ne accorge: la presa è morta, e si riprova)
+  m.avanza(guasto - 45e3);
+  m.rete.su = true;
+  const t0 = m.ora();
+  poi(m);
+  for (let k = 0; k < 4000 && !m.stato().su; k++) m.avanza(100);
+  return { m, ms: m.stato().su ? m.ora() - t0 : Infinity };
+}
+sezione("orologio finto: la rete torna dopo 5 minuti di guasto");
+{
+  const tempi = [];
+  for (let i = 0; i < 200; i++) tempi.push(ritorno(5 * 60e3).ms);
+  tempi.sort((a, b) => a - b);
+  const mediana = tempi[100], peggio = tempi.at(-1);
+  check(tempi[0] >= 0 && peggio <= 61e3, `nessuno aspetta più di 1 minuto (mediana ${Math.round(mediana / 1000)} s, peggio ${Math.round(peggio / 1000)} s, su 200)`);
+  check(new Set(tempi.map((x) => Math.round(x / 1000))).size >= 20, "…e col caso: le attese non sono tutte uguali (un ripetitore che torna non li vede arrivare insieme)");
+  const on = ritorno(5 * 60e3, (m) => m.online());
+  check(on.ms >= 0 && on.ms <= 1000, `l'evento «online» nel documento fuori schermo: la presa riprova adesso (${on.ms} ms)`);
+  const pag = ritorno(5 * 60e3, (m) => m.chiedi({ t: "fuoriTieni", nome: "pc", url: URLF, fino: null, subito: "ora" }));
+  check(pag.ms >= 0 && pag.ms <= 1000, `una pagina del gestionale che si carica (subito "ora"): la presa riprova adesso (${pag.ms} ms)`);
+  // un 4403 (il ripetitore non vuole questa presa) resta fermo per una pagina e per la rete: solo un gesto (subito true)
+  const m = mondo();
+  m.chiedi({ t: "fuoriTieni", nome: "pc", url: URLF, fino: null });
+  m.avanza(1000);
+  m.rete.ultima.onclose({ code: 4403 });
+  const e0 = m.rete.entrate;
+  m.online();
+  m.chiedi({ t: "fuoriTieni", nome: "pc", url: URLF, fino: null, subito: "ora" });
+  m.avanza(5 * 60e3);
+  check(m.stato().fermo === 4403 && m.rete.entrate === e0, "un 4403 resta fermo: né «online» né una pagina lo riprovano");
+  m.chiedi({ t: "fuoriTieni", nome: "pc", url: URLF, fino: null, subito: true });
+  m.avanza(1000);
+  check(m.stato().su, "(un gesto sì)");
+}
+sezione("orologio finto: una presa che non si apre in 15 secondi si chiude e si riprova");
+{
+  const m = mondo();
+  m.rete.appesa = true;
+  m.chiedi({ t: "fuoriTieni", nome: "pc", url: URLF, fino: null });
+  m.avanza(14e3);
+  check(m.stato().collego && m.rete.entrate === 1, "a 14 secondi si sta ancora aprendo (una sola)");
+  m.rete.appesa = false;                   // (la prossima si aprirà: questa resta appesa)
+  m.avanza(3e3);
+  check(m.rete.chiuse.includes(1000) && m.rete.entrate === 2 && m.stato().su, "a 15 secondi chiusa (1000) e riprovata: su, alla seconda");
+}
+
 await new Promise((ok) => wss.close(ok));
 console.log(fail ? `\nPRESA: ${fail} CHECK FALLITI\n` : "\nPRESA: TUTTO OK\n");
 process.exit(fail ? 1 : 0);
