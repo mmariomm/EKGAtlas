@@ -128,6 +128,17 @@
     return { ok: false };
   }
 
+  // Il testo di un referto nella scheda del paziente: in testa, al posto di
+  // quello di prima con lo stesso numero, al più 40. L'ora dei VALORI
+  // (`letto`) resta la loro: salvare un referto non è leggere i valori, e una
+  // tabella di ore fa non deve dire «letti adesso» (né vivere più a lungo).
+  // Solo una scheda nuova (`vuota`, nata ora) porta l'ora di adesso.
+  function refertoInScheda(vecchio, vuota, voce) {
+    const base = vecchio || vuota;
+    const referti = [voce, ...(base.referti || []).filter((r) => r && r.id !== voce.id)].slice(0, 40);
+    return { ...base, referti };
+  }
+
   function unisciStorico(vecchio, nuovo) {
     if (!vecchio || !nuovo) return nuovo || vecchio || null;
     // Un altro paziente: si ricomincia. Il nome NON basta a dire «è lo

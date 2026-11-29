@@ -409,11 +409,9 @@
       const testo = mostra.slice(0, 200).join("\n").slice(0, 20000);
       testi.set(e.id, testo);
       if (chiave) {
-        await mettiInScheda(chiave, null, (vecchio) => {
-          const base = vecchio || { paziente: { idMPI: "", cognome: "", nome: p.name || "" }, cf: cfImp, periodo: "", date: [], righe: [], scartate: [], letto: Date.now() };
-          const ref = [{ id: e.id, quando: e.when || "", titolo: shortLabel(e.label || ""), sistema: e.sistema || "", testo, mostrato: true }, ...(base.referti || []).filter((r) => r.id !== e.id)];
-          return { ...base, referti: ref.slice(0, 40) };   // (l'ora dei valori resta la loro)
-        }).catch(() => {});
+        await mettiInScheda(chiave, null, (vecchio) => refertoInScheda(vecchio,   // (l'ora dei valori resta la loro)
+          { paziente: { idMPI: "", cognome: "", nome: p.name || "" }, cf: cfImp, periodo: "", date: [], righe: [], scartate: [], letto: Date.now() },
+          { id: e.id, quando: e.when || "", titolo: shortLabel(e.label || ""), sistema: e.sistema || "", testo, mostrato: true })).catch(() => {});
       }
     }
     const visti = refertiVisti(p.ep);
