@@ -280,8 +280,9 @@
     }
     throw new Error("appunti: troppi conflitti");
   }
-  // «Elimina tutti i pin»: la copia lassù se ne va (con la prova)
-  const appuntiElimina = async (c, fai) => fai(await appuntiCorpo(c, "elimina"));
+  // «Elimina tutti i pin»: la copia lassù se ne va (con la prova); con `v` (> 0) solo se è ancora quella — se no
+  // 409 con la copia nuova (i pin spostati sotto un'altra chiave: appunti-sw.js)
+  const appuntiElimina = async (c, fai, v = 0) => fai(await appuntiCorpo(c, "elimina", v));
   // Per tenerla e per darla: A come CryptoKey HKDF non estraibile (per ricavare) e i suoi byte avvolti da una
   // chiave AES-GCM non estraibile (solo per ridarla, dentro una sessione cifrata, a un PC o a un telefono).
   async function appuntiAvvolgi(raw) {

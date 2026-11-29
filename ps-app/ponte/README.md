@@ -367,7 +367,15 @@ Un **pin** (📌 sul PC e sul telefono) è un paziente da rivedere fra qualche g
 ripetitore (`/ponte/appunti`, `appunti-sw.js`) **cifrato** con la chiave degli appunti, che il telefono
 crea e dà ai suoi PC dentro la sessione cifrata (perso il telefono, un PC la ridà al nuovo). Il
 ripetitore vede un numero opaco e byte; le scritture sono compare-and-set (409 se un altro dispositivo ha
-scritto intanto: si rilegge, si unisce pin per pin, si riscrive). **Non scadono**: un pin lo toglie il
+scritto intanto: si rilegge, si unisce pin per pin, si riscrive). **Due chiavi diverse** (un telefono
+nuovo associato prima a un PC che non ne aveva, e ne ha fatta una; poi il PC che ha i pin): nessuna prende
+il posto dell'altra a occhi chiusi. Il PC legge le due copie lassù: se una non ha pin, vince l'altra e la
+sua chiave è quella di tutti e due (nessun pin da nessuna parte: quella del telefono); se ne hanno tutte e
+due, si uniscono pin per pin (vince la modifica più recente, niente cade) sotto la chiave del PC, e la
+copia dell'altra si toglie solo dopo che l'unione è scritta e riletta, e solo se intanto nessuno ci ha
+scritto (`elimina` con la versione: compare-and-set). Il telefono prende la chiave che il PC gli
+risponde. Nel Registro: «pin: chiavi riunite, N pin». Ripetitore non raggiungibile in quel momento: niente
+cambia, ognuno tiene la sua, si riprova alla sessione dopo. **Non scadono**: un pin lo toglie il
 medico (🗑️), e **«Elimina tutti i pin…»** (sul PC, ⋯ → Da rivedere, due tocchi) toglie anche il valore
 lassù. Nel registro del pannello: «pin aggiunto/tolto», mai il nome, la nota o il codice fiscale.
 

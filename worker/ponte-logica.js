@@ -694,7 +694,9 @@ export const INTESTAZIONI_ANNUNCIO = { "access-control-allow-origin": "*", "cont
  * Chi legge o scrive prova di avere A: l'HMAC (con la chiave della prova, da A) su id, operazione, ora, versione e
  * SHA-256 del blob. La chiave della prova arriva qui con la prima scrittura (v = 0, a id vuoto) e resta: senza la
  * prova giusta niente si legge e niente si scrive. Una prova vale una volta, e solo vicino all'ora del ripetitore.
- * I tetti: il corpo, il blob, e le richieste al minuto per id. «Elimina» porta via tutto (anche la chiave della prova).
+ * I tetti: il corpo, il blob, e le richieste al minuto per id. «Elimina» porta via tutto (anche la chiave della prova);
+ * con una versione (v > 0) solo se è ancora quella (se no 409 con la copia nuova, come una scrittura): chi sposta i
+ * pin sotto un'altra chiave toglie la copia di prima solo se nessuno ci ha scritto intanto.
  * Un id nuovo (la prima scrittura: crea qualcosa lassù, e resta) non lo crea chiunque: la richiesta porta anche
  * `stanza` ({ r, prova }: una stanza del ponte e l'HMAC con una sua chiave d'entrata `pc` o `tel` su
  * «appunti.<id>.<t>», Stanza.provaAppunti — la stessa specie di prova del registro), e passa i tetti per stanza,
@@ -799,6 +801,7 @@ export class Appunti {
     const stato = (s) => ({ stato: s, corpo: JSON.stringify({ v, blob }) });
     try {
       if (m.op === "leggi") return stato(200);
+      if (m.op === "elimina" && m.v && m.v !== v) return stato(409);   // (con una versione: solo se è ancora quella)
       if (m.op === "elimina") { this.io.svuota(); return { stato: 200, corpo: JSON.stringify({ v: 0, blob: "" }) }; }
       if (m.v !== v) return stato(409);
       if (nuovo) this.io.scrivi("chiave", m.chiave);
