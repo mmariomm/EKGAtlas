@@ -8,7 +8,7 @@ const $ = (id) => document.getElementById(id);
 const hhmm = (ts) => { const d = new Date(ts); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
 const chiedi = (m) => chrome.runtime.sendMessage(m).catch(() => null);
 const el = (tag, props = {}, ...figli) => { const x = Object.assign(document.createElement(tag), props); x.append(...figli); return x; };
-let stato = null, armata = false, tArmata = 0, qrDi = "", tQr = 0, ultimo = null;
+let senzaStampante = false, stato = null, armata = false, tArmata = 0, qrDi = "", tQr = 0, ultimo = null;
 // La build «Stampa Infermeria» (solo stazione): la pagina è solo il QR, le stampanti e lo stato
 // (con l'ultimo foglio): niente nome, niente elenco. Serve a collegarla; la stazione lavora senza.
 const SOLO = self.PSA_SOLO_STAZIONE === true;
@@ -22,7 +22,7 @@ const frase = (x) => {
   const cosa = x.tipo === "etichette" ? "Etichette" : "A4";
   const pag = x.pagine ? ` · ${x.pagine === 1 ? "1 pagina" : `${x.pagine} pagine`}` : "";
   const copie = x.copie > 1 ? ` ×${x.copie}` : "";
-  const esito = { stampato: `Stampato su ${x.stampante}`, mandato: `Mandato a ${x.stampante}`, fallito: "Non stampato", sconosciuto: "Esito sconosciuto" }[x.esito] || x.esito;
+  const esito = { stampato: `Stampato su ${x.stampante}`, mandato: `In coda su ${x.stampante}: guarda che esca`, fallito: "Non stampato", sconosciuto: "Forse stampato: guarda lì prima di ristamparlo" }[x.esito] || x.esito;
   return `${cosa}${pag}${copie} · ${esito}`;
 };
 
@@ -44,13 +44,16 @@ function mostra() {
     return;
   }
   const q = s.qui, o = s.offerta;
+  // UNA riga di verdetto: pronta, o che cosa manca (nell'ordine: il collegamento, una stampante, la rete)
+  const manca = !(q && q.conferma) ? "il collegamento" : senzaStampante ? "una stampante" : q.su === false ? "la rete" : "";
+  $("intro").textContent = `Questo PC stampa da solo le etichette e i fogli degli ordini del medico.${q && q.conferma ? "" : " Chiama il medico: deve inquadrare questo codice col suo iPhone."}`;
   const [cls, testa, ...righe] = !s.host ? ["warn", "Ponte da configurare", "In questa versione di PS Assist manca l'indirizzo del ponte (ponte/host.txt): la stazione non si può collegare."]
-    : q && q.conferma ? ["ok", "Collegata al PC del medico", `Dalle ${hhmm(q.dal)} · codice ${q.codice}, lo stesso sul PC del medico`,
-      ...(SOLO ? [q.su ? "In linea: pronta a ricevere i fogli." : "Non in linea: riprovo da sola (la rete, o il ripetitore)."] : []),
+    : q && q.conferma ? [manca ? "warn" : "ok", manca ? `Non ancora pronta: manca ${manca}.` : "Pronta: stampa qui le etichette e i fogli del medico.", `Collegata al PC del medico dalle ${hhmm(q.dal)} · codice ${q.codice}, lo stesso sul PC del medico`,
+      ...(SOLO && q.su === false ? ["Non in linea: riprovo da sola: controlla la rete."] : []),
       q.pc ? "Il PC del medico è collegato adesso: i fogli dei suoi ordini escono qui." : "Il PC del medico adesso non è collegato: i fogli arrivano quando c'è.",
       ...(SOLO ? [ultimo ? `Ultimo foglio: ${hhmm(ultimo.ts)} · ${frase(ultimo)}` : "Ultimo foglio: ancora niente."] : [])]
     : q ? ["", "Mi collego al PC del medico…", ""]
-    : ["", "Non collegata", o ? "" : "Preparo il QR…"];
+    : ["warn", "Non ancora pronta: manca il collegamento.", o ? "" : "Preparo il QR…"];
   $("stato").className = "stato " + cls;
   $("stato").replaceChildren(el("b", { textContent: testa }), ...righe.filter(Boolean).map((t) => el("span", { className: "riga", textContent: t })));
   $("qrsec").hidden = !o;
@@ -130,6 +133,9 @@ async function stampanti() {
   for (const b of document.querySelectorAll("[data-prova]")) b.disabled = !nomi.length || !sel[b.dataset.prova].value;
   const manca = !nomi.length ? (r && r.why) || "l'aiutante di stampa non risponde"
     : !scelte.etichette || !scelte.a4 ? "Scegli le due stampanti: i fogli arrivano qui e vanno a quella del loro tipo." : "";
+  const era = senzaStampante;
+  senzaStampante = !nomi.length || !scelte.etichette || !scelte.a4;
+  if (era !== senzaStampante && stato) mostra();
   $("sst").hidden = !manca;
   $("sst").className = "stato warn";
   $("sst").textContent = !nomi.length ? `Stampa automatica non installata su questo PC: ${manca}. ${SOLO ? "Installala con «Installa Stampa Infermeria.cmd» (vedi LEGGIMI.txt)" : "Installala dalla cartella «stampa» dello zip (installa.cmd)"}, poi riapri questa pagina.` : manca;
@@ -147,15 +153,15 @@ for (const b of document.querySelectorAll("[data-prova]")) {
   });
 }
 
-// La Stampa Infermeria vale 12 ore dall'installazione, poi si toglie da sola (infermeria-sw.js): una riga, l'ora.
+// La Stampa Infermeria vale 12 ore dall'installazione, poi si toglie da sola (infermeria-sw.js): una riga, l'ora, sotto il verdetto.
 async function tempo() {
   if (!SOLO) return;
   const o = ((await chrome.storage.local.get("infermeria.orologio").catch(() => ({})))["infermeria.orologio"]) || null;
   const scade = o && Number.isFinite(o.scade) ? o.scade : 0;
   const domani = scade && new Date(scade).toDateString() !== new Date().toDateString() ? " di domani" : "";
   $("tempo").hidden = !scade;
-  $("tempo").textContent = !scade ? "" : scade <= Date.now() ? "Questa installazione si sta togliendo da sola (12 ore dall'installazione)."
-    : `Questa installazione si toglie da sola alle ${hhmm(scade)}${domani} (12 ore dall'installazione).`;
+  $("tempo").textContent = !scade ? "" : scade <= Date.now() ? "Si sta togliendo da sola: dopo non serve fare niente."
+    : `Si toglie da sola alle ${hhmm(scade)}${domani}: dopo non serve fare niente.`;
 }
 chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch["infermeria.orologio"]) tempo(); });
 
