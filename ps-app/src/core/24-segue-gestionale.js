@@ -115,7 +115,8 @@
   // area, o la sua pagina): il posto, «Da fare» e l'area passano a lui.
   function fondiSmart(l, ep, nome, nato) {
     if (!nato) return null;
-    const s = l.find((x) => x.smart && x.ep !== ep && normNome(x.name) === normNome(nome) && x.nato === nato);
+    const uguale = (x) => x.smart && x.ep !== ep && normNome(x.name) === normNome(nome) && x.nato === nato;
+    const s = l.find((x) => uguale(x) && !x.arch) || l.find(uguale);   // (chi è tornato: il suo, non quello di ieri)
     if (!s) return null;
     const da = s.ep;
     for (const k of TUTTI_I_POSTI()) {
@@ -185,13 +186,19 @@
     let nuovi = 0;
     for (const [n, r] of righe.entries()) {
       if (!r.nato || !r.nome) continue;
-      const noti = l.filter((p) => normNome(p.name) === normNome(r.nome) && p.nato === r.nato);
+      // Archiviato (a mano o da qui) PRIMA dell'ingresso della riga: è tornato, un episodio
+      // nuovo, non quello di ieri riportato fra i vivi. Senza l'ora d'ingresso (o senza
+      // archTs) non si sa: come sempre, è lo stesso.
+      const passato = (p) => p.arch && r.arrivo > 0 && p.archTs > 0 && r.arrivo > p.archTs;
+      const noti = l.filter((p) => normNome(p.name) === normNome(r.nome) && p.nato === r.nato && !passato(p));
       for (const p of noti) presenti.add(p.ep);
       if (quante.get(chiave(r)) > 1 || noti.filter((p) => !p.smart).length > 1) continue;
       const k = chiaveArea(r.area), tr = TRIAGE_COLORI.includes(r.triage) ? { triage: r.triage, triageTs: ora } : {};
       let p = noti.find((x) => !x.smart) || noti[0];
       if (!p) {
-        p = { ep: chiaveSmart(r.nome, r.nato), name: spazi(r.nome).slice(0, 60), url: "", ts: 0, pk: "", nato: r.nato, smart: true };
+        let ep = chiaveSmart(r.nome, r.nato);
+        if (l.some((x) => x.ep === ep)) ep = chiaveSmart(r.nome, `${r.nato}|${r.arrivo}`);   // (la chiave di ieri è presa)
+        p = { ep, name: spazi(r.nome).slice(0, 60), url: "", ts: 0, pk: "", nato: r.nato, smart: true };
         l.push(p);
         nuovi++;
       }
