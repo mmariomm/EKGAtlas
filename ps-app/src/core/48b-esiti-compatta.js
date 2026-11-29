@@ -75,11 +75,11 @@
           // il fuori range è rosso pieno con la freccia in OGNI prelievo: un valore alterato di ieri
           // non deve sembrare normale. L'ultimo si riconosce dalla colonna (fondo, testa, corpo), non dal rosso.
           const freccia = v.stato ? (v.stato < 0 ? "↓" : "↑") : "";
-          // in alto a destra del numero, fuori dal suo posto: «p» parziale, il segno di provenienza
+          // attaccati al numero, nell'angolo della freccia (le cifre restano in colonna): «p» parziale, il segno di provenienza
           const apici = `${v.parziale ? `<b title="parziale">p</b>` : ""}${sg ? `<b title="${esc(daChi ? "fatto con " + daChi + (p.solita ? " — gli altri con " + p.solita : "") : "")}">${esc(sg)}</b>` : ""}`;
           return `<td class="c${t}${v.stato ? " fuori" : ""}${v.parziale ? " parz" : ""}${n === "nuovo" ? " nuovo" : n === "cambiato" ? " agg" : ""}${segno}" data-cella="${esc(cella)}"${
-            tip ? ` title="${esc(tip)}"` : ""}><span class="val">${esc(v.v)}${k === 0 && v.pct ? `<span class="pct"> ${esc(v.pct)}%</span>` : ""}<i class="fr">${freccia}</i>${
-            apici ? `<sup class="ap">${apici}</sup>` : ""}</span></td>`;
+            tip ? ` title="${esc(tip)}"` : ""}><span class="val">${esc(v.v)}${k === 0 && v.pct ? `<span class="pct"> ${esc(v.pct)}%</span>` : ""}<i class="fr">${freccia}${
+            apici ? `<sup class="ap">${apici}</sup>` : ""}</i></span></td>`;
         }).join("");
         const nome = inatteso(r)
           ? String(r.nome).replace(/\s+/g, " ").trim() + (eEga(r.esame) && ambS.has(chiaveAmbigua(r)) ? " (EGA)" : "")
