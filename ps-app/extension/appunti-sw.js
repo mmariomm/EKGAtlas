@@ -117,9 +117,26 @@ const appGenDi = (g) => (Number.isSafeInteger(g) && g >= 0 && g < 1e6 ? g : 0);
 // nessuno dei due l'ha: «» — la crea il telefono, e la manda. Il PC risponde con la chiave (e la generazione) che
 // tutti e due tengono da adesso: il telefono, se non è la sua, prende quella. Due chiavi diverse: appRiunisci.
 const appuntiDalTel = (d) => appInFila(() => appDalTel(d));
+// I pin di questo PC sono del telefono di chi li ha (l'operatore accanto alla chiave): la chiave va solo al telefono
+// di un'associazione fatta da lui (ponteChi). Una chiave senza operatore (di prima della 3.94): com'è per il pannello
+// (appPuoQui) — dell'operatore dell'associazione, se è lui che c'è adesso nel gestionale, e da allora segnata.
+// Il telefono di un altro (un collega che ha fatto «Nuovo QR» qui): come se il PC non avesse chiave — si fa la sua,
+// che il PC non prende; i pin di prima restano lassù, sotto la loro chiave, e il telefono che li ha li vede ancora.
+async function appTelSuo(mia) {
+  const c = pt.coppia, suo = c && !c.pausa ? c.operatore || "" : "";
+  if (!suo) return false;
+  if (mia.operatore) return ponteChi(mia.operatore) === ponteChi(suo);
+  const ora = await ponteOperatoreOra().catch(() => "");
+  if (!ora || ponteChi(ora) !== ponteChi(suo)) return false;
+  const x = { ...mia, operatore: suo };
+  await cassaScrivi(APP_CASSA, x);
+  appTenuta = x;
+  return true;
+}
 async function appDalTel(d) {
   await appRuotaSePuoi();   // (prima la chiave nuova di una revoca rimasta a metà: è lei che il telefono riceve)
   const mia = await appChiave();
+  const estraneo = !!mia && !(await appTelSuo(mia).catch(() => false));
   if (typeof d.k === "string" && d.k) {
     let raw;
     try { raw = PonteCripto.daB64u(d.k); } catch { return { ok: false, errore: "Chiave dei pin non valida" }; }
@@ -131,11 +148,33 @@ async function appDalTel(d) {
       if (gTel > appGen(mia)) { const x = { ...mia, gen: gTel }; await cassaScrivi(APP_CASSA, x); appTenuta = x; }
       return { ok: true, dati: { k: d.k, g: Math.max(gTel, appGen(mia)) } };
     }
+    // (il telefono di un altro: la sua chiave resta sua — il PC non la prende, non unisce, non gli dà la propria)
+    if (estraneo) return { ok: true, dati: { k: d.k, g: gTel } };
     // (nessuna chiave qui, o una rovinata che non si apre più: quella del telefono, come sempre)
     if (!miaK) { await appTieni(raw, gTel); return { ok: true, dati: { k: d.k, g: gTel } }; }
     return { ok: true, dati: await appRiunisci(mia, miaK, raw, d.k, gTel) };
   }
-  return { ok: true, dati: mia ? { k: PonteCripto.b64u(await PonteCripto.appuntiSvolgi(mia)), g: appGen(mia) } : { k: "" } };
+  return { ok: true, dati: mia && !estraneo ? { k: PonteCripto.b64u(await PonteCripto.appuntiSvolgi(mia)), g: appGen(mia) } : { k: "" } };
+}
+// «Nuovo QR» al posto di un'associazione usata (ponte-sw.js, ponteAssocia): i pin passano a una chiave nuova perché
+// il telefono di prima non li legga più. Non serve, e non si fa, quando quel telefono è proprio di chi ha i pin (la
+// chiave è dell'operatore dell'associazione) e il QR lo fa un altro utente del gestionale: così il medico non perde
+// i suoi pin sul telefono e sugli altri PC. Senza chiave, o senza sapere chi c'è: si cambia, come sempre.
+// Prima che l'associazione cambi o se ne vada (ponte-sw.js: ponteAssocia, ponteVia): una chiave ancora senza
+// operatore (di prima della 3.94) è di chi ha fatto l'associazione che c'è adesso — il suo telefono l'ha — e la si
+// segna sua, finché lo si sa. Dopo, il prossimo che si associa qui non se la prende.
+const appuntiTimbra = () => appInFila(async () => {
+  const mia = await appChiave(), c = pt.coppia;
+  if (!mia || mia.operatore || !c || !c.usata || !c.operatore) return;
+  const x = { ...mia, operatore: c.operatore };
+  await cassaScrivi(APP_CASSA, x);
+  appTenuta = x;
+});
+async function appuntiRuotaServe() {
+  const mia = await appChiave();
+  if (!mia || !mia.operatore || !pt.coppia || !pt.coppia.operatore || ponteChi(pt.coppia.operatore) !== ponteChi(mia.operatore)) return true;
+  const ora = await ponteOperatoreOra().catch(() => "");
+  return !ora || ponteChi(ora) === ponteChi(mia.operatore);
 }
 async function appTieni(raw, gen = 0) {
   // (la chiave arriva dal telefono dell'associazione: i pin sono del suo operatore — appPuoQui)
@@ -274,7 +313,10 @@ async function appRuotaOra(stanza) {
 }
 // Dal telefono: «📌» su un paziente — chi è lo dice la scheda del gestionale (cognome, nome, CF, nascita,
 // l'indirizzo della sua pagina), poi il pin lassù.
+const APP_TEL_NO = "Su questo PC i pin «Da rivedere» sono di un altro medico: da questo iPhone non se ne aggiungono";
 async function appuntiPinDalTel(d) {
+  const mia = await appChiave();
+  if (mia && !(await appInFila(() => appTelSuo(mia)).catch(() => false))) return { ok: false, errore: APP_TEL_NO };
   const r = await ponteSuScheda("pinDati", { ep: typeof d.ep === "string" && /^[\w.-]{1,40}$/.test(d.ep) ? d.ep : "" });
   if (!r || !r.ok) return r || { ok: false, errore: "Il PC non risponde" };
   const x = await appAggiungi({ ...r.dati, nota: typeof d.nota === "string" ? d.nota : "", quando: Date.now() });
@@ -290,13 +332,17 @@ async function appuntiPinDalTel(d) {
 // Il telefono no: è del medico, e in pausa si ferma da sé.
 const APP_NON_TUO = "I pin sono del medico che ha associato l'iPhone: con un altro utente del gestionale non si aprono";
 const APP_CHI = "Non so chi è entrato nel gestionale su questo PC: ricarica la pagina del gestionale e riprova";
-// true, o perché no: "altro" (un altro utente, o la pausa) · "ignoto" (nessun nome letto dalla testata)
+const APP_RIASSOCIA = "Per riaprire i pin associa di nuovo l'iPhone: sono legati al telefono che li ha creati";
+// true, o perché no: "altro" (un altro utente, o la pausa) · "ignoto" (nessun nome letto dalla testata) ·
+// "riassocia" (una chiave di prima della 3.94, senza operatore, e nessuna associazione che dica di chi è)
 async function appPuoQui() {
   const mia = await appChiave();
   if (!mia) return true;   // (nessuna chiave: nessun pin qui — il pannello dice di collegare l'iPhone)
   // (al risveglio del service worker: l'associazione ancora da leggere, e il nome che la pagina sta dicendo proprio
   // adesso — ponte-sw.js lo scrive dopo `ponteCaricato`: lo si aspetta, e senza nome si riguarda una volta)
   try { await Promise.race([ponteCaricato, new Promise((f) => setTimeout(f, 10e3))]); } catch { /* niente: si decide con quello che c'è */ }
+  // (nessuno può più dire di chi sono: chiusi — il primo che passa non se li prende — e la via d'uscita è il QR)
+  if (!mia.operatore && !pt.coppia) return "riassocia";
   let ora = await ponteOperatoreOra().catch(() => "");
   if (!ora) { await new Promise((f) => setTimeout(f, 600)); ora = await ponteOperatoreOra().catch(() => ""); }
   if (pt.coppia && pt.coppia.pausa) return "altro";
@@ -309,7 +355,7 @@ async function appPuoQui() {
   appTenuta = x;
   return true;
 }
-const appRifiuto = (perche) => ({ ok: false, rifiutato: true, errore: perche === "ignoto" ? APP_CHI : APP_NON_TUO, pin: {} });
+const appRifiuto = (perche) => ({ ok: false, rifiutato: true, errore: perche === "ignoto" ? APP_CHI : perche === "riassocia" ? APP_RIASSOCIA : APP_NON_TUO, pin: {} });
 // (in fila: la chiave non cambia fra il controllo e la scrittura dell'operatore)
 const appSeQui = (f) => appInFila(appPuoQui).catch(() => "ignoto").then((si) => (si === true ? f() : appRifiuto(si)));
 
@@ -324,4 +370,4 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg.azione === "elimina") return fai(() => appElimina());
   if (msg.azione === "copia") return fai(() => appCopia().then((c) => ({ ok: true, pin: c.pin || {} })));
 });
-/* exported appuntiDalTel, appuntiPinDalTel, appuntiRuota, appuntiRuotaEntro, cassaTogli */
+/* exported appuntiDalTel, appuntiPinDalTel, appuntiRuota, appuntiRuotaEntro, appuntiRuotaServe, appuntiTimbra, cassaTogli */
