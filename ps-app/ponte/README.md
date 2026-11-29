@@ -363,7 +363,7 @@ più PC il telefono prova la stanza di ognuno). Una stanza la può creare chiunq
 nome, il tipo e `quando` — «adesso» (questa mezz'ora o la prima), «oggi» (24 ore), «giorni» — contato dalla fine
 della mezz'ora dell'annuncio, in ordine di fascia e d'impronta: letto a intervalli, non dice quando lavora chi. Una riga
 non annunciata da 7 giorni se ne va; il registro tiene al più 500 righe, e il Worker conta gli annunci e le
-righe nuove per IP. «Non comparire nella lista» (⋯ → iPhone sul PC) toglie la riga e smette di annunciare.
+righe nuove per IP (un IPv6 per il suo /64: così anche le letture e gli id nuovi dei pin). «Non comparire nella lista» (⋯ → iPhone sul PC) toglie la riga e smette di annunciare.
 
 ### I pin «Da rivedere»
 

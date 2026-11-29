@@ -602,6 +602,32 @@ export function leggiProvaRegistro(testo) {
   return prova.length ? { r: m.r, t: m.t, prova } : null;
 }
 
+// Chi si conta, nei conti per indirizzo: un IPv4 com'è; un IPv6 per il suo /64 (i primi quattro gruppi) — chi ha
+// un /64 ha 2^64 indirizzi, e contati uno per uno non avrebbe tetti. Un IPv4 scritto da IPv6 («::ffff:1.2.3.4»,
+// come lo dà Node) è l'IPv4. Fuori forma: com'è (si conta lo stesso, a parte).
+export function ipConto(ip) {
+  const t = String(ip || "").trim().toLowerCase();
+  if (!t.includes(":")) return t;
+  let x = t.replace(/^\[|\]$/g, "").replace(/%.*$/, "");
+  const v4 = /^(.*:)(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(x);
+  if (v4) {
+    const n = v4.slice(2).map(Number);
+    if (n.some((y) => y > 255)) return t;
+    x = v4[1] + ((n[0] << 8) | n[1]).toString(16) + ":" + ((n[2] << 8) | n[3]).toString(16);
+  }
+  const parti = x.split("::");
+  if (parti.length > 2) return t;
+  const g = (s2) => (s2 ? s2.split(":") : []);
+  const testa = g(parti[0]), coda = parti.length === 2 ? g(parti[1]) : [];
+  const manca = 8 - testa.length - coda.length;
+  if (parti.length === 2 ? manca < 1 : manca !== 0) return t;
+  const tutti = [...testa, ...Array(parti.length === 2 ? manca : 0).fill("0"), ...coda];
+  if (tutti.length !== 8 || tutti.some((y) => !/^[0-9a-f]{1,4}$/.test(y))) return t;
+  const n = tutti.map((y) => parseInt(y, 16));
+  if (n.slice(0, 5).every((y) => y === 0) && n[5] === 0xffff) return [n[6] >> 8, n[6] & 255, n[7] >> 8, n[7] & 255].join(".");
+  return tutti.slice(0, 4).map((y) => parseInt(y, 16).toString(16)).join(":") + "::/64";
+}
+
 /*
  * Il registro, sopra:
  *   io.leggi()        l'elenco salvato ({ id → riga }), o null
@@ -625,12 +651,12 @@ export class Registro {
     return via;
   }
   salva() { this.io.scrivi(this.elenco); }
-  // un conto per IP nella sua finestra: true se oltre
+  // un conto per IP (un IPv6: per /64, ipConto) nella sua finestra: true se oltre
   contaIp(ip, cosa, max, finestra, ora) {
     const m = this.io.ip;
     if (!m) return false;
     if (m.size > REGISTRO.ipMax) m.clear();
-    const k = cosa + "|" + String(ip || "?");
+    const k = cosa + "|" + (ipConto(ip) || "?");
     let x = m.get(k);
     if (!x || ora - x.inizio >= finestra) x = { inizio: ora, n: 0 };
     x = { inizio: x.inizio, n: x.n + 1 };
