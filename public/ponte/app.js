@@ -91,7 +91,7 @@
     imm: null,           // «Vedi», il foglio dell'immagine: { ep, tok, titolo, stato, errore, url (blob:, solo in memoria), z: { s, x, y } }
     sel: new Map(), bloccati: new Map(), aperti: new Set(),
     riprendi: null,      // dopo i 3 minuti (o il riavvio del PC): { ep, scheda } dell'ultimo paziente — solo in memoria, mai su disco, e solo finché il PC non risponde
-    occupato: new Set(), vitAperti: "", promTesto: "", menu: false, arma: null, viaArma: null, avviso: null,
+    occupato: new Set(), vitAperti: "", promTesto: "", menu: false, arma: null, viaArma: null, avviso: null, forse: new Map(), forseArma: null,
     inviati: new Map(),  // ep → oid dell'ordine che sta andando al PC (il bottone aspetta)
     cartelle: new Map(), // ep → la cartella letta sul PC: { ep, letto, campi: [{ nome, v, ro }] }
     cbozze: new Map(),   // ep → Map(nome → { base, testo }): quello che il medico ha scritto, e su che cosa
@@ -158,7 +158,7 @@
     S.esitiTs.clear();
     S.pazienti = null; S.triage = null; S.mappa = null; S.mappaSel = ""; S.zoom = 1; S.eo = null; S.eoVecchio = false; S.eoSheet = false; S.eoQ = ""; if (S.eoAnnulla) clearTimeout(S.eoAnnulla.t); S.eoAnnulla = null; S.aggiornato = 0; S.erroreLista = ""; S.catalogo = null; S.esiti.clear(); S.ristampe.clear(); S.ordini.clear(); S.nascosti.clear();
     S.legge.clear(); S.nonLetti.clear();   // (S.daSolo resta: i 10 minuti valgono anche dopo una sessione ricollegata allo stesso PC; cambiando PC lo svuota attivaPc)
-    S.sel.clear(); S.bloccati.clear(); S.aperti.clear(); S.occupato.clear(); S.inviati.clear(); S.promTesto = ""; S.arma = null;
+    S.sel.clear(); S.bloccati.clear(); S.aperti.clear(); S.occupato.clear(); S.inviati.clear(); S.promTesto = ""; S.arma = null; S.forse.clear(); S.forseArma = null;
     S.dfFoglio = false; S.precAperti = false; S.riprendi = null; S.anag = null;
     S.stampa = null; S.cartelle.clear(); S.cbozze.clear(); S.cstato.clear(); S.coda.clear();
     S.terapiaSi = null; S.terapie.clear(); S.tf = null; S.acc.clear(); S.accArma = null; S.areaTel.clear();
@@ -1014,6 +1014,7 @@
     // l'ordine vero prende il posto della carta «in preparazione» che il PC aveva dato
     for (const [id, x] of S.ordini) if (x.segnaposto && id !== o.id && o.id.startsWith(id)) S.ordini.delete(id);
     const prima = S.ordini.get(o.id);
+    if (!o.qui) S.forse.delete("qui" + o.id);   // (il PC ha detto la sua: «Stampa sul PC» non c'è più, e con lui il dubbio)
     o.finito = (prima && prima.finito) || (o.fine && o.tono === "ok" ? Date.now() : 0);   // (quando il telefono l'ha visto finire bene)
     S.ordini.set(o.id, o);
     for (const [ep, s] of S.sel) if (s.oid && o.id.startsWith("tel" + s.oid)) { S.sel.delete(ep); if (S.arma && S.arma.ep === ep) S.arma = null; }
@@ -1348,13 +1349,30 @@
     const k = "qui" + id;
     if (S.occupato.has(k)) return;
     S.occupato.add(k); render();
+    S.forse.delete(k); S.forseArma = null;
     try { await chiedi("ordineQui", { id }, 30e3); }
     catch (e) {
-      if (e.tempo || e.incerto) avviso("Non so se la stampa sul PC è partita: guarda la stampante prima di rifarla", "err", true);
+      if (e.tempo || e.incerto) S.forse.set(k, "Non so se la stampa sul PC è partita: guarda la stampante prima di rifarla");   // (resta sulla carta finché non si chiude o il PC non risponde)
       else errore(e);
     }
     S.occupato.delete(k); render();
   }
+  // Un invio di cui non si sa l'esito (il PC non ha risposto in tempo) resta scritto sulla sua riga, e il bottone di
+  // quella riga chiede un secondo tocco: come per «Scollega», il primo arma per 6 secondi, il secondo conta (non
+  // prima di 800 ms: un doppio tocco per sbaglio è un tocco solo). `k`: la chiave della riga in S.forse.
+  function secondoTocco(k) {
+    const ora = Date.now(), a = S.forseArma;
+    if (!a || a.k !== k || ora - a.ts > 6000) {
+      S.forseArma = { k, ts: ora };
+      setTimeout(() => { if (S.forseArma && S.forseArma.k === k && Date.now() - S.forseArma.ts >= 6000) { S.forseArma = null; render(); } }, 6100);
+      render();
+      return false;
+    }
+    if (ora - a.ts < 800) return false;
+    S.forseArma = null;
+    return true;
+  }
+  const forseHtml = (k) => S.forse.has(k) ? `<small class="forse" role="alert">${esc(S.forse.get(k))}<button type="button" class="x" data-a="forseVia" data-k="${esc(k)}" aria-label="Chiudi">✕</button></small>` : "";
   // «Ristampa»: le etichette e il foglio di quella richiesta, sulle stampanti scelte
   // (PC o stazione, come per un ordine). Una alla volta: un doppio tocco è un tocco
   // solo; il numero (`oid`) è della ristampa, rimandata il PC la fa una volta sola.
@@ -1362,7 +1380,7 @@
   async function ristampa(ep, rid, quali = "tutto") {
     const k = "ris" + ep + "." + rid;
     if (S.occupato.has(k)) return;
-    S.ristApri = null;
+    S.ristApri = null; S.forse.delete(k); S.forseArma = null;
     S.occupato.add(k); render();
     const nuovi = (d) => {
       for (const o of (d && d.ordini) || []) {
@@ -1373,10 +1391,10 @@
       const quando = Date.now();   // (come un ordine: oltre 30 secondi dal tocco non parte più)
       nuovi(await chiedi("ristampa", { ep, rid, oid: P.b64u(P.casuale(12)), nato: Math.round(quando + S.scarto), quali, ...(staDi() ? { dest: doveDi(ep), ...(doveDi(ep) === "stazione" ? staArg() : {}) } : {}) }, 60e3, false, {
         rq: nuovoRq(), scade: quando + CODA_MAX,
-        tardi: (r) => { if (r.ok) nuovi(r.dati); else avviso(r.errore || "Ristampa non partita", "err"); render(); } }));
+        tardi: (r) => { S.forse.delete(k); if (r.ok) nuovi(r.dati); else avviso(r.errore || "Ristampa non partita", "err"); render(); } }));   // (la risposta tardiva del PC chiude il dubbio)
       window.scrollTo(0, 0);
     } catch (e) {
-      if (e.tempo || e.incerto) avviso("Non so se la ristampa è partita: guarda la stampante prima di rifarla", "err", true);
+      if (e.tempo || e.incerto) S.forse.set(k, "Non so se la ristampa è partita: guarda la stampante prima di rifarla");   // (resta sulla sua riga finché non si chiude o il PC non risponde)
       else errore(e);
     }
     S.occupato.delete(k); render();
@@ -1391,8 +1409,8 @@
     const q = (r, k, t) => `<button class="btnmini" data-a="ristampaQ" data-id="${esc(r.id)}" data-q="${k}">${t}</button>`;
     const no = stampaNo(staDi() ? doveDi(p.ep) : "qui");   // (il PC non stampa da solo: si ristampa da lì)
     return `<div class="lbl">Richieste fatte</div>${doveHtml(p)}<div class="carta ristampe">${l.map((r) => `<div class="rist${apri === r.id ? " apri" : ""}"><span class="c"><b>${esc(r.quando || "Richiesta")}</b>${
-      r.esami ? `<span>${esc(r.esami)}</span>` : ""}<small>${esc(r.cosa || "")}</small></span><button class="btnmini pri" data-a="ristampa" data-id="${esc(r.id)}" aria-expanded="${apri === r.id}" ${
-      S.occupato.has("ris" + p.ep + "." + r.id) || no ? "disabled" : ""}>Ristampa</button>${
+      r.esami ? `<span>${esc(r.esami)}</span>` : ""}<small>${esc(r.cosa || "")}</small>${forseHtml("ris" + p.ep + "." + r.id)}</span><button class="btnmini pri${S.forse.has("ris" + p.ep + "." + r.id) ? " forsebtn" : ""}" data-a="ristampa" data-id="${esc(r.id)}" aria-expanded="${apri === r.id}" ${
+      S.occupato.has("ris" + p.ep + "." + r.id) || no ? "disabled" : ""}>${S.forse.has("ris" + p.ep + "." + r.id) ? "Tocca di nuovo per ristampare lo stesso" : "Ristampa"}</button>${
       apri === r.id && !no ? `<div class="quali" role="group" aria-label="Che cosa ristampare">${q(r, "etichette", "🏷️ Etichette")}${q(r, "foglio", "📄 Foglio")}${q(r, "tutto", "Entrambi")}</div>` : ""}</div>`).join("")}</div>${
       no ? `<p class="piede">${esc(no)}: si ristampa dal PC</p>` : ""}`;
   }
@@ -2499,11 +2517,11 @@
     const esami = Array.isArray(o.esami) && o.esami.length ? o.esami.slice(0, 4).join(", ") + (o.esami.length > 4 ? ` +${o.esami.length - 4}` : "") : "";
     const testo = [barra ? "" : esami, o.testo].filter(Boolean).join(" · ");
     // la stazione di stampa non risponde: «Stampa sul PC», un tocco (lo stesso di «Stampa qui» sul PC); senza la stampa automatica, al PC
-    const qui = o.qui && !barra && stampaNo("qui") === "" ? `<button class="btnmini" data-a="ordQui" data-id="${esc(o.id)}" ${S.occupato.has("qui" + o.id) ? "disabled" : ""}>Stampa sul PC</button>` : "";
+    const qui = o.qui && !barra && stampaNo("qui") === "" ? `<button class="btnmini" data-a="ordQui" data-id="${esc(o.id)}" ${S.occupato.has("qui" + o.id) ? "disabled" : ""}>${S.forse.has("qui" + o.id) ? "Tocca di nuovo per stampare lo stesso" : "Stampa sul PC"}</button>` : "";
     const meta = barra || /\balle \d/.test(`${o.titolo} ${o.testo}`) ? "" : hhmm(o.ts || Date.now());
     return `<div class="ord ${esc(o.tono || "run")}${quieto ? " quieto" : ""}${barra ? " ordbar" : ""}${sopra ? " sopra" : ""}" role="status"${barra ? ` data-a="paz" data-ep="${esc(o.ep)}"` : ""}>
       <span class="seg-o">${segno}</span>
-      <span class="c"><b><span>${esc(titolo)}</span>${meta ? `<time>${esc(meta)}</time>` : ""}</b>${testo ? `<span>${esc(testo)}</span>` : ""}${!barra && o.dettaglio && !`${titolo} ${testo}`.includes(o.dettaglio) ? `<small>${esc(o.dettaglio)}</small>` : ""}</span>
+      <span class="c"><b><span>${esc(titolo)}</span>${meta ? `<time>${esc(meta)}</time>` : ""}</b>${testo ? `<span>${esc(testo)}</span>` : ""}${!barra && o.dettaglio && !`${titolo} ${testo}`.includes(o.dettaglio) ? `<small>${esc(o.dettaglio)}</small>` : ""}${!barra && o.qui ? forseHtml("qui" + o.id) : ""}</span>
       ${qui}${o.fine ? `<button class="x" data-a="nascondi" data-id="${esc(o.id)}" aria-label="Chiudi">✕</button>` : ""}</div>`;
   }
   // (un ordine finito bene se ne va da solo dopo due minuti: le carte non si ammucchiano)
@@ -3657,7 +3675,9 @@
       if (S.scheda === "richieste") caricaRistampe(ep);
       if (S.scheda === "richieste") caricaCatalogo();
     }
+    else if (a === "forseVia") { S.forse.delete(b.dataset.k); render(); }
     else if (a === "ristampa") {
+      if (S.forse.has("ris" + ep + "." + b.dataset.id) && !secondoTocco("ris" + ep + "." + b.dataset.id)) return;   // (non si sa se l'altra è partita: due tocchi)
       const l = S.ristampe.get(ep), r = Array.isArray(l) ? l.find((x) => x.id === b.dataset.id) : null;
       if (r && r.et > 0 && r.fo > 0) { S.ristApri = S.ristApri && S.ristApri.ep === ep && S.ristApri.id === r.id ? null : { ep, id: r.id }; render(); }
       else ristampa(ep, b.dataset.id);
@@ -3672,7 +3692,7 @@
     else if (a === "immricopia") { if (S.imm && S.imm.ep === ep) immCarica(S.imm, true); }
     else if (a === "anagstampa") anagStampa(ep);
     else if (a === "ristampaQ") ristampa(ep, b.dataset.id, ["etichette", "foglio"].includes(b.dataset.q) ? b.dataset.q : "tutto");
-    else if (a === "ordQui") ordQui(b.dataset.id);
+    else if (a === "ordQui") { if (!S.forse.has("qui" + b.dataset.id) || secondoTocco("qui" + b.dataset.id)) ordQui(b.dataset.id); }
     else if (a === "trileggi") { if (S.tf && !S.tf.stato) S.tf = null; caricaTerapie(ep, false, true); }
     else if (a === "tnuovo") apriFarmaco(ep);
     // (chiuso il foglio: la scheda della Terapia che il PC teneva aperta per la ricerca non serve più)
