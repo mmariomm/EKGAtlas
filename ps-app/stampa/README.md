@@ -51,32 +51,64 @@ funzionare col dialogo di stampa.
 
    Finisce con **«Fatto»** o con **«Non riuscito:»** e il motivo. Rilanciato (per esempio da
    uno zip più nuovo), aggiorna la copia.
-3. Nel pannello: menu **⋯ → Stampanti**. Premi **Ricontrolla**, scegli l'**Etichettatrice**
-   (l'**A4** è già la stampante predefinita di Windows: cambiala se serve) e premi
-   **Stampa una pagina di prova** per tutt'e due. La prova delle etichette ha la misura di
-   un'etichetta: 50×25 mm, e dopo la prima stampa vera la misura dell'etichetta vera.
+3. Nel pannello: menu **⋯ → Impostazioni → Stampa automatica**. Premi **Ricontrolla**: se
+   fra le stampanti c'è una sola Zebra, ZDesigner, TSC o Citizen è già scelta come
+   **Etichettatrice** (se no sceglila), e l'**A4** è la stampante predefinita di Windows
+   (cambiala se serve). Premi **Prova** per tutt'e due. La prova delle etichette sono **due
+   etichette**, sempre le stesse (vedi sotto, «Le etichette alte e quelle larghe»), e poi una
+   domanda: **«Hanno la cornice intera sui quattro lati e la freccia in su?»** Finché non
+   rispondi «Sì, a posto», lo stato dice **«Stampa automatica: da provare»** (in ambra): le
+   etichette degli esami escono lo stesso, quella del paziente passa dal dialogo di stampa.
 4. **Prima di usarla sui pazienti: un'etichetta vera.** Su un paziente con una richiesta già
    confermata, nella sezione **Stampa** del pannello, ristampa le sue etichette. Controlla che
    l'etichetta sia dritta e intera, e **leggi il codice a barre col lettore del laboratorio**.
-   Se esce di traverso o tagliata, cambia «Etichette più larghe che alte» (sotto) e riprova.
+   Se esce di traverso o tagliata, rifai la **Prova** e rispondi «No».
 
 Da lì in poi la stampantina accanto al menu **⋯** dice che è accesa (passandoci sopra: dove va
 cosa). Diventa **rossa** se l'ultimo foglio non è uscito o ha un esito sconosciuto, e lo dice.
 Se l'aiutante non c'è più (disinstallato, o vietato da un criterio), accanto c'è scritto
 **«non installata»**.
 
-### Le etichette di traverso
+### Le etichette alte e quelle larghe
 
-SumatraPDF gira di 90° ogni pagina più larga che alta. I driver delle etichettatrici Zebra,
-ZDesigner, TSC e Citizen descrivono già l'etichetta così, e girata uscirebbe di traverso e
-tagliata. Per questo nella pagina **Stampanti** c'è **«Etichette più larghe che alte»**:
+Le etichette hanno due forme. Quelle degli **esami** sono più larghe che alte (50×37 mm);
+quella del **paziente** (l'etichetta anagrafica) è più alta che larga (37×50 mm). SumatraPDF
+3.6.1 si comporta così (`Print.cpp`):
 
-- **non girarle**: è la scelta di partenza per i nomi che contengono Zebra, ZDesigner, TSC o
-  Citizen. SumatraPDF stampa con `noscale,disable-auto-rotation`;
-- **girale di 90°**: la scelta di partenza per le altre (per esempio Dymo). SumatraPDF stampa con
-  `noscale`.
+- con `noscale` stampa la pagina alla sua misura vera, **dall'angolo in alto a sinistra** della
+  carta, senza centrarla;
+- la sua rotazione automatica gira di 90° **solo le pagine più larghe che alte**: una pagina più
+  alta che larga non la gira mai, con o senza `disable-auto-rotation`. Per questo
+  l'etichetta del paziente, su un rotolo da 50×37, usciva tagliata;
+- `landscape` la gira di 90° (e lascia la carta del driver com'è).
 
-Il registro dell'aiutante annota, per ogni foglio, la misura della prima pagina («50x25 mm») e le
+Che cosa fa l'aiutante, per ogni etichetta, guardando la misura della prima pagina:
+
+- **più larga che alta, o di misura che non legge**: come sempre. `noscale,disable-auto-rotation`
+  per le etichettatrici che si chiamano Zebra, ZDesigner, TSC o Citizen, `noscale` per le altre
+  (per esempio Dymo), che SumatraPDF può girare;
+- **più alta che larga**: `noscale,landscape,disable-auto-rotation`, ma **solo** se la prova su
+  quella etichettatrice è stata confermata. Se no non stampa niente e dice «etichetta più alta che
+  larga: su questa stampante non è ancora stata provata»: sul PC del medico l'etichetta passa dal
+  dialogo di stampa («L'etichetta del paziente qui esce col dialogo: per farla uscire da sola,
+  Impostazioni → Stampa automatica → Prova»); alla stazione e dal telefono è «NON stampata», col
+  perché.
+
+**La prova** delle etichette stampa sempre le stesse due, mai la misura dell'ultima etichetta
+vera: **PROVA 1/2 - etichetta esami** (50×37 mm, come le etichette degli esami) e **PROVA 2/2 -
+etichetta paziente** (37×50 mm, girata). Ognuna ha una cornice a 1 mm dal bordo sui quattro
+lati, una freccia verso l'alto con «ALTO», il nome della stampante e l'ora. Poi la domanda:
+
+- **«Sì, a posto»**: la prova vale per **quella** etichettatrice (col suo nome: scegliendone
+  un'altra è di nuovo da provare). Da qui l'etichetta del paziente esce da sola, girata;
+- **«No»** → «Quale è uscita storta o tagliata?»: **la prima** (o **tutt'e due**) → le etichette
+  larghe si girano al contrario (`noscale` ↔ `noscale,disable-auto-rotation`) e la prova si rifà
+  da sola; **la seconda** sola → su questa stampante l'etichetta del paziente esce col dialogo di
+  stampa, sempre.
+
+La stazione di stampa ha la stessa prova, sulla sua pagina, e la sua risposta.
+
+Il registro dell'aiutante annota, per ogni foglio, la misura della prima pagina («50x37 mm») e le
 opzioni usate: niente del contenuto.
 
 ### L'ID dell'estensione è fisso
@@ -90,7 +122,7 @@ dell'estensione non rompe niente.
 3.52) aveva un ID calcolato dalla cartella. Col nuovo ID Chrome lo tratta come un'estensione
 nuova, e la **memoria dell'estensione ricomincia da zero**. Va rifatto:
 
-- le **stampanti** (menu ⋯ → Stampanti);
+- le **stampanti** (menu ⋯ → Impostazioni → Stampa automatica);
 - l'**indirizzo del portale** dei referti, col suo permesso (impostazioni);
 - l'**archivio** delle schede cliniche e i **referti salvati**: si ricostruiscono rileggendo i
   pazienti;
@@ -124,7 +156,7 @@ caricala di nuovo con **Carica estensione non pacchettizzata**, scegliendo la ca
 
   | Esito | Che cosa vuol dire | Che cosa fa PS Assist |
   |---|---|---|
-  | «Stampato su Zebra ZD421 alle 14:32» | il foglio è uscito dalla coda di Windows, senza errori | il foglio dopo |
+  | «Stampato su Zebra ZD421 alle 14:32» | il foglio è uscito dalla coda di Windows, senza errori: **«stampato» vuol dire questo, «uscito dalla coda di Windows»**, non «sulla carta, intero» (quello si vede solo davanti alla stampante) | il foglio dopo |
   | «Mandato a Zebra ZD421» | finita l'attesa è ancora nella coda: Windows l'ha preso, non si sa se è uscito | il foglio dopo, e lo dice in ambra |
   | Non riuscito | non è partito niente: aiutante non installato o bloccato, stampante sparita, spenta o offline (anche un foglio fermo in errore o in pausa prima di stampare: si toglie dalla coda), PDF non valido, SumatraPDF che dice di no | **quel** foglio passa dal dialogo di stampa, con una riga che dice perché |
   | «Esito della stampa sconosciuto» | nessuna risposta, tempo scaduto, SumatraPDF fermato a metà, la stampante fermata in errore **mentre stampava** (`Printing`, o una pagina già stampata: una parte può essere uscita, o restare nella memoria della stampante e uscire dopo): il foglio **può essere uscito** | **mai** un secondo foglio da solo: controlla la stampante, e se non c'è, **Ristampa** |
@@ -149,7 +181,7 @@ caricala di nuovo con **Carica estensione non pacchettizzata**, scegliendo la ca
   per la Stampa Infermeria alla fine delle sue 12 ore, `installa.ps1 -Togli`), non legge altri file
   (fuori dai suoi e dalla cartella dell'estensione).
   Annota soltanto, in `%LOCALAPPDATA%\PSAssist\stampa.log`, *che cosa* è uscito e *dove*
-  («stampa etichette -> Zebra ZD421: stampato (12 KB, 1.4 s, 50x25 mm, noscale,disable-auto-rotation)»)
+  («stampa etichette -> Zebra ZD421: stampato (12 KB, 1.4 s, 50x37 mm, noscale,disable-auto-rotation)»)
   — mai il contenuto, mai un nome di paziente; a 256 KB ricomincia, tenendo solo il file
   precedente (`stampa.log.1`).
 - A ogni avvio cancella dalla cartella temporanea i fogli `psassist-*.pdf` rimasti da più di 10
@@ -200,7 +232,9 @@ che l'origine non la passa: lì l'aiutante dice di no, l'estensione si toglie lo
      └─ C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoLogo -NoProfile -NonInteractive -InputFormat None -ExecutionPolicy Bypass -File "%LOCALAPPDATA%\PSAssist\stampa\host.ps1" "chrome-extension://jhhlgabilanhhnncahahclcjbefaofij/"
         └─ %LOCALAPPDATA%\PSAssist\stampa\SumatraPDF.exe -print-to "<stampante>" -print-settings "noscale,disable-auto-rotation" -silent "%TEMP%\psassist-<guid>.pdf"
   ```
-  (`-print-settings` è `noscale` per le etichette che si possono girare, `fit` per l'A4.) Il PDF
+  (`-print-settings` è `noscale` per le etichette che si possono girare,
+  `noscale,landscape,disable-auto-rotation` per l'etichetta del paziente su un'etichettatrice
+  provata, `fit` per l'A4.) Il PDF
   passa per stdin, il file temporaneo vive il tempo della stampa. `-ExecutionPolicy Bypass` vale
   solo per quel processo, e non scavalca un criterio di gruppo.
 - **All'installazione**, da `installa.cmd`: `powershell.exe -NoLogo -NoProfile -Command
@@ -291,7 +325,7 @@ all'IT (i punti qui sopra).
 - **PowerShell in modalità limitata** (AppLocker/WDAC con regole sugli script): l'aiutante non
   potrebbe rispondere. → punti 1 e 2.
 - **Chrome o Edge che non accettano aiutanti dell'utente** (`NativeMessagingUserLevelHosts`
-  disattivato, o `NativeMessagingBlocklist` con `*`): la pagina Stampanti dice «non installata»
+  disattivato, o `NativeMessagingBlocklist` con `*`): la pagina Impostazioni → Stampa automatica dice «non installata»
   (o «Chrome non permette di usare l'aiutante di stampa») anche dopo «Fatto», e la stampantina
   lo ripete. Si vede in `chrome://policy`. → punto 3.
 - **Il prompt dei comandi vietato anche agli script** (`DisableCMD` = 1). → punto 4.

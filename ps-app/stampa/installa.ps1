@@ -228,4 +228,4 @@ if ($blocchi.Count) {
 }
 if ($infermeria) { Write-Host ''; Write-Host "Questa installazione si toglie da sola alle $((Get-Date).AddHours(12).ToString('HH:mm')) (12 ore da adesso). Rilanciare l'installazione fa ripartire le 12 ore." -ForegroundColor Yellow }
 if ($infermeria) { Fine $true 'Poi, nella pagina della stazione: collegala (il QR, dal telefono del medico: ⋯ → Scansiona il QR) e scegli le due stampanti, con la prova.' }
-Fine $true "Torna su PS Assist: menu ⋯ → Stampanti, scegli l'etichettatrice e l'A4, e stampa una pagina di prova."
+Fine $true "Torna su PS Assist: menu ⋯ → Impostazioni → Stampa automatica. Scegli l'etichettatrice e l'A4, e premi «Prova» su tutt'e due."

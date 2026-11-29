@@ -1,20 +1,24 @@
 // La stampa automatica, nella pagina delle impostazioni: il solo posto dove
 // si scelgono le stampanti. Le stampanti le chiede il service worker
 // all'aiutante di Windows (native messaging); le scelte stanno in
-// chrome.storage.local, `stampa` = { etichette, a4, ruota }, e si salvano
-// appena fatte. L'A4, finché non la scegli, è la predefinita di Windows;
-// scelte tutte e due, la stampa è automatica — niente interruttore: il
-// dialogo del browser resta il ripiego, senza aiutante o senza le due
-// stampanti. `ruota`: se SumatraPDF può girare un'etichetta più larga che
-// alta — di partenza no per Zebra, ZDesigner, TSC e Citizen, sì per le altre
-// (dal nome non si sa di più: la pagina di prova lo mostra). In fondo, la
+// chrome.storage.local, `stampa` = { etichette, a4, ruota, provata }, e si
+// salvano appena fatte. L'A4, finché non la scegli, è la predefinita di
+// Windows; l'etichettatrice, se fra le stampanti ce n'è UNA sola che si chiama
+// Zebra, ZDesigner, TSC o Citizen. Scelte tutte e due, la stampa è automatica —
+// niente interruttore: il dialogo del browser resta il ripiego, senza aiutante
+// o senza le due stampanti. «Prova» sull'etichettatrice stampa due etichette
+// (esami e paziente) e chiede se sono uscite intere: `provata` è la risposta,
+// legata al nome di quella etichettatrice (un'altra è da provare). `ruota`
+// (se SumatraPDF gira le etichette larghe) non si sceglie più: la cambia un
+// «No: la prima» alla domanda. In fondo, la
 // stazione di stampa collegata a questo PC; dove stampano gli ordini («Stampa
 // su: PC · Infermeria», `dove`) si sceglie nel menu ⋯ del pannello.
 // (Un modulo: i nomi qui non toccano quelli di portale.js.)
 const $ = (id) => document.getElementById(id);
 const sel = { etichette: $("setic"), a4: $("sa4") };
-// come in bg.js: la rotazione scelta, o quella di partenza per quel nome
-const ruotaDi = (s) => (s.ruota === "no" || s.ruota === "auto" ? s.ruota : /zebra|zdesigner|tsc|citizen/i.test(s.etichette || "") ? "no" : "auto");
+// i nomi delle etichettatrici (come ruotaDi in bg.js)
+const ETICHETTATRICE = /zebra|zdesigner|tsc|citizen/i;
+const PAZIENTE_DIALOGO = "Le etichette del paziente su questa stampante escono col dialogo di stampa";
 let stampanti = [];   // quelle dell'aiutante; [] = aiutante non raggiungibile
 let motivo = "";      // perché, se non è raggiungibile
 
@@ -26,12 +30,15 @@ const dice = (testo, ok) => { const m = $("sm"); m.textContent = testo; m.classN
 async function mostra() {
   const { stampa: s = {}, stampaEsito: e = null } = await chrome.storage.local.get(["stampa", "stampaEsito"]);
   const pronta = !!(s.etichette && s.a4);
+  // (la prova delle etichette confermata, per QUESTA etichettatrice)
+  const provata = s.provata && s.provata.nome === s.etichette ? s.provata : null;
   const persa = stampanti.length ? [s.etichette, s.a4].find((x) => x && !stampanti.includes(x)) : "";
   const [testo, tono, perche] = !stampanti.length
     ? (/non è installato/.test(motivo) ? ["non installata", "", motivo] : ["errore", "ko", motivo])
     : persa ? ["errore", "ko", `La stampante «${persa}» non c'è più su questo PC: scegline un'altra.`]
     : !pronta ? ["scegli le due stampanti", "warn", "Finché non ci sono tutt'e due, i fogli passano dal dialogo di stampa."]
-    : ["attiva", "ok", e && e.ok === false ? `L'ultima stampa ${e.esito === "sconosciuto" ? "ha un esito sconosciuto" : "non è uscita"}: ${e.why}` : ""];
+    : !provata ? ["da provare", "warn", "Premi «Prova» accanto all'etichettatrice: escono due etichette, poi una domanda. Intanto le etichette degli esami escono lo stesso; quella del paziente passa dal dialogo."]
+    : ["attiva", "ok", e && e.ok === false ? `L'ultima stampa ${e.esito === "sconosciuto" ? "ha un esito sconosciuto" : "non è uscita"}: ${e.why}` : provata.alta === "no" ? PAZIENTE_DIALOGO : ""];
   $("sst").textContent = `Stampa automatica: ${testo}`;
   $("sst").className = "stato " + tono;
   $("sperche").textContent = perche;
@@ -45,8 +52,6 @@ async function mostra() {
     el.disabled = !stampanti.length;
   }
   for (const b of document.querySelectorAll("[data-prova]")) b.disabled = !stampanti.length || !sel[b.dataset.prova].value;
-  $("sruota").value = ruotaDi(s);
-  $("sruota").disabled = !stampanti.length || !s.etichette;
   $("sinst").open = !stampanti.length;
 }
 
@@ -57,23 +62,58 @@ async function controlla() {
   const r = await chrome.runtime.sendMessage({ t: "stampaStato" }).catch((e) => ({ ok: false, why: String(e && e.message || e) }));
   stampanti = r && r.ok ? r.stampanti : [];
   motivo = r && r.ok ? "" : (r && r.why) || "nessuna risposta";
-  if (r && r.ok && !(await leggi()).a4 && stampanti.includes(r.predefinita)) await salva({ a4: r.predefinita });
+  // (l'etichettatrice, se ce n'è una sola col nome giusto e non è ancora scelta; e mai la stessa come A4)
+  const zebre = stampanti.filter((n) => ETICHETTATRICE.test(n));
+  if (r && r.ok && !(await leggi()).etichette && zebre.length === 1) await salva({ etichette: zebre[0] });
+  if (r && r.ok && !(await leggi()).a4 && stampanti.includes(r.predefinita) && r.predefinita !== (await leggi()).etichette) await salva({ a4: r.predefinita });
   await mostra();
 }
 
-// (un'altra etichettatrice: la rotazione torna quella di partenza per il suo nome)
-for (const [tipo, el] of Object.entries(sel)) el.addEventListener("change", () => salva({ [tipo]: el.value, ...(tipo === "etichette" ? { ruota: undefined } : {}) }));
-$("sruota").addEventListener("change", () => salva({ ruota: $("sruota").value }));
-for (const b of document.querySelectorAll("[data-prova]")) {
-  b.addEventListener("click", async () => {
-    const tipo = b.dataset.prova, stampante = sel[tipo].value;
-    b.disabled = true;
-    dice(`Mando la pagina di prova a ${stampante}…`, true);
-    const r = await chrome.runtime.sendMessage({ t: "stampaProva", tipo, stampante, ...(tipo === "etichette" ? { ruota: $("sruota").value } : {}) }).catch(() => null);
-    dice(r && r.ok ? `Pagina di prova ${r.esito === "stampato" ? "stampata su" : "mandata a"} ${r.stampante}: controlla che sia uscita${tipo === "etichette" ? ", dritta e intera" : ""}.`
-      : `${r && r.esito === "sconosciuto" ? "Esito sconosciuto" : "Non riuscita"}: ${(r && r.why) || "nessuna risposta"}`, !!(r && r.ok));
-    b.disabled = false;
+// (un'altra etichettatrice: la rotazione torna quella di partenza per il suo nome, e la prova è da rifare)
+for (const [tipo, el] of Object.entries(sel)) {
+  el.addEventListener("change", () => {
+    if (tipo === "etichette") $("sdom").hidden = true;
+    salva({ [tipo]: el.value, ...(tipo === "etichette" ? { ruota: undefined, provata: undefined } : {}) });
   });
+}
+// La prova. L'etichettatrice: due etichette (esami, paziente), poi UNA domanda.
+async function prova(tipo) {
+  const stampante = sel[tipo].value, b = document.querySelector(`[data-prova="${tipo}"]`);
+  b.disabled = true;
+  if (tipo === "etichette") $("sdom").hidden = true;
+  dice(`Mando ${tipo === "etichette" ? "le due etichette" : "la pagina"} di prova a ${stampante}…`, true);
+  const r = await chrome.runtime.sendMessage({ t: "stampaProva", tipo, stampante }).catch(() => null);
+  b.disabled = false;
+  if (r && r.ok && tipo === "etichette") { $("sm").className = "msg"; return domanda(stampante, 1); }
+  dice(r && r.ok ? `Pagina di prova mandata a ${r.stampante}: controlla che sia uscita.`
+    : `${r && r.esito === "sconosciuto" ? "Esito sconosciuto" : "Non riuscita"}: ${(r && r.why) || "nessuna risposta"}`, !!(r && r.ok));
+}
+for (const b of document.querySelectorAll("[data-prova]")) b.addEventListener("click", () => prova(b.dataset.prova));
+// «Hanno la cornice intera…?» Sì: fatto. No: quale — la prima (o tutt'e due):
+// le etichette larghe si girano al contrario, e la prova si rifà da sola; la
+// seconda sola: l'etichetta del paziente, qui, passa dal dialogo.
+function domanda(stampante, passo) {
+  const box = $("sdom");
+  const bottone = (testo, fn) => { const x = document.createElement("button"); x.className = "sec"; x.textContent = testo; x.addEventListener("click", fn); return x; };
+  const p = document.createElement("p");
+  if (passo === 1) {
+    p.textContent = `Prova mandata a ${stampante}: due etichette. Hanno la cornice intera sui quattro lati e la freccia in su?`;
+    box.replaceChildren(p, bottone("Sì, a posto", () => rispondi(stampante, "si")), bottone("No", () => domanda(stampante, 2)));
+  } else {
+    p.textContent = "Quale è uscita storta o tagliata?";
+    box.replaceChildren(p, bottone("La prima (esami)", () => rispondi(stampante, "prima")), bottone("La seconda (paziente)", () => rispondi(stampante, "seconda")),
+      bottone("Tutt'e due", () => rispondi(stampante, "tutte")));
+  }
+  box.hidden = false;
+}
+async function rispondi(stampante, risposta) {
+  $("sdom").hidden = true;
+  const r = await chrome.runtime.sendMessage({ t: "stampaProvaRisposta", stampante, risposta }).catch(() => null);
+  if (!r || !r.ok) return dice(`Non salvato: ${(r && r.why) || "nessuna risposta"}`, false);
+  if (risposta === "si") return dice(`Fatto: su ${stampante} escono da sole le etichette degli esami e quelle del paziente.`, true);
+  if (risposta === "seconda") return dice(`${PAZIENTE_DIALOGO}.`, true);
+  dice("Giro le etichette degli esami al contrario, e rifaccio la prova…", true);
+  return prova("etichette");
 }
 $("sric").addEventListener("click", controlla);
 // le scelte cambiano anche a ogni stampa (l'esito), e «dove» dal menu ⋯ del pannello

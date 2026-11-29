@@ -33,7 +33,7 @@
  * stampato» se è arrivato e la risposta no. Mai stampato altrove da solo, mai
  * due volte.
  */
-/* global PonteCripto, ponteIndirizzo, corto, stampaPdf, ruotaDi, STAMPA_PDF_MAX, ospite, Presa, fuoriRipiego, psaGestionale, cassaLeggi, cassaScrivi, cassaTogli */
+/* global PonteCripto, ponteIndirizzo, corto, stampaPdf, ruotaDi, altaDi, STAMPA_PDF_MAX, ospite, Presa, fuoriRipiego, psaGestionale, cassaLeggi, cassaScrivi, cassaTogli */
 
 // (3.87) Le chiavi — K della coppia, sui due PC, e la chiave privata dell'offerta — stanno nella cassa
 // (cassa.js: l'IndexedDB del service worker, CryptoKey non estraibili), mai in chrome.storage: in
@@ -934,7 +934,8 @@ function stzPagine(pdf) {
 async function stzStampaOra(rq, c, pdf) {
   const s = await stzStampanti();
   await stzRqScrivi(rq, { fase: "stampo", ts: staOra() });   // PRIMA di darlo all'aiutante: dopo un riavvio, «sconosciuto»
-  const r = await stampaPdf(c.tipo, pdf, s[c.tipo], ruotaDi(s), c.copie);
+  // (l'etichetta del paziente: girata solo se la prova su QUESTA etichettatrice è confermata; se no «fallito», e il perché va al PC del medico)
+  const r = await stampaPdf(c.tipo, pdf, s[c.tipo], ruotaDi(s), c.copie, altaDi(s));
   const e = { fase: "fatto", esito: r.esito, stampante: corto(r.stampante, 80), why: corto(r.why || "", 200), copie: r.ok ? r.copie || 1 : c.copie, ts: staOra() };
   // (dopo la stampa una scrittura che fallisce non cambia com'è andata: resta «stampo», e rimandato dice «sconosciuto»)
   await stzRqScrivi(rq, e).catch(() => {});

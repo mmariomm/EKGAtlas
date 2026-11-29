@@ -141,17 +141,43 @@ async function stampanti() {
   $("sst").textContent = !nomi.length ? `Stampa automatica non installata su questo PC: ${manca}. ${SOLO ? "Installala con «Installa Stampa Infermeria.cmd» (vedi LEGGIMI.txt)" : "Installala dalla cartella «stampa» dello zip (installa.cmd)"}, poi riapri questa pagina.` : manca;
 }
 for (const [tipo, x] of Object.entries(sel)) x.addEventListener("change", async () => { await chrome.storage.local.set({ stampa: { ...(await leggiScelte()), [tipo]: x.value } }); stampanti(); });
-for (const b of document.querySelectorAll("[data-prova]")) {
-  b.addEventListener("click", async () => {
-    const tipo = b.dataset.prova, stampante = sel[tipo].value;
-    b.disabled = true;
-    dice(`Mando la pagina di prova a ${stampante}…`, true);
-    const r = await chiedi({ t: "stampaProva", tipo, stampante });
-    dice(r && r.ok ? `Pagina di prova ${r.esito === "stampato" ? "stampata su" : "mandata a"} ${r.stampante}: controlla che sia uscita${tipo === "etichette" ? ", dritta e intera" : ""}.`
-      : `${r && r.esito === "sconosciuto" ? "Esito sconosciuto" : "Non riuscita"}: ${(r && r.why) || "nessuna risposta"}`, !!(r && r.ok));
-    b.disabled = false;
-  });
+// La prova (come nelle impostazioni del PC, stampanti.js): l'etichettatrice stampa due etichette (esami,
+// paziente) e chiede se sono uscite intere; la risposta vale per QUESTA etichettatrice (bg.js, stampaProvaRisposta).
+const provaDomanda = el("div", { className: "msg" });   // (nascosta: «msg» senza «ok»)
+$("sm").after(provaDomanda);
+async function prova(tipo) {
+  const stampante = sel[tipo].value, b = document.querySelector(`[data-prova="${tipo}"]`);
+  b.disabled = true;
+  provaDomanda.className = "msg";
+  dice(`Mando ${tipo === "etichette" ? "le due etichette" : "la pagina"} di prova a ${stampante}…`, true);
+  const r = await chiedi({ t: "stampaProva", tipo, stampante });
+  b.disabled = false;
+  if (r && r.ok && tipo === "etichette") { $("sm").className = "msg"; return provaChiedi(stampante, 1); }
+  dice(r && r.ok ? `Pagina di prova mandata a ${r.stampante}: controlla che sia uscita.`
+    : `${r && r.esito === "sconosciuto" ? "Esito sconosciuto" : "Non riuscita"}: ${(r && r.why) || "nessuna risposta"}`, !!(r && r.ok));
 }
+function provaChiedi(stampante, passo) {
+  const bottone = (testo, risposta) => {
+    const x = el("button", { className: "quiet", textContent: testo });
+    x.style.margin = "8px 8px 0 0";
+    x.addEventListener("click", () => (risposta ? provaRispondi(stampante, risposta) : provaChiedi(stampante, 2)));
+    return x;
+  };
+  provaDomanda.replaceChildren(...(passo === 1
+    ? [el("div", { textContent: `Prova mandata a ${stampante}: due etichette. Hanno la cornice intera sui quattro lati e la freccia in su?` }), bottone("Sì, a posto", "si"), bottone("No", "")]
+    : [el("div", { textContent: "Quale è uscita storta o tagliata?" }), bottone("La prima (esami)", "prima"), bottone("La seconda (paziente)", "seconda"), bottone("Tutt'e due", "tutte")]));
+  provaDomanda.className = "msg ok";
+}
+async function provaRispondi(stampante, risposta) {
+  provaDomanda.className = "msg";
+  const r = await chiedi({ t: "stampaProvaRisposta", stampante, risposta });
+  if (!r || !r.ok) return dice(`Non salvato: ${(r && r.why) || "nessuna risposta"}`, false);
+  if (risposta === "si") return dice(`Fatto: su ${stampante} escono da sole le etichette degli esami e quelle del paziente.`, true);
+  if (risposta === "seconda") return dice("Le etichette del paziente su questa stampante non escono da sole: il PC del medico le dirà NON stampate, con «Stampa qui».", true);
+  dice("Giro le etichette degli esami al contrario, e rifaccio la prova…", true);
+  return prova("etichette");
+}
+for (const b of document.querySelectorAll("[data-prova]")) b.addEventListener("click", () => prova(b.dataset.prova));
 
 // La Stampa Infermeria vale 12 ore dall'installazione, poi si toglie da sola (infermeria-sw.js): una riga, l'ora, sotto il verdetto.
 async function tempo() {

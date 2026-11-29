@@ -1853,7 +1853,7 @@ async function ordStampaFogli(id) {
           for (const k of is) rec.fogli[k].stato = "prendo";
           rec.agg = Date.now();
           await ordScrivi(l);
-          return { i, is, url: job.url, diretto: !!job.diretto, worker: rec.worker, tipo, stampante: s[tipo], ruota: ruotaDi(s), bracciale: soloBracciale(rec),
+          return { i, is, url: job.url, diretto: !!job.diretto, worker: rec.worker, tipo, stampante: s[tipo], ruota: ruotaDi(s), alta: s.stazione ? "" : altaDi(s), bracciale: soloBracciale(rec),
             stazione: !!s.stazione, sta: s.sta || "", rq: `${id}-${i}`.slice(-48) };
         });
         if (!passo) return;
@@ -1903,8 +1903,9 @@ async function ordStampaFogli(id) {
         // (o alla stazione di stampa, che lo stampa sulle sue e dice com'è andata: lo stesso esito)
         const r = passo.stazione ? (typeof stazioneStampa === "function" ? await stazioneStampa(passo.tipo, pdf.pdf, va.length, passo.rq, passo.sta, passo.stampante)
           : { ok: false, esito: "fallito", stampante: passo.stampante, why: `${passo.stampante} non risponde`, nonRisponde: true, copie: 1 })
-          : await stampaPdf(passo.tipo, pdf.pdf, passo.stampante, passo.ruota, va.length);
-        if (r.esito !== "stampato" && r.esito !== "mandato") segnaErrore("stampa", { ordine: id, foglio: passo.i, tipo: passo.tipo, esito: r.esito, motivo: r.why || "",
+          : await stampaPdf(passo.tipo, pdf.pdf, passo.stampante, passo.ruota, va.length, passo.alta);
+        // (l'etichetta del paziente non provata qui non è un guasto: va al dialogo, e lo dice — niente nel registro degli errori)
+        if (r.esito !== "stampato" && r.esito !== "mandato" && !altaNo(r.why)) segnaErrore("stampa", { ordine: id, foglio: passo.i, tipo: passo.tipo, esito: r.esito, motivo: r.why || "",
           ...(passo.bracciale ? { bracciale: true } : {}), ...(va.length > 1 ? { copie: va.length } : {}) });
         await inFilaOrd(async () => {
           const l = await ordLeggi();
@@ -1948,7 +1949,8 @@ async function ordStampaFogli(id) {
 async function ordStampoFine(l, rec) {
   rec.agg = Date.now();
   delete rec.inVolo;
-  let rotti = rec.stampa.jobs.map((j, i) => ({ ...j, motivo: rec.fogli[i].why })).filter((_, i) => rec.fogli[i].stato === "fallito");
+  // (l'etichetta del paziente non provata su questa etichettatrice: al dialogo, con che cosa fare)
+  let rotti = rec.stampa.jobs.map((j, i) => ({ ...j, motivo: altaNo(rec.fogli[i].why) ? ALTA_DIALOGO : rec.fogli[i].why })).filter((_, i) => rec.fogli[i].stato === "fallito");
   // (le copie dell'etichetta anagrafica: al dialogo una volta, con quante erano)
   if (soloBracciale(rec) && rotti.length > 1) rotti = [{ ...rotti[0], name: "Etichetta anagrafica", motivo: `${rotti[0].motivo}; ${rotti.length} copie` }];
   // (la stazione: qui si stampano con la stampa di questo PC — l'aiutante, o il dialogo —, mai da soli)
@@ -2270,11 +2272,12 @@ function ordMessaggio(msg, sender, reply) {
     const l = await ordLeggi();
     // gli stessi fogli che si stanno già stampando (un doppio clic): una stampa sola
     const firma = (xs) => xs.map((x) => x.url).join(" ");
-    // (l'etichetta anagrafica di questo link che si sta già stampando, con qualunque numero di copie: anche)
+    // (l'etichetta anagrafica di questo link che si sta già stampando: anche — ma solo con lo stesso numero
+    // di copie; ×1 e poi ×2 sono due stampe, chieste dal medico, mai una sola detta «stampata»)
     // (solo verso lo stesso posto: un'altra destinazione, scelta dal medico, è un'altra stampa)
     const stessoPosto = (x) => (x.dest || "qui") === (dove.dest || "qui") && (x.destSta || "") === (dove.destSta || "");
     const stessi = l.find((x) => x.stato === "stampo" && x.stampa && stessoPosto(x) && (firma(x.stampa.jobs) === firma(jobs)
-      || (soloBracciale(x) && jobs.every((y) => braccialeUrl(y.url)) && x.stampa.jobs[0].url === jobs[0].url)));
+      || (soloBracciale(x) && jobs.every((y) => braccialeUrl(y.url)) && x.stampa.jobs[0].url === jobs[0].url && x.stampa.jobs.length === jobs.length)));
     if (stessi) return reply({ ok: true, id: stessi.id, ordini: l });
     const rec = { id, ep: corto(j.ep, 20), paziente: corto(j.paziente, 60), n: 0, url: diretti ? null : j.url, opener: tab.id, worker: null, ...dove,
       stato: "stampo", pronta: diretti, ts: Date.now(), agg: Date.now(), vista: null, resto: { mancano: [], controllare: [], nel: [] },
@@ -2545,30 +2548,86 @@ stampaMigra().catch(() => {});
 // etichettatrici (Zebra, ZDesigner, TSC, Citizen) uscirebbe di traverso, e per
 // loro di partenza no. Si cambia nelle impostazioni.
 const ruotaDi = (s, nome = s.etichette) => (s.ruota === "no" || s.ruota === "auto" ? s.ruota : /zebra|zdesigner|tsc|citizen/i.test(nome || "") ? "no" : "auto");
+// L'etichetta più alta che larga (quella del paziente, 37×50 mm): SumatraPDF
+// non la gira mai da sé, e con le opzioni delle etichette larghe esce tagliata.
+// Va girata («alta: gira», host.ps1) solo sull'etichettatrice la cui prova è
+// stata vista uscire intera (`stampa.provata`, legata al suo nome: un'altra
+// etichettatrice è da provare). Se no non parte: «fallito», e il motivo.
+const altaDi = (s, nome = s && s.etichette) => (s && s.provata && s.provata.nome === nome && s.provata.alta === "gira" ? "gira" : "");
+const ALTA_NO = "etichetta più alta che larga: su questa stampante non è ancora stata provata";
+const altaNo = (why) => String(why || "").startsWith(ALTA_NO);
+// (al dialogo, sul PC del medico: perché, e che cosa fare)
+const ALTA_DIALOGO = "L'etichetta del paziente qui esce col dialogo: per farla uscire da sola, Impostazioni → Stampa automatica → Prova";
+// La misura della prima pagina, letta come la legge l'aiutante (host.ps1,
+// Misura): la prima /MediaBox nei primi 256 KB, in punti, arrotondata come
+// [math]::Round (al pari). Non letta: null — e il foglio va come sempre.
+function paginaDi(pdf) {
+  let testa = "";
+  try { testa = atob(String(pdf).slice(0, 349528)); } catch { return null; }   // (256 KB = 349528 caratteri di base64)
+  const m = /\/MediaBox\s*\[\s*(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s*\]/.exec(testa.slice(0, 256 * 1024));
+  if (!m) return null;
+  const v = m.slice(1, 5).map(Number);
+  if (!v.every(Number.isFinite)) return null;
+  const pari = (x) => { const f = Math.floor(x); return x - f > 0.5 || (x - f === 0.5 && f % 2 !== 0) ? f + 1 : f; };
+  return [pari(v[2] - v[0]), pari(v[3] - v[1])];
+}
+const piuAlta = (p) => Array.isArray(p) && p[1] > p[0];
 // Un foglio all'aiutante, e l'esito annotato: l'indicatore del pannello
-// diventa rosso se non è uscito (o non si sa).
-async function stampaPdf(tipo, pdf, stampante, ruota = "auto", copie = 1) {
-  const r = await ospite({ t: "stampa", tipo, stampante, ruota, ...(copie > 1 ? { copie } : {}), pdf }, STAMPA_ATTESA);
+// diventa rosso se non è uscito (o non si sa). `alta`: quello che dice altaDi
+// (un'etichetta più larga che alta, o di misura ignota, va come sempre).
+async function stampaPdf(tipo, pdf, stampante, ruota = "auto", copie = 1, alta = "") {
+  const girata = tipo === "etichette" && piuAlta(paginaDi(pdf));
+  if (girata && alta !== "gira") return { ok: false, esito: "fallito", stampante: corto(stampante, 80), ts: Date.now(), why: ALTA_NO, copie: 1 };
+  const r = await ospite({ t: "stampa", tipo, stampante, ruota, ...(copie > 1 ? { copie } : {}), ...(girata ? { alta: "gira" } : {}), pdf }, STAMPA_ATTESA);
   const esito = r.ok ? (r.esito === "stampato" ? "stampato" : "mandato")
     : r.esito === "fallito" || r.esito === "sconosciuto" ? r.esito : r.ignoto ? "sconosciuto" : "fallito";
   const e = { ok: !!r.ok, esito, stampante: corto(r.stampante || stampante, 80), ts: Date.now(),
     ...(r.ok ? {} : { why: corto(r.why || "non riuscita", 200) }), ...(r.nonInstallata ? { nonInstallata: true } : {}) };
   const pagina = Array.isArray(r.pagina) && r.pagina.length === 2 && r.pagina.every((x) => Number(x) >= 40 && Number(x) <= 1200) ? r.pagina.map(Number) : null;
-  await chrome.storage.local.set({ stampaEsito: e, ...(r.ok && tipo === "etichette" && pagina ? { stampaMisura: pagina } : {}) }).catch(() => {});
+  // (la misura delle etichette, per l'etichetta libera: mai quella di un'etichetta più alta che larga — il paziente)
+  await chrome.storage.local.set({ stampaEsito: e, ...(r.ok && tipo === "etichette" && pagina && !piuAlta(pagina) ? { stampaMisura: pagina } : {}) }).catch(() => {});
   // (e le copie che l'aiutante dice di aver mandato: una, se non lo dice)
   return { ...e, copie: Number.isInteger(r.copie) ? r.copie : 1 };
 }
-// La pagina di prova, fatta qui: un PDF minimo con tre righe, nella misura del
-// foglio — per le etichette quella dell'ultima etichetta vera (l'aiutante la
-// dice), se no 50×25 mm; o un A4.
-function paginaDiProva(tipo, stampante, misura) {
+// La pagina di prova, fatta qui: un PDF minimo. L'A4, tre righe. Le etichette
+// sono due, sempre le stesse (mai la misura dell'ultima etichetta vera):
+// `forma` "larga", 50×37 mm, quella degli esami; "alta", 37×50 mm, quella del
+// paziente. Ognuna con una cornice a 1 mm dal bordo sui quattro lati, una
+// freccia verso l'alto con «ALTO», il nome della stampante e l'ora: un bordo
+// tagliato o un'etichetta girata si vedono a colpo d'occhio.
+const PROVA_MISURA = { larga: [142, 105], alta: [105, 142] };   // (in punti: 50×37 e 37×50 mm)
+function paginaDiProva(tipo, stampante, forma = "larga") {
   const etichetta = tipo === "etichette";
-  const [w, h] = etichetta ? (Array.isArray(misura) ? misura : [142, 71]) : [595, 842];
+  const [w, h] = etichetta ? PROVA_MISURA[forma === "alta" ? "alta" : "larga"] : [595, 842];
   // (Helvetica, solo ASCII; su un'etichetta ci stanno una trentina di lettere)
-  const ascii = (s) => String(s).normalize("NFD").replace(/[^\x20-\x7E]/g, "").slice(0, etichetta ? 34 : 60).replace(/[()\\]/g, "\\$&");
-  const righe = [`PS Assist: prova ${etichetta ? "etichette" : "A4"}`, ascii(stampante), ascii(new Date().toLocaleString("it-IT"))];
-  const [x, y, passo, corpo] = etichetta ? [8, h - 21, 14, 9] : [56, 770, 22, 16];
-  const testo = righe.map((r, i) => `BT /F1 ${i ? corpo - 2 : corpo} Tf ${x} ${y - i * passo} Td (${r}) Tj ET`).join("\n");
+  const ascii = (s, n = etichetta ? 34 : 60) => String(s).normalize("NFD").replace(/[^\x20-\x7E]/g, "").slice(0, n).replace(/[()\\]/g, "\\$&");
+  const due = (n) => String(n).padStart(2, "0"), d = new Date();
+  const ora = `${due(d.getDate())}/${due(d.getMonth() + 1)}/${d.getFullYear()} ${due(d.getHours())}:${due(d.getMinutes())}`;
+  let testo;
+  if (!etichetta) {
+    const righe = ["PS Assist: prova A4", ascii(stampante), ascii(d.toLocaleString("it-IT"))];
+    testo = righe.map((r, i) => `BT /F1 ${i ? 14 : 16} Tf 56 ${770 - i * 22} Td (${r}) Tj ET`).join("\n");
+  } else {
+    const mm = 72 / 25.4, f = (n) => String(Math.round(n * 100) / 100);
+    const alta = forma === "alta";
+    // il testo a sinistra, la freccia a destra (Helvetica 6 punti: ~3,3 punti a lettera)
+    const ax = w - 18, colonna = Math.floor((ax - 14 - 8) / 3.4);
+    const nome = ascii(stampante, colonna * 2);
+    const righe = [
+      [10, alta ? "PROVA 2/2" : "PROVA 1/2"],
+      ...(alta ? [[7, "etichetta"], [7, "paziente"]] : [[7, "etichetta esami"]]),
+      [6, nome.slice(0, colonna)], ...(nome.length > colonna ? [[6, nome.slice(colonna)]] : []),
+      [6, ora],
+    ];
+    let y = h - 20;
+    const scritte = righe.map(([corpo, r], i) => { if (i) y -= corpo + 3; return `BT /F1 ${corpo} Tf 8 ${f(y)} Td (${r}) Tj ET`; });
+    testo = [
+      `0.6 w ${f(mm)} ${f(mm)} ${f(w - 2 * mm)} ${f(h - 2 * mm)} re S`,                        // la cornice, a 1 mm dal bordo
+      `1 w ${ax} 16 m ${ax} ${h - 24} l S ${ax - 5} ${h - 31} m ${ax} ${h - 24} l ${ax + 5} ${h - 31} l S`,   // la freccia, in su
+      `BT /F1 7 Tf ${ax - 8} ${h - 17} Td (ALTO) Tj ET`,
+      ...scritte,
+    ].join("\n");
+  }
   const oggetti = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
@@ -2598,7 +2657,7 @@ async function stampaVerifica() {
   else if (prima && prima.nonInstallata) await chrome.storage.local.remove("stampaEsito");
 }
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
-  if (!msg || typeof msg !== "object" || !["stampaStato", "stampaProva", "stampaVerifica"].includes(msg.t)) return;
+  if (!msg || typeof msg !== "object" || !["stampaStato", "stampaProva", "stampaProvaRisposta", "stampaVerifica"].includes(msg.t)) return;
   const tipo = msg.tipo === "etichette" ? "etichette" : "a4";
   // (i fogli dei pazienti non arrivano da qui: li stampa ordStampaFogli)
   if (msg.t === "stampaVerifica") {
@@ -2619,10 +2678,39 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     return true;
   }
   const stampante = corto(msg.stampante, 120);
+  // La risposta alla prova delle etichette («Hanno la cornice intera…?»), per
+  // l'etichettatrice scelta, col suo nome: «si» — tutt'e due intere: da qui
+  // l'etichetta del paziente esce da sola, girata —; «seconda» — quella del
+  // paziente no: su questa stampante passa dal dialogo —; «prima» o «tutte»:
+  // la rotazione delle etichette larghe cambia, e la prova si rifà.
+  if (msg.t === "stampaProvaRisposta") {
+    (async () => {
+      const s = (await chrome.storage.local.get("stampa")).stampa || {};
+      if (!stampante || s.etichette !== stampante) return reply({ ok: false, why: "l'etichettatrice scelta è un'altra" });
+      const r = msg.risposta;
+      const nuove = r === "si" ? { ...s, provata: { nome: stampante, alta: "gira" } }
+        : r === "seconda" ? { ...s, provata: { nome: stampante, alta: "no" } }
+        : r === "prima" || r === "tutte" ? { ...s, ruota: ruotaDi(s) === "no" ? "auto" : "no", provata: undefined } : null;
+      if (!nuove) return reply({ ok: false });
+      await chrome.storage.local.set({ stampa: nuove });
+      reply({ ok: true, ruota: nuove.ruota || ruotaDi(nuove), provata: nuove.provata || null });
+    })().catch((e) => reply({ ok: false, why: corto(e && e.message || e, 120) }));
+    return true;
+  }
+  // La prova. L'A4: una pagina. L'etichettatrice: DUE etichette, sempre quelle —
+  // la prima larga (gli esami: le opzioni di ogni etichetta larga), la seconda
+  // alta (il paziente: «alta: gira») —; la seconda solo se la prima è partita.
   (async () => {
-    const o = await chrome.storage.local.get(["stampa", "stampaMisura"]);
-    const ruota = ruotaDi({ ...(o.stampa || {}), ...(msg.ruota ? { ruota: msg.ruota } : {}) }, stampante);
-    reply(await stampaPdf(tipo, paginaDiProva(tipo, stampante, o.stampaMisura), stampante, ruota));
+    const s = (await chrome.storage.local.get("stampa")).stampa || {};
+    const ruota = ruotaDi(s, stampante);
+    if (tipo !== "etichette") return reply(await stampaPdf(tipo, paginaDiProva(tipo, stampante), stampante, ruota));
+    // (la misura imparata dalle etichette vere resta quella: la prova ha la sua, fissa)
+    const { stampaMisura } = await chrome.storage.local.get("stampaMisura");
+    const a = await stampaPdf(tipo, paginaDiProva(tipo, stampante, "larga"), stampante, ruota);
+    await (stampaMisura ? chrome.storage.local.set({ stampaMisura }) : chrome.storage.local.remove("stampaMisura"));
+    if (!a.ok) return reply({ ...a, why: `la prima (esami): ${a.why}` });
+    const b = await stampaPdf(tipo, paginaDiProva(tipo, stampante, "alta"), stampante, ruota, 1, "gira");
+    reply(b.ok ? { ...b, esito: a.esito === "stampato" && b.esito === "stampato" ? "stampato" : "mandato", due: true } : { ...b, why: `la seconda (paziente): ${b.why}` });
   })().catch((e) => reply({ ok: false, why: corto(e && e.message || e, 120) }));
   return true;
 });
