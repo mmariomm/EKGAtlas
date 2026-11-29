@@ -25,6 +25,18 @@
  *                            not found.»). .chiesti: le domande.
  *   gestioneFinta(dopo)      chrome.management.uninstallSelf(opzioni): si toglie (dopo() alla chiamata, per
  *                            guardare com'era il disco); .tolta, .opzioni.
+ *   finestreFinte(o)         chrome.windows (create, update, remove, get), chrome.tabs (get, onUpdated, onRemoved)
+ *                            e chrome.scripting.executeScript, per le finestre aperte dall'estensione:
+ *                            - create({ url, … }) dà { id, focused, type, tabs: [{ id, windowId, url: "", pendingUrl, status }] };
+ *                              poi la scheda segue o.percorso(url) — [{ url, status }], un passo ogni o.passo ms —
+ *                              e ogni cambio è un tabs.onUpdated (id, info, tab), come in Chrome;
+ *                            - update/remove/get di una finestra che non c'è rifiutano («No window with id: …»),
+ *                              come tabs.get di una scheda che non c'è; remove toglie anche la sua scheda (onRemoved);
+ *                            - executeScript({ target: { tabId }, func, args }): la funzione va SERIALIZZATA
+ *                              (func.toString()) e gira in un contesto suo, con le sole cose della pagina che
+ *                              o.pagina(scheda) dà (location, document, getComputedStyle…) — niente di chi la
+ *                              chiama, come in Chrome; una funzione async si aspetta; [{ frameId: 0, result }].
+ *                            .finestre (Map), .schede (Map), .chiamate: { create, update, remove, script } (le domande).
  */
 import vm from "node:vm";
 import { readFileSync } from "node:fs";
@@ -84,6 +96,71 @@ export function gestioneFinta(dopo) {
     getSelf: async () => ({ id: "abc", installType: "development" }),
   };
   return g;
+}
+
+export function finestreFinte(o = {}) {
+  const finestre = new Map(), schede = new Map(), suUpd = [], suRem = [];
+  const chiamate = { create: [], update: [], remove: [], script: [] };
+  let idW = 100, idT = 500;
+  const nessuna = (cosa, id) => Promise.reject(new Error(`No ${cosa} with id: ${id}.`));
+  const avanza = (t, passi) => {
+    if (!passi.length || !schede.has(t.id)) return;
+    setTimeout(() => {
+      if (!schede.has(t.id)) return;
+      const [p, ...resto] = passi, info = {};
+      if (p.url !== undefined && p.url !== t.url) { t.url = p.url; info.url = p.url; delete t.pendingUrl; }
+      if (p.status && p.status !== t.status) { t.status = p.status; info.status = p.status; }
+      if (Object.keys(info).length) for (const f of suUpd) f(t.id, info, { ...t });
+      avanza(t, resto);
+    }, o.passo ?? 20);
+  };
+  const f = {
+    finestre, schede, chiamate,
+    windows: {
+      create: async (info) => {
+        chiamate.create.push(JSON.parse(JSON.stringify(info)));
+        await giri(1);
+        const w = { id: idW++, focused: !!info.focused, type: info.type || "normal" };
+        const t = { id: idT++, windowId: w.id, url: "", pendingUrl: info.url, status: "loading" };
+        finestre.set(w.id, w); schede.set(t.id, t);
+        avanza(t, o.percorso ? o.percorso(info.url) : []);
+        return { ...w, tabs: [{ ...t }] };
+      },
+      update: async (id, info) => {
+        chiamate.update.push({ id, ...info });
+        if (!finestre.has(id)) return nessuna("window", id);
+        Object.assign(finestre.get(id), info);
+        return { ...finestre.get(id) };
+      },
+      remove: async (id) => {
+        chiamate.remove.push(id);
+        if (!finestre.has(id)) return nessuna("window", id);
+        finestre.delete(id);
+        for (const [k, t] of schede) if (t.windowId === id) { schede.delete(k); for (const g of suRem) g(k, { windowId: id, isWindowClosing: true }); }
+      },
+      get: async (id) => (finestre.has(id) ? { ...finestre.get(id) } : nessuna("window", id)),
+      getLastFocused: async () => null,
+    },
+    tabs: {
+      get: async (id) => (schede.has(id) ? { ...schede.get(id) } : nessuna("tab", id)),
+      onUpdated: { addListener: (g) => suUpd.push(g) },
+      onRemoved: { addListener: (g) => suRem.push(g) },
+    },
+    scripting: {
+      executeScript: async ({ target, func, args = [] }) => {
+        chiamate.script.push({ tabId: target && target.tabId, args: JSON.parse(JSON.stringify(args)) });
+        const t = schede.get(target && target.tabId);
+        if (!t) throw new Error(`No tab with id: ${target && target.tabId}.`);
+        const g = o.pagina ? o.pagina({ ...t }) : null;
+        if (!g) throw new Error("Cannot access contents of the page.");
+        const ctx = vm.createContext({ ...g });
+        const fn = vm.runInContext("(" + func.toString() + ")", ctx);
+        const result = await fn(...JSON.parse(JSON.stringify(args)));
+        return [{ frameId: 0, result: result === undefined ? null : JSON.parse(JSON.stringify(result)) }];
+      },
+    },
+  };
+  return f;
 }
 
 export function swNuovo(disco, opz = {}) {

@@ -1,0 +1,531 @@
+#!/usr/bin/env node
+/*
+ * «Vedi» sul telefono: la prima immagine di uno studio, copiata dallo schermo del PC — sui pezzi VERI:
+ *   - la scheda (src/core/12 immaginiModel con `attesa`/`ref`, 75 immaginiTelefono, pontePaginaStampe,
+ *     ponteImmagine) sulla pagina inventata test/nodo/rx-immagini.html, letta col DOM piccolo di rx-immagini.mjs;
+ *   - il service worker (extension/ponte-sw.js + immagine-sw.js in una vm, sul chrome finto di chrome-finto.mjs:
+ *     finestre, schede, executeScript che SERIALIZZA la funzione e la fa girare con una pagina finta);
+ *   - la funzione che guarda il canvas (ponteImmLeggi), vera, su canvas finti: un disegno di prova generato qui
+ *     (righe e quadri), mai l'immagine di una persona;
+ *   - il telefono (public/ponte/app.js: vediApri, immCarica, foglioImm, immChiudi, rxPronteHtml), collegato al
+ *     service worker attraverso ponteComandoOra: i pezzi viaggiano dove viaggiano quelli dei PDF.
+ * Nessuna rete, nessun gestionale, nessun visualizzatore. (npm run test:nodo)
+ */
+import vm from "node:vm";
+import { webcrypto } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { discoNuovo, swNuovo, leggi, finestreFinte, giri } from "./chrome-finto.mjs";
+
+let ko = 0, ok = 0;
+const check = (c, m) => { if (c) { ok++; console.log("  ✓ " + m); } else { ko++; console.log("  ✗ " + m); } };
+const json = (x) => JSON.stringify(x);
+const qui = dirname(fileURLToPath(import.meta.url));
+const pezzo = (src, da, a, nome) => {
+  const i = src.indexOf(da), j = src.indexOf(a, i + 1);
+  if (i < 0 || j < 0) throw new Error(`${nome}: non trovato (${da.trim().slice(0, 50)}…)`);
+  return src.slice(i, j);
+};
+const aspetta = async (cond, ms = 3000) => { const fine = Date.now() + ms; while (!cond() && Date.now() < fine) await new Promise((r) => setTimeout(r, 5)); return cond(); };
+
+// ------------------------------------------------------------ la pagina del paziente (inventata) e la scheda
+const RXI = readFileSync(join(qui, "rx-immagini.mjs"), "utf8");
+const parse = new Function(pezzo(RXI, "const VUOTI = ", "// ------------------------------------------------------------ il codice vero", "il DOM piccolo") + "\nreturn parse;")();
+const HTML = readFileSync(join(qui, "rx-immagini.html"), "utf8");
+const GEST = "https://gestionale.esempio.invalid";
+const BASE = `${GEST}/sa4pso/restrict/menuPsoEpisodio.do?MVPG=PsoEpisodio&EPISODIO_ID=900001`;
+const LINK_ATTESA = `${GEST}/sa4/restrict2/Sa4ViewerExtRedirect.do?ASSISTITO_ID=ESEMPIO00000002&REFERTO_SISTEMA=HL7RIS&REFERTO_ID=00000001-3`;
+const HOST = "mmeviewer.multimedica.root.lan";
+const VISORE = (acc) => `http://${HOST}:18188/e4cure/eviewer/viewer?requestType=STUDY&accessionNumber=${acc}&account=`;
+const SCHEDA = [
+  pezzo(leggi("src/core/05-utili.js"), "  function param(", "  // --- windows-1252", "param"),
+  pezzo(leggi("src/core/14-storico-risultati.js"), "  function istanteDa(", "  function risultatiModel(", "istanteDa"),
+  pezzo(leggi("src/core/16-esiti-carrello.js"), "  const shortLabel = ", "\n", "shortLabel") + "\n",
+  pezzo(leggi("src/core/12-modelli-stampa-referti.js"), "  function refertiModel(", "  // Viewers often", "refertiModel, immaginiModel"),
+  pezzo(leggi("src/core/75-ponte.js"), "  function immaginiTelefono(", "  // Gli esiti di un paziente", "immaginiTelefono"),
+  pezzo(leggi("src/core/75-ponte.js"), "  async function pontePaginaStampe(p, ", "  async function ponteMappaStampe(", "pontePaginaStampe"),
+  pezzo(leggi("src/core/75-ponte.js"), "  // «Vedi» sul telefono: la pagina del paziente riletta qui", "  // Un comando del telefono, eseguito qui.", "ponteImmagine"),
+].join("");
+function scheda({ html = HTML, epPagina = (ep) => ep, login = false } = {}) {
+  const lette = [];
+  const ctx = vm.createContext({
+    URL, console, location: { href: BASE },
+    ponteUrlPaziente: (p) => `${BASE}&X=${p.ep}`, senzaPagina: () => "Nessuna pagina",
+    fetchDoc: async (url) => { lette.push(url); return { doc: parse(html), url }; },
+    classify: () => (login ? "login" : "patient"), findEpisodeId: (doc, u) => epPagina(new URL(u).searchParams.get("X") || "E7"),
+  });
+  vm.runInContext(SCHEDA + "\nglobalThis.F = { immaginiModel, immaginiTelefono, refertiModel, ponteImmagine };", ctx, { filename: "rx-vedi (frammenti della scheda)" });
+  // (findEpisodeId: la pagina di chi l'ha chiesta, se non si dice altro)
+  ctx.F.ponte = (p) => { ctx.location.href = BASE; return ctx.F.ponteImmagine(p); };
+  return { F: ctx.F, lette };
+}
+
+console.log("\nla scheda: le fotocamere della pagina, e quali il telefono può guardare");
+{
+  const { F } = scheda();
+  const doc = parse(HTML);
+  const im = F.immaginiModel(doc, BASE);
+  const a = im.find((x) => x.id === "00000001-3"), r = im.find((x) => x.id === "00000000-7");
+  check(a && a.attesa === true && !a.ref, "la RX con le immagini e senza referto: `attesa`, nessun referto");
+  check(r && !r.attesa && r.ref === "bbbb0001-0000-0000-0000-000000000001", `la RX refertata: il referto della stessa cella (${r && r.ref})`);
+  const referti = F.refertiModel(doc, BASE);
+  const tel = F.immaginiTelefono(doc, BASE, referti);
+  check(json(tel.map((x) => [x.id, !!x.attesa, x.ref || ""])) === json([["00000001-3", true, ""], ["00000000-7", false, "bbbb0001-0000-0000-0000-000000000001"]]),
+    `per il telefono: le due certe (${json(tel.map((x) => x.id))})`);
+  check(tel.every((x) => !("url" in x)), "…senza l'indirizzo (il numero dello studio va al service worker, che lo cambia)");
+  check(F.immaginiTelefono(doc, BASE, []).every((x) => x.attesa), "un referto che non è fra quelli della pagina: niente «Vedi» sul referto");
+  // due «REFERTO» nella stessa cella: non si sa quale — niente
+  const due = HTML.replace("REFERTO_ID=bbbb0001-0000-0000-0000-000000000001','HL7RIS')\"><img src=\"../images/referto.gif\"></a>",
+    "REFERTO_ID=bbbb0001-0000-0000-0000-000000000001','HL7RIS')\"><img src=\"../images/referto.gif\"></a><a href=\"#\" title=\"REFERTO\" onclick=\"javascript:window.open('../../sa4/restrict2/Sa4ViewerExtRedirect.do?REFERTO_SISTEMA=HL7RIS&amp;REFERTO_ID=bbbb0002','HL7RIS')\"></a>");
+  check(due !== HTML && !F.immaginiModel(parse(due), BASE).find((x) => x.id === "00000000-7").ref, "due referti nella stessa cella: non è certo, nessun `ref`");
+}
+{
+  const s = scheda();
+  const r = await s.F.ponte({ ep: "E7", name: "VERDI ANNA" });
+  const x = r.ok && r.dati.immagini.find((y) => y.id === "00000001-3");
+  check(r.ok && s.lette.length === 1 && x && x.url === LINK_ATTESA, `ponteImmagine: la pagina riletta una volta, il link com'è nella pagina (${x && x.url})`);
+  const altro = scheda({ epPagina: () => "E8" });
+  const r2 = await altro.F.ponte({ ep: "E7", name: "VERDI ANNA" });
+  check(!r2.ok && /altro episodio: niente aperto/.test(r2.errore), `la pagina riletta è di un altro episodio: «${r2.errore}»`);
+  const lg = await scheda({ login: true }).F.ponte({ ep: "E7" });
+  check(!lg.ok && lg.sessione === true, "sessione del gestionale scaduta: lo dice, niente aperto");
+}
+
+// ------------------------------------------------------------ il visualizzatore finto: canvas di prova
+// Un canvas finto: `colore(x, y, n)` → [r, g, b, a] alla lettura n (1, 2, …). Un disegno di prova (righe, quadri).
+function tela(W, H, colore, { sporca = false, stile, webgl = false } = {}) {
+  const t = { width: W, height: H, stile, letture: 0,
+    getBoundingClientRect: () => ({ width: W / 2, height: H / 2 }),
+    getContext: (k) => (k !== "2d" || webgl ? null : {
+      getImageData: (x0, y0, w, h) => {
+        if (sporca) { const e = new Error("The canvas has been tainted by cross-origin data."); e.name = "SecurityError"; throw e; }
+        t.letture++;
+        const d = new Uint8ClampedArray(w * h * 4);
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const c = colore(x, y, t.letture), i = (y * w + x) * 4; d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = c[3]; }
+        return { data: d, width: w, height: h };
+      } }) };
+  return t;
+}
+const prova = (x, y) => ((x >> 4) + (y >> 4)) % 2 ? [220, 220, 220, 255] : [(x * 3) & 255, (y * 5) & 255, 60, 255];   // quadri e sfumature
+const jpegFinto = (n) => { const u = new Uint8Array(n); for (let i = 0; i < n; i++) u[i] = (i * 31 + 7) & 255; u.set([0xff, 0xd8, 0xff, 0xe0]); u[n - 2] = 0xff; u[n - 1] = 0xd9; return u; };
+// La pagina che la scheda ha davanti: il visualizzatore (canvas()) o il rinvio del gestionale (nessun canvas).
+function pagine({ canvas = () => [], jpeg = 6000 } = {}) {
+  const codifiche = [];
+  const pagina = (t) => {
+    let u;
+    try { u = new URL(t.url); } catch { return null; }
+    if (u.hostname !== HOST && u.origin !== GEST) return null;   // (senza permesso: Chrome non inietta)
+    return {
+      location: { hostname: u.hostname, pathname: u.pathname, href: t.url }, btoa,
+      getComputedStyle: (el) => el.stile || { display: "block", visibility: "visible", opacity: "1" },
+      document: {
+        querySelectorAll: (sel) => (sel === "canvas" && u.hostname === HOST ? canvas() : []),
+        createElement: (tag) => {
+          const c = { tag, width: 0, height: 0, disegno: null,
+            getContext: () => ({ fillStyle: "", fillRect() {}, drawImage: (src, x, y, w, h) => { c.disegno = { src: src.width + "x" + src.height, w, h }; } }),
+            toBlob: (cb, tipo, q) => { codifiche.push({ tipo, q, w: c.width, h: c.height, disegno: c.disegno }); setTimeout(() => cb(new Blob([jpegFinto(typeof jpeg === "function" ? jpeg() : jpeg)], { type: tipo })), 1); } };
+          return c;
+        },
+      },
+    };
+  };
+  return { pagina, codifiche };
+}
+const VA = (acc = "00000001-3") => (url) => [{ url, status: "complete" }, { url: VISORE(acc), status: "loading" }, { status: "complete" }];
+
+// ------------------------------------------------------------ il PC: service worker vero, chrome finto
+function pcFinto({ disco = discoNuovo(), percorso = VA(), pg = pagine(), html = HTML, epPagina, solo = false, ff: ff0 } = {}) {
+  const ff = ff0 || finestreFinte({ percorso, pagina: pg.pagina, passo: 12 });
+  const mandati = [];
+  const s = scheda({ html, ...(epPagina ? { epPagina } : {}) });
+  class PresaFinta { constructor() { this.readyState = 3; } send() {} close() {} addEventListener() {} }
+  const sw = swNuovo(disco, {
+    chrome: () => ({
+      runtime: { id: "abc", onMessage: { addListener() {} }, onStartup: { addListener() {} }, onInstalled: { addListener() {} }, getURL: (p) => "chrome-extension://abc/" + p,
+        getManifest: () => ({ version: "3.91.0", host_permissions: solo ? [] : [`${GEST}/*`, `http://${HOST}/*`, `https://${HOST}/*`] }), getContexts: async () => [] },
+      tabs: { ...ff.tabs, query: async () => [{ id: 1, url: `${GEST}/sa4pso/PsoPaziente.do?EPISODIO_ID=E7`, active: true, windowId: 1 }],
+        sendMessage: async (id, m) => { mandati.push(JSON.parse(JSON.stringify(m))); return m.cmd === "immagine" ? s.F.ponte({ ep: m.args.ep, name: "VERDI ANNA" }) : { ok: false, errore: "?" }; },
+        create: async () => ({}), update: async () => ({}), remove: async () => {} },
+      windows: ff.windows, scripting: ff.scripting,
+      alarms: { get: async () => null, create() {}, clear: async () => true, onAlarm: { addListener() {} } },
+    }),
+    globali: () => ({
+      WebSocket: PresaFinta, crypto: webcrypto, TextEncoder, TextDecoder, btoa, atob, URL, URLSearchParams, setInterval: () => 0, clearInterval: () => {},
+      self: { PSA_SOLO_STAZIONE: solo, PSA_SOLA_LETTURA: solo },
+      PSA_CASSA: new Map(), PONTE_HOST_FISSO: "", CONFERMATA: "Confermata", DA_CONTROLLARE: "Da controllare", NON_PARTITA: "Non partita", GUARDA: "guarda",
+      ordLeggi: async () => [], sulGestionale: (u) => { try { return new URL(u).origin === GEST; } catch { return false; } }, leggibileOrd: () => true,
+      corto: (x, n = 160) => String(x == null ? "" : x).slice(0, n), KEY: (id) => "ref:" + id, REF_TTL: 6e5, stampaScelte: async () => ({ attiva: true }),
+      ospite: async () => ({ ok: true }), stampaPdf: async () => ({ ok: true, esito: "stampato" }), ruotaDi: () => 0, STAMPA_PDF_MAX: 15e6,
+    }),
+  });
+  for (const f of ["ponte-cripto.js", "presa.js", "fuori-sw.js", "cassa.js", "archivio.js", "ponte-sw.js", "immagine-sw.js"]) sw.carica("extension/" + f);
+  Object.assign(sw, { ff, pg, mandati, sc: s });
+  return sw;
+}
+let idc = 1;
+async function avvia(pc) {
+  await pc.ev("ponteCaricato");
+  await pc.ev("ponteImmAvvio");
+  pc.ev(`Object.assign(PONTE_IMM_TEMPI, { arrivo: 500, davanti: 200, max: 1100, guarda: 25, onda: 20 });
+    globalThis.__usciti = []; pt.presa = pt.presa || { manda: () => true, ferma: async () => {} };
+    pt.sessione = { canale: { cifra: async (o) => { __usciti.push(JSON.parse(JSON.stringify(o))); return new Uint8Array(1); } }, n: 0, ultimo: 0 };`);
+  return pc;
+}
+// un comando del telefono, per la strada vera (ponteComandoOra): la risposta che esce
+async function comando(pc, cmd, args = {}, rq = "") {
+  const id = idc++;
+  await pc.ev(`ponteComandoOra(pt.sessione, ${json({ id, cmd, ...args, ...(rq ? { rq } : {}) })})`);
+  return pc.ev("__usciti").find((x) => x.re === id);
+}
+// gli esiti al telefono: i gettoni (la stessa strada degli esiti veri: ponteOffriPdf)
+async function gettoni(pc, ep = "E7") {
+  const doc = parse(HTML), F = pc.sc.F;
+  const imm = F.immaginiTelefono(doc, BASE, F.refertiModel(doc, BASE));
+  const r = await pc.ev(`ponteOffriPdf(pt.sessione, ${json({ ok: true, dati: { ep, referti: [], immagini: imm } })}, ${json(ep)})`);
+  return r.dati.immagini || [];
+}
+const finestraChiusa = (pc) => pc.ff.finestre.size === 0 && !("ponte.immagine.finestra" in pc.disco.session);
+const registro = (pc) => json(pc.ev("pt.registro"));
+const registroPulito = (pc) => !/VERDI|E7|00000001-3|00000000-7|bbbb0001|Sa4Viewer|mmeviewer|ESEMPIO/.test(registro(pc));
+
+console.log("\nil gettone: mai l'indirizzo né il numero dello studio; uno sconosciuto non apre niente");
+{
+  const pc = await avvia(pcFinto());
+  const g = await gettoni(pc);
+  const testo = json(g);
+  check(g.length === 2 && g.every((x) => /^[\w-]{16}$/.test(x.tok)) && json(Object.keys(g[0]).sort()) === json(["attesa", "quando", "titolo", "tok"]),
+    `al telefono: gettone, titolo, ora, attesa/ref — ${testo.slice(0, 140)}…`);
+  check(!/00000001-3|00000000-7|Sa4Viewer|restrict2|ASSISTITO|ESEMPIO|http/.test(testo) && g.every((x) => !("id" in x) && !("url" in x)), "nessun numero di studio, nessun indirizzo, nessun ASSISTITO_ID");
+  check(g.find((x) => x.ref) && g.find((x) => x.ref).ref === "bbbb0001-0000-0000-0000-000000000001", "il referto della stessa cella (`ref`: il numero del referto, che il telefono ha già)");
+  const g2 = await gettoni(pc);
+  check(json(g2.map((x) => x.tok)) === json(g.map((x) => x.tok)), "nella stessa sessione, lo stesso gettone");
+  const gE8 = await gettoni(pc, "E8");
+  check(gE8.every((x) => !g.some((y) => y.tok === x.tok)), "un altro episodio, altri gettoni");
+  const pc2 = await avvia(pcFinto());
+  const h = await gettoni(pc2);
+  check(h.every((x) => !g.some((y) => y.tok === x.tok)), "un'altra sessione (un altro sale): altri gettoni — uno di prima non vale");
+  for (const [tok, nome] of [["AAAAAAAAAAAAAAAA", "inventato"], [h[0].tok, "di un'altra sessione"], ["corto", "storto"], [undefined, "mancante"]]) {
+    const r = await comando(pc, "immagine", { ep: "E7", nato: Date.now(), ...(tok ? { tok } : {}) }, "rq-imm-tok-" + nome.length);
+    check(r && !r.ok && r.errore === "Immagine non disponibile: riapri gli esiti" && !pc.mandati.length && !pc.ff.chiamate.create.length,
+      `gettone ${nome}: «${r && r.errore}», nessuna pagina letta, nessuna finestra`);
+  }
+  // senza il file del service worker per «Vedi», gli esiti non portano niente (mai il numero dello studio)
+  const vecchio = pcFinto();
+  vecchio.ev("ponteOffriImmagini = undefined");
+  await avvia(vecchio);
+  const v = await vecchio.ev(`ponteOffriPdf(pt.sessione, ${json({ ok: true, dati: { referti: [], immagini: [{ id: "00000001-3", label: "RX" }] } })}, "E7")`);
+  check(!("immagini" in v.dati), "senza chi li cambia in gettoni, gli studi non vanno al telefono");
+  // il gettone di E7 mandato con E8: la pagina di E8 non ha quello studio
+  const pc3 = await avvia(pcFinto());
+  const t7 = (await gettoni(pc3))[0].tok;
+  await gettoni(pc3, "E8");
+  pc3.ev("pt.sessione.immTok.add(" + json(t7) + ")");
+  const r3 = await comando(pc3, "immagine", { ep: "E8", tok: t7, nato: Date.now() }, "rq-imm-e8-0001");
+  check(r3 && !r3.ok && r3.errore === "Sulla pagina del paziente non c'è più il link alle immagini" && !pc3.ff.chiamate.create.length, "il gettone di un paziente con l'episodio di un altro: niente aperto");
+}
+
+console.log("\nil link aperto è quello della pagina, byte per byte; l'immagine arriva");
+{
+  const pg = pagine({ canvas: () => [stabile] });
+  const stabile = tela(400, 300, prova);
+  const pc = await avvia(pcFinto({ pg }));
+  const g = await gettoni(pc);
+  const r = await comando(pc, "immagine", { ep: "E7", tok: g.find((x) => x.attesa).tok, nato: Date.now() }, "rq-imm-ok-00001");
+  const c = pc.ff.chiamate.create[0];
+  check(c && c.url === LINK_ATTESA && pc.ff.chiamate.create.length === 1, `windows.create con il link della pagina, identico (${c && c.url})`);
+  check(c && c.focused === false && c.type === "popup", "una finestra sua, senza prendere il fuoco");
+  check(pc.mandati.length === 1 && pc.mandati[0].cmd === "immagine" && json(pc.mandati[0].args) === json({ ep: "E7" }), "alla scheda solo l'episodio (il gettone resta qui)");
+  check(r && r.ok && r.dati.size === 6000 && r.dati.n === 1 && r.dati.w === 400 && r.dati.h === 300, `pronta: ${json(r && r.dati)}`);
+  check(pg.codifiche.length === 1 && pg.codifiche[0].tipo === "image/jpeg" && pg.codifiche[0].q === 0.85, "JPEG, qualità 0,85, una codifica sola");
+  check(finestraChiusa(pc), "la finestra è chiusa, e il suo numero non resta in storage.session");
+  check(!pc.ff.chiamate.update.length, "disegnata subito: la finestra non è mai stata portata davanti");
+  check(pc.ev("__usciti").some((x) => x.evento === "immagine" && x.fase === "aspetto"), "al telefono, arrivati sul visualizzatore: «aspetto»");
+  // i pezzi: la stessa misura di quelli dei PDF
+  const p0 = await comando(pc, "immaginePezzo", { i: 0 });
+  const giusto = Buffer.from(jpegFinto(6000)).toString("base64");
+  check(p0 && p0.ok && p0.dati.b === giusto && p0.dati.n === 1 && p0.dati.size === 6000, "il pezzo 0: il JPEG intero, in base64");
+  check(/iPhone · immagine mandata al telefono/.test(registro(pc)) && registroPulito(pc), "nel registro «immagine mandata al telefono», senza nome, numero o indirizzo");
+  const sc = pc.ff.chiamate.script;
+  check(sc.length >= 3 && sc.every((x) => x.tabId === 500 && x.args[0].host === HOST && x.args[0].pagina === "/e4cure/eviewer/viewer"), `executeScript solo nella scheda della finestra (${sc.length} sguardi)`);
+  // lo stesso numero (rq) rimandato: una finestra sola
+  const r2 = await comando(pc, "immagine", { ep: "E7", tok: g.find((x) => x.attesa).tok, nato: Date.now() }, "rq-imm-ok-00001");
+  check(r2 && r2.ok && pc.ff.chiamate.create.length === 1, "lo stesso tocco rimandato (rq): la stessa risposta, nessuna seconda finestra");
+  // il lato lungo al più 1600
+  const pgL = pagine({ canvas: () => [larga] });
+  const larga = tela(2000, 1000, prova);
+  const pcL = await avvia(pcFinto({ pg: pgL }));
+  const gl = await gettoni(pcL);
+  const rl = await comando(pcL, "immagine", { ep: "E7", tok: gl[0].tok, nato: Date.now() }, "rq-imm-lato-0001");
+  check(rl && rl.ok && pgL.codifiche[0].w === 1600 && pgL.codifiche[0].h === 800 && pgL.codifiche[0].disegno.w === 1600, `2000×1000: codificata 1600×800 (${json(pgL.codifiche[0])})`);
+}
+
+console.log("\nil canvas: vuoto o uniforme no, uno che cambia si aspetta, uno sporco è un errore");
+{
+  const corri = async (canvas, rq) => {
+    const pg = pagine({ canvas });
+    const pc = await avvia(pcFinto({ pg }));
+    const g = await gettoni(pc);
+    const t0 = Date.now();
+    const r = await comando(pc, "immagine", { ep: "E7", tok: g[0].tok, nato: Date.now() }, rq);
+    return { pc, pg, r, ms: Date.now() - t0 };
+  };
+  const davanti = (pc) => pc.ff.chiamate.update.filter((x) => x.focused === true).length;
+  const DIS = "Il visualizzatore non ha mostrato l'immagine: il PC è bloccato o la finestra è coperta?";
+  let x = await corri(() => [], "rq-imm-niente-01");
+  check(x.r && !x.r.ok && x.r.errore === DIS, `niente disegnato: «${x.r && x.r.errore}»`);
+  check(davanti(x.pc) === 1 && x.pc.ff.chiamate.update[0].id === x.pc.ff.chiamate.create.length + 99, "…la finestra portata davanti UNA volta (windows.update focused)");
+  check(finestraChiusa(x.pc) && x.ms >= 1000, `…fino al tetto (scalato: ${x.ms} ms), poi la finestra chiusa`);
+  check(/immagine non mandata: Il visualizzatore non ha mostrato/.test(registro(x.pc)) && registroPulito(x.pc), "…e nel registro il perché, senza nomi");
+  const vuota = tela(300, 200, () => [0, 0, 0, 0]);
+  x = await corri(() => [vuota], "rq-imm-vuota-001");
+  check(x.r && !x.r.ok && x.r.errore === DIS && !x.pg.codifiche.length && vuota.letture > 3, "un canvas vuoto (trasparente) non vale: guardato, mai copiato");
+  check(davanti(x.pc) === 1, "…ed è come niente: davanti una volta");
+  const uniforme = tela(300, 200, () => [40, 40, 40, 255]);
+  x = await corri(() => [uniforme], "rq-imm-unif-0001");
+  check(x.r && !x.r.ok && x.r.errore === DIS && !x.pg.codifiche.length, "un canvas tutto di un colore non vale");
+  const quasi = tela(300, 200, (px, py) => (px < 2 && py < 2 ? [255, 255, 255, 255] : [40, 40, 40, 255]));
+  x = await corri(() => [quasi], "rq-imm-quasi-001");
+  check(x.r && !x.r.ok && !x.pg.codifiche.length, "quattro pixel diversi su 60 000: ancora uniforme");
+  // uno che si sta disegnando: cambia alle prime letture, poi resta
+  const cresce = tela(300, 200, (px, py, n) => (n < 5 ? [(px * n) & 255, (py + n * 40) & 255, n * 30, 255] : prova(px, py)));
+  x = await corri(() => [cresce], "rq-imm-cresce-01");
+  check(x.r && x.r.ok && x.pg.codifiche.length === 1 && cresce.letture >= 6, `uno che cambia: aspettato finché è fermo (${cresce.letture} letture), poi copiato`);
+  check(!davanti(x.pc), "…disegnato presto: niente finestra davanti");
+  // cambia proprio fra il secondo sguardo e la copia: si ricomincia, non si copia quello di prima
+  const scatta = tela(300, 200, (px, py, n) => (n < 3 ? prova(px, py) : prova(px + 5, py)));
+  x = await corri(() => [scatta], "rq-imm-scatta-01");
+  check(x.r && x.r.ok && scatta.letture >= 5 && x.pg.codifiche.length === 1, `cambiato alla copia: riguardato, copiato quello nuovo (${scatta.letture} letture)`);
+  // il più grande visibile: non la miniatura, non uno nascosto
+  const mini = tela(127, 104, prova), nascosto = tela(1200, 900, () => [0, 0, 0, 0], { stile: { display: "none", visibility: "visible", opacity: "1" } }), grande = tela(500, 400, prova);
+  x = await corri(() => [mini, nascosto, grande], "rq-imm-quale-001");
+  check(x.r && x.r.ok && x.pg.codifiche[0].disegno.src === "500x400" && !nascosto.letture && !mini.letture, "fra più canvas: il più grande visibile (non la miniatura, non uno nascosto)");
+  const gl = tela(400, 300, prova, { webgl: true });
+  x = await corri(() => [gl], "rq-imm-webgl-001");
+  check(x.r && !x.r.ok && x.r.errore === DIS, "un canvas senza contesto 2d: non è il nostro, niente");
+  // sporcato da un'altra origine: un errore, subito — non un giro dopo l'altro
+  const sporca = tela(400, 300, prova, { sporca: true });
+  x = await corri(() => [sporca], "rq-imm-sporca-01");
+  check(x.r && !x.r.ok && x.r.errore === "Il visualizzatore non lascia copiare l'immagine" && x.pc.ff.chiamate.script.length === 1 && x.ms < 400,
+    `canvas sporco: «${x.r && x.r.errore}», al primo sguardo (${x.pc.ff.chiamate.script.length}), finestra chiusa`);
+  check(finestraChiusa(x.pc), "…la finestra è chiusa");
+}
+
+console.log("\nla scheda deve arrivare sul visualizzatore");
+{
+  const corri = async (percorso, rq) => {
+    const pc = await avvia(pcFinto({ percorso, pg: pagine({ canvas: () => [tela(300, 200, prova)] }) }));
+    const g = await gettoni(pc);
+    const t0 = Date.now();
+    const r = await comando(pc, "immagine", { ep: "E7", tok: g[0].tok, nato: Date.now() }, rq);
+    return { pc, r, ms: Date.now() - t0 };
+  };
+  const NO = "Il visualizzatore non si è aperto";
+  let x = await corri((u) => [{ url: u, status: "complete" }, { url: "https://altro.esempio.invalid/e4cure/eviewer/viewer", status: "complete" }], "rq-imm-altro-001");
+  check(x.r && !x.r.ok && x.r.errore === NO && finestraChiusa(x.pc) && !x.pc.ff.chiamate.script.length, `un altro host: «${x.r && x.r.errore}», niente iniettato, finestra chiusa`);
+  x = await corri((u) => [{ url: u, status: "complete" }, { url: `http://${HOST}:18188/e4cure/eviewer/info.html`, status: "complete" }], "rq-imm-path-0001");
+  check(x.r && !x.r.ok && x.r.errore === NO && finestraChiusa(x.pc) && !x.pc.ff.chiamate.script.length, "l'host giusto ma un'altra pagina: stop, finestra chiusa");
+  x = await corri((u) => [{ url: `${GEST}/sa4pso/login.jsp`, status: "complete" }], "rq-imm-login-001");
+  check(x.r && !x.r.ok && x.r.errore === NO && finestraChiusa(x.pc), "il gestionale manda al login: stop, finestra chiusa");
+  x = await corri((u) => [{ url: u, status: "complete" }], "rq-imm-fermo-001");
+  check(x.r && !x.r.ok && x.r.errore === NO && x.ms >= 500 && finestraChiusa(x.pc), `resta sul rinvio: al tetto (scalato: ${x.ms} ms) «${x.r && x.r.errore}», finestra chiusa`);
+  // arrivato, poi portato altrove: lo vede la funzione nella pagina
+  x = await corri((u) => [...VA()(u), { url: "https://altro.esempio.invalid/", status: "complete" }], "rq-imm-via-0001");
+  check(x.r && (x.r.ok || x.r.errore === NO) && finestraChiusa(x.pc), "arrivato e poi portato via: o copiato prima, o «non si è aperto» — e la finestra chiusa");
+}
+
+console.log("\nla finestra si chiude su ogni strada");
+{
+  // un errore a metà (dentro lo sguardo): la risposta lo dice, la finestra va
+  let pc = await avvia(pcFinto({ pg: pagine({ canvas: () => [tela(300, 200, prova)] }) }));
+  let g = await gettoni(pc);
+  pc.ev("ponteImmGuarda = async () => { throw new Error('rotto a metà'); }");
+  let r = await comando(pc, "immagine", { ep: "E7", tok: g[0].tok, nato: Date.now() }, "rq-imm-rotto-001");
+  check(r && !r.ok && /rotto a metà/.test(r.errore) && pc.ff.chiamate.create.length === 1 && finestraChiusa(pc), `un'eccezione a metà: «${r && r.errore}», finestra chiusa`);
+  check(pc.ev("ponteImmLavoro") === null, "…e il prossimo può partire");
+  // la scheda della finestra chiusa a mano sul PC
+  pc = await avvia(pcFinto({ pg: pagine({ canvas: () => [] }) }));
+  g = await gettoni(pc);
+  const p = comando(pc, "immagine", { ep: "E7", tok: g[0].tok, nato: Date.now() }, "rq-imm-amano-001");
+  await aspetta(() => pc.ff.chiamate.script.length > 0);
+  await pc.ff.windows.remove([...pc.ff.finestre.keys()][0]);
+  r = await p;
+  check(r && !r.ok && r.errore === "La finestra del visualizzatore si è chiusa sul PC" && !("ponte.immagine.finestra" in pc.disco.session), `chiusa a mano sul PC: «${r && r.errore}»`);
+  // la sessione col telefono finisce mentre aspetta: la finestra si chiude subito
+  pc = await avvia(pcFinto({ pg: pagine({ canvas: () => [] }) }));
+  g = await gettoni(pc);
+  pc.ev("globalThis.__s = pt.sessione");
+  const q = pc.ev(`ponteImmagine(__s, ${json({ ep: "E7", tok: g[0].tok, nato: Date.now() })})`);
+  await aspetta(() => pc.ff.chiamate.script.length > 0);
+  const t0 = Date.now();
+  await pc.ev("ponteFine('inattivo')");
+  check(finestraChiusa(pc), "sessione chiusa (3 minuti, Scollega, «Dimentica i dati…»): la finestra chiusa subito");
+  r = await q;
+  check(r && !r.ok && r.errore === "Sessione chiusa: immagine non mandata" && Date.now() - t0 < 500 && !pc.ev("__s.immFoto"), `…e il lavoro si ferma («${r && r.errore}»), nessuna immagine tenuta`);
+  // il service worker che riparte: la finestra rimasta da quello di prima si chiude
+  const disco = discoNuovo();
+  const ff = finestreFinte({ percorso: VA(), pagina: pagine().pagina });
+  const w = await ff.windows.create({ url: LINK_ATTESA, type: "popup", focused: false });
+  const w2 = await ff.windows.create({ url: "https://altro.esempio.invalid/", type: "normal" });
+  disco.session["ponte.immagine.finestra"] = { win: w.id, ts: Date.now() };
+  const nuovo = pcFinto({ disco, ff });
+  await nuovo.ev("ponteImmAvvio");
+  check(!ff.finestre.has(w.id) && ff.finestre.has(w2.id) && !("ponte.immagine.finestra" in disco.session), "riavviato: la finestra rimasta si chiude (solo quella), il suo numero va via");
+  // …e prima di aprirne un'altra: ponteImmCopia aspetta ponteImmAvvio
+  check(/async function ponteImmCopia\(l, url\) \{\n {2}await ponteImmAvvio;/.test(leggi("extension/immagine-sw.js")), "una finestra nuova si apre solo dopo aver chiuso quella rimasta");
+  // durante: il numero della finestra è in storage.session (per il riavvio)
+  pc = await avvia(pcFinto({ pg: pagine({ canvas: () => [] }) }));
+  g = await gettoni(pc);
+  const z = comando(pc, "immagine", { ep: "E7", tok: g[0].tok, nato: Date.now() }, "rq-imm-durante1");
+  await aspetta(() => pc.ff.chiamate.script.length > 0);
+  const k = pc.disco.session["ponte.immagine.finestra"];
+  check(k && k.win === [...pc.ff.finestre.keys()][0] && json(Object.keys(k).sort()) === json(["ts", "win"]), `mentre lavora: in storage.session solo il numero della finestra (${json(k)})`);
+  await z;
+}
+
+console.log("\nil JPEG al telefono, per la strada dei PDF; troppo grande no");
+{
+  // il telefono vero (app.js), collegato al PC per ponteComandoOra
+  const APP = readFileSync(join(qui, "..", "..", "..", "public/ponte/app.js"), "utf8");
+  const telSrc = pezzo(APP, "  const pausa = (ms) =>", "  function chiudiPdf()", "pezzo")
+    + pezzo(APP, "  const errDa = (d) =>", "  // Un comando al PC.", "errDa")
+    + pezzo(APP, "  const IMM_MAX = ", "  // «Stampa un PDF» (⋯)", "vedi")
+    + pezzo(APP, "  // «Vedi»: con gli esiti il PC dà un gettone", "  function vistaEsiti(", "rxPronteHtml");
+  function telefono(chiedi) {
+    const S = { esiti: new Map(), occupato: new Set(), imm: null, scarto: 0, canale: {} }, url = { fatti: [], via: [] };
+    const URLt = { createObjectURL: (b) => { const u = URL.createObjectURL(b); url.fatti.push({ u, b }); return u; }, revokeObjectURL: (u) => { url.via.push(u); URL.revokeObjectURL(u); } };
+    const P = { b64u: (b) => Buffer.from(b).toString("base64url"), casuale: (n) => webcrypto.getRandomValues(new Uint8Array(n)) };
+    const f = new Function("S", "P", "chiedi", "URL", "Blob", "atob",
+      `const CODA_MAX = 30e3, PEZZO_B64 = 4 * 130000; const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
+       const perRete = (b) => Math.ceil(b / 6e3 * 1e3); const pronto = () => true; const nuovoRq = () => P.b64u(P.casuale(12)); const render = () => {};
+       ${telSrc}
+       return { vediApri, immCarica, immChiudi, foglioImm, rxPronteHtml, immDi, IMM_VECCHIO, IMM_PASSI };`);
+    const t = f(S, P, chiedi, URLt, Blob, atob);
+    return { S, url, ...t };
+  }
+  const ponte = (pc, log) => async (cmd, args, tempo, auto, o = {}) => {
+    log.push({ cmd, args, o });
+    const r = await comando(pc, cmd, args, o.rq || "");
+    if (!r) throw Object.assign(new Error("Il PC non ha risposto in tempo"), { tempo: true });
+    if (r.ok) return r.dati;
+    throw Object.assign(new Error(r.errore || "Non riuscito sul PC"), { incerto: !!r.incerto });
+  };
+  const N = 700000;   // due pezzi (≈ 933 000 caratteri base64, 520 000 per pezzo)
+  const pg = pagine({ canvas: () => [tela(400, 300, prova)], jpeg: N });
+  const pc = await avvia(pcFinto({ pg }));
+  const log = [];
+  const tel = telefono(ponte(pc, log));
+  const P7 = { ep: "E7", nome: "VERDI ANNA", breve: "VERDI A." };
+  tel.S.esiti.set("E7", { referti: [], immagini: await gettoni(pc) });
+  const h = tel.rxPronteHtml({ ep: "E7", stato: { esami: [{ nome: "RX", t: "40′", banda: "amb", imm: 1 }] } });
+  const tok = tel.immDi("E7").find((x) => x.attesa).tok;
+  check(/immagini pronte · referto non ancora/.test(h) && new RegExp(`data-a="vedi" data-tok="${tok}"[^>]*>Vedi<`).test(h), "Esiti: la riga «RX · immagini pronte · referto non ancora» col suo «Vedi»");
+  tel.vediApri("E7", tok); tel.vediApri("E7", tok);
+  check(/Apro il visualizzatore sul PC…/.test(tel.foglioImm(P7)) && /VERDI A\. · RADIOGRAFIA IN REPARTO/.test(tel.foglioImm(P7)), "il foglio: il paziente e l'esame in testa, «Apro il visualizzatore sul PC…»");
+  await aspetta(() => tel.S.imm && tel.S.imm.stato !== "apro" && tel.S.imm.stato !== "scarico" && !tel.S.occupato.has("imm"), 4000);
+  const imm = log.filter((x) => x.cmd === "immagine"), pezzi = log.filter((x) => x.cmd === "immaginePezzo");
+  check(imm.length === 1 && /^[\w-]{8,40}$/.test(imm[0].o.rq) && imm[0].o.scade > Date.now() - 60e3 && json(Object.keys(imm[0].args).sort()) === json(["ep", "nato", "tok"]),
+    "due tocchi di fila: un comando solo, col suo rq e la sua scadenza — e solo episodio, gettone e ora");
+  check(json(pezzi.map((x) => x.args.i)) === json([0, 1]) && pezzi.every((x) => x.o.grosso === 4 * 130000), "i pezzi: due, della misura di quelli dei PDF");
+  const fatto = tel.url.fatti[0];
+  const byte = fatto ? new Uint8Array(await fatto.b.arrayBuffer()) : null;
+  check(tel.S.imm.stato === "pronta" && fatto && fatto.b.type === "image/jpeg" && byte.length === N && Buffer.compare(Buffer.from(byte), Buffer.from(jpegFinto(N))) === 0,
+    "sul telefono il JPEG del PC, byte per byte, in un blob in memoria");
+  const f = tel.foglioImm(P7);
+  check(f.includes(`<img src="${fatto.u}"`) && f.includes("Copia dallo schermo del PC: la prima immagine dello studio. Non per la diagnosi.") && /class="immvista"/.test(f),
+    "il foglio: l'immagine, e sotto «Copia dallo schermo del PC: la prima immagine dello studio. Non per la diagnosi.»");
+  tel.immChiudi();
+  check(tel.S.imm === null && tel.url.via.includes(fatto.u), "chiuso il foglio: niente in memoria, il blob revocato");
+  check(/iPhone · immagine mandata al telefono/.test(registro(pc)) && registroPulito(pc), "sul PC: «immagine mandata al telefono», senza nomi");
+  // chiuso mentre arriva: quello che arriva si butta, nessun blob
+  const pc2 = await avvia(pcFinto({ pg: pagine({ canvas: () => [tela(400, 300, prova)], jpeg: N }) }));
+  const tel2 = telefono(ponte(pc2, []));
+  tel2.S.esiti.set("E7", { referti: [], immagini: await gettoni(pc2) });
+  tel2.vediApri("E7", tel2.immDi("E7")[0].tok);
+  tel2.immChiudi();
+  await aspetta(() => !tel2.S.occupato.has("imm"), 4000);
+  check(tel2.S.imm === null && !tel2.url.fatti.length, "chiuso prima che arrivi: nessun blob fatto, niente tenuto");
+  // troppo grande: la pagina lo dice, e il PC lo controlla anche lui
+  const pc3 = await avvia(pcFinto({ pg: pagine({ canvas: () => [tela(400, 300, prova)], jpeg: 3.5 * 1024 * 1024 }) }));
+  let g = await gettoni(pc3);
+  let r = await comando(pc3, "immagine", { ep: "E7", tok: g[0].tok, nato: Date.now() }, "rq-imm-grande-01");
+  check(r && !r.ok && r.errore === "Immagine troppo grande" && finestraChiusa(pc3) && !pc3.ev("pt.sessione.immFoto"), `3,5 MB: «${r && r.errore}», niente tenuto`);
+  const pc4 = await avvia(pcFinto({ pg: pagine({ canvas: () => [tela(400, 300, prova)] }) }));
+  pc4.ev(`const __vera = ponteImmInietta; ponteImmInietta = async (t, o) => { const r = await __vera(t, o); if (r && r.jpeg) r.jpeg = "/9j/" + "A".repeat(4.3e6); return r; };`);
+  g = await gettoni(pc4);
+  r = await comando(pc4, "immagine", { ep: "E7", tok: g[0].tok, nato: Date.now() }, "rq-imm-grande-02");
+  check(r && !r.ok && r.errore === "Immagine troppo grande" && !pc4.ev("pt.sessione.immFoto"), "oltre il tetto anche se la pagina dicesse di no: il service worker lo rifiuta");
+  pc4.ev(`ponteImmInietta = async (t, o) => { const r = await __vera(t, o); if (r && r.jpeg) r.jpeg = "PGh0bWw+"; return r; };`);
+  r = await comando(pc4, "immagine", { ep: "E7", tok: g[0].tok, nato: Date.now() }, "rq-imm-nonjpg-1");
+  check(r && !r.ok && !pc4.ev("pt.sessione.immFoto"), "e qualcosa che non è un JPEG: rifiutato");
+  // il telefono: una misura oltre il tetto non si scarica
+  const tel3 = telefono(async (cmd) => (cmd === "immagine" ? { size: 3.5 * 1024 * 1024, n: 7 } : null));
+  tel3.S.esiti.set("E7", { referti: [], immagini: [{ tok: "AAAAAAAAAAAAAAAA", titolo: "RX", attesa: 1 }] });
+  tel3.vediApri("E7", "AAAAAAAAAAAAAAAA");
+  await aspetta(() => !tel3.S.occupato.has("imm"));
+  check(tel3.S.imm.stato === "errore" && tel3.S.imm.errore === "Immagine troppo grande" && /data-a="immriprova">Riprova</.test(tel3.foglioImm(P7)), "sul telefono: «Immagine troppo grande» e «Riprova»");
+  // un PC più vecchio
+  const tel4 = telefono(async () => { throw new Error("Comando sconosciuto"); });
+  tel4.S.esiti.set("E7", { referti: [], immagini: [{ tok: "AAAAAAAAAAAAAAAA", titolo: "RX", attesa: 1 }] });
+  tel4.vediApri("E7", "AAAAAAAAAAAAAAAA");
+  await aspetta(() => !tel4.S.occupato.has("imm"));
+  check(tel4.S.imm.errore === tel4.IMM_VECCHIO, `un PC che non conosce il comando: «${tel4.IMM_VECCHIO}»`);
+  check(tel4.rxPronteHtml({ ep: "E9", stato: { esami: [{ nome: "RX", imm: 1 }] } }).indexOf("data-a=\"vedi\"") < 0, "…e uno che non dà gettoni: la riga, senza «Vedi»");
+  // Riprova: un numero nuovo
+  const visti = [];
+  const tel5 = telefono(async (cmd, a, t, au, o) => { visti.push(o.rq); throw new Error("Il visualizzatore non si è aperto"); });
+  tel5.S.esiti.set("E7", { referti: [], immagini: [{ tok: "AAAAAAAAAAAAAAAA", titolo: "RX", attesa: 1 }] });
+  tel5.vediApri("E7", "AAAAAAAAAAAAAAAA");
+  await aspetta(() => !tel5.S.occupato.has("imm"));
+  check(/Il visualizzatore non si è aperto/.test(tel5.foglioImm(P7)), "un no del PC: la sua frase nel foglio");
+  await tel5.immCarica(tel5.S.imm);
+  check(visti.length === 2 && visti[0] !== visti[1], "«Riprova»: di nuovo, con un numero nuovo");
+  // due studi in attesa: un «Vedi» per studio, col nome
+  const tel6 = telefono(async () => null);
+  tel6.S.esiti.set("E7", { referti: [], immagini: [{ tok: "AAAAAAAAAAAAAAAA", titolo: "RX TORACE", attesa: 1 }, { tok: "BBBBBBBBBBBBBBBB", titolo: "RX BACINO", attesa: 1 }] });
+  const h6 = tel6.rxPronteHtml({ ep: "E7", stato: null });
+  check(/>Vedi · RX TORACE</.test(h6) && />Vedi · RX BACINO</.test(h6), "due studi in attesa: «Vedi · RX TORACE», «Vedi · RX BACINO»");
+  // il telefono non tiene niente: né su disco, né nel service worker dell'app
+  const blocco = pezzo(APP, "  const IMM_MAX = ", "  // «Stampa un PDF» (⋯)", "vedi");
+  check(!/localStorage|sessionStorage|indexedDB|caches|serviceWorker/.test(blocco), "il codice di «Vedi» non scrive niente: né localStorage, né IndexedDB, né cache");
+  const SWT = readFileSync(join(qui, "..", "..", "..", "public/ponte/sw.js"), "utf8");
+  check(/!DEL_GUSCIO\.has\(u\.pathname\)\) return;/.test(SWT) && /u\.origin !== self\.location\.origin/.test(SWT), "il service worker dell'app tiene solo il guscio (un blob: non ci passa)");
+  check(/chiudiPdf\(\);\n {4}immChiudi\(false\);/.test(APP) && /if \(S\.imm && !\(S\.vista\.nome === "paziente" && S\.vista\.ep === S\.imm\.ep && S\.scheda === "esiti"\)\) immChiudi\(false\);/.test(APP),
+    "a sessione finita (svuota) e appena il foglio non si vede più (render): l'immagine va");
+  check(/d\.evento === "immagine" && d\.fase === "aspetto"/.test(APP) && tel.IMM_PASSI.aspetto === "Aspetto l'immagine…", "il passo «Aspetto l'immagine…» quando il PC dice che il visualizzatore è aperto");
+  const esiti = pezzo(APP, "  function vistaEsiti(", "  // Accanto al nome di un esame", "vistaEsiti");
+  check(/imm\.find\(\(y\) => y\.ref === r\.id\)/.test(esiti) && /vediHtml\(vi/.test(esiti), "sul referto refertato: «Vedi» solo col gettone del suo `ref`");
+}
+
+console.log("\nfuori tempo, una alla volta, la build della stazione, le liste");
+{
+  const pc = await avvia(pcFinto({ pg: pagine({ canvas: () => [] }) }));
+  const g = await gettoni(pc);
+  let r = await comando(pc, "immagine", { ep: "E7", tok: g[0].tok, nato: Date.now() - 45e3 }, "rq-imm-tardi-001");
+  check(r && !r.ok && r.scaduto === true && !pc.mandati.length && !pc.ff.chiamate.create.length, `arrivata 45 secondi dopo il tocco: «${r && r.errore}», niente letto né aperto`);
+  r = await comando(pc, "immagine", { ep: "E7", tok: g[0].tok }, "rq-imm-senza-001");
+  check(r && !r.ok && r.scaduto === true && !pc.ff.chiamate.create.length, "senza l'ora del tocco: lo stesso");
+  const p1 = comando(pc, "immagine", { ep: "E7", tok: g[0].tok, nato: Date.now() }, "rq-imm-uno-00001");
+  await aspetta(() => pc.ff.chiamate.create.length === 1);
+  r = await comando(pc, "immagine", { ep: "E7", tok: g[1].tok, nato: Date.now() }, "rq-imm-due-00001");
+  check(r && !r.ok && /Sto già aprendo un'immagine/.test(r.errore) && pc.ff.chiamate.create.length === 1, `una alla volta: «${r && r.errore}»`);
+  await p1;
+  const st = await avvia(pcFinto({ solo: true }));
+  const gs = await gettoni(st);
+  st.ev("pt.sessione.immTok = new Set(['AAAAAAAAAAAAAAAA'])");
+  r = await comando(st, "immagine", { ep: "E7", tok: "AAAAAAAAAAAAAAAA", nato: Date.now() }, "rq-imm-staz-0001");
+  check(!gs.length && r && !r.ok && r.solaLettura === true && !st.mandati.length && !st.ff.chiamate.create.length, `la build della stazione: nessun gettone, e il comando rifiutato («${r && r.errore}»)`);
+  check(pc.ev(`PONTE_LETTURA.has("immagine") && PONTE_LETTURA.has("immaginePezzo") && !PONTE_UNA_VOLTA.has("immagine") && PONTE_ATTESA.immagine === PONTE_ATTESA.ristampa`),
+    "come la lettura di un PDF per il telefono: fra le letture (non scrive nel gestionale), l'attesa di una ristampa");
+  check(/"immagine",/.test(pezzo(leggi("src/core/00-intestazione.js"), "const PONTE_LETTURA_SCHEDA", "]);", "PONTE_LETTURA_SCHEDA")), "nella scheda in sola lettura passa");
+  const I = leggi("extension/immagine-sw.js").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");   // (il codice, senza i commenti)
+  check(!/captureVisibleTab|fetch\(|XMLHttpRequest|WebSocket|registerContentScripts|permissions\.request/.test(I), "immagine-sw.js: niente captureVisibleTab, nessuna richiesta di rete, nessun content script nuovo, nessun permesso chiesto");
+  const M = JSON.parse(leggi("extension/manifest.json"));
+  check(M.permissions.includes("scripting") && M.host_permissions.includes(`http://${HOST}/*`) && !M.permissions.includes("tabs") && !M.permissions.includes("<all_urls>"), "il manifest: scripting e l'host del visualizzatore c'erano già; nessun permesso nuovo");
+  check(/importScripts\("immagine-sw\.js"\)/.test(leggi("extension/bg.js")), "bg.js lo carica, dopo il ponte");
+  const pz = await comando(pc, "immaginePezzo", { i: 0 });
+  check(pz && !pz.ok, "un pezzo senza immagine pronta: no");
+}
+
+console.log(`\n${ko ? "RX-VEDI: " + ko + " NON VANNO" : "RX-VEDI: TUTTO OK"} (${ok} controlli)`);
+process.exit(ko ? 1 : 0);
