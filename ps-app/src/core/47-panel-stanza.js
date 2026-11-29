@@ -945,23 +945,22 @@
         chrome.storage.onChanged.addListener((c, area) => {
           if (area !== "local" || !c["appunti.copia"]) return;
           // (mai la copia così com'è: la chiede al service worker, che la dà solo all'operatore dei pin — appunti-sw.js)
-          ask({ t: "appunti", azione: "copia" }).then((r) => {
-            if (!r || !r.pin) return;
-            this.pins = r.pin;
-            this._pinNo = r.rifiutato ? r.errore : "";
-            this._pinSenza = false;
-            this.pinRifai();
-          }).catch(() => {});
+          this.pinChiedi({ azione: "copia" }, true);
         });
       }
+      this.pinChiedi({ azione: "leggi", forza });
+    }
+    // i pin dal service worker (leggi, o la copia sul PC), e il perché di un rifiuto; `sempre`: si rifà anche se
+    // non è cambiato niente
+    pinChiedi(m, sempre = false) {
       const prima = JSON.stringify(this.pins || {});   // (prima della domanda: la copia può cambiare intanto, appunti.copia)
-      ask({ t: "appunti", azione: "leggi", forza }).then((r) => {
+      ask({ t: "appunti", ...m }).then((r) => {
         if (!r || !r.pin) return;
         this.pins = r.pin;
         this._pinSenza = !!r.senza;
         const no = r.rifiutato ? r.errore : "", cambiato = no !== (this._pinNo || "");
         this._pinNo = no;
-        if (JSON.stringify(r.pin) === prima && !cambiato) return;
+        if (!sempre && JSON.stringify(r.pin) === prima && !cambiato) return;
         this.pinRifai();
       }).catch(() => {});
     }
