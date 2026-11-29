@@ -95,8 +95,6 @@ async function annAnnuncio() {
 async function annManda(host, corpo) {
   const r = await fetch(`${host}/ponte/registro`, { method: "POST", body: JSON.stringify(corpo), headers: { "content-type": "text/plain" },
     credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer" });
-  // (un ripetitore di prima non conosce `stas`, e dice di no a tutto l'annuncio: lo si rimanda senza)
-  if (r.status === 400 && corpo && corpo.stas) { const { stas, ...senza } = corpo; return annManda(host, senza); }
   return r.ok;
 }
 // `evento`: install, aggiornamento, associazione o nome cambiati — non aspetta i 30 minuti né una pagina aperta.
