@@ -83,6 +83,8 @@ async function infScadenza() {
   if (!prima || prima.inizio !== inizio || prima.visto !== visto || prima.scade !== scade) await chrome.storage.local.set({ [INF_OROLOGIO]: { inizio, visto, scade } });
   return scade;
 }
+// (per stazione-sw.js: il saluto al PC del medico dice quando questa stazione si toglie — `fino`)
+async function infFino() { return infVale() ? infScadenza() : 0; }
 let infInCorso = null;
 async function infControlla() {
   if (!infVale()) return false;

@@ -278,6 +278,8 @@ che l'origine non la passa: lì l'aiutante dice di no, l'estensione si toglie lo
    aperto, per ore; e 2 minuti dopo) con un battito ogni 30 secondi (~60 byte); a gestionale chiuso,
    e di notte, nessuna connessione. Va lasciata senza un limite di durata inferiore a un'ora e, se
    possibile, esclusa dall'ispezione TLS: il contenuto è comunque cifrato da un capo all'altro.
+   Con le stazioni di stampa dell'infermeria, una connessione in più per stazione collegata (fino a
+   quattro), allo stesso indirizzo e con lo stesso battito.
 
 ## Se non funziona: i blocchi noti
 

@@ -505,7 +505,7 @@ export function intestazioniApp(url) {
  * o si aggiorna e quando un'associazione cambia (extension/registro-sw.js). L'annuncio porta SOLO: un numero a
  * caso dell'installazione (`id`: mai mostrato — chi lo sa può toglierla), il nome che il medico ha dato al PC
  * (o uno generato), il tipo (`kind`), la versione, e impronte opache: quella della stanza del telefono
- * associato (`tel`), e quelle della stazione di stampa con il suo nome (`sta`: dove stampa questo PC; `stz`:
+ * associato (`tel`), e quelle della stazione di stampa con il suo nome (`sta`: dove stampa questo PC; `stas`: con più stazioni, tutte; `stz`:
  * questo PC È una stazione). Un campo in più, e l'annuncio è rifiutato. Mai pazienti, mai chi è nel
  * gestionale, mai chiavi; l'IP serve solo ai conti, in memoria, e non si scrive.
  *
@@ -523,7 +523,7 @@ export function intestazioniApp(url) {
  */
 export const REGISTRO = {
   max: 500,                   // righe in tutto
-  byte: 700,                  // un annuncio (JSON) non supera tanto
+  byte: 1200,                 // un annuncio (JSON) non supera tanto (con quattro stazioni di stampa, `stas`)
   scade: 7 * 24 * 3600e3,     // non visto da tanto: via
   vecchia: 24 * 3600e3,       // a elenco pieno, una riga nuova prende il posto solo di una non vista da tanto
   uguale: 5 * 60e3,           // lo stesso annuncio, uguale, entro tanto: non si riscrive
@@ -557,7 +557,7 @@ export function leggiAnnuncio(testo) {
   let m;
   try { m = JSON.parse(testo); } catch { return no("non è JSON"); }
   if (!m || typeof m !== "object" || Array.isArray(m) || m.v !== 1) return no("versione");
-  const NOTI = new Set(["v", "id", "via", "nome", "kind", "ver", "tel", "sta", "stz"]);
+  const NOTI = new Set(["v", "id", "via", "nome", "kind", "ver", "tel", "sta", "stas", "stz"]);
   for (const k of Object.keys(m)) if (!NOTI.has(k)) return no("campo sconosciuto");
   if (typeof m.id !== "string" || !IMPRONTA.test(m.id)) return no("id");
   if (m.via === true) return { ok: true, a: { id: m.id, via: true } };
@@ -568,8 +568,12 @@ export function leggiAnnuncio(testo) {
   if (m.nome != null && typeof m.nome !== "string") return no("nome");
   const sta = stazioneReg(m.sta), stz = stazioneReg(m.stz);
   if (!sta.ok || !stz.ok) return no("stazione");
+  // (un PC con più stazioni di stampa: tutte, fino a quattro, ognuna come `sta`)
+  if (m.stas != null && !(Array.isArray(m.stas) && m.stas.length >= 1 && m.stas.length <= 4)) return no("stazioni");
+  const stas = Array.isArray(m.stas) ? m.stas.map(stazioneReg) : [];
+  if (stas.some((x) => !x.ok || !x.v)) return no("stazioni");
   return { ok: true, a: { id: m.id, nome: nomeReg(m.nome) || "PC", kind: m.kind, ...(m.ver ? { ver: m.ver } : {}),
-    ...(m.tel ? { tel: m.tel } : {}), ...(sta.v ? { sta: sta.v } : {}), ...(stz.v ? { stz: stz.v } : {}) } };
+    ...(m.tel ? { tel: m.tel } : {}), ...(sta.v ? { sta: sta.v } : {}), ...(stas.length ? { stas: stas.map((x) => x.v) } : {}), ...(stz.v ? { stz: stz.v } : {}) } };
 }
 // l'impronta corta di un id (quella che il telefono vede: con lei non si toglie niente)
 export const improntaId = (id) => b64u(sha256(new TextEncoder().encode("ps-registro/id|" + id)).subarray(0, 9));
@@ -654,7 +658,7 @@ export class Registro {
     if (this.pota(ora)) this.salva();
     // (`fa`, non l'ora: l'orologio del telefono non è questo)
     const l = Object.entries(this.carica()).map(([id, r]) => ({ h: improntaId(id), nome: r.nome, kind: r.kind,
-      ...(r.ver ? { ver: r.ver } : {}), ...(r.tel ? { tel: r.tel } : {}), ...(r.sta ? { sta: r.sta } : {}), ...(r.stz ? { stz: r.stz } : {}),
+      ...(r.ver ? { ver: r.ver } : {}), ...(r.tel ? { tel: r.tel } : {}), ...(r.sta ? { sta: r.sta } : {}), ...(Array.isArray(r.stas) ? { stas: r.stas } : {}), ...(r.stz ? { stz: r.stz } : {}),
       fa: Math.max(0, ora - r.visto) }));
     l.sort((x, y) => x.fa - y.fa);
     return { stato: 200, corpo: JSON.stringify({ pc: l }) };

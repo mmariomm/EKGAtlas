@@ -1371,7 +1371,7 @@
     };
     try {
       const quando = Date.now();   // (come un ordine: oltre 30 secondi dal tocco non parte più)
-      nuovi(await chiedi("ristampa", { ep, rid, oid: P.b64u(P.casuale(12)), nato: Math.round(quando + S.scarto), quali, ...(staDi() ? { dest: doveDi(ep) } : {}) }, 60e3, false, {
+      nuovi(await chiedi("ristampa", { ep, rid, oid: P.b64u(P.casuale(12)), nato: Math.round(quando + S.scarto), quali, ...(staDi() ? { dest: doveDi(ep), ...(doveDi(ep) === "stazione" ? staArg() : {}) } : {}) }, 60e3, false, {
         rq: nuovoRq(), scade: quando + CODA_MAX,
         tardi: (r) => { if (r.ok) nuovi(r.dati); else avviso(r.errore || "Ristampa non partita", "err"); render(); } }));
       window.scrollTo(0, 0);
@@ -1411,7 +1411,7 @@
     return `<div class="foglio" role="dialog" aria-modal="true" aria-label="Etichetta anagrafica"><button type="button" class="velo" data-a="anagchiudi" aria-label="Chiudi"></button>
       <div class="pannello" data-k="anag"><div class="capo"><b>Etichetta anagrafica · ${esc(p.breve || p.nome)}</b><button type="button" class="chiudi" data-a="anagchiudi">Chiudi</button></div>
       <div class="carta anag"><div class="anagn" role="radiogroup" aria-label="Quante etichette">${nums}</div>
-      ${staDi() ? doveHtml(p) : `<div class="anagdove">Sull'etichettatrice del PC</div>`}${no ? `<p class="etierr">${esc(no)}</p>` : x.errore ? `<p class="etierr" role="alert">${esc(x.errore)}</p>` : ""}
+      ${doveHtml(p)}${no ? `<p class="etierr">${esc(no)}</p>` : x.errore ? `<p class="etierr" role="alert">${esc(x.errore)}</p>` : ""}
       <button type="button" class="grande" data-a="anagstampa"${occ || no ? " disabled" : ""}>${occ ? "Stampo…" : anagTesto(x.n)}</button></div></div></div>`;
   }
   async function anagStampa(ep) {
@@ -1435,7 +1435,7 @@
     const di = (t) => { if (S.anag === x) x.errore = t; else avviso(t, "err"); };
     try {
       const quando = Date.now();   // (come una ristampa: oltre 30 secondi dal tocco non parte più)
-      nuovi(await chiedi("anagrafica", { ep, n, oid, nato: Math.round(quando + S.scarto), ...(staDi() ? { dest } : {}) }, 60e3, false, {
+      nuovi(await chiedi("anagrafica", { ep, n, oid, nato: Math.round(quando + S.scarto), ...(staDi() ? { dest, ...(dest === "stazione" ? staArg() : {}) } : {}) }, 60e3, false, {
         rq: nuovoRq(), scade: quando + CODA_MAX,
         tardi: (r) => {
           if (r.ok) nuovi(r.dati);
@@ -1638,7 +1638,7 @@
         ultimo = i === n - 1;
         S.stampa.titolo = i === n - 1 ? (dove === "stazione" ? `Stampo in ${sta}…` : "Stampo sul PC…") : `Invio… ${Math.round(i / n * 100)}%`; render();
         const b = b64(u.subarray(i * PEZZO, (i + 1) * PEZZO));
-        d = await pezzo(() => chiedi("stampa", { rid, i, n, size: u.length, b, ...(dove === "stazione" ? { dest: "stazione" } : {}) }, (i === n - 1 ? ATTESA_STAMPA : 40e3) + perRete(b.length), false, { rq: `${rid}-${i}` }),
+        d = await pezzo(() => chiedi("stampa", { rid, i, n, size: u.length, b, ...(dove === "stazione" ? { dest: "stazione", ...staArg() } : {}) }, (i === n - 1 ? ATTESA_STAMPA : 40e3) + perRete(b.length), false, { rq: `${rid}-${i}` }),
           entro, "Il PC non ha risposto in tempo");
       }
       fine(d.tono || "warn", d.titolo || "Mandato al PC", d.testo);
@@ -1662,7 +1662,7 @@
     render();
     const rid = P.b64u(P.casuale(12));
     try {
-      const d = await pezzo(() => chiedi("stampaReferto", { ep, ref, rid, dest: dove }, ATTESA_STAMPA, false, { rq: rid }),
+      const d = await pezzo(() => chiedi("stampaReferto", { ep, ref, rid, dest: dove, ...(dove === "stazione" ? staArg() : {}) }, ATTESA_STAMPA, false, { rq: rid }),
         Date.now() + ATTESA_STAMPA + 120e3, "Il PC non ha risposto in tempo");
       fine(d.tono || "warn", d.titolo || "Mandato al PC", d.testo);
     } catch (e) {
@@ -1953,8 +1953,8 @@
     const par = x.tel ? pillola("altro", "Associato a un altro telefono") : x.kind === "stazione" ? "" : pillola("no", "Non associato");
     const ver = verOk(x.ver);
     const stampa = (s, chi) => `<div class="d3">🖨️ ${chi}<b>${esc(String(s.nome || "Stazione di stampa").slice(0, 40))}</b></div>`;
-    const pcDi = (tag) => tag && REG.l.find((y) => y !== x && y.sta && y.sta.tag === tag);
-    const sta = x.sta ? stampa(x.sta, "Stampa su ") : "";
+    const pcDi = (tag) => tag && REG.l.find((y) => y !== x && ((y.sta && y.sta.tag === tag) || (Array.isArray(y.stas) && y.stas.some((z) => z && z.tag === tag))));
+    const sta = Array.isArray(x.stas) && x.stas.length > 1 ? x.stas.map((y) => stampa(y, "Stampa su ")).join("") : x.sta ? stampa(x.sta, "Stampa su ") : "";
     const stz = x.stz ? (() => { const pc = pcDi(x.stz.tag); return `<div class="d3">🖨️ Stazione di stampa${x.stz.tag ? ` · <span class="ok">collegata${pc ? ` a <b>${esc(String(pc.nome).slice(0, 40))}</b>` : " a un PC"}</span>` : ` · <span class="warn">non collegata</span>`}</div>`; })() : "";
     const tocco = !x.tel && x.kind !== "stazione" ? ` data-a="regpc" data-id="${esc(x.h)}"` : "";
     const aiuto = S.regAiuto === x.h ? `<div class="d3">Per collegarlo: ⋯ → Scansiona il QR sul PC (PS Assist → iPhone → Associa).</div>` : "";
@@ -1984,14 +1984,39 @@
       : x.stato === "altro" ? ["warn", "Associato a un altro telefono"]
       : x.stato === "rete" ? ["", "Senza rete" + quando]
       : ["", "PC non raggiungibile" + quando];
-    const s = info && info.stazione && typeof info.stazione === "object" ? info.stazione : null, f = s && foglioDi(s.ultimo);
+    const s = info && info.stazione && typeof info.stazione === "object" ? info.stazione : null;
+    // (con due o più stazioni, una riga ciascuna; con una, com'era)
+    const ss = info && Array.isArray(info.stazioni) && info.stazioni.length > 1 ? info.stazioni.filter((y) => y && typeof y === "object") : s ? [s] : [];
     const r = regDi(p);   // (la sua riga del registro: la stazione e quando si è annunciato, se il PC adesso non risponde)
-    const sta = s ? `<div class="d3">🖨️ <b>${esc(String(s.nome || "Stazione di stampa").slice(0, 40))}</b> · <span class="${s.presente ? "ok" : "warn"}">${s.presente ? "raggiungibile" : "non raggiungibile"}</span>${
-      f ? ` · <span class="${f.tono}">${esc(f.testo)}</span>` : ""}</div>` : r && r.sta ? `<div class="d3">🖨️ Stampa su <b>${esc(String(r.sta.nome).slice(0, 40))}</b></div>` : "";
+    // «Rinomina»: solo il PC attivo (il comando va nella sua sessione); il nome vale solo su quel PC
+    const rin = (y) => (qui && pronto() ? (S.rinomina && S.rinomina.sta === (y.id || "")
+      ? `<div class="starin"><input id="starin" type="text" maxlength="40" enterkeyhint="done" autocomplete="off" value="${esc(S.rinomina.testo)}" aria-label="Il nome della stazione su questo PC" placeholder="${esc(String(y.nome || "").slice(0, 40))}"><button type="button" data-a="starinok">Salva</button><button type="button" class="quiet" data-a="starinvia">Annulla</button></div>${
+        S.rinomina.errore ? `<p class="etierr" role="alert">${esc(S.rinomina.errore)}</p>` : `<p class="stdesc">Il nome vale sul PC e qui: sulla stazione resta il suo. Vuoto, torna il suo.</p>`}`
+      : ` <button type="button" class="quiet starin1" data-a="starin" data-sta="${esc(y.id || "")}" data-nome="${esc(String(y.nome || "").slice(0, 40))}">Rinomina</button>`) : "");
+    const sta = ss.length ? ss.map((y) => { const f = foglioDi(y.ultimo); return `<div class="d3">🖨️ <b>${esc(String(y.nome || "Stazione di stampa").slice(0, 40))}</b> · <span class="${y.presente ? "ok" : "warn"}">${y.presente ? "raggiungibile" : "non raggiungibile"}</span>${
+      f ? ` · <span class="${f.tono}">${esc(f.testo)}</span>` : ""}${rin(y)}</div>`; }).join("")
+      : r && Array.isArray(r.stas) && r.stas.length > 1 ? r.stas.map((y) => `<div class="d3">🖨️ Stampa su <b>${esc(String(y.nome).slice(0, 40))}</b></div>`).join("")
+      : r && r.sta ? `<div class="d3">🖨️ Stampa su <b>${esc(String(r.sta.nome).slice(0, 40))}</b></div>` : "";
     // lo stato dell'associazione per primo: di questo iPhone (e se è collegato adesso), o ormai di un altro
     const par = x.stato === "altro" ? pillola("altro", "Associato a un altro telefono") : pillola("qui", "Associato a questo iPhone");
     return `<div class="dsp${qui ? " qui" : ""}" data-pc="${esc(p.id)}"><div class="d1"><span class="em" aria-hidden="true">💻</span><b>${esc(suo || tipo)}</b>${
       suo ? `<span class="dtipo">${tipo}</span>` : ""}${ver ? `<span class="dver">v${esc(ver)}</span>` : ""}</div><div class="d2 ${tono}" role="status">${par}<i></i>${esc(stato)}</div>${sta}</div>`;
+  }
+  // «Rinomina» una stazione del PC attivo: il nome solo lì (il PC lo dice poi dappertutto), una scrittura col suo
+  // numero. Il numero della stazione: con una sola non c'è, e il PC sa qual è.
+  function rinominaStazione() {
+    const x = S.rinomina;
+    if (!x || x.invio || !pronto()) return;
+    x.invio = true; x.errore = "";
+    const fatto = () => {
+      if (S.rinomina !== x) return;
+      S.rinomina = null;
+      DISP.delete(S.coppia && S.coppia.id);
+      caricaDispositivi(true);
+      chiedi("richieste", {}, TEMPO, true).then((c) => { if (c) { S.catalogo = c; render(); } }, () => {});
+    };
+    scrivi("stazioneRinomina", { ...(x.sta ? { sta: x.sta } : {}), nome: String(x.testo || "").slice(0, 40) }, TEMPO, fatto, "")
+      .then(fatto, (e) => { if (S.rinomina === x) { x.invio = false; x.errore = e.inviata ? "Non so se è rinominata: guarda sul PC" : e.message; render(); } });
   }
   function vistaDispositivi() {
     const qui = S.coppia && S.coppia.id;
@@ -2059,7 +2084,7 @@
     const fatto = (d) => {
       if (S.stazione !== st) return;
       const prima = st.fase === "fatto";
-      st.fase = "fatto"; st.nome = d.nome || st.nome; st.codiceK = d.codice || ""; render();
+      st.fase = "fatto"; st.nome = d.nome || st.nome; st.codiceK = d.codice || ""; st.stessoNome = !!d.stessoNome; st.etichetta = d.etichetta || ""; render();
       // collegata: il catalogo del PC ora dice la stazione — «Stampa: PC · Infermeria»
       // compare subito (Richieste, Ristampa, Stampa PDF), senza riaprire
       if (!prima) chiedi("richieste", {}, TEMPO, true).then((c) => { if (c) { S.catalogo = c; render(); } }, () => {});
@@ -2071,7 +2096,8 @@
     const st = S.stazione;
     if (!st) return "";
     const corpo = st.fase === "senza" ? `<p class="stdesc">Prima associa l'iPhone al PC: sul PC <b>⋯ → iPhone → Associa l'iPhone</b>, e inquadra quel QR.</p>`
-      : st.fase === "fatto" ? `<div class="stok" role="status">Collegata al PC</div><p class="stdesc">Gli ordini con «${esc(st.nome)}» stampano lì: etichette e A4.${st.codiceK ? ` Codice ${esc(st.codiceK)}, lo stesso sulla stazione e sul PC.` : ""}</p>`
+      : st.fase === "fatto" ? `<div class="stok" role="status">Collegata al PC</div><p class="stdesc">Gli ordini con «${esc(st.etichetta || st.nome)}» stampano lì: etichette e A4.${st.codiceK ? ` Codice ${esc(st.codiceK)}, lo stesso sulla stazione e sul PC.` : ""}</p>${
+        st.stessoNome ? `<p class="stdesc">C'è già «${esc(st.nome)}»: dalle un nome sulla sua pagina (es. «${esc(st.nome)} OBI»), o rinominala da Dispositivi.</p>` : ""}`
       : st.fase === "errore" ? `<p class="stdesc err" role="alert">${esc(st.testo)}</p>`
       : `<p class="stdesc">Collegala al PC: gli ordini che mandi lì escono dalle stampanti di ${esc(st.nome)}, etichette e A4.</p>
         <button type="button" class="grande" data-a="stacollega" ${st.fase === "invio" || S.fase !== "pronta" ? "disabled" : ""}>${st.fase === "invio" ? "Collego…" : S.fase !== "pronta" ? "Mi collego al PC…" : "Collega"}</button>`;
@@ -2239,7 +2265,7 @@
     };
     try {
       // (persa la risposta, quella che arriva dopo dice com'è andata: il bottone smette di aspettare)
-      const d = await chiedi("ordina", { ep, oid, esami: [...s.esami], quesito: s.q.trim(), mio: s.mio, nato: Math.round(quando + S.scarto), ...(staDi() ? { dest: doveDi(ep) } : {}) }, 60e3, false, {
+      const d = await chiedi("ordina", { ep, oid, esami: [...s.esami], quesito: s.q.trim(), mio: s.mio, nato: Math.round(quando + S.scarto), ...(staDi() ? { dest: doveDi(ep), ...(doveDi(ep) === "stazione" ? staArg() : {}) } : {}) }, 60e3, false, {
         rq: nuovoRq(), scade: quando + CODA_MAX,
         partita: () => { if (S.coda.delete(oid)) render(); },
         tardi: (r) => {
@@ -2703,7 +2729,7 @@
     };
     try {
       const quando = Date.now();
-      si(await chiedi("etichetta", { testo: e.testo, copie: e.copie, dest: e.dest, rid: e.rid, misura: mis, nato: Math.round(quando + S.scarto) }, ATTESA_STAMPA, false,
+      si(await chiedi("etichetta", { testo: e.testo, copie: e.copie, dest: e.dest, ...(e.dest === "stazione" || e.dest === "entrambi" ? staArg() : {}), rid: e.rid, misura: mis, nato: Math.round(quando + S.scarto) }, ATTESA_STAMPA, false,
         { rq: e.rq, scade: quando + 30e3, tardi: (d) => { if (d.ok) si(d.dati); else no(errDa(d)); render(); } }));
     } catch (err) {
       no(err.inviata ? Object.assign(new Error("Incerto"), { incerto: true }) : err);
@@ -3074,8 +3100,17 @@
       <div class="carta">${gruppi}</div>${ristampeHtml(p)}${anagRiga()}`;
   }
   // La stazione di stampa collegata al PC (il suo nome) e dove vanno i fogli:
-  // la scelta del PC, o l'ultima toccata qui.
-  const staDi = () => (S.catalogo && S.catalogo.stampa && S.catalogo.stampa.stazione) || "";
+  // la scelta del PC, o l'ultima toccata qui. Fino a quattro stazioni per PC
+  // (`stazioni`, col numero di ognuna: un PC con una sola, o di prima, dice
+  // solo `stazione`, il nome). `staTel`: quella che vale per il telefono, e
+  // `staDi` il suo nome; i comandi portano il suo numero (`staArg`) — con una
+  // sola non serve, e non si manda (com'era).
+  const staTutte = () => {
+    const st = (S.catalogo && S.catalogo.stampa) || {};
+    if (!st.stazione) return [];
+    return Array.isArray(st.stazioni) && st.stazioni.length > 1 ? st.stazioni.filter((x) => x && typeof x.id === "string" && x.id) : [{ id: "", nome: st.stazione }];
+  };
+  const staDi = () => (staTel() || {}).nome || "";
   // Il PC stampa da solo (l'aiutante)? Se no, quello che il telefono manda a
   // stampare sul PC aspetterebbe un tocco là: i bottoni si spengono, col perché,
   // prima del tocco. Verso la stazione l'aiutante del PC non serve; un PC che
@@ -3087,26 +3122,59 @@
   // ordini, ristampe, «Stampa PDF», 🖨️ dei referti. Non scelta: quella del PC (il catalogo).
   // Senza stazione: sempre il PC.
   const DOVE = "psassist.ponte.dove.v1", doveMem = {};   // (doveMem: se la memoria del telefono non c'è, vale finché l'app è aperta)
-  function doveTel() {
-    if (!staDi()) return "qui";
+  // l'ultima toccata, per questo PC: "qui", "stazione" (con una sola) o "sta:<numero>" (con più)
+  function doveMemo() {
     const id = S.coppia && S.coppia.id;
     let x = doveMem[id] || "";
     try { x = x || (JSON.parse(localStorage.getItem(DOVE) || "null") || {})[id] || ""; } catch { /* solo quella del PC */ }
-    if (x === "qui" || x === "stazione") return x;
+    return typeof x === "string" ? x : "";
+  }
+  // la stazione che vale qui: quella toccata (se c'è ancora), se no quella scelta sul PC, se no la prima
+  function staTel() {
+    const l = staTutte();
+    if (l.length <= 1) return l[0] || null;
+    const x = doveMemo(), st = S.catalogo.stampa;
+    return (x.startsWith("sta:") && l.find((s) => s.id === x.slice(4))) || l.find((s) => s.id === st.doveSta) || l[0];
+  }
+  const staArg = () => (staTutte().length > 1 ? { sta: staTel().id } : {});
+  function doveTel() {
+    if (!staDi()) return "qui";
+    const x = doveMemo(), l = staTutte();
+    if (x === "qui") return x;
+    if (x === "stazione" && l.length <= 1) return x;
+    if (x.startsWith("sta:") && l.length > 1 && l.some((s) => s.id === x.slice(4))) return "stazione";
     return S.catalogo && S.catalogo.stampa && S.catalogo.stampa.dove === "stazione" ? "stazione" : "qui";
   }
   function scegliDoveTel(d) {
-    const id = S.coppia && S.coppia.id, v = d === "stazione" ? "stazione" : "qui";
+    const id = S.coppia && S.coppia.id, v = d === "stazione" ? "stazione" : /^sta:[\w-]{1,24}$/.test(d) ? d : "qui";
     doveMem[id] = v;
     try { const o = JSON.parse(localStorage.getItem(DOVE) || "null") || {}; o[id] = v; localStorage.setItem(DOVE, JSON.stringify(o)); } catch { /* solo in memoria */ }
     render();
   }
   const doveDi = () => doveTel();   // (una per tutti: si ricorda)
+  // Dove stampa, SEMPRE detto: «🖨 PC · locale», o la stazione («🖨 Infermeria OBI»). Un tocco apre la scelta
+  // (foglioDove): il PC per primo, poi ogni stazione, com'è; quella di adesso con la spunta.
+  const doveNome = (d = doveTel()) => (d === "stazione" && staDi() ? staDi() : "PC · locale");
   function doveHtml(p) {
-    const nome = staDi();
-    if (!nome) return "";
-    const d = doveDi(p.ep), b = (k, t) => `<button type="button" data-a="dove" data-d="${k}" class="${d === k ? "on" : ""}" aria-pressed="${d === k}">${esc(t)}</button>`;
-    return `<div class="dove" role="group" aria-label="Dove stampano i fogli"><span>Stampa</span>${b("qui", "PC")}${b("stazione", nome)}</div>`;
+    const d = doveDi(p && p.ep);
+    return `<div class="dove" role="group" aria-label="Dove stampano i fogli"><span>Stampa</span><button type="button" data-a="dovepop" class="dovechip" aria-haspopup="dialog">🖨 ${esc(doveNome(d))}</button></div>`;
+  }
+  // la scelta, un foglio come gli altri: un tocco su una voce sceglie (come prima: si ricorda per questo PC) e chiude.
+  // Non stampa niente, e un ordine già partito resta dov'era.
+  function foglioDove() {
+    const d = doveTel(), t = staTel(), l = staTutte();
+    const info = (DISP.get(S.coppia && S.coppia.id) || {}).info, uno = info && info.stazione;
+    const hh = (fra) => { const x = new Date(Date.now() + fra); return `${String(x.getHours()).padStart(2, "0")}:${String(x.getMinutes()).padStart(2, "0")}`; };
+    const stato = (s) => {
+      const vivo = "presente" in s ? s.presente : uno && typeof uno.presente === "boolean" ? uno.presente : null;
+      return [vivo === true ? "raggiungibile" : vivo === false ? "non risponde" : "", Number.isFinite(s.fra) ? `si toglie alle ${hh(s.fra)}` : ""].filter(Boolean).join(" · ");
+    };
+    const voce = (k, nome, sotto, on) => `<button type="button" class="voce${on ? " on" : ""}" data-a="dove" data-d="${esc(k)}" aria-pressed="${on}"><b>${on ? "✓ " : ""}${esc(nome)}</b>${sotto ? `<span>${esc(sotto)}</span>` : ""}</button>`;
+    const stampaQui = S.catalogo && S.catalogo.stampa && S.catalogo.stampa.auto === false ? "col dialogo, sul PC" : "";
+    return `<div class="foglio" role="dialog" aria-modal="true" aria-label="Dove stampa"><button type="button" class="velo" data-a="dovechiudi" aria-label="Chiudi"></button>
+      <div class="pannello"><div class="capo"><b>Dove stampa</b><button type="button" class="chiudi" data-a="dovechiudi">Fine</button></div>
+      ${voce("qui", "PC · locale", stampaQui, d === "qui")}${l.map((s) => voce(l.length > 1 ? "sta:" + s.id : "stazione", s.nome, stato(s), d === "stazione" && (l.length === 1 || (t && t.id === s.id)))).join("")}
+      ${l.length ? "" : `<p class="stdesc">Per aggiungere una stazione: sul suo PC apri «Stazione di stampa», e qui ⋯ → Scansiona il QR.</p>`}</div></div>`;
   }
   function ctaHtml(p) {
     if (S.scheda === "cartella") return ctaCartella(p);
@@ -3178,7 +3246,7 @@
     const ter = S.terapiaSi && S.scheda === "terapia";
     return `<main>${allergieHtml(p)}${dfRiga(p)}${vitaliHtml(p)}${accPazHtml(p)}${barraOrdini(p.ep)}${stampaHtml()}<div class="seg" role="tablist">${tab("richieste", "Richieste")}${tab("esiti", "Esiti")}${tab("cartella", "Cartella")}${S.terapiaSi ? tab("terapia", "Terapia") : ""}</div>
       ${ordini}${S.scheda === "esiti" ? vistaEsiti(p) : S.scheda === "cartella" ? vistaCartella(p) : ter ? vistaTerapia(p) : vistaRichieste(p)}</main>${ctaHtml(p)}${
-      S.eoSheet && S.scheda === "cartella" && S.eo ? foglioEo() : ""}${ter ? foglioTerapia(p) : ""}${S.dfFoglio ? foglioDf(p) : ""}${S.pinFoglio === p.ep ? foglioPin(p) : ""}${
+      S.eoSheet && S.scheda === "cartella" && S.eo ? foglioEo() : ""}${ter ? foglioTerapia(p) : ""}${S.dfFoglio ? foglioDf(p) : ""}${S.pinFoglio === p.ep ? foglioPin(p) : ""}${S.dovePop ? foglioDove() : ""}${
       S.anag && S.anag.ep === p.ep && S.scheda === "richieste" ? foglioAnag(p) : ""}${S.imm && S.imm.ep === p.ep && S.scheda === "esiti" ? foglioImm(p) : ""}`;
   }
   // La cartella: i campi della pagina del paziente sul PC, ognuno com'è là.
@@ -3523,8 +3591,13 @@
     else if (a === "scansiona") apriScan();
     else if (a === "stacollega") collegaStazione();
     else if (a === "stachiudi") { S.stazione = null; render(); }
+    else if (a === "starin") { S.rinomina = { sta: b.dataset.sta || "", testo: b.dataset.nome || "", errore: "" }; render(); setTimeout(() => document.getElementById("starin")?.focus(), 0); }
+    else if (a === "starinvia") { S.rinomina = null; render(); }
+    else if (a === "starinok") rinominaStazione();
     // (un'altra stampante è un altro ordine: il numero si rifà, e la conferma si riarma)
-    else if (a === "dove") { for (const x of S.sel.values()) x.oid = ""; S.arma = null; scegliDoveTel(b.dataset.d); }
+    else if (a === "dove") { for (const x of S.sel.values()) x.oid = ""; S.arma = null; S.dovePop = false; scegliDoveTel(b.dataset.d); }
+    else if (a === "dovepop") { S.dovePop = true; render(); }
+    else if (a === "dovechiudi") { S.dovePop = false; render(); }
     else if (a === "stampaPdf") { render(); $pdf.click(); }
     else if (a === "stampaRef") stampaReferto(ep, b.dataset.id);
     else if (a === "stampaVia") { S.stampa = null; render(); }
@@ -3629,6 +3702,7 @@
   $app.addEventListener("input", (e) => {
     const t = e.target, ep = S.vista.ep;
     if (t.id === "pinnota") { S.pinBozza = t.value; return; }   // (un ridisegno non perde quello che si scrive)
+    if (t.id === "starin" && S.rinomina) { S.rinomina.testo = t.value; return; }
     if (t.id === "quesito") {
       const s = selDi(ep);
       s.q = t.value; s.mio = true; s.oid = "";   // scritto a mano: è il quesito del medico

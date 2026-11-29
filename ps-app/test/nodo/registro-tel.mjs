@@ -40,6 +40,7 @@ function pcRegistro(coppia, stanzaChiave) {
     globali: () => ({ crypto: webcrypto, TextEncoder, TextDecoder, btoa, atob, URL, self: {}, fetch: async () => { throw new Error("niente rete in questa prova"); } }),
   });
   sw.carica("extension/ponte-cripto.js");
+  sw.carica("extension/archivio.js");   // (le stazioni di stampa: PsaArchivio.stazioni)
   if (stanzaChiave !== undefined) sw.codice(`globalThis.__chiesta = []; async function ponteStanzaDellaChiave(id) { __chiesta.push(id); return ${JSON.stringify(stanzaChiave)}; }`);
   sw.carica("extension/registro-sw.js");
   return sw;

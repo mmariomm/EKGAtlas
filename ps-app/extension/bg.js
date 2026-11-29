@@ -1331,8 +1331,10 @@ async function ordDai(id, tabId, forza, jobs = null, dest = "", insieme = []) {
     if (!rec) return false;
     const stampa = jobs ? { ...rec.stampa, jobs } : rec.stampa;
     // (`dest`: «Ristampa» di un ordine della stazione torna alla stazione; «Stampa qui», qui)
-    const r = await allaScheda(tabId, { t: "psassistStampa", id: rec.id, ep: rec.ep, paziente: rec.paziente, stampa, forza: !!forza, conferma: rec.ts || 0,
-      dest: dest || (rec.dest === "stazione" && rec.stato !== "stampa" ? "stazione" : "qui"),
+    const dd = dest || (rec.dest === "stazione" && rec.stato !== "stampa" ? "stazione" : "qui");
+    const r = await allaScheda(tabId, { t: "psassistStampa", id: rec.id, ep: rec.ep, paziente: rec.paziente, stampa, forza: !!forza, conferma: rec.ts || 0, dest: dd,
+      // (QUELLA stazione, e il suo nome: la Ristampa torna lì — e se per strada il numero si perde, non stampa altrove)
+      ...(dd === "stazione" ? { sta: rec.destSta || "", destNome: rec.destNome || "" } : {}),
       ...(rec.gesto ? { gesto: rec.gesto } : {}), confermata: rec.confermata || 0 });
     if (!(r && r.ok)) return false;
     // (le etichette prese da una scheda col dialogo: la coda aspetta che lei abbia tutti i PDF — ordinePresi)
@@ -1647,37 +1649,27 @@ const statoOrd = (l, id) => l.find((x) => x.id === id && x.stato === "stampo");
 // i fogli di una stampa, ognuno con la stampante su cui andrà (se la stampa automatica è accesa)
 const fogliNuovi = (jobs, s) => jobs.map((j) => {
   const tipo = j.printer === "etichettatrice" ? "etichette" : "a4";
-  return { name: j.name, ...(j.breve ? { breve: j.breve } : {}), tipo, stato: "attesa", stampante: s ? corto(s[tipo], 80) : "", why: "", ...(s && s.stazione ? { stazione: true } : {}) };
+  return { name: j.name, ...(j.breve ? { breve: j.breve } : {}), tipo, stato: "attesa", stampante: s ? corto(s[tipo], 80) : "", why: "", ...(s && s.stazione ? { stazione: true, ...(s.sta ? { sta: s.sta } : {}) } : {}) };
 });
 // DOVE VANNO I FOGLI di un ordine: «qui» (questo PC: l'aiutante, o il dialogo)
-// o «stazione» — la stazione di stampa collegata (stazione-sw.js): le
-// stampanti dell'infermeria, attaccate a un altro PC. Si decide quando
-// l'ordine nasce e non cambia più: un ordine per la stazione che non la trova
-// dice «Infermeria non risponde», mai stampato qui da solo. `ricordata`: la
-// scelta del medico («Stampa: PC · Infermeria», `stampa.dove`), che vale solo
-// con una stazione collegata.
-async function stampaDove(d) {
-  const o = await chrome.storage.local.get(["stampa", "stazione.coppia"]);
-  const c = o["stazione.coppia"], collegata = !!c && !c.revoca;
-  const nome = corto((c && c.nome) || "Infermeria", 40);
-  if (d === "stazione" || (d === "ricordata" && collegata && (o.stampa || {}).dove === "stazione")) return { dest: "stazione", destNome: nome };
-  return { dest: "qui" };
-}
-// La stazione, chiesta QUANDO L'ORDINE NASCE: la stessa prova in sola lettura
-// che stazioneStampa fa prima di mandare un foglio (una domanda «esito» su
-// una sessione che non si sente da un po', poi una sessione nuova). Se tace,
-// la striscia e il telefono lo dicono subito — «Infermeria non risponde:
-// stampo qui?» — e decide il medico con un tocco (ordQui). Mai altrove da soli.
-async function stazioneSonda() {
-  if (typeof stmSessione !== "function" || typeof stmAttiva !== "function" || !stmAttiva()) return false;
-  try {
-    let s = await stmSessione();
-    if (s && staOra() - stm.sentito <= STA_ATTESA.fresco) return true;
-    if (s && await stmChiedi(s, { cmd: "esito", rq: "sondaviva" }, STA_ATTESA.vivo)) return true;
-    if (s) stmFineSessione();
-    s = await stmSessione();
-    return !!s;
-  } catch { return false; }
+// o «stazione» — UNA delle stazioni di stampa collegate (stazione-sw.js, fino a
+// quattro: `destSta`, il suo numero): le stampanti di un'infermeria, attaccate
+// a un altro PC. Si decide quando l'ordine nasce e non cambia più: un ordine
+// per la stazione che non la trova dice «Infermeria non risponde», mai
+// stampato qui da solo, mai in un'altra stazione. `ricordata`: la scelta del
+// medico («Stampa su», `stampa.dove` e `stampa.doveSta`), che vale solo con
+// quella stazione collegata. «stazione» vuole il numero (`sta`): senza, o con
+// quello di una stazione che non c'è più, l'ordine va lì e lì «non è più
+// collegata» — niente al posto suo (`nome`: come lo chiamava chi l'ha chiesto).
+async function stampaDove(d, sta = "", nome = "") {
+  if (d !== "stazione" && d !== "ricordata") return { dest: "qui" };
+  const o = await chrome.storage.local.get("stampa");
+  const l = PsaArchivio.staNomi(await PsaArchivio.stazioniLeggi());
+  const di = (c) => ({ dest: "stazione", destSta: c.id, destNome: corto(c.etichetta, 40) });
+  if (d === "ricordata") { const c = PsaArchivio.staScelta(o.stampa, l); return c ? di(c) : { dest: "qui" }; }
+  const id = typeof sta === "string" && /^[\w-]{1,24}$/.test(sta) ? sta : "";
+  const c = id ? l.find((x) => x.id === id) : null;
+  return c ? di(c) : { dest: "stazione", destSta: id, destNome: corto(nome || "Infermeria", 40) };
 }
 // «Stampa qui», per un ordine della stazione che non risponde: il tocco del
 // medico, sul PC o sul telefono, è il consenso. Un ordine che non è ancora
@@ -1695,7 +1687,7 @@ async function ordQui(id, { daTel = false } = {}) {
     const rec = l.find((x) => x.id === id && x.dest === "stazione");
     if (!rec) return { ok: false, errore: "Ordine non trovato sul PC" };
     if (["coda", "avvio", "corre"].includes(rec.stato)) {
-      rec.dest = "qui"; delete rec.destNome; delete rec.stazioneMuta; rec.agg = Date.now();
+      rec.dest = "qui"; delete rec.destNome; delete rec.destSta; delete rec.stazioneMuta; rec.agg = Date.now();
       await ordScrivi(l);
       return { ok: true, cambiata: true };
     }
@@ -1721,9 +1713,11 @@ async function ordQui(id, { daTel = false } = {}) {
 }
 // (l'ordine appena nato, diretto alla stazione: tace? lo si segna, e la striscia lo chiede)
 async function sondaOrdine(id) {
-  // (un altro ordine sta mandando fogli alla stazione: lei risponde a quello, e la sua sessione non si tocca)
-  if ((await ordLeggi()).some((x) => x.stato === "stampo" && x.dest === "stazione")) return;
-  if (await stazioneSonda()) return;
+  const l0 = await ordLeggi(), rec = l0.find((y) => y.id === id);
+  if (!rec || rec.dest !== "stazione") return;
+  // (un altro ordine sta mandando fogli a QUESTA stazione: lei risponde a quello, e la sua sessione non si tocca)
+  if (l0.some((x) => x.stato === "stampo" && x.dest === "stazione" && (x.destSta || "") === (rec.destSta || ""))) return;
+  if (typeof stazioneSonda === "function" && await stazioneSonda(rec.destSta || "")) return;
   await inFilaOrd(async () => {
     const l = await ordLeggi(), x = l.find((y) => y.id === id);
     if (!x || x.dest !== "stazione" || !["coda", "avvio", "corre"].includes(x.stato)) return;
@@ -1735,7 +1729,7 @@ async function sondaOrdine(id) {
 function stampaVerso(rec) {
   if (rec.dest !== "stazione") return stampaScelte();
   const nome = rec.destNome || "Infermeria";
-  return Promise.resolve({ stazione: true, etichette: nome, a4: nome });
+  return Promise.resolve({ stazione: true, sta: rec.destSta || "", etichette: nome, a4: nome });
 }
 // il resoconto di una conferma (quanti esami, quando), per la scheda che stampa dal dialogo
 const fineDi = (f) => ({ n: Number(f && f.n) || 0, ts: Number(f && f.ts) || Date.now(), quesito: (f && f.quesito) || null });
@@ -1764,7 +1758,7 @@ const pdfDalTel = (u) => { const b = PDF_TEL.get(PDF_TEL_URL.exec(u)[1]); return
 const stampaTelVista = async (rid) => ((await chrome.storage.session.get(ORD_VISTI))[ORD_VISTI] || []).includes(pdfTelId(rid));
 // (`et`: un'etichetta libera — all'etichettatrice, ×copie: un foglio per copia, le copie in un lavoro solo come
 // l'etichetta anagrafica, copieUnite)
-function stampaDalTel(rid, pdf, dest = "qui", nome = "PDF dall'iPhone", et = null) {
+function stampaDalTel(rid, pdf, dest = "qui", nome = "PDF dall'iPhone", et = null, sta = "") {
   return inFilaOrd(async () => {
     const id = pdfTelId(rid);
     const visti = (await chrome.storage.session.get(ORD_VISTI))[ORD_VISTI] || [];
@@ -1773,7 +1767,7 @@ function stampaDalTel(rid, pdf, dest = "qui", nome = "PDF dall'iPhone", et = nul
     if (typeof aggScambio !== "undefined" && aggScambio) return { ok: false, why: "PS Assist si sta aggiornando: riprova fra un minuto" };
     // dove: questo PC (la sua stampa automatica) o la stazione di stampa collegata
     // (Infermeria) — le stesse scelte di un ordine (stampaDove/stampaVerso)
-    const verso = dest === "stazione" ? await stampaDove("stazione") : { dest: "qui" };
+    const verso = dest === "stazione" ? await stampaDove("stazione", sta) : { dest: "qui" };
     const auto = await stampaVerso(verso);
     if (!auto) return { ok: false, why: "Sul PC la stampa automatica non è impostata" };
     // (vista PRIMA di esistere: se qui qualcosa muore, rimandata non stampa)
@@ -1782,7 +1776,7 @@ function stampaDalTel(rid, pdf, dest = "qui", nome = "PDF dall'iPhone", et = nul
     const jobs = Array.from({ length: copie }, () => ({ name: nome, printer: et ? "etichettatrice" : "a4", url: "psassist-tel:" + id, diretto: true }));
     const l = await ordLeggi();
     l.push({ id, ep: "", paziente: nome, n: 0, ...(et ? { libera: true } : {}), url: null, opener: null, worker: null, stato: "stampo", pronta: true, ts: Date.now(), agg: Date.now(),
-      ...(verso.dest === "stazione" ? { dest: "stazione", destNome: verso.destNome } : {}),
+      ...(verso.dest === "stazione" ? { dest: "stazione", destSta: verso.destSta, destNome: verso.destNome } : {}),
       vista: null, resto: { mancano: [], controllare: [], nel: [] }, stampa: { jobs, tag: "Stampa", fine: null, riassunto: "", quesito: "" }, fogli: fogliNuovi(jobs, auto) });
     PDF_TEL.set(id, pdf);
     await ordScrivi(l);
@@ -1865,7 +1859,7 @@ async function ordStampaFogli(id) {
           rec.agg = Date.now();
           await ordScrivi(l);
           return { i, is, url: job.url, diretto: !!job.diretto, worker: rec.worker, tipo, stampante: s[tipo], ruota: ruotaDi(s), bracciale: soloBracciale(rec),
-            stazione: !!s.stazione, rq: `${id}-${i}`.slice(-48) };
+            stazione: !!s.stazione, sta: s.sta || "", rq: `${id}-${i}`.slice(-48) };
         });
         if (!passo) return;
         if (passo.aspetta) { finoA = finoA || Date.now() + DOPO_MOTORE_MAX; await new Promise((r) => setTimeout(r, 1000)); continue; }
@@ -1912,7 +1906,7 @@ async function ordStampaFogli(id) {
         if (!va) continue;
         // 4. all'aiutante (fino a 90 secondi: lui finisce in 40), poi com'è andata — un esito per tutte le copie
         // (o alla stazione di stampa, che lo stampa sulle sue e dice com'è andata: lo stesso esito)
-        const r = passo.stazione ? (typeof stazioneStampa === "function" ? await stazioneStampa(passo.tipo, pdf.pdf, va.length, passo.rq)
+        const r = passo.stazione ? (typeof stazioneStampa === "function" ? await stazioneStampa(passo.tipo, pdf.pdf, va.length, passo.rq, passo.sta, passo.stampante)
           : { ok: false, esito: "fallito", stampante: passo.stampante, why: `${passo.stampante} non risponde`, nonRisponde: true, copie: 1 })
           : await stampaPdf(passo.tipo, pdf.pdf, passo.stampante, passo.ruota, va.length);
         if (r.esito !== "stampato" && r.esito !== "mandato") segnaErrore("stampa", { ordine: id, foglio: passo.i, tipo: passo.tipo, esito: r.esito, motivo: r.why || "",
@@ -2036,7 +2030,7 @@ function ordMessaggio(msg, sender, reply) {
       stato: "coda", ts: Date.now(), agg: Date.now(), vista: null,
       resto: { mancano: nomi(j.nomi), controllare: [], nel: [] },
       // (dove vanno i fogli: la scelta del medico, o quella del telefono per questo ordine)
-      ...(await stampaDove(j.dest === "qui" || j.dest === "stazione" ? j.dest : "ricordata")),
+      ...(await stampaDove(j.dest === "qui" || j.dest === "stazione" ? j.dest : "ricordata", j.sta)),
     };
     await chrome.storage.session.set({ [ORD_PIANO(id)]: j.piano, [ORD_VISTI]: [...visti, id].slice(-100) });
     l.push(rec);
@@ -2275,7 +2269,7 @@ function ordMessaggio(msg, sender, reply) {
       .map((x) => ({ name: corto(x.name, 60), printer: corto(x.printer, 30), url: String(x.url), ...(x.breve ? { breve: corto(x.breve, 12) } : {}), ...(nostro(x.url) ? { diretto: true } : {}) }));
     const diretti = jobs.every((x) => x.diretto);   // solo consensi: nessuna scheda da aprire
     // (alla stazione solo i fogli di un ordine e l'etichetta anagrafica: la scheda lo dice, `dest`)
-    const dove = await stampaDove(j.dest === "stazione" || j.dest === "ricordata" ? j.dest : "qui");
+    const dove = await stampaDove(j.dest === "stazione" || j.dest === "ricordata" ? j.dest : "qui", j.sta, j.destNome);
     const auto = await stampaVerso(dove);
     if (!id || id.startsWith("tel") || !jobs.length || (!diretti && !leggibileOrd(j.url)) || !auto) return reply({ ok: false, no: true });
     const l = await ordLeggi();

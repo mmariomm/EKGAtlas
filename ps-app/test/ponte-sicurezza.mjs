@@ -674,26 +674,30 @@ await blocco(async () => {
   const pc = await pcVero({ locale: { "stazione.coppia": { k: P.b64u(Ks), nome: "Infermeria", dal: Date.now() - 864e5, via: "telefono", codice: "123 456" } } });
   await pc.ev("stmAvvia(false)");
   check(!("k" in pc.locale["stazione.coppia"]) && pc.cassa.get("stazione.coppia")?.k?.extractable === false, "la chiave della stazione (3.86, su storage.local) va nella cassa, non estraibile");
+  // (3.92: nell'elenco delle stazioni, la stessa coppia)
+  const X = "[...stm.stazioni.values()][0]";
+  check(pc.ev(`${X}.coppia.cassa`) === "stazione.coppia" && !!pc.locale["stazione.coppie"], "…e la coppia di prima entra nell'elenco delle stazioni, con quella chiave");
   // «riparti» legato alla sessione (F8)
-  pc.ev(`stm.sessione = { canale: null, n: "NUMEROSALUTO1234" }`);
+  pc.ev(`${X}.sessione = { canale: null, n: "NUMEROSALUTO1234" }`);
   const chs = await P.chiaviCoppia(Ks);
-  const riparti = async (extra) => pc.ev(`stmRicevi`)(await P.sigilla(chs.salutoPc, P.TIPO.SALUTO_PC, 0, { v: 1, riparti: true, ...extra }));
+  const riparti = async (extra) => pc.ev(`stmRicevi`)(pc.ev(X), await P.sigilla(chs.salutoPc, P.TIPO.SALUTO_PC, 0, { v: 1, riparti: true, ...extra }));
   await riparti({});
-  check(!!pc.ev("stm.sessione"), "un «riparti» senza il numero della sessione (rimandato, vecchio): la sessione resta — il foglio in viaggio non si ferma");
+  check(!!pc.ev(`${X}.sessione`), "un «riparti» senza il numero della sessione (rimandato, vecchio): la sessione resta — il foglio in viaggio non si ferma");
   await riparti({ eco: "UNALTROSALUTO000" });
-  check(!!pc.ev("stm.sessione"), "…né con il numero di un'altra sessione");
+  check(!!pc.ev(`${X}.sessione`), "…né con il numero di un'altra sessione");
   await riparti({ eco: "NUMEROSALUTO1234" });
-  check(!pc.ev("stm.sessione"), "con il numero di questa sessione sì: la stazione si è davvero riavviata");
-  // niente sostituzioni in silenzio (F4/P2-6)
+  check(!pc.ev(`${X}.sessione`), "con il numero di questa sessione sì: la stazione si è davvero riavviata");
+  // niente sostituzioni in silenzio (F4/P2-6): dalla 3.92 un'altra stazione si AGGIUNGE (lì non va niente finché il
+  // medico non la sceglie); una che non risponde non si collega, e quella di prima resta com'era
+  pc.ev("STA_ATTESA.abbina = 400");
   const e = await webcrypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
   const pub = new Uint8Array(await webcrypto.subtle.exportKey("raw", e.publicKey));
   const offerta = `${P.b64u(pub)}.${P.b64u(P.casuale(16))}.${Date.now() + 4 * 60e3}`;
   const r = await pc.ev("stazioneCollega")({ sta: offerta, nome: "Finta" });
-  check(r && !r.ok && r.conferma && pc.locale["stazione.coppia"].nome === "Infermeria" && pc.ev("stazioneChiesta()")?.nome === "Finta",
-    "il telefono chiede di collegare un'altra stazione: niente sostituito — il PC chiede conferma (la pagina iPhone)");
-  check((await pc.ev("stazioneConferma")(false)).ok && !pc.ev("stazioneChiesta()") && pc.locale["stazione.coppia"].nome === "Infermeria", "«No» sul PC: resta quella di prima");
+  check(r && !r.ok && !r.conferma && pc.ev("stmAttive()").length === 1 && pc.ev("stmAttive()")[0].nome === "Infermeria" && !pc.ev("stazioneChiesta()"),
+    "il telefono inquadra il QR di un'altra stazione che non risponde: niente collegato, niente sostituito");
   check(pc.ev("stazioneDelTelefono()") === "Infermeria", "«Revoca l'iPhone» sa della stazione collegata dal telefono (la pagina chiede se scollegarla)");
-  await pc.ev("stm.presa.ferma()");
+  await pc.ev(`${X}.presa.ferma()`);
 });
 
 sezione("il sito che divide l'origine con l'app del telefono");
@@ -759,13 +763,18 @@ await blocco(async () => {
   // campi in più, pazienti, troppo grande, forme sbagliate
   const male = [
     { ...A, id: idN(), paziente: "ROSSI MARIO" }, { ...A, id: idN(), cf: "RSSMRA60A01F205Z" }, { ...A, id: idN(), operatore: "Dr X" },
-    { ...A, id: idN(), sta: { nome: "x", tag: tag(), ep: "123" } }, { ...A, id: idN(), nome: "x".repeat(800) }, { ...A, id: "corto" },
+    { ...A, id: idN(), sta: { nome: "x", tag: tag(), ep: "123" } }, { ...A, id: idN(), stas: [{ nome: "x", tag: tag(), ep: "123" }] }, { ...A, id: idN(), stas: Array.from({ length: 5 }, () => ({ nome: "x", tag: tag() })) },
+    { ...A, id: idN(), nome: "x".repeat(1300) }, { ...A, id: "corto" },
     { ...A, id: idN(), kind: "PC!" }, { ...A, id: idN(), tel: "ROSSI" }, { ...A, id: idN(), ver: "tre" }, { ...A, id: idN(), v: 2 },
   ];
   const rm = await Promise.all(male.map((x) => posta("/ponte/registro", x)));
   check(rm.every((r) => r.status === 400 || r.status === 413) && Object.keys(rel.elencoPc()).length === 2,
     `nessun campo che non sia del registro (pazienti, operatore, …), nessun annuncio troppo grande o fuori forma (${rm.map((r) => r.status).join(" ")})`);
   check(Object.values(rel.elencoPc()).every((r) => r.nome.length <= 40), "…e i nomi restano corti");
+  // (3.92) un PC con due stazioni di stampa: `stas`, ognuna { nome, tag } come `sta`
+  const rs = await posta("/ponte/registro", { ...A, stas: [{ nome: "Infermeria OBI", tag: tag() }, { nome: "PC Sala 2", tag: tag() }] });
+  check(rs.status === 200 && Object.values(rel.elencoPc()).some((r) => Array.isArray(r.stas) && r.stas.length === 2 && r.stas[1].nome === "PC Sala 2"),
+    "un PC con due stazioni: `stas` passa, com'è (ognuna nome e impronta)");
   // togliersi
   const via = await posta("/ponte/registro", { v: 1, id: B.id, via: true });
   check(via.status === 200 && !rel.elencoPc()[B.id] && !!rel.elencoPc()[A.id], "«Non comparire nella lista»: l'annuncio con `via` toglie la sua riga, solo quella");
