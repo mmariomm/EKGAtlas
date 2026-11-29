@@ -100,7 +100,9 @@ function annForse({ evento = false, aperta = false } = {}) {
   annFila = p.catch(() => {});
   return p;
 }
+let annSpento = false;   // la Stampa Infermeria che si toglie (infermeria-sw.js): fuori dal registro, e poi più niente
 async function annForseOra(evento, aperta) {
+  if (annSpento) return { fatto: false, perche: "spento" };
   const host = typeof ponteIndirizzo === "function" ? await ponteIndirizzo() : "";
   if (!host) return { fatto: false, perche: "host" };
   const { a, no } = await annAnnuncio();
