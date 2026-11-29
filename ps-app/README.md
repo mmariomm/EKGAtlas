@@ -1948,6 +1948,13 @@ telefono), li stampa sulle sue stampanti e dice com'è andata.
   solo, mai due volte, e dal telefono niente «Stampa sul PC»: si guarda lì, si decide al PC. Una stazione che non risponde si dice **in pochi secondi**, «niente mandato»,
   non dopo due minuti di «forse»: se non si sente da un po', il PC la mette alla prova (in sola
   lettura) prima di mandare il foglio, e la stazione tiene sveglio da sé il suo service worker.
+  Un foglio che **non è nemmeno partito** (PS Assist si sta aggiornando, la scheda che prende i PDF non
+  si apre, la pagina del paziente non c'è): **«Infermeria non ha ricevuto il foglio: niente stampato.»**,
+  con **Stampa qui** — la stessa stampa su questo PC, come una richiesta nuova del medico (prima non è
+  uscito niente: è una stampa sola) — e, se il no era di passaggio, il più quieto **Riprova in
+  Infermeria**. Un tocco solo per striscia. Mentre PS Assist si aggiorna non stampa nemmeno qui: lo dice,
+  e «Stampa qui» non c'è. Lo stesso per la scelta del medico (una Conferma verso la stazione): mai qui da
+  sola. Sul telefono la stessa frase, come errore del comando; «Stampa 🖨», lì sopra, cambia dove.
 - **La stazione riceve fogli e risponde, nient'altro**: non può mandare un comando al PC del medico
   né leggerci niente, e dopo la stampa non tiene niente del foglio. Nella sua pagina, «Ultimi
   fogli»: l'ora, etichette o A4, le pagine, com'è andata — mai un nome.
@@ -2770,7 +2777,14 @@ nella tendina del gestionale») — poi **Prepara nel gestionale** (o Ctrl+Invio
     dice «Infermeria non risponde» (o «non è più collegata»), non stampa qui né in un'altra stazione.
     Il numero della stazione viaggia con ogni foglio fino a `stazioneStampa(…, id)`; perso per strada
     (la Ristampa che passa dalla scheda, un riavvio), il foglio non va da nessuna parte: mai la
-    stazione scelta adesso al posto di quella dell'ordine. Prova: `test/nodo/stazioni.mjs`. Il motore è lo stesso (`ordStampaFogli`: il foglio «invio» scritto prima di partire, il
+    stazione scelta adesso al posto di quella dell'ordine. Prova: `test/nodo/stazioni.mjs`.
+    **La scelta del medico la decide una funzione sola**, `PsaArchivio.staDecidi` (`archivio.js`): quale
+    stazione vale ancora (non scollegata, non oltre `fino`), il ripiego su questo PC, i nomi (l'alias, le
+    tre cifre), chi risponde, «col dialogo», l'avviso «si è tolta». `stampaDove` la segue; il service
+    worker la pubblica — `stampa.scelta` in `storage.session` per la stampantina, il bottone dell'ordine e
+    `70-stampa.js`; il `stampa` del catalogo per il telefono, che tiene solo la sua ultima scelta per PC e
+    la cerca nell'elenco del PC. Nessuna pagina la rifà. Prova: `test/nodo/stampa-dove.mjs` (le stesse
+    parole e destinazioni della 3.93.0, situazione per situazione). Il motore è lo stesso (`ordStampaFogli`: il foglio «invio» scritto prima di partire, il
     PDF preso dalla pagina coi controlli di sempre); al posto dell'aiutante c'è `stazioneStampa`
     (`stazione-sw.js`): il PDF va a pezzi cifrati alla stazione, che lo stampa col suo aiutante
     solo all'ultimo pezzo, una volta per numero (`rq`, annotato prima di stampare: rimandato,

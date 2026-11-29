@@ -1487,21 +1487,23 @@ function ponteStampaParole(rec) {
 // Con due o più stazioni anche `stazioni` (il numero e il nome di ognuna) e `doveSta` (quella scelta sul PC): il
 // telefono le mostra tutte e manda il numero (`sta`). `stazione` e `dove`: per un telefono di prima, com'era —
 // la stazione scelta sul PC (o la prima).
+// La scelta e il suo nome li decide PsaArchivio.staDecidi (archivio.js), la stessa del pannello: qui si mettono
+// nelle parole del catalogo, com'erano.
 async function ponteStampaDove() {
-  const o = await chrome.storage.local.get(PONTE_K.stampa);
-  const l = PsaArchivio.staNomi(await PsaArchivio.stazioniLeggi());
+  const o = await chrome.storage.local.get([...PsaArchivio.STA_DECIDI_CHIAVI]);
+  // (chi risponde adesso: la sessione delle stazioni, stazione-sw.js)
+  const pub = (await chrome.storage.session.get(PONTE_K.stazionePubblico).catch(() => ({})))[PONTE_K.stazionePubblico], presenti = {};
+  for (const c of (pub && Array.isArray(pub.tutte) ? pub.tutte : [])) if (c && c.id) presenti[c.id] = !!c.presente;
+  const sc = PsaArchivio.staDecidi(o, { presenti }), l = sc.tutte;
   const auto = !!(await stampaScelte().catch(() => null));
   // (la misura dell'etichetta libera: il telefono impagina l'anteprima su questa, il PC il PDF)
   const eti = typeof etichettaMisura === "function" ? { eti: await etichettaMisura().catch(() => null) } : {};
   // (`anag`: questo PC stampa l'etichetta anagrafica dal telefono — uno più vecchio non lo dice, e il telefono chiede di aggiornarlo)
   if (!l.length) return { stazione: "", auto, anag: true, ...eti };
-  const scelta = PsaArchivio.staScelta(o[PONTE_K.stampa], l);
   // (con più: chi risponde adesso, e fra quanto si toglie da sola — `fra`, non l'ora: l'orologio del telefono non è questo)
-  const pub = l.length > 1 ? (await chrome.storage.session.get(PONTE_K.stazionePubblico).catch(() => ({})))[PONTE_K.stazionePubblico] : null;
-  const vivo = (c) => !!(pub && Array.isArray(pub.tutte) && (pub.tutte.find((x) => x.id === c.id) || {}).presente);
-  const piu = l.length > 1 ? { stazioni: l.map((c) => ({ id: c.id, nome: corto(c.etichetta, 40), presente: vivo(c), ...(Number.isFinite(c.fino) ? { fra: Math.max(0, c.fino - Date.now()) } : {}) })),
-    doveSta: scelta ? scelta.id : "" } : {};
-  return { stazione: corto((scelta || l[0]).etichetta, 40), dove: scelta ? "stazione" : "qui", auto, anag: true, ...eti, ...piu };
+  const piu = l.length > 1 ? { stazioni: l.map((c) => ({ id: c.id, nome: corto(c.etichetta, 40), presente: c.presente, ...(Number.isFinite(c.fino) ? { fra: Math.max(0, c.fino - Date.now()) } : {}) })),
+    doveSta: sc.sta } : {};
+  return { stazione: corto(sc.nome, 40), dove: sc.dest, auto, anag: true, ...eti, ...piu };
 }
 // Dove stampano i fogli di un comando del telefono (`a`, da ponteArgomenti): con «stazione», QUALE (`a.sta`). Un
 // telefono di prima non lo dice: con una stazione sola è quella; con più, no — niente stampato (non si indovina).

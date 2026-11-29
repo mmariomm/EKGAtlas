@@ -418,28 +418,27 @@
     // La stazione di stampa (le stampanti dell'infermeria, su un altro PC; fino
     // a quattro): collegata, e scelta — «Stampa su: PC · Infermeria» —, i fogli
     // degli ordini e l'etichetta anagrafica vanno lì. `nomeStazione`: il suo
-    // nome («Infermeria»; due uguali: «Infermeria 482»). Le stazioni, e chi
-    // risponde adesso: `stazioni()` (stazione-sw.js, nella sessione: `tutte`).
-    stazioni() {
-      const a = this.stampaAuto, x = a && a.sta;
-      if (!x) return [];
-      return Array.isArray(x.tutte) ? x.tutte : [{ id: "", nome: x.nome, etichetta: x.nome, presente: !!x.presente }];
-    }
-    // la scelta del medico (`stampa.dove`, `stampa.doveSta`), o null: questo PC (come PsaArchivio.staScelta)
+    // nome («Infermeria»; due uguali: «Infermeria 482»).
+    // DOVE lo decide il service worker, una volta per tutti (PsaArchivio.staDecidi,
+    // archivio.js), e lo pubblica in `stampa.scelta` (storage.session): la scelta,
+    // il suo nome, chi risponde, se questo PC stampa da solo, l'avviso, le stazioni.
+    // Qui si mostra, e si rimanda la scelta del medico (staScegli): niente di più.
+    // Prima che arrivi (il service worker che parte): questo PC, senza stazioni.
+    scelta() { const a = this.stampaAuto; return (a && a.scelta) || { dest: "qui", sta: "", nome: "", tutte: [] }; }
+    stazioni() { const l = this.scelta().tutte; return Array.isArray(l) ? l : []; }
+    // la stazione scelta, o null: questo PC
     staScelta() {
-      const a = this.stampaAuto, s = (a && a.s) || {}, l = this.stazioni();
-      if (s.dove !== "stazione") return null;
-      if (typeof s.doveSta === "string" && s.doveSta) return l.find((x) => x.id === s.doveSta) || null;
-      return l.length === 1 ? l[0] : null;
+      const c = this.scelta();
+      return c.dest === "stazione" ? this.stazioni().find((x) => x.id === c.sta) || { id: c.sta, nome: c.nome, etichetta: c.nome, presente: !!c.presente } : null;
     }
-    stampaDove() { return this.staScelta() ? "stazione" : "qui"; }
-    nomeStazione() { const c = this.staScelta() || this.stazioni()[0]; return (c && (c.etichetta || c.nome)) || "Infermeria"; }
+    stampaDove() { return this.scelta().dest === "stazione" ? "stazione" : "qui"; }
+    nomeStazione() { return this.scelta().nome || "Infermeria"; }
     // senza il dialogo: la stampa automatica di qui, o la stazione
     senzaDialogo() { return this.stampaDove() === "stazione" || this.stampaPronta(); }
     // La stampa automatica: le due stampanti scelte (niente interruttore: col dialogo solo senza)…
     stampaPronta() {
-      const s = this.stampaAuto && this.stampaAuto.s;
-      return !!(s && s.etichette && s.a4);
+      const c = this.stampaAuto && this.stampaAuto.scelta, s = this.stampaAuto && this.stampaAuto.s;
+      return c ? !!c.pronta : !!(s && s.etichette && s.a4);
     }
     // …e, in intestazione, la stampantina che dice SEMPRE dove vanno i fogli: «Questo PC · locale», o la
     // stazione scelta («Infermeria OBI»). Rossa se l'ultimo foglio non è uscito (o non si sa) o se la stazione
@@ -479,29 +478,30 @@
       const voce = (k, nome, stato, on) => `<button role="menuitemradio" aria-checked="${on}" data-stsc="${esc(k)}"${on ? ' class="on"' : ""}><b>${on ? "✓ " : ""}${esc(nome)}</b>${stato ? `<small>${esc(stato)}</small>` : ""}</button>`;
       const stato = (x) => `${x.presente ? "risponde" : "non risponde"}${Number.isFinite(x.fino) ? ` · si toglie alle ${hh(x.fino)}` : ""}`;
       return `<div class="stapop" role="menu" aria-label="Dove stampano gli ordini">${voce("qui", "Questo PC · locale", this.stampaPronta() ? "stampa da solo" : "col dialogo di stampa", !sc)}${
-        l.map((x) => voce(x.id || "uno", x.etichetta || x.nome, stato(x), !!sc && sc === x)).join("")}${
+        l.map((x) => voce(x.id || "uno", x.etichetta || x.nome, stato(x), !!sc && sc.id === x.id)).join("")}${
         a.avviso ? `<p class="stanota">${esc(a.avviso)}</p>` : ""}${
         l.length ? "" : `<p class="stanota">Per aggiungere una stazione: sul suo PC apri «Stazione di stampa», e sull'iPhone ⋯ → Scansiona il QR.</p>`}<button class="stimp" data-stimp="1">Stampanti e stazioni…</button></div>`;
     }
-    // un tocco su una voce: la scelta, ricordata com'era (`stampa.dove`, e quale stazione: `stampa.doveSta`)
+    // un tocco su una voce: la scelta, ricordata com'era (`stampa.dove`, e quale stazione: `stampa.doveSta`).
+    // Che cosa vuol dire lo dice il service worker, che la ripubblica (`stampa.scelta`): il chip lo segue da lì.
     staScegli(k) {
       const l = this.stazioni(), x = k === "qui" ? null : l.find((y) => (y.id || "uno") === k);
       if (k !== "qui" && !x) return;
       const scelta = { dove: x ? "stazione" : "qui", ...(x && x.id ? { doveSta: x.id } : {}) };
       const senza = ({ doveSta, ...y }) => y;
-      this.stampaAuto = { ...this.stampaAuto, s: { ...senza((this.stampaAuto && this.stampaAuto.s) || {}), ...scelta } };
       return chrome.storage.local.get("stampa").then((o) => chrome.storage.local.set({ stampa: { ...senza(o.stampa || {}), ...scelta } })).catch(() => {});
     }
     // Le scelte stanno nella memoria dell'estensione: si leggono e si seguono
     // (cambiano dalle impostazioni, dal menu ⋯, e a ogni stampa automatica).
     // Cambia solo la stampantina, al suo posto: niente ridisegno sopra chi scrive.
     seguiStampa() {
-      const leggi = () => Promise.all([chrome.storage.local.get(["stampa", "stampaEsito", "stazione.avviso"]), chrome.storage.session.get("stazione").catch(() => ({}))]).then(([o, x]) => {
+      const leggi = () => Promise.all([chrome.storage.local.get(["stampa", "stampaEsito"]), chrome.storage.session.get("stampa.scelta").catch(() => ({}))]).then(([o, x]) => {
         const prima = this.stampaDove() + "|" + this.nomeStazione() + "|" + this.stazioni().length;
-        // (`avviso`: la stazione scelta si è tolta da sola — il menu lo dice, mezza giornata)
-        const av = o["stazione.avviso"];
+        const scelta = x["stampa.scelta"] && typeof x["stampa.scelta"] === "object" ? x["stampa.scelta"] : null;
+        // (`avviso`: la stazione scelta si è tolta da sola — il menu lo dice, fino a quando il service worker dice)
+        const av = scelta && scelta.avviso;
         if (av && av.ts !== this.staAvvisoTs) { this.staAvvisoTs = av.ts; this.staAvvisoVisto = false; }   // (un avviso nuovo si vede di nuovo)
-        this.stampaAuto = { s: o.stampa || null, esito: o.stampaEsito || null, sta: x.stazione || null, avviso: av && Date.now() - (av.ts || 0) < 12 * 3600e3 ? av.testo : "" };
+        this.stampaAuto = { s: o.stampa || null, esito: o.stampaEsito || null, scelta, avviso: av && Date.now() < av.fino ? av.testo : "" };
         const w = this.root.querySelector("#stautow");
         if (w) w.innerHTML = this.chipStampa();
         // («→ Infermeria» sul bottone dell'ordine e nel menu: solo quando cambia, e mai sopra chi scrive)
@@ -509,7 +509,7 @@
       }).catch(() => {});
       try {
         leggi();
-        chrome.storage.onChanged.addListener((ch, area) => { if ((area === "local" && (ch.stampa || ch.stampaEsito || ch["stazione.avviso"])) || (area === "session" && ch.stazione)) leggi(); });
+        chrome.storage.onChanged.addListener((ch, area) => { if ((area === "local" && (ch.stampa || ch.stampaEsito)) || (area === "session" && ch["stampa.scelta"])) leggi(); });
         this.seguiDoppioClic();   // (le icone di stampa del gestionale: doppio clic = stampa)
         // l'aiutante c'è ancora? (al più ogni mezz'ora lo chiede il service worker)
         ask({ t: "stampaVerifica" });
