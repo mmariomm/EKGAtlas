@@ -94,17 +94,25 @@ console.log("\nla scheda: le fotocamere della pagina, e quali il telefono può g
 
 // ------------------------------------------------------------ il visualizzatore finto: canvas di prova
 // Un canvas finto: `colore(x, y, n)` → [r, g, b, a] alla lettura n (1, 2, …). Un disegno di prova (righe, quadri).
+// Il canvas della PAGINA: chi lo copia (drawImage in un canvas suo) ne vede i pixel; `contesti` dice chi gli ha
+// chiesto un contesto (getContext: il visualizzatore non l'ha ancora preparato — non lo si tocca).
+// `webgl`: "tiene" (preserveDrawingBuffer) — la copia lo vede; true — la copia viene vuota (trasparente).
 function tela(W, H, colore, { sporca = false, stile, webgl = false } = {}) {
-  const t = { width: W, height: H, stile, letture: 0,
+  const t = { width: W, height: H, stile, letture: 0, contesti: [],
     getBoundingClientRect: () => ({ width: W / 2, height: H / 2 }),
-    getContext: (k) => (k !== "2d" || webgl ? null : {
-      getImageData: (x0, y0, w, h) => {
-        if (sporca) { const e = new Error("The canvas has been tainted by cross-origin data."); e.name = "SecurityError"; throw e; }
-        t.letture++;
-        const d = new Uint8ClampedArray(w * h * 4);
-        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const c = colore(x, y, t.letture), i = (y * w + x) * 4; d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = c[3]; }
-        return { data: d, width: w, height: h };
-      } }) };
+    getContext: (k) => { t.contesti.push(k); return null; },
+    // (per il canvas di copia: i pixel di questa tela, scalati su w×h)
+    __copia: (w, h) => {
+      if (sporca) { const e = new Error("The canvas has been tainted by cross-origin data."); e.name = "SecurityError"; throw e; }
+      t.letture++;
+      const d = new Uint8ClampedArray(w * h * 4);
+      if (webgl === true) return d;
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const c = colore(Math.floor(x * W / w), Math.floor(y * H / h), t.letture), i = (y * w + x) * 4;
+        d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = c[3];
+      }
+      return d;
+    } };
   return t;
 }
 const prova = (x, y) => ((x >> 4) + (y >> 4)) % 2 ? [220, 220, 220, 255] : [(x * 3) & 255, (y * 5) & 255, 60, 255];   // quadri e sfumature
@@ -117,13 +125,14 @@ function pagine({ canvas = () => [], jpeg = 6000 } = {}) {
     try { u = new URL(t.url); } catch { return null; }
     if (u.hostname !== HOST && u.origin !== GEST) return null;   // (senza permesso: Chrome non inietta)
     return {
-      location: { hostname: u.hostname, pathname: u.pathname, href: t.url }, btoa,
+      location: { hostname: u.hostname, pathname: u.pathname, search: u.search, href: t.url }, btoa, URLSearchParams,
       getComputedStyle: (el) => el.stile || { display: "block", visibility: "visible", opacity: "1" },
       document: {
         querySelectorAll: (sel) => (sel === "canvas" && u.hostname === HOST ? canvas() : []),
         createElement: (tag) => {
           const c = { tag, width: 0, height: 0, disegno: null,
-            getContext: () => ({ fillStyle: "", fillRect() {}, drawImage: (src, x, y, w, h) => { c.disegno = { src: src.width + "x" + src.height, w, h }; } }),
+            getContext: () => ({ fillStyle: "", fillRect() {}, drawImage: (src, x, y, w, h) => { c.da = src; c.disegno = { src: src.width + "x" + src.height, w, h }; },
+              getImageData: (x0, y0, w, h) => ({ data: c.da && c.da.__copia ? c.da.__copia(w, h) : new Uint8ClampedArray(w * h * 4), width: w, height: h }) }),
             toBlob: (cb, tipo, q) => { codifiche.push({ tipo, q, w: c.width, h: c.height, disegno: c.disegno }); setTimeout(() => cb(new Blob([jpegFinto(typeof jpeg === "function" ? jpeg() : jpeg)], { type: tipo })), 1); } };
           return c;
         },
@@ -132,12 +141,13 @@ function pagine({ canvas = () => [], jpeg = 6000 } = {}) {
   };
   return { pagina, codifiche };
 }
-const VA = (acc = "00000001-3") => (url) => [{ url, status: "complete" }, { url: VISORE(acc), status: "loading" }, { status: "complete" }];
+// il rinvio del gestionale porta il visualizzatore sullo studio della fotocamera (accessionNumber = REFERTO_ID), o su `acc`
+const VA = (acc) => (url) => [{ url, status: "complete" }, { url: VISORE(acc ?? new URL(url).searchParams.get("REFERTO_ID")), status: "loading" }, { status: "complete" }];
 
 // ------------------------------------------------------------ il PC: service worker vero, chrome finto
 function pcFinto({ disco = discoNuovo(), percorso = VA(), pg = pagine(), html = HTML, epPagina, solo = false, ff: ff0 } = {}) {
   const ff = ff0 || finestreFinte({ percorso, pagina: pg.pagina, passo: 12 });
-  const mandati = [];
+  const mandati = [], errori = [];
   const s = scheda({ html, ...(epPagina ? { epPagina } : {}) });
   class PresaFinta { constructor() { this.readyState = 3; } send() {} close() {} addEventListener() {} }
   const sw = swNuovo(disco, {
@@ -156,11 +166,12 @@ function pcFinto({ disco = discoNuovo(), percorso = VA(), pg = pagine(), html = 
       PSA_CASSA: new Map(), PONTE_HOST_FISSO: "", CONFERMATA: "Confermata", DA_CONTROLLARE: "Da controllare", NON_PARTITA: "Non partita", GUARDA: "guarda",
       ordLeggi: async () => [], sulGestionale: (u) => { try { return new URL(u).origin === GEST; } catch { return false; } }, leggibileOrd: () => true,
       corto: (x, n = 160) => String(x == null ? "" : x).slice(0, n), KEY: (id) => "ref:" + id, REF_TTL: 6e5, stampaScelte: async () => ({ attiva: true }),
+      segnaErrore: (tipo, dati) => { errori.push({ tipo, dati: JSON.parse(JSON.stringify(dati)) }); },
       ospite: async () => ({ ok: true }), stampaPdf: async () => ({ ok: true, esito: "stampato" }), ruotaDi: () => 0, altaDi: () => "", STAMPA_PDF_MAX: 15e6,
     }),
   });
   for (const f of ["ponte-cripto.js", "presa.js", "fuori-sw.js", "cassa.js", "archivio.js", "ponte-sw.js", "immagine-sw.js"]) sw.carica("extension/" + f);
-  Object.assign(sw, { ff, pg, mandati, sc: s });
+  Object.assign(sw, { ff, pg, mandati, errori, sc: s });
   return sw;
 }
 let idc = 1;
@@ -277,13 +288,14 @@ console.log("\nil canvas: vuoto o uniforme no, uno che cambia si aspetta, uno sp
   check(davanti(x.pc) === 1 && x.pc.ff.chiamate.update[0].id === x.pc.ff.chiamate.create.length + 99, "…la finestra portata davanti UNA volta (windows.update focused)");
   check(finestraChiusa(x.pc) && x.ms >= 1000, `…fino al tetto (scalato: ${x.ms} ms), poi la finestra chiusa`);
   check(/immagine non mandata: Il visualizzatore non ha mostrato/.test(registro(x.pc)) && registroPulito(x.pc), "…e nel registro il perché, senza nomi");
+  const VUO = "Il visualizzatore non ha dato un'immagine da copiare (resta vuota): guardala sul PC";
   const vuota = tela(300, 200, () => [0, 0, 0, 0]);
   x = await corri(() => [vuota], "rq-imm-vuota-001");
-  check(x.r && !x.r.ok && x.r.errore === DIS && !x.pg.codifiche.length && vuota.letture > 3, "un canvas vuoto (trasparente) non vale: guardato, mai copiato");
-  check(davanti(x.pc) === 1, "…ed è come niente: davanti una volta");
+  check(x.r && !x.r.ok && x.r.errore === VUO && !x.pg.codifiche.length && vuota.letture > 3, `un canvas vuoto (trasparente) non vale: guardato, mai copiato — «${x.r && x.r.errore}»`);
+  check(davanti(x.pc) === 1, "…la finestra davanti una volta, e ancora vuoto: lo dice così, non «coperta»");
   const uniforme = tela(300, 200, () => [40, 40, 40, 255]);
   x = await corri(() => [uniforme], "rq-imm-unif-0001");
-  check(x.r && !x.r.ok && x.r.errore === DIS && !x.pg.codifiche.length, "un canvas tutto di un colore non vale");
+  check(x.r && !x.r.ok && x.r.errore === VUO && !x.pg.codifiche.length, "un canvas tutto di un colore (nero, grigio: non ancora disegnato) non vale");
   const quasi = tela(300, 200, (px, py) => (px < 2 && py < 2 ? [255, 255, 255, 255] : [40, 40, 40, 255]));
   x = await corri(() => [quasi], "rq-imm-quasi-001");
   check(x.r && !x.r.ok && !x.pg.codifiche.length, "quattro pixel diversi su 60 000: ancora uniforme");
@@ -300,9 +312,25 @@ console.log("\nil canvas: vuoto o uniforme no, uno che cambia si aspetta, uno sp
   const mini = tela(127, 104, prova), nascosto = tela(1200, 900, () => [0, 0, 0, 0], { stile: { display: "none", visibility: "visible", opacity: "1" } }), grande = tela(500, 400, prova);
   x = await corri(() => [mini, nascosto, grande], "rq-imm-quale-001");
   check(x.r && x.r.ok && x.pg.codifiche[0].disegno.src === "500x400" && !nascosto.letture && !mini.letture, "fra più canvas: il più grande visibile (non la miniatura, non uno nascosto)");
+  // il canvas della pagina non si tocca: getContext preso per primo glielo ruberebbe (un visualizzatore WebGL non disegnerebbe più)
+  const tutte = [tela(300, 200, prova), mini, nascosto, grande];
+  x = await corri(() => tutte, "rq-imm-mani-0001");
+  check(x.r && x.r.ok && tutte.every((t) => !t.contesti.length), `nessun getContext sui canvas del visualizzatore (${json(tutte.map((t) => t.contesti))})`);
+  // uno strato trasparente (più grande) sopra l'immagine: si guarda il disegno sotto
+  const strato = tela(520, 400, () => [0, 0, 0, 0]), sotto = tela(500, 400, prova);
+  x = await corri(() => [strato, sotto], "rq-imm-strato-01");
+  check(x.r && x.r.ok && x.pg.codifiche.length === 1 && x.pg.codifiche[0].disegno.src === "500x400" && strato.letture > 0, "uno strato trasparente sopra l'immagine: copiata l'immagine, non lo strato");
+  // …ma mai la striscia delle miniature al posto di una vista vuota
+  const vista = tela(600, 500, () => [0, 0, 0, 255]), striscia = tela(400, 120, prova);
+  x = await corri(() => [vista, striscia], "rq-imm-strisc-01");
+  check(x.r && !x.r.ok && !x.pg.codifiche.length && !striscia.letture, `la vista ancora nera e la striscia delle miniature: niente copiato, la striscia nemmeno guardata («${x.r && x.r.errore}»)`);
+  // WebGL: uno che tiene il disegno si copia; uno che non lo tiene viene vuoto, e vuoto non si manda
+  const glTiene = tela(400, 300, prova, { webgl: "tiene" });
+  x = await corri(() => [glTiene], "rq-imm-webgl-002");
+  check(x.r && x.r.ok && x.pg.codifiche.length === 1 && !glTiene.contesti.length, "un canvas WebGL che tiene il disegno (preserveDrawingBuffer): copiato");
   const gl = tela(400, 300, prova, { webgl: true });
   x = await corri(() => [gl], "rq-imm-webgl-001");
-  check(x.r && !x.r.ok && x.r.errore === DIS, "un canvas senza contesto 2d: non è il nostro, niente");
+  check(x.r && !x.r.ok && x.r.errore === VUO && !x.pg.codifiche.length, `un canvas WebGL che non lo tiene: la copia è vuota, niente mandato — «${x.r && x.r.errore}»`);
   // sporcato da un'altra origine: un errore, subito — non un giro dopo l'altro
   const sporca = tela(400, 300, prova, { sporca: true });
   x = await corri(() => [sporca], "rq-imm-sporca-01");
@@ -314,11 +342,12 @@ console.log("\nil canvas: vuoto o uniforme no, uno che cambia si aspetta, uno sp
 console.log("\nla scheda deve arrivare sul visualizzatore");
 {
   const corri = async (percorso, rq) => {
-    const pc = await avvia(pcFinto({ percorso, pg: pagine({ canvas: () => [tela(300, 200, prova)] }) }));
+    const pg = pagine({ canvas: () => [tela(300, 200, prova)] });
+    const pc = await avvia(pcFinto({ percorso, pg }));
     const g = await gettoni(pc);
     const t0 = Date.now();
     const r = await comando(pc, "immagine", { ep: "E7", tok: g[0].tok, nato: Date.now() }, rq);
-    return { pc, r, ms: Date.now() - t0 };
+    return { pc, pg, r, ms: Date.now() - t0 };
   };
   const NO = "Il visualizzatore non si è aperto";
   let x = await corri((u) => [{ url: u, status: "complete" }, { url: "https://altro.esempio.invalid/e4cure/eviewer/viewer", status: "complete" }], "rq-imm-altro-001");
@@ -329,6 +358,40 @@ console.log("\nla scheda deve arrivare sul visualizzatore");
   check(x.r && !x.r.ok && x.r.errore === NO && finestraChiusa(x.pc), "il gestionale manda al login: stop, finestra chiusa");
   x = await corri((u) => [{ url: u, status: "complete" }], "rq-imm-fermo-001");
   check(x.r && !x.r.ok && x.r.errore === NO && x.ms >= 500 && finestraChiusa(x.pc), `resta sul rinvio: al tetto (scalato: ${x.ms} ms) «${x.r && x.r.errore}», finestra chiusa`);
+  // lo studio che il visualizzatore dice: uguale al REFERTO_ID o no (non si sa ancora) — annotato coi soli numeri, l'immagine va;
+  // uno che CAMBIA a metà, o più d'uno: niente
+  const annotato = (pc) => pc.errori.filter((e) => e.tipo === "immagine studio");
+  const pulito = (pc) => !/00000001-3|99999999-9/.test(json(pc.errori));
+  x = await corri(VA(), "rq-imm-studio-00");
+  check(x.r && x.r.ok && json(annotato(x.pc).map((e) => e.dati)) === json([{ esito: "uguale", lungViewer: 10, lungReferto: 10 }]) && pulito(x.pc),
+    `uguale al REFERTO_ID: l'immagine va, e nel registro degli errori una riga coi soli numeri (${json(annotato(x.pc).map((e) => e.dati))})`);
+  x = await corri(VA("99999999-9"), "rq-imm-studio-01");
+  check(x.r && x.r.ok && json(annotato(x.pc).map((e) => e.dati.esito)) === json(["diverso"]) && pulito(x.pc), `un numero diverso dal REFERTO_ID: l'immagine va, annotato «diverso» (mai i valori)`);
+  x = await corri((u) => [{ url: u, status: "complete" }, { url: `http://${HOST}:18188/e4cure/eviewer/viewer?requestType=STUDY&account=`, status: "complete" }], "rq-imm-studio-02");
+  check(x.r && x.r.ok && json(annotato(x.pc).map((e) => e.dati)) === json([{ esito: "manca", lungViewer: 0, lungReferto: 10 }]), "senza accessionNumber: l'immagine va, annotato «manca»");
+  x = await corri((u) => [{ url: u, status: "complete" }, { url: `${VISORE("00000001-3")}&accessionNumber=99999999-9`, status: "complete" }], "rq-imm-studio-03");
+  check(x.r && !x.r.ok && x.r.errore === "Non so quale studio ha aperto il visualizzatore: immagine non mandata" && !x.pc.ff.chiamate.script.length && finestraChiusa(x.pc), "due accessionNumber: non si sa quale, niente");
+  const CAM = "Il visualizzatore ha cambiato studio: immagine non mandata";
+  {
+    // (un disegno che non si ferma mai, così nessuna copia parte prima dell'ultimo passo; `fermo`: dieci passi uguali, ~120 ms di sguardi)
+    const fermo = (url) => Array.from({ length: 10 }, () => ({ url, status: "complete" }));
+    const cambia = async (percorso, rq) => {
+      const pg = pagine({ canvas: () => [muove] }), muove = tela(300, 200, (px, py, n) => prova(px + n, py));
+      const pc = await avvia(pcFinto({ percorso, pg }));
+      const g = await gettoni(pc);
+      const r = await comando(pc, "immagine", { ep: "E7", tok: g[0].tok, nato: Date.now() }, rq);
+      return { r, ok: !!r && !r.ok && r.errore === CAM && !pg.codifiche.length && muove.letture > 3 && finestraChiusa(pc) };
+    };
+    let y = await cambia((u) => [{ url: u, status: "complete" }, ...fermo(VISORE("00000001-3")), { url: VISORE("99999999-9"), status: "complete" }], "rq-imm-studio-04");
+    check(y.ok, `arrivato su uno studio, poi passato a un altro prima della copia: «${y.r && y.r.errore}», niente copiato, finestra chiusa`);
+    y = await cambia((u) => [{ url: u, status: "complete" }, ...fermo(VISORE("00000001-3")), { url: `${VISORE("00000001-3")}&accessionNumber=00000001-3`, status: "complete" }], "rq-imm-studio-05");
+    check(y.ok, "…o che a metà ne dice due: niente");
+    y = await cambia((u) => [{ url: u, status: "complete" }, ...fermo(`http://${HOST}:18188/e4cure/eviewer/viewer?requestType=STUDY`),
+      ...fermo(VISORE("00000001-3")), { url: VISORE("99999999-9"), status: "complete" }], "rq-imm-studio-06");
+    check(y.ok, `arrivato senza numero, poi uno, poi un altro: niente (il primo visto non deve cambiare) — «${y.r && y.r.errore}»`);
+  }
+  x = await corri((u) => [...VA()(u), { url: `http://${HOST}:18188/e4cure/eviewer/viewer`, status: "complete" }], "rq-imm-studio-07");
+  check(x.r && x.r.ok, "il numero che sparisce dall'indirizzo (la pagina lo ripulisce): nessun cambio, l'immagine va");
   // arrivato, poi portato altrove: lo vede la funzione nella pagina
   x = await corri((u) => [...VA()(u), { url: "https://altro.esempio.invalid/", status: "complete" }], "rq-imm-via-0001");
   check(x.r && (x.r.ok || x.r.errore === NO) && finestraChiusa(x.pc), "arrivato e poi portato via: o copiato prima, o «non si è aperto» — e la finestra chiusa");
@@ -372,7 +435,7 @@ console.log("\nla finestra si chiude su ogni strada");
   await nuovo.ev("ponteImmAvvio");
   check(!ff.finestre.has(w.id) && ff.finestre.has(w2.id) && !("ponte.immagine.finestra" in disco.session), "riavviato: la finestra rimasta si chiude (solo quella), il suo numero va via");
   // …e prima di aprirne un'altra: ponteImmCopia aspetta ponteImmAvvio
-  check(/async function ponteImmCopia\(l, url\) \{\n {2}await ponteImmAvvio;/.test(leggi("extension/immagine-sw.js")), "una finestra nuova si apre solo dopo aver chiuso quella rimasta");
+  check(/async function ponteImmCopia\(l, url, studio\) \{\n {2}await ponteImmAvvio;/.test(leggi("extension/immagine-sw.js")), "una finestra nuova si apre solo dopo aver chiuso quella rimasta");
   // durante: il numero della finestra è in storage.session (per il riavvio)
   pc = await avvia(pcFinto({ pg: pagine({ canvas: () => [] }) }));
   g = await gettoni(pc);
@@ -423,6 +486,14 @@ console.log("\nil JPEG al telefono, per la strada dei PDF; troppo grande no");
   check(/immagini pronte · referto non ancora/.test(h) && new RegExp(`data-a="vedi" data-tok="${tok}"[^>]*>Vedi<`).test(h), "Esiti: la riga «RX · immagini pronte · referto non ancora» col suo «Vedi»");
   tel.vediApri("E7", tok); tel.vediApri("E7", tok);
   check(/Apro il visualizzatore sul PC…/.test(tel.foglioImm(P7)) && /VERDI A\. · RADIOGRAFIA IN REPARTO/.test(tel.foglioImm(P7)), "il foglio: il paziente e l'esame in testa, «Apro il visualizzatore sul PC…»");
+  check(/Richiesta 09\/11 10:54 · <b>non ancora refertata<\/b>/.test(tel.foglioImm(P7)), "…sotto, l'ora della richiesta e «non ancora refertata»");
+  {
+    const t2 = telefono(async () => new Promise(() => {}));
+    t2.S.esiti.set("E7", { referti: [], immagini: await gettoni(pc) });
+    t2.vediApri("E7", t2.immDi("E7").find((x) => !x.attesa).tok);
+    check(/Richiesta 09\/11 09:10</.test(t2.foglioImm(P7)) && !/refertata/.test(t2.foglioImm(P7)), "quella refertata: l'ora, e niente «non ancora refertata»");
+    t2.immChiudi(false);
+  }
   await aspetta(() => tel.S.imm && tel.S.imm.stato !== "apro" && tel.S.imm.stato !== "scarico" && !tel.S.occupato.has("imm"), 4000);
   const imm = log.filter((x) => x.cmd === "immagine"), pezzi = log.filter((x) => x.cmd === "immaginePezzo");
   check(imm.length === 1 && /^[\w-]{8,40}$/.test(imm[0].o.rq) && imm[0].o.scade > Date.now() - 60e3 && json(Object.keys(imm[0].args).sort()) === json(["ep", "nato", "tok"]),

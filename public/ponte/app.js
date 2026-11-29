@@ -1582,7 +1582,9 @@
     const x = immDi(ep).find((y) => y.tok === tok);
     if (!x) return;
     immChiudi(false);
-    S.imm = { ep, tok, titolo: x.titolo || "Immagini", stato: "apro", errore: "", url: "", z: { s: 1, x: 0, y: 0 } };
+    // (l'ora della richiesta e se è refertata: sotto il titolo, sempre — una radiografia non refertata lo dice)
+    S.imm = { ep, tok, titolo: x.titolo || "Immagini", esame: typeof x.quando === "string" ? x.quando : "", attesa: !!x.attesa,
+      stato: "apro", errore: "", url: "", z: { s: 1, x: 0, y: 0 } };
     immCarica(S.imm);
   }
   // (`nuova`: «Ricopia» — il PC rifà la copia dallo schermo, anche se ne ha una di meno di 2 ore)
@@ -1636,7 +1638,8 @@
         ? `<p class="etierr" role="alert">${esc(x.errore)}</p><button type="button" class="grande immriprova" data-a="immriprova">Riprova</button>`
         : `<div class="immpasso" role="status"><div class="giro"></div><span>${esc(IMM_PASSI[x.stato] || IMM_PASSI.apro)}</span></div>`;
     return `<div class="foglio imm" role="dialog" aria-modal="true" aria-label="Immagine"><button type="button" class="velo" data-a="immchiudi" aria-label="Chiudi"></button>
-      <div class="pannello" data-k="imm"><div class="capo"><b>${esc(p.breve || p.nome)} · ${esc(x.titolo)}</b><button type="button" class="chiudi" data-a="immchiudi">Chiudi</button></div>${corpo}</div></div>`;
+      <div class="pannello" data-k="imm"><div class="capo"><b>${esc(p.breve || p.nome)} · ${esc(x.titolo)}</b><button type="button" class="chiudi" data-a="immchiudi">Chiudi</button></div>${
+        x.esame || x.attesa ? `<p class="immnota immesame">${x.esame ? `Richiesta ${esc(x.esame)}` : ""}${x.esame && x.attesa ? " · " : ""}${x.attesa ? "<b>non ancora refertata</b>" : ""}</p>` : ""}${corpo}</div></div>`;
   }
   // «Stampa un PDF» (⋯): il file scelto va al PC a pezzi, dentro la stessa
   // sessione cifrata (come i referti, al contrario); il PC lo ricompone, lo
