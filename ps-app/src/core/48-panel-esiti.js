@@ -490,6 +490,8 @@
       this._autoAperto = this.espanso === undefined
         ? (referti.find((e) => ["ecg", "rx"].includes(refertoTipo(e)) && nuovoRef(e) && this.testoDi(e)?.stato === "testo") || {}).id || null
         : null;
+      // la vista «Compatta» (48b) vale anche per i referti: una lista calma, scritta qui sotto e nello stile
+      const refC = this.vistaEsiti() === "compatta";
       const riga = (e) => {
         const coda = !!(this.refCoda && this.refCoda.has(e.id));
         const state = busy[e.id] === true ? "busy" : coda ? "coda" : typeof busy[e.id] === "string" ? "err" : cached[e.id] ? "saved" : open.has(e.id) ? "open" : "";
@@ -502,7 +504,7 @@
         // l'anteprima: la prima riga del testo che dice qualcosa (mai di un altro paziente)
         const anteprima = testo && testo.stato === "testo" ? anteprimaReferto(testo.righe)
           : testo && testo.stato === "altro" ? GRAVE_ALTRO : testo && testo.stato === "macchina" ? "solo il tracciato" : "";
-        const stato = state === "busy" ? "leggo…" : coda ? "in fila" : state === "err" ? "non letto" : "";
+        const stato = state === "busy" ? "leggo…" : coda ? "in fila" : state === "err" ? (refC && why ? `non letto · ${why}` : "non letto") : "";
         const corpo = !aperto ? "" : !testo ? `<div class="wutxt"><div class="wunote">${state === "busy" || coda ? "Leggo il referto…" : state === "err" ? `Non letto: ${esc(why)}` : "—"}</div></div>`
           : testo.stato === "altro" ? `<div class="wutxt"><div class="wualtro" role="alert">${esc(GRAVE_ALTRO)}</div></div>`
           : testo.stato === "macchina" ? `<div class="wutxt"><div class="wunote">Solo il tracciato della macchina: nessun referto scritto.</div>
@@ -521,7 +523,7 @@
               ${stato ? `<span class="wust" ${state === "busy" ? this.dopoOrdine(stato, "") : `>${esc(stato)}`}</span>` : ""}
               ${leggibile ? `<span class="rgo" aria-hidden="true">${aperto ? "▾" : "▸"}</span>` : ""}
             </button>
-            <button type="button" class="wupdf" data-pdf="${esc(e.id)}" title="${cached[e.id] ? "Apri il PDF salvato su questo computer" : "Apri il PDF dal gestionale"}">${icoIn("esterno", 13)}PDF</button>
+            <button type="button" class="wupdf" data-pdf="${esc(e.id)}" title="${cached[e.id] ? "Apri il PDF salvato su questo computer" : "Apri il PDF dal gestionale"}"${refC ? ' aria-label="PDF"' : ""}>${icoIn("esterno", 13)}${refC ? "" : "PDF"}</button>
           </div>
           ${corpo}
         </div>`;
@@ -533,7 +535,7 @@
         return `<section class="sec wusec ${cls}" aria-label="${esc(nome)}">
           <div class="lbl wuh"><span class="wut">${esc(nome)}</span>${righe.length ? `<span class="wucnt"> (${righe.length})</span>` : ""}</div>
           ${ws.length ? `<div class="wuwaits">${ws.map(rigaAttesa).join("")}</div>` : ""}
-          ${righe.length ? `<div class="rlist">${righe.map(riga).join("")}</div>` : ws.length ? "" : `<div class="wuvuoto">Nessuno.</div>`}
+          ${righe.length ? `<div class="rlist">${righe.map(riga).join("")}</div>` : ws.length ? "" : `<div class="wuvuoto">${refC ? "—" : "Nessuno."}</div>`}
         </section>`;
       };
       const altri = perTipo("altro"), attesaAltri = attesaTipo("altro");
@@ -572,10 +574,10 @@
             + (fuori.length > MAXV ? `${sep}<span class="wupiu" title="${esc(fuori.slice(MAXV).map((x) => `${x.sigla} ${x.v}`).join(", "))}">+${fuori.length - MAXV}</span>` : "")
             : st ? `<span class="wuok">Valori nel range</span>` : ""}${
             nNuovi ? `${fuori.length || st ? sep : ""}${nuoviBtn}` : ""}</div>
-          ${strumenti || t ? `<div class="wutools">${t ? this.interruttoreVista(false) : ""}${strumenti}</div>` : ""}
+          ${strumenti || t || referti.length ? `<div class="wutools">${t || referti.length ? this.interruttoreVista(refC) : ""}${strumenti}</div>` : ""}
         </div>`;
       const nellaScheda = soloReferti && lab.length;
-      return `<div class="esiti wu${compatta ? " ctvon" : ""}">${sommario}<div class="esgrid">${nellaScheda ? valori.replace("@@LAB@@", () => docsLab) : valori}<div class="wucol">${sezione("ecg", "ECG", "wuecg")}${sezione("rx", "Imaging", "wuimg")}${docAltri}</div></div>${nellaScheda ? "" : docsLab}</div>`;
+      return `<div class="esiti wu${compatta ? " ctvon" : ""}${refC ? " ctref" : ""}">${sommario}<div class="esgrid">${nellaScheda ? valori.replace("@@LAB@@", () => docsLab) : valori}<div class="wucol">${sezione("ecg", "ECG", "wuecg")}${sezione("rx", "Imaging", "wuimg")}${docAltri}</div></div>${nellaScheda ? "" : docsLab}</div>`;
     }
 
     // The multi-day table: exams down, draws across, newest first. It is read
