@@ -36,7 +36,7 @@ await F.ristampa("E1", "R1");
 check(chiamate.length === 1 && S.forse.has(k), "il PC non risponde: la frase è tenuta nello stato, non solo mostrata");
 check(avvisi.length === 0, "niente avviso di 6 secondi: c'è la riga");
 let h = F.ristampeHtml(p);
-check(h.includes("Non so se la ristampa è andata a buon fine: il PC non ha risposto. Guardala sul PC prima di rifarla") && h.includes('data-a="forseVia"'), "la riga della richiesta porta la frase e la ✕");
+check(h.includes("Non so se la ristampa è andata a buon fine: il PC non ha risposto. Guarda la stampante prima di rifarla") && h.includes('data-a="forseVia"'), "la riga della richiesta porta la frase e la ✕");
 check(h.includes("Tocca di nuovo per ristampare lo stesso"), "il bottone di quella riga chiede un secondo tocco");
 t += 60e3;   // (passa il tempo: la frase c'è ancora)
 check(F.ristampeHtml(p).includes("Non so se la ristampa"), "dopo un minuto è ancora lì");
