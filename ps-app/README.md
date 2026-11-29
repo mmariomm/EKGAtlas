@@ -1531,6 +1531,18 @@ che non può leggere niente: cifrato da un capo all'altro, nessun dato su nessun
   del pannello (il «Stampa Bracciale» della pagina, solo se è di quell'episodio; le copie in una stampa, dove dice
   «Stampa: PC · Infermeria»). Comando `anagrafica`, una volta per numero come una ristampa; «non so se è stampata»
   resta in testa finché non la chiudi. Un PC più vecchio: «aggiorna PS Assist sul PC».
+- **Vedere la radiografia sul telefono («Vedi»)**, anche prima del referto: negli Esiti, sulla riga «RX · immagini
+  pronte · referto non ancora» (e sul referto di una radiologia, se la sua fotocamera è nella stessa cella). Il PC
+  **copia lo schermo**: rilegge la pagina di quel paziente, apre il link della sua fotocamera così com'è, in una
+  finestra a parte del visualizzatore, che **si vede per qualche secondo sullo schermo del PC** (prima senza
+  prendere il fuoco; se dopo 8 secondi non ha disegnato niente, viene davanti), copia l'immagine che il
+  visualizzatore ha disegnato e **chiude la finestra** — sempre, anche se qualcosa va storto (al più 40 secondi).
+  Il PC non fa nessuna richiesta al visualizzatore e il telefono non sa né l'indirizzo né il numero dello studio
+  (un gettone, che vale per quella sessione). L'immagine arriva a pezzi come un PDF e **non si salva da nessuna
+  parte**: sta in memoria finché il foglio è aperto (sul PC al più un minuto e mezzo, solo per i pezzi). Limiti: è
+  **la prima immagine dello studio**, com'è sullo schermo (JPEG, al più 1600 px, 3 MB) — «Non per la diagnosi».
+  Con il PC bloccato o la finestra coperta può non riuscire: lo dice, e «Riprova». Nel registro «immagine mandata
+  al telefono» o il perché, mai il nome. Un PC più vecchio: niente «Vedi», o «aggiorna PS Assist sul PC».
 - **Cartella dal telefono**: anamnesi, remota, farmaci, allergie ed esame obiettivo, scrivibili dove
   la pagina del paziente li lascia scrivere; «Salva» li scrive col «Conferma» della pagina, in una
   scheda di sottofondo, e rilegge. Mai sopra un testo cambiato sul PC o non ancora salvato in una
