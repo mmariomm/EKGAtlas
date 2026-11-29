@@ -196,7 +196,10 @@
     return u.href;
   }
   // Le fotocamere della pagina, una per REFERTO_ID (l'accession), con l'ora
-  // e gli esami della riga in cui stanno — come refertiModel.
+  // e gli esami della riga in cui stanno — come refertiModel. Per «Vedi» sul
+  // telefono, solo quando è certo di che cosa sono: `attesa`, la riga di una
+  // richiesta senza nessun «REFERTO»; `ref`, il REFERTO_ID dell'UNICO «REFERTO»
+  // nella stessa cella della fotocamera (il referto di quello studio). Se no, niente.
   function immaginiModel(doc, baseUrl) {
     const out = [], seen = new Set();
     for (const a of doc.querySelectorAll('a[title="IMMAGINE"]')) {
@@ -209,7 +212,14 @@
       const label = (td?.querySelector('input[name="DESCRIZIONE_TITLE"]')?.value || td?.getAttribute("title") || "immagini")
         .replace(/\s+/g, " ").trim().replace(/^\d+-\d+\s+/, "");
       const dt = istanteDa(td?.querySelector('input[name="DATA_ORD"]')?.value) || istanteRiga(a.closest("tr"));
-      out.push({ id, url, label, ts: dt ? dt.ts : 0, when: dt ? dt.when : "—" });
+      const tr = a.closest("tr");
+      const attesa = !!tr && tr.getAttribute("id") === "RICH" && !tr.querySelector('a[title="REFERTO"]');
+      const refs = new Set([...(td ? td.querySelectorAll('a[title="REFERTO"]') : [])].map((r) => {
+        const m = /window\.open\(\s*['"]([^'"]+)['"]/.exec(r.getAttribute("onclick") || "");
+        try { return m ? new URL(m[1], baseUrl).searchParams.get("REFERTO_ID") || "" : ""; } catch { return ""; }
+      }));
+      const ref = refs.size === 1 && !refs.has("") ? [...refs][0] : "";
+      out.push({ id, url, label, ts: dt ? dt.ts : 0, when: dt ? dt.when : "—", ...(attesa ? { attesa: true } : {}), ...(ref ? { ref } : {}) });
     }
     out.sort((a, b) => b.ts - a.ts || a.label.localeCompare(b.label));
     return out;

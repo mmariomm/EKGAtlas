@@ -211,7 +211,7 @@ const stampata = (m) => Promise.resolve({ ok: true, dati: { ordini: [{ id: m.arg
 console.log("\nsrc/core/75-ponte.js: ponteAnagrafica, il link di QUESTO episodio e la stampa del pannello");
 const BASE = leggi("src/core/41-pannello-base.js"), PONTE = leggi("src/core/75-ponte.js"), CLASSE = leggi("src/core/42-panel-classe.js");
 const schedaSrc = pezzo(BASE, "  function linkBracciale(doc, ep, base) {", "  const RADIO_SET", "linkBracciale, braccialeJobs")
-  + pezzo(PONTE, "  async function pontePaginaStampe(p) {", "  // Un comando del telefono, eseguito qui.", "ponteAnagrafica");
+  + pezzo(PONTE, "  async function pontePaginaStampe(p, ", "  // Un comando del telefono, eseguito qui.", "ponteAnagrafica");
 const viaSrc = pezzo(CLASSE, "    async braccialeVia() {", "    // La stazione di stampa", "braccialeVia");
 const COPIE_MAX = +/const COPIE_MAX = (\d+);/.exec(leggi("src/core/00-intestazione.js"))[1];
 const docCon = (hrefs) => ({
