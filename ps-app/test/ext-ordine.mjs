@@ -779,13 +779,20 @@ if (prova("una scheda d'ordine zitta — si chiede se c'è, e la coda aspetta"))
   check(/ROSSI MARIO/.test(fermo) && /Da controllare: .*EMOCROMO/.test(fermo) && !/non mandat/.test(fermo),
     `non risponde: «Ordine fermo», tutto da controllare, mai «non mandati» finché la scheda c'è (got: ${fermo || "niente"})`);
   l = await ordini();
-  check(inviati(B).length === 0 && l.find((x) => x.paziente === "BIANCHI ANNA")?.stato === "coda" && !w.isClosed(),
-    "e la coda aspetta: nessun secondo motore mentre la prima scheda esiste");
+  // (la scheda dell'ordine è quella che il service worker segna come sua — `worker` — non la prima pagina che si apre:
+  // aprendo ROSSI, una lettura da sé dietro può nascere un attimo prima della scheda dell'ordine e chiudersi da sola)
+  const wid = l.find((x) => x.paziente === "ROSSI MARIO")?.worker;
+  const viva = wid != null && await sw.evaluate((id) => chrome.tabs.get(id).then(() => true, () => false), wid);
+  const statoB = l.find((x) => x.paziente === "BIANCHI ANNA")?.stato;
+  check(inviati(B).length === 0 && statoB === "coda" && viva,
+    `e la coda aspetta: nessun secondo motore mentre la prima scheda esiste (inviati di BIANCHI ${inviati(B).length}, BIANCHI ${statoB}, scheda dell'ordine ${viva ? "viva" : wid == null ? "non segnata" : "chiusa"}${w.isClosed() ? ", la prima pagina aperta si è chiusa" : ""})`);
   // ⏹ su una scheda che non risponde la chiude: da lì sì, quello che manca non è partito
   lento = 0;
   await silenzia(["psassistVivo", "psassistFerma"]);
   await $panel(doc, STOP).click();
-  check(await aspettaChiusa(w, 8000), "⏹ su una scheda che non risponde: la chiude");
+  let chiusaW = false;
+  for (let i = 0; i < 80 && !chiusaW; i++) { chiusaW = wid != null && !(await sw.evaluate((id) => chrome.tabs.get(id).then(() => true, () => false), wid)); if (!chiusaW) await doc.waitForTimeout(100); }
+  check(chiusaW, "⏹ su una scheda che non risponde: la chiude");
   await silenzia([]);
   // (il secondo ordine, di BIANCHI, ha la striscia: l'esito di ROSSI è il bottoncino «✕ ROSSI M.» accanto — un tocco lo apre)
   await doc.waitForSelector("#psassist-host #strsegno, #psassist-host #gchipsegno, #psassist-host #expand .segno", { timeout: 10000 }).catch(() => {});
