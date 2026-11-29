@@ -31,11 +31,21 @@
  *
  * E i NOMI delle chiavi che un file scrive e un altro legge (CHIAVE): chi le
  * legge da un altro file usa il nome, non la stringa ricopiata.
+ *
+ * E le STAZIONI DI STAMPA di questo PC (fino a quattro: stazione-sw.js le
+ * collega e le scrive in `stazione.coppie`), lette così da tutti: `stazioni(o)`
+ * da quello che storage.local ha dato, `stazioniLeggi()` da sé. Una coppia di
+ * prima (una sola, `stazione.coppia`) che stazione-sw.js non ha ancora portato
+ * nell'elenco vale come la prima dell'elenco. `staNomi`: il nome che si mostra
+ * (due col nome uguale: «Infermeria 482», le ultime tre cifre del codice).
+ * `staScelta`: la stazione che il medico ha scelto («Stampa su»), o null.
  */
 globalThis.PsaArchivio = globalThis.PsaArchivio || (function () {
   // Le chiavi lette fuori dal file che le scrive. (area: dove stanno; chi: chi le scrive)
   const CHIAVE = Object.freeze({
-    stazioneCoppia: "stazione.coppia",   // local · stazione-sw.js (STA.coppia) — lette da ponte-sw.js, bg.js, etichetta-sw.js, registro-sw.js
+    stazioneCoppia: "stazione.coppia",   // local · fino alla 3.9x la stazione (una sola): stazione-sw.js la porta in stazioneCoppie, e la lascia per chi torna indietro
+    stazioneCoppie: "stazione.coppie",   // local · stazione-sw.js (STA.coppie): { [id]: coppia } — lette da tutti con stazioni() qui sotto
+    stazioneAvviso: "stazione.avviso",   // local · stazione-sw.js (STA.avviso): { ts, testo } una stazione tolta da sé — letta dal pannello, stampanti.js
     stazionePubblico: "stazione",        // session · stazione-sw.js (STA.pubblico) — letta da ponte-sw.js, stampanti.js
     stampa: "stampa",                    // local · stampanti.js — le scelte di stampa, lette da bg.js, ponte-sw.js, etichetta-sw.js
     aggiornaUltima: "aggiornaUltima",    // local · aggiorna.js — letta da ponte-sw.js, ponte.js
@@ -105,5 +115,46 @@ globalThis.PsaArchivio = globalThis.PsaArchivio || (function () {
     };
   }
 
-  return Object.freeze({ CHIAVE, registro, cambia });
+  // ------------------------------------------------- le stazioni di stampa
+  const STA_MAX = 4;                    // quante stazioni per PC
+  const STA_FINO_MARGINE = 10 * 60e3;   // una stazione che ha detto quando si toglie: dopo, e un po' di margine, non c'è più
+  const staScaduta = (c, ora = Date.now()) => Number.isFinite(c && c.fino) && ora > c.fino + STA_FINO_MARGINE;
+  // le stazioni di questo PC, in ordine d'arrivo: `tutte` anche le scollegate (che aspettano di dirlo) e le scadute
+  function stazioni(o, { tutte = false, ora = Date.now() } = {}) {
+    const m = o && o[CHIAVE.stazioneCoppie];
+    let l = [];
+    if (m && typeof m === "object" && !Array.isArray(m)) l = Object.values(m).filter((c) => c && typeof c === "object" && typeof c.id === "string" && c.id);
+    else {
+      const c = o && o[CHIAVE.stazioneCoppia];
+      if (c && typeof c === "object") l = [{ ...c, id: typeof c.id === "string" ? c.id : "", cassa: CHIAVE.stazioneCoppia }];
+    }
+    l.sort((a, b) => (Number(a.dal) || 0) - (Number(b.dal) || 0));
+    return tutte ? l : l.filter((c) => !c.revoca && !staScaduta(c, ora));
+  }
+  async function stazioniLeggi(opz) {
+    return stazioni(await chrome.storage.local.get([CHIAVE.stazioneCoppie, CHIAVE.stazioneCoppia]), opz);
+  }
+  const staPulito = (t) => String(t || "").replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ").replace(/\s+/g, " ").trim().slice(0, 40);
+  const staNome = (c) => staPulito(c && c.nome) || "Infermeria";
+  // il nome che si mostra: quello che il medico le ha dato su questo PC (`alias`), se no il suo (quello della sua
+  // pagina); con due nomi mostrati uguali, le ultime tre cifre del codice (lo stesso sulla sua pagina)
+  function staNomi(l) {
+    const mostra = (c) => staPulito(c && c.alias) || staNome(c);
+    const conta = new Map();
+    for (const c of l) { const k = mostra(c).toLowerCase(); conta.set(k, (conta.get(k) || 0) + 1); }
+    return l.map((c) => {
+      const nome = staNome(c), m = mostra(c), cifre = String(c.codice || "").replace(/\D/g, "").slice(-3);
+      return { ...c, nome, etichetta: conta.get(m.toLowerCase()) > 1 && cifre ? `${m} ${cifre}` : m };
+    });
+  }
+  // la scelta del medico (`stampa.dove`, `stampa.doveSta`) fra le stazioni `l` (attive): la stazione, o null (questo PC).
+  // Una scelta di prima (senza `doveSta`) vale solo con una stazione sola.
+  function staScelta(stampa, l) {
+    const s = stampa || {};
+    if (s.dove !== "stazione") return null;
+    if (typeof s.doveSta === "string" && s.doveSta) return l.find((c) => c.id === s.doveSta) || null;
+    return l.length === 1 ? l[0] : null;
+  }
+
+  return Object.freeze({ CHIAVE, registro, cambia, STA_MAX, STA_FINO_MARGINE, staScaduta, stazioni, stazioniLeggi, staNomi, staScelta, staPulito });
 })();
