@@ -108,7 +108,7 @@ const PONTE_TERAPIA_FERMA = 2 * 60e3;       // la scheda della Terapia tenuta pe
 const PONTE_CARTELLA_CAMPI = { ANAMNESI: "Anamnesi", MALATTIE_PREGRESSE: "Anamnesi remota", FARMACI_ASSUNTI: "Farmaci", ALLERGIE: "Allergie", ESAME_OBIETTIVO: "Esame obiettivo" };
 const PONTE_FRAME_MAX = (1 << 20) - 4096;   // il ripetitore non passa messaggi più grandi
 // quanto si aspetta una scheda del gestionale, e il «pong» (i test li accorciano)
-const PONTE_ATTESA = { ordina: 25e3, ristampa: 25e3, ristampe: 30e3, esiti: 30e3, cartella: 30e3, altro: 10e3, pong: 10e3 };
+const PONTE_ATTESA = { ordina: 25e3, ristampa: 25e3, anagrafica: 25e3, ristampe: 30e3, esiti: 30e3, cartella: 30e3, altro: 10e3, pong: 10e3 };
 // Perché una sessione finisce: la frase, la stessa qui, sulla pagina iPhone e sul telefono.
 const PONTE_PERCHE = {
   inattivo: "3 minuti senza comandi", "scollegata dal PC": "Chiusa dal PC con «Scollega»",
@@ -898,6 +898,7 @@ const PONTE_LETTURA = new Set([
   "pazienti", "triage", "mappa", "eo",
   "esiti", "aggiornaValori", "richieste", "cartella", "terapie", "terapiaFine",
   "pdf", "ristampe", "ristampa", "stampa",   // «stampa»: un PDF del telefono sull'A4 di QUESTO PC (non scrive nel gestionale)
+  "anagrafica",                               // l'etichetta anagrafica, come la ristampa: legge la pagina e stampa
   "stampaReferto",                            // un referto già salvato su questo PC, stampato (non scrive nel gestionale)
   "visto",                                    // referti ed esiti visti sul telefono: solo la memoria dell'estensione
   "dispositivo",                              // chi è questo PC e la sua stazione di stampa (⋯ → Dispositivi): legge e basta
@@ -1123,6 +1124,7 @@ async function ponteRisposta(s, d) {
       return await ponteOrdina(d);
     }
     if (d.cmd === "ristampa") return await ponteRistampa(d);
+    if (d.cmd === "anagrafica") return await ponteAnagrafica(d);
     if (d.cmd === "ordineQui") return await ponteOrdineQui(d);
     if (d.cmd === "pdf") return await ponteDaiPdf(s, d);
     if (d.cmd === "stampa") return await ponteStampa(s, d);
@@ -1362,8 +1364,9 @@ async function ponteStampaDove() {
   const auto = !!(await stampaScelte().catch(() => null));
   // (la misura dell'etichetta libera: il telefono impagina l'anteprima su questa, il PC il PDF)
   const eti = typeof etichettaMisura === "function" ? { eti: await etichettaMisura().catch(() => null) } : {};
-  if (!c || c.revoca) return { stazione: "", auto, ...eti };
-  return { stazione: corto(c.nome || "Infermeria", 40), dove: (o[PONTE_K.stampa] || {}).dove === "stazione" ? "stazione" : "qui", auto, ...eti };
+  // (`anag`: questo PC stampa l'etichetta anagrafica dal telefono — uno più vecchio non lo dice, e il telefono chiede di aggiornarlo)
+  if (!c || c.revoca) return { stazione: "", auto, anag: true, ...eti };
+  return { stazione: corto(c.nome || "Infermeria", 40), dove: (o[PONTE_K.stampa] || {}).dove === "stazione" ? "stazione" : "qui", auto, anag: true, ...eti };
 }
 
 // L'ordine. Il numero lo fa il telefono quando arma «Conferma» (oid): la
@@ -1414,13 +1417,25 @@ async function ponteOrdineQui(d) {
 // scheda che tace non si rifà (PONTE_UNA_VOLTA). Si guarda passare come un
 // ordine (ponteSegnaOrdini), ma l'id non è «tel…»: non ha né un quesito né esami.
 async function ponteRistampa(d) {
-  if (typeof d.oid !== "string" || !/^[\w-]{8,24}$/.test(d.oid)) return { ok: false, errore: "Ristampa senza numero: ricarica il pannello sul telefono" };
+  return ponteStampaTel(d, "ristampa", "Ristampa", (a) => (!a.ep || !a.rid ? "Ristampa senza richiesta: riapri l'elenco" : ""));
+}
+// L'etichetta anagrafica del paziente, `n` copie (scelte sul telefono, non a tocchi): come una ristampa — il
+// suo numero (`oid`, e `rq`), i 30 secondi, una scheda sola —; il link e la stampa li fa la scheda (ponteAnagrafica
+// in 75-ponte.js: il «Stampa Bracciale» di QUESTO episodio, la stampa del bottone del pannello).
+const PONTE_ANAG_MAX = 10;   // (COPIE_MAX del pannello: la scheda lo riguarda con il suo)
+async function ponteAnagrafica(d) {
+  return ponteStampaTel(d, "anagrafica", "Etichetta anagrafica", (a) => (!a.ep ? "Etichetta anagrafica senza paziente: riapri il paziente"
+    : !Number.isInteger(a.n) || a.n < 1 || a.n > PONTE_ANAG_MAX ? `Quante etichette: da 1 a ${PONTE_ANAG_MAX}. Niente stampato` : ""), { n: d.n });
+}
+async function ponteStampaTel(d, cmd, nome, manca, piu = {}) {
+  if (typeof d.oid !== "string" || !/^[\w-]{8,24}$/.test(d.oid)) return { ok: false, errore: `${nome} senza numero: ricarica il pannello sul telefono` };
   // (come un ordine: arrivata più di 30 secondi dopo il tocco — una presa morta, un ritardo — non si fa)
   const eta = ponteOra() - d.nato;
   if (!Number.isFinite(d.nato) || eta > PONTE_ORDINE_MAX || eta < -PONTE_ORDINE_MAX) return { ok: false, scaduto: true, errore: "Scaduta: non inviata" };
-  const a = { ...ponteArgomenti(d), id: "ris" + d.oid + "x" };   // (la x: un id che finisce per «r» sarebbe una radiologia)
-  if (!a.ep || !a.rid) return { ok: false, errore: "Ristampa senza richiesta: riapri l'elenco" };
-  const r = await ponteSuScheda("ristampa", a);
+  const a = { ...ponteArgomenti(d), ...piu, id: cmd.slice(0, 3) + d.oid + "x" };   // (ris…x, ana…x; la x: un id che finisce per «r» sarebbe una radiologia)
+  const no = manca(a);
+  if (no) return { ok: false, errore: no };
+  const r = await ponteSuScheda(cmd, a);
   if (r.registro) { ponteNota(r.registro); delete r.registro; await ponteScriviStato(); }
   if (!r.ok) return r;
   await ponteSegnaOrdini(r.dati.ordini || []);
@@ -1447,7 +1462,7 @@ async function ponteSchede() {
 // è «incerto» (per un ordine: non si sa se è partito), mai un no. Un ordine o
 // un promemoria non si rimanda alla scheda dopo: quella di prima può averlo
 // fatto, e sarebbero due.
-const PONTE_UNA_VOLTA = new Set(["ordina", "ristampa", "promemoria", "dfAggiungi"]);
+const PONTE_UNA_VOLTA = new Set(["ordina", "ristampa", "anagrafica", "promemoria", "dfAggiungi"]);
 const PONTE_AGGIORNATA_MS = 12 * 3600e3;   // dopo un aggiornamento, le schede ancora da ricaricare (un turno)
 async function ponteSuScheda(cmd, args) {
   const tempo = PONTE_ATTESA[cmd] || PONTE_ATTESA.altro;

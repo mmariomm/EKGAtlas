@@ -491,15 +491,19 @@
   // indirizzo, la regola d'identità degli esiti). I link dei fogli sono quelli
   // della pagina, mai costruiti. Si stampa soltanto: niente Conferma, niente
   // Registra.
-  async function ponteMappaStampe(p) {
+  async function pontePaginaStampe(p) {
     const url = ponteUrlPaziente(p);
     if (!url) return { errore: senzaPagina(p) };
     try {
       const { doc, url: fin } = await fetchDoc(url, {});
       if (classify(doc) === "login") return { errore: "Gestionale da riaprire: sul PC la sessione è scaduta", sessione: true };
       if (findEpisodeId(doc, fin) !== p.ep) return { errore: "La pagina del paziente sul PC è di un altro episodio: niente stampato" };
-      return { map: printModel(doc, fin), url };
+      return { doc, fin, url };
     } catch (e) { return { errore: `Richieste non lette: ${e?.head || e?.message || e}` }; }
+  }
+  async function ponteMappaStampe(p) {
+    const g = await pontePaginaStampe(p);
+    return g.doc ? { map: printModel(g.doc, g.fin), url: g.url } : g;
   }
   async function ponteRistampe(p) {
     const { map, errore, sessione } = await ponteMappaStampe(p);
@@ -526,11 +530,40 @@
     const job = { id: a.id, ep: p.ep, tag: "Stampa", paziente: p.name, url, fine: null, dest: a.dest === "stazione" ? "stazione" : "qui",
       riassunto: `Ristampa ${quali === "tutto" ? "" : quali + " "}${printMeta(map, rid).when || "richiesta"}`.slice(0, 80), quesito: "",
       jobs: jobs.map(({ name, printer, url, breve }) => ({ name, printer, url, ...(breve ? { breve } : {}) })) };
+    const r = await ponteFogli(job, "Ristampa");
+    if (!r.ok) return r;
+    return { ok: true, dati: { ordini: [{ id: r.id, ep: p.ep, paziente: p.name, n: jobs.length }] }, registro: "ristampa di una richiesta di " + p.name };
+  }
+  // I fogli di un comando del telefono al giro delle stampe (ordineFogli), lo
+  // stesso numero al più tre volte: bg.js lo stampa una volta sola (ordiniVisti).
+  async function ponteFogli(job, cosa) {
     let r = { ok: false };
     for (let k = 0; k < 3 && !r.ok && !r.no; k++) r = await ask({ t: "ordineFogli", job });
-    if (r.no) return { ok: false, errore: r.aggiorna ? "Ristampa non partita: PS Assist si sta aggiornando, riprova fra un minuto" : "Ristampa non partita: la stampa automatica non è impostata sul PC" };
+    if (r.no) return { ok: false, errore: r.aggiorna ? `${cosa} non partita: PS Assist si sta aggiornando, riprova fra un minuto` : `${cosa} non partita: la stampa automatica non è impostata sul PC` };
     if (!r.ok) return { ok: false, incerto: true, errore: "Non so se la stampa è partita: guarda la stampante prima di rifarla" };
-    return { ok: true, dati: { ordini: [{ id: r.id || a.id, ep: p.ep, paziente: p.name, n: jobs.length }] }, registro: "ristampa di una richiesta di " + p.name };
+    return { ok: true, id: r.id || job.id };
+  }
+  // L'etichetta anagrafica dal telefono, `n` copie scelte lì: il «Stampa
+  // Bracciale» della pagina del paziente (riletta qui, come per la ristampa),
+  // solo se il suo link è di QUESTO episodio (linkBracciale: mai costruito), e
+  // la stessa stampa del bottone del pannello (braccialeJobs: n copie, una
+  // stampa; dietro le etichette di un ordine che stampa). Nel registro niente nomi.
+  async function ponteAnagrafica(p, a) {
+    const n = a.n;
+    if (!Number.isInteger(n) || n < 1 || n > COPIE_MAX) return { ok: false, errore: `Quante etichette: da 1 a ${COPIE_MAX}. Niente stampato` };
+    const g = await pontePaginaStampe(p);
+    if (!g.doc) return { ok: false, errore: g.errore, ...(g.sessione ? { sessione: true } : {}) };
+    const link = linkBracciale(g.doc, p.ep, g.fin);
+    if (!link) {
+      const altro = !!g.doc.querySelector('a[href*="PsoBraccialettoHMIMU"]');
+      return { ok: false, errore: altro ? "L'etichetta anagrafica sulla pagina del paziente è di un altro episodio: niente stampato"
+        : "Sulla pagina del paziente non c'è «Stampa Bracciale»: niente stampato" };
+    }
+    const job = { id: a.id, ep: p.ep, tag: "Stampa", paziente: p.name, url: g.url, fine: null, dest: a.dest === "stazione" ? "stazione" : "qui",
+      riassunto: `Etichetta anagrafica ×${n}`, quesito: "", jobs: braccialeJobs(link, n) };
+    const r = await ponteFogli(job, "Etichetta anagrafica");
+    if (!r.ok) return r;
+    return { ok: true, dati: { ordini: [{ id: r.id, ep: p.ep, paziente: p.name, n }] }, registro: `etichetta anagrafica ×${n} dal telefono` };
   }
   // Un comando del telefono, eseguito qui. `no`: questa scheda non può (il
   // service worker prova la prossima).
@@ -677,6 +710,7 @@
     if (cmd === "ordina") return fatto(await ponteOrdina(p, a));
     if (cmd === "ristampe") return ponteRistampe(p);
     if (cmd === "ristampa") return fatto(await ponteRistampa(p, a));
+    if (cmd === "anagrafica") return fatto(await ponteAnagrafica(p, a));
     return { ok: false, errore: "Comando sconosciuto" };
   }
   // In ogni scheda del gestionale: i comandi, e lo stato per l'intestazione.

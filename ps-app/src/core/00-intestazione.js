@@ -84,6 +84,7 @@
   const PONTE_LETTURA_SCHEDA = new Set([
     "pazienti", "mappa", "eo", "triage", "esiti", "aggiornaValori",
     "richieste", "cartella", "terapie", "ristampe", "ristampa",
+    "anagrafica",   // (l'etichetta anagrafica dal telefono: come la ristampa, legge la pagina e stampa)
     "visto",   // (visto sul telefono: solo la memoria dell'estensione, niente nel gestionale)
     "listaChi",   // (chi il PC conosce solo dalla smart: chi è e il link della lista della sua area — una lettura, dietro)
     "pinDati", "pinApri",   // (i pin «Da rivedere»: chi è un paziente, e se il PC lo conosce — letture)
