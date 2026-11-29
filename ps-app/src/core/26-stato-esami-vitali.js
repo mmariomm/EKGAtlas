@@ -54,7 +54,8 @@
   }
   // Le richieste che la pagina del paziente elenca. Una riga per richiesta
   // (o per prelievo, per le finestre Risultati), coi suoi esami e il loro tipo.
-  function richiestePagina(doc) {
+  // `imm`: non ancora refertata, ma con la fotocamera del gestionale (linkImmagine).
+  function richiestePagina(doc, baseUrl = location.href) {
     const out = [], righe = new Set(), chiavi = new Set();
     const ancore = doc.querySelectorAll('input[name="TIPO"][value="RICH"], a[title="Visualizza Risultati"]');
     for (const el of ancore) {
@@ -80,7 +81,8 @@
       const k = rid ? `r${rid}:${nomi.join("|")}` : accesso ? `a${accesso}` : `t${ts}:${nomi.join("|")}`;
       if (chiavi.has(k)) continue;
       chiavi.add(k);
-      out.push({ k, rid, ts, esami, fatto: ref ? "referto" : ris ? "risultati" : "" });
+      const imm = !ref && [...tr.querySelectorAll('a[title="IMMAGINE"]')].some((a) => !!linkImmagine(a, baseUrl));
+      out.push({ k, rid, ts, esami, fatto: ref ? "referto" : ris ? "risultati" : "", ...(imm ? { imm: true } : {}) });
     }
     return out;
   }
@@ -307,7 +309,7 @@
     const aperte = new Set(daConfermare().map((x) => x.rid));   // ancora da confermare: non sono ordini
     const esami = [];
     for (const r of s.righe || []) for (const [tipo, label] of r.esami || []) {
-      esami.push({ tipo, label, ts: r.ts || 0, fatto: r.fatto || "", quando: r.quando || 0, qui: false });
+      esami.push({ tipo, label, ts: r.ts || 0, fatto: r.fatto || "", quando: r.quando || 0, qui: false, ...(tipo === "img" && r.imm && !r.fatto ? { imm: true } : {}) });
     }
     let ultimoNostro = 0;
     for (const o of s.nostri || []) {

@@ -2768,6 +2768,14 @@
       incerto ? "" : `<button type="button" class="btnmini pri" data-a="areaApri" data-ep="${esc(p.ep)}" ${x && x.stato ? "disabled" : ""}>${esc(t)}</button>`}${
       x && x.esito ? `<span class="accesito ${x.esito.tono}">${esc(x.esito.testo)}</span>` : ""}</div>`;
   }
+  // Una radiografia fatta e non ancora refertata: il PC lo dice con `imm` sul pezzo RX di quello che
+  // aspetta (la fotocamera del gestionale nella riga della richiesta). Solo parole, e l'attesa che corre:
+  // l'indirizzo delle immagini il PC non lo manda. Un PC che non manda `imm`: niente, come prima.
+  function rxPronteHtml(p) {
+    const l = p && p.stato && Array.isArray(p.stato.esami) ? p.stato.esami : [];
+    const x = l.find((e) => e && e.nome === "RX" && e.imm === 1);
+    return x ? `<div class="carta"><div class="rxpronte k-img" role="status"><b>RX</b>${x.t ? ` <i class="${esc(x.banda || "")}">${esc(x.t)}</i>` : ""} · immagini pronte · referto non ancora</div></div>` : "";
+  }
   function vistaEsiti(p) {
     const e = S.esiti.get(p.ep);
     const carica = S.occupato.has("esiti" + p.ep), legge = S.occupato.has("valori" + p.ep), lg = S.legge.get(p.ep);
@@ -2797,7 +2805,7 @@
           : legge ? "Lo leggo sul PC…" : "Testo non ancora letto sul PC: ↻ Rileggi lo prende."}</div>`) : ""}</button>${
         r.pdf ? `<button class="prn" data-a="stampaRef" data-id="${esc(r.id)}" aria-label="${esc(stampaNo() || "Stampa il referto")}" ${(S.stampa && !S.stampa.fine) || stampaNo() ? "disabled" : ""}>🖨️</button><button class="pdf" data-a="pdf" data-id="${esc(r.id)}" data-n="${Number(r.pdf) || 0}" ${S.occupato.has("pdf" + r.id) ? "disabled" : ""}>PDF</button>` : ""}</div>`;
     }).join("")}</div>` : "");
-    return `${valori}${carta(altri)}${lab.length ? `<div class="lbl">Laboratorio</div>${carta(lab)}` : ""}${e.nota ? `<p class="piede">${esc(e.nota)}</p>` : ""}`;
+    return `${valori}${rxPronteHtml(p)}${carta(altri)}${lab.length ? `<div class="lbl">Laboratorio</div>${carta(lab)}` : ""}${e.nota ? `<p class="piede">${esc(e.nota)}</p>` : ""}`;
   }
   // Accanto al nome di un esame, come nelle Richieste del PC (le stesse parole): «✓ 11:40» le richieste già tornate,
   // in verde; «40′» quella in attesa, in ambra (rosso oltre la seconda soglia del suo tipo), «in attesa» senza l'ora;

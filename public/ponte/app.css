@@ -209,6 +209,8 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .refw { position: relative; border-top: 1px solid var(--linea); }
 .refw:first-child { border-top: 0; }
 .refw.k-lab, .val-lab { box-shadow: inset 3px 0 0 var(--lab); } .refw.k-ecg { box-shadow: inset 3px 0 0 var(--ecg); } .refw.k-img { box-shadow: inset 3px 0 0 var(--img); }
+.rxpronte { padding: 10px 14px; box-shadow: inset 3px 0 0 var(--img); font-size: 14px; color: var(--testo2); }
+.rxpronte b { color: var(--img); } .rxpronte i { font-style: normal; } .rxpronte i.amb { color: var(--ambra); } .rxpronte i.ros { color: var(--rosso); }
 .paz .st .esp.k-lab b { color: var(--lab); } .paz .st .esp.k-ecg b { color: var(--ecg); } .paz .st .esp.k-img b { color: var(--img); }
 .agg.lab { color: var(--lab); }
 .nuovo { flex: none; font-size: 11px; font-weight: 700; color: var(--blu); background: var(--blu-chiaro); border-radius: 999px; padding: 0 7px; }
