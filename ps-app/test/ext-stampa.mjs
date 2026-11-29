@@ -293,10 +293,13 @@ async function menu(page) {
   await page.waitForSelector("#psassist-host .menu", { timeout: 5000 });
   return (await $panel(page, ".menu").innerText()).replace(/\s+/g, " ");
 }
+// (la stampantina c'è sempre e dice dove stampa: «Questo PC · locale» se la stampa è automatica, «Questo PC · col dialogo» se no,
+// «… · non installata» se manca l'aiutante; con una stazione scelta, il suo nome)
 const stampantina = (page) => page.evaluate(() => {
   const b = document.getElementById("psassist-host")?.shadowRoot?.querySelector("#stauto");
-  return b ? { titolo: b.title, ko: b.classList.contains("ko") } : null;
+  return b ? { titolo: b.title, ko: b.classList.contains("ko"), testo: b.innerText.trim() } : null;
 });
+const stampantinaDice = (page, testo) => stampantina(page).then((x) => !!x && x.testo === testo);
 // il dialogo di stampa che si chiude (in Chromium senza finestra lo si annuncia come fa lui)
 async function dialogoChiuso(p) {
   const prima = await p.evaluate(() => document.getElementById("psassist-print")?.dataset.doc || "");
@@ -350,7 +353,7 @@ if (await prova("senza stampa automatica, il dialogo di sempre")) {
   check(s && s.dialoghi === 1 && !s.avviso && /etichettatrice/.test(s.dest),
     `etichette: anteprima e dialogo di stampa, «→ etichettatrice», nessuna riga in più (got ${JSON.stringify(s)})`);
   check(lavori().length === 0, "all'aiutante non arriva niente");
-  check(!(await stampantina(doc)), "in intestazione niente stampantina");
+  check(await stampantinaDice(doc, "Questo PC · col dialogo"), "in intestazione la stampantina dice «Questo PC · col dialogo»: la stampa non è automatica");
   await chiudiStampa(doc);
   const voci = await menu(doc);
   check(/Impostazioni/.test(await $panel(doc, "#stampanti").innerText()) && !/Stampa automatica/.test(voci) && !(await $panel(doc, "#stautosw").count()), `nel menu ⋯: «Impostazioni» (una voce sola, anche per il portale), non l'interruttore (got: ${voci})`);
@@ -405,28 +408,38 @@ if (await prova("le impostazioni: aiutante non installato, poi le due stampanti 
     `l'ID è fisso (${ID_FISSO}, dalla chiave del manifest): niente ID da copiare per installa.cmd (got ${ID})`);
   installa(true);
   await impostazioni.click("#sric");
-  await impostazioni.waitForFunction(() => /scegli le due/.test(document.getElementById("sst").textContent), null, { timeout: 15000 }).catch(() => {});
-  check(await stato() === "Stampa automatica: scegli le due stampanti", `«Ricontrolla» con l'aiutante: ora chiede le stampanti (got ${await stato()})`);
+  await impostazioni.waitForFunction(() => /da provare$/.test(document.getElementById("sst").textContent), null, { timeout: 15000 }).catch(() => {});
+  // (le due stampanti si scelgono da sole: l'A4 è la predefinita di Windows, l'etichettatrice la sola che si chiama Zebra; finché la prova non è confermata: «da provare»)
+  check(await stato() === "Stampa automatica: da provare", `«Ricontrolla» con l'aiutante: ora chiede le stampanti, e le due sono già scelte — «da provare» (got ${await stato()})`);
   const opzioni = await impostazioni.locator("#setic option").allInnerTexts();
   check(JSON.stringify(opzioni) === JSON.stringify(["— scegli —", ...STAMPANTI]), `l'elenco delle stampanti di Windows (got ${opzioni.join(" | ")})`);
   check(await impostazioni.inputValue("#sa4") === "HP LaserJet A4" && (await memoria()).stampa?.a4 === "HP LaserJet A4",
     "l'A4 è già la predefinita di Windows, e salvata");
   await impostazioni.selectOption("#setic", "Zebra ZD421");
-  await impostazioni.waitForFunction(() => /attiva$/.test(document.getElementById("sst").textContent), null, { timeout: 8000 }).catch(() => {});
+  await finche(async () => (await memoria()).stampa?.etichette === "Zebra ZD421", 8000);
   const m = (await memoria()).stampa || {};
-  check(await stato() === "Stampa automatica: attiva" && m.etichette === "Zebra ZD421" && m.a4 === "HP LaserJet A4" && !("attiva" in m),
-  `scelta l'etichettatrice: salvata, e la stampa automatica è attiva (got ${await stato()} · ${JSON.stringify(m)})`);
+  check(await stato() === "Stampa automatica: da provare" && m.etichette === "Zebra ZD421" && m.a4 === "HP LaserJet A4" && !("attiva" in m) && !m.provata,
+  `scelta l'etichettatrice: salvata, ma «da provare» finché la prova non è confermata (got ${await stato()} · ${JSON.stringify(m)})`);
   await impostazioni.click("#sprovaetic");
+  await impostazioni.locator("#sdom").waitFor({ state: "visible", timeout: 15000 }).catch(() => {});
+  await finche(() => lavori().length >= 2, 15000);
+  const domandaProva = (await impostazioni.locator("#sdom").innerText().catch(() => "")).replace(/\s+/g, " ").trim();
+  check(/Prova mandata a Zebra ZD421: due etichette\. Hanno la cornice intera/.test(domandaProva), `la prova dell'etichettatrice: due etichette, poi una domanda (got ${domandaProva})`);
+  await impostazioni.getByRole("button", { name: "Sì, a posto" }).click();
+  await impostazioni.waitForFunction(() => /attiva$/.test(document.getElementById("sst").textContent), null, { timeout: 8000 }).catch(() => {});
+  const m2 = (await memoria()).stampa || {};
+  check(await stato() === "Stampa automatica: attiva" && m2.provata && m2.provata.nome === "Zebra ZD421",
+    `«Sì, a posto»: la prova è confermata per quell'etichettatrice, e la stampa automatica è attiva (got ${await stato()} · ${JSON.stringify(m2.provata)})`);
+  await impostazioni.click("#sprovaa4");
+  await finche(() => lavori().length >= 3, 15000);
   await impostazioni.waitForFunction(() => /mandata a/.test(document.getElementById("sm").textContent), null, { timeout: 15000 }).catch(() => {});
   const detto = (await impostazioni.locator("#sm").innerText()).trim();
-  await impostazioni.click("#sprovaa4");
-  await finche(() => lavori().length >= 2, 15000);
   const l = lavori();
-  check(/Pagina di prova stampata su Zebra ZD421: controlla che sia uscita, dritta e intera/.test(detto) && l.length === 2 && l[0].tipo === "etichette" && l[0].stampante === "Zebra ZD421"
-    && l[1].tipo === "a4" && l[1].stampante === "HP LaserJet A4" && l.every((x) => x.byte > 300),
-  `«Stampa una pagina di prova»: un PDF vero a ciascuna (got ${detto} · ${JSON.stringify(l)})`);
-  check(await impostazioni.inputValue("#sruota") === "no" && l[0].ruota === "no" && JSON.stringify(l[0].pagina) === "[142,71]",
-    `una Zebra: le etichette di partenza non si girano («ruota: no»), e la pagina di prova è un'etichetta di 50×25 mm (got ${l[0].ruota} · ${JSON.stringify(l[0].pagina)})`);
+  check(/Pagina di prova mandata a HP LaserJet A4: controlla che sia uscita/.test(detto) && l.length === 3 && l[0].tipo === "etichette" && l[1].tipo === "etichette" && l.slice(0, 2).every((x) => x.stampante === "Zebra ZD421")
+    && l[2].tipo === "a4" && l[2].stampante === "HP LaserJet A4" && l.every((x) => x.byte > 300),
+  `«Prova»: due PDF veri all'etichettatrice (esami e paziente) e uno all'A4 (got ${detto} · ${JSON.stringify(l)})`);
+  check(await impostazioni.locator("#sruota").count() === 0 && l[0].ruota === "no" && JSON.stringify(l[0].pagina) === "[142,105]" && JSON.stringify(l[1].pagina) === "[105,142]",
+    `una Zebra: le etichette di partenza non si girano («ruota: no», niente tendina), e la prova sono due etichette: esami 50×37 mm larga e paziente 37×50 alta (got ${l[0].ruota} · ${JSON.stringify(l[0].pagina)} · ${JSON.stringify(l[1].pagina)})`);
   await shot(impostazioni, "impostazioni-due-stampanti");
 }
 
@@ -496,8 +509,8 @@ if (await prova("stampa automatica: etichette all'etichettatrice, lista all'A4, 
   await suPagina(doc, A.patientUrl);
   await apriPannello(doc);
   await azzeraStampe(doc);
-  const st = await finche(() => stampantina(doc), 5000);
-  check(st && !st.ko && st.titolo === "Stampa automatica attiva: etichette su Zebra ZD421, A4 su HP LaserJet A4",
+  const st = await finche(async () => ((await stampantinaDice(doc, "Questo PC · locale")) ? stampantina(doc) : null), 5000);
+  check(st && !st.ko && st.titolo === "Stampa automatica attiva: etichette su Zebra ZD421, A4 su HP LaserJet A4. Tocca per scegliere dove stampare",
     `in intestazione la stampantina, che dice dove vanno i fogli (got ${JSON.stringify(st)})`);
   const nasce = nuovaPagina();
   await ristampaDallaPagina(doc, false);
@@ -776,7 +789,7 @@ if (await prova("niente interruttore: la stampa automatica «spenta» di prima r
   const voci = await menu(doc);
   check(!(await $panel(doc, "#stautosw").count()) && !/Stampa automatica/.test(voci), `nel menu ⋯ niente interruttore «Stampa automatica» (got: ${voci})`);
   await $panel(doc, "#menubtn").click();
-  check(!(await stampantina(doc)), "in intestazione niente stampantina: non è automatica");
+  check(await stampantinaDice(doc, "Questo PC · col dialogo"), "in intestazione la stampantina dice «Questo PC · col dialogo»: non è automatica");
   await ristampaDallaPagina(doc);
   await aspettaScheda(doc, "s.stato === 'stampo'");
   const s = await scheda(doc);
@@ -791,7 +804,7 @@ if (await prova("niente interruttore: la stampa automatica «spenta» di prima r
   check(!("attiva" in m) && m.etichette === ATTIVA.etichette && m.a4 === ATTIVA.a4, `«accesa»: l'interruttore se ne va, le stampanti restano (got ${JSON.stringify(m)})`);
   await suPagina(doc, A.patientUrl);
   await apriPannello(doc);
-  check(!!(await finche(() => stampantina(doc), 3000)), "la stampantina in intestazione c'è: la stampa è automatica");
+  check(!!(await finche(() => stampantinaDice(doc, "Questo PC · locale"), 3000)), "la stampantina in intestazione dice «Questo PC · locale»: la stampa è automatica");
   await azzeraStampe(doc);
   const { rec } = await ristampaSenzaScheda(doc);
   check(!!rec && rec.stato === "avviso" && lavori().length === 2 && (await stampe(doc)).length === 0, `e la ristampa va da sola: due fogli, niente dialogo (got ${lavori().length})`);
@@ -1854,7 +1867,7 @@ if (await prova("l'etichetta anagrafica: il bottone accanto al nome, le copie a 
   presiBrac = 0;
   await suPagina(doc, A.patientUrl);
   await intestazione(doc);
-  await finche(async () => !(await stampantina(doc)), 5000);
+  await finche(() => stampantinaDice(doc, "Questo PC · col dialogo"), 5000);
   await azzeraStampe(doc);
   const apre = nuovaPagina(8000);
   await tocca(doc);
@@ -1919,7 +1932,7 @@ if (await prova("doppio clic sulle icone di stampa del gestionale: uno apre il P
   const icona = (sel) => doc.locator(sel).first();
   await suPagina(doc, A.patientUrl);
   await intestazione(doc);
-  check(!!(await finche(() => stampantina(doc), 5000)), "la stampa automatica è accesa");
+  check(!!(await finche(() => stampantinaDice(doc, "Questo PC · locale"), 5000)), "la stampa automatica è accesa (la stampantina dice «Questo PC · locale»)");
   if (await $panel(doc, "#collapse").count()) await $panel(doc, "#collapse").click();
   await spia(doc);
   await daCapo();
@@ -2084,7 +2097,7 @@ if (await prova("doppio clic sulle icone di stampa del gestionale: uno apre il P
   // senza le due stampanti (com'è, dopo l'aggiornamento, un PC che la stampa automatica l'aveva spenta):
   // nessuna attesa, il doppio clic è quello della pagina
   await scelte(null);
-  await finche(async () => !(await stampantina(doc)), 3000);
+  await finche(() => stampantinaDice(doc, "Questo PC · col dialogo"), 3000);
   await sospendi(500);
   await daCapo();
   const apre5 = nuovaPagina(8000);

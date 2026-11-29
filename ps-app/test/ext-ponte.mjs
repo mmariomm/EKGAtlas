@@ -62,8 +62,9 @@ const CF_A = "RSSMRA60A01F205Z", CF_B = "BNCNNA75C41F205K";
 const ETA_B = new Date().getFullYear() - 1975 - (new Date().getMonth() < 2 ? 1 : 0);
 let A, B;
 const nuovi = () => {
-  A = createMock({ withResults: true, cf: CF_A });
-  B = createMock({ name: "BIANCHI ANNA", episodeId: "999002", cf: CF_B });
+  // (la testata col nome dell'operatore: i pin «Da rivedere» del PC si aprono solo per l'operatore della chiave, che il PC legge da lì)
+  A = createMock({ withResults: true, cf: CF_A, operatore: "MEDICO ESEMPIO" });
+  B = createMock({ name: "BIANCHI ANNA", episodeId: "999002", cf: CF_B, operatore: "MEDICO ESEMPIO" });
   B.state.nextRichiestaId = 800001;
 };
 nuovi();
@@ -595,16 +596,22 @@ check(/Aggiornato alle \d\d:\d\d/.test(lista) && !/Dal PC del pronto soccorso/.t
     { nome: "ZERO MARTA", breve: "ZERO M.", eta: null, triage: "", area: "", arrivo: 0 },
   ]);
   await ricarica();
+  // (la Lista: il testo del primo paziente, per il confronto col triage; chi aspetta non sta più in fondo alla Lista ma nella scheda «Triage»)
+  const stilePaz = await tel.evaluate(() => { const pn = document.querySelector("button.paz .nome"); return { fsP: parseFloat(getComputedStyle(pn).fontSize), colP: getComputedStyle(pn).color }; });
+  const lblLista = await titoliTel();
+  const rimando = (await tel.locator("button.rimando").innerText().catch(() => "")).replace(/\s+/g, " ").trim();
+  const tabTriage = (await tel.locator('.seg [data-m="triage"]').innerText().catch(() => "")).replace(/\s+/g, " ").trim();
+  await tocca(tel, '[data-a="modo"][data-m="triage"]');
   const lbl = await titoliTel();
   const righeTr = await tel.locator(".paz.trg").evaluateAll((l) => l.map((x) => ({ nome: x.querySelector(".nome").textContent, eta: x.querySelector(".eta")?.textContent || "", att: x.querySelector(".att")?.textContent || "",
     ar: x.querySelector(".ar")?.textContent || "", cl: [...x.classList].find((c) => /^t-/.test(c)), tag: x.tagName })));
-  check(/"Triage · alle \d\d:\d\d"/.test(lbl) && lbl.indexOf("Triage") > lbl.indexOf("Bassa")
-    && await tel.evaluate(() => { const t = [...document.querySelectorAll(".lbl")].find((x) => /Triage/.test(x.textContent)), pr = document.querySelector("button.prec"); return !!(t && pr && (t.compareDocumentPosition(pr) & Node.DOCUMENT_POSITION_FOLLOWING)); }),
-    `sotto le aree (prima degli episodi precedenti) una sezione «Triage · alle 14:32» (${lbl})`);
+  check(/"Triage · alle \d\d:\d\d"/.test(lbl) && !/Triage/.test(lblLista) && rimando === "Al triage: 5 in attesa ›" && tabTriage === "Triage 5",
+    `la scheda «Triage» (col numero, 5) ha la sezione «Triage · alle 14:32»; nella Lista solo la riga «Al triage: 5 in attesa ›», niente sezione (${lbl} · Lista ${lblLista} · ${rimando} · ${tabTriage})`);
   // (15) chi aspetta non sembra un paziente da toccare: senza carta, più piccolo e grigio, la striscia del triage resta
-  const trgStile = await tel.evaluate(() => { const r = document.querySelector(".paz.trg"), p = document.querySelector("button.paz"), n = r.querySelector(".nome"), pn = p.querySelector(".nome");
-    return { carta: getComputedStyle(r.parentElement).backgroundColor, bordo: getComputedStyle(r.parentElement).borderTopColor, fs: parseFloat(getComputedStyle(n).fontSize), fsP: parseFloat(getComputedStyle(pn).fontSize), col: getComputedStyle(n).color, colP: getComputedStyle(pn).color,
+  const trgStile = await tel.evaluate(() => { const r = document.querySelector(".paz.trg"), n = r.querySelector(".nome");
+    return { carta: getComputedStyle(r.parentElement).backgroundColor, bordo: getComputedStyle(r.parentElement).borderTopColor, fs: parseFloat(getComputedStyle(n).fontSize), col: getComputedStyle(n).color,
       striscia: getComputedStyle(r.querySelector(".tr")).backgroundColor }; });
+  trgStile.fsP = stilePaz.fsP; trgStile.colP = stilePaz.colP;
   check(trgStile.carta === "rgba(0, 0, 0, 0)" && trgStile.bordo === "rgba(0, 0, 0, 0)" && trgStile.fs < trgStile.fsP && trgStile.col !== trgStile.colP && trgStile.striscia !== "rgba(0, 0, 0, 0)",
     `(15) le righe del triage: senza carta, testo più piccolo e grigio, la striscia resta (${JSON.stringify(trgStile)})`);
   check(righeTr.map((x) => x.nome).join() === "ROSA ELIO,BLU ALDO,BLU CARLO,GRIGI TINA,ZERO MARTA" && righeTr.map((x) => x.cl).join() === "t-rosso,t-azzurro,t-azzurro,t-verde,t-nessuno",
@@ -613,6 +620,7 @@ check(/Aggiornato alle \d\d:\d\d/.test(lista) && !/Dal PC del pronto soccorso/.t
     `età e attesa («5′», «35′», «1h20»); dove non si sa, niente (${JSON.stringify(righeTr.map((x) => [x.eta, x.att]))})`);
   check(righeTr[2].ar === "AREA BASSA INTENSITA'" && !righeTr[0].ar && righeTr.every((x) => x.tag === "DIV") && !(await tel.locator("button.paz.t-rosso").count()),
     "l'area come testo piccolo solo dove si sa; le righe non si toccano (niente bottone)");
+  await tocca(tel, '[data-a="modo"][data-m="lista"]');
   check(!(await pazPc()).includes("GRIGI") && !(await tel.locator('.paz[data-ep]').evaluateAll((l) => l.map((x) => x.textContent).join())).includes("GRIGI"),
     "chi è al Triage non entra fra i pazienti");
   if (process.env.PSA_SIDE) {

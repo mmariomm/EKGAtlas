@@ -200,7 +200,8 @@ const PDF = Buffer.from("%PDF-1.4\n1 0 obj << /Type /Page >> endobj\n%%EOF\n").t
 const fogli = [["etichette", "Zebra Infermeria"], ["etichetta", "Zebra Infermeria"], ["a4", "HP Infermeria A4"]];
 for (const [tipo, attesa] of fogli) {
   const prima = lavori("sta").length;
-  const r = await sw.evaluate(([t, p, rq]) => stazioneStampa(t, p, 1, rq), [tipo, PDF, `rq-inf-${tipo}-0001`]);
+  // (un foglio va sempre a UNA stazione, quella decisa quando l'ordine nasce: senza il suo id è «non più collegata», mai a un'altra)
+  const r = await sw.evaluate(([t, p, rq]) => stazioneStampa(t, p, 1, rq, [...stm.stazioni.values()].find((x) => stmAttiva(x))?.id), [tipo, PDF, `rq-inf-${tipo}-0001`]);
   const l = lavori("sta");
   check(r && r.ok && r.esito === "stampato" && l.length === prima + 1 && l.at(-1).stampante === attesa,
     `un foglio «${tipo}» dal PC del medico: stampato sulla stazione, su ${attesa} (got ${JSON.stringify(r && { ok: r.ok, esito: r.esito, why: r.why })} → ${l.at(-1)?.stampante})`);

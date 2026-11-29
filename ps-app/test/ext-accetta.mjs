@@ -182,6 +182,12 @@ try {
   const bottone = (p) => tel.locator(`[data-a="accetta"][data-id="${chiave(p)}"]`);
   const esitoRiga = (p) => tel.locator(".paz.trg", { hasText: p.name }).locator(".accesito").innerText().catch(() => "");
   const avviso = () => tel.locator(".avviso, [role=alert], [role=status]").allInnerTexts().then((l) => l.join(" | ")).catch(() => "");
+  // Chi aspetta al triage sta in una scheda sua del telefono («Lista · Mappa · Da fare · Triage»), non più in fondo alla Lista; il modo si ricorda
+  const modo = async (m) => {
+    const t = tel.locator(`.seg [data-m="${m}"]`).first();
+    await finche(async () => (await t.count()) === 1, 20000);
+    if ((await t.getAttribute("aria-selected")) !== "true") await t.click();
+  };
   const tornaAllElenco = async () => { if (await tel.locator('[data-a="indietro"]').count()) await tel.locator('[data-a="indietro"]').first().click(); await aspettaTel(/Triage ·/i); };
   // due tocchi (il secondo dopo un secondo: un doppio tocco per sbaglio è un tocco solo)
   // (l'avviso di prima, in basso, sta sopra le righe per qualche secondo: si aspetta che se ne vada)
@@ -193,7 +199,9 @@ try {
     await bottone(p).click();
   }
   await tel.goto(qr);
-  check(!!(await aspettaTel(/BRUNI ELSA/)) && !!(await aspettaTel(/Triage ·/i)), "inquadrato il QR: il telefono ha l'elenco del PC e la sezione Triage");
+  const haElenco = !!(await aspettaTel(/BRUNI ELSA/));
+  await modo("triage");
+  check(haElenco && !!(await aspettaTel(/Triage ·/i)), "inquadrato il QR: il telefono ha l'elenco del PC e (nella scheda Triage) la sezione Triage");
   check(await bottone(NERI).count() === 1 && await bottone(VIOLA).count() === 1 && (await bottone(NERI).innerText()) === "Accetta",
     "ogni riga del Triage (con la chiave del PC) ha il suo «Accetta»");
   await foto("1-triage");
@@ -229,6 +237,7 @@ try {
   check(paz && /MVPG=PsoEpisodioClinicoAmbulatorio&EPISODIO_ID=710001$/.test(paz.url) && paz.name === "NERI PAOLA", `il PC lo conosce, con la sua pagina in ambulatorio (${paz && paz.url})`);
   check(!(await ls("triage.lista.v1")).righe.some((r) => trKey(r.nome, r.arrivo) === chiave(NERI)), "…e dal Triage del telefono se n'è andato");
   await tornaAllElenco();
+  await modo("lista");
   check(await bottone(NERI).count() === 0 && /NERI PAOLA/.test(await testoTel()), "sull'elenco del telefono: NERI non è più al Triage, è fra i pazienti");
   check((await registro()).some((t) => /«Accetta in ambulatorio» di NERI PAOLA dal telefono: in ambulatorio \(Bassa\)/.test(t)), "nel registro del ponte: in ambulatorio, e l'area");
 
@@ -245,6 +254,7 @@ try {
     `chi è già in ambulatorio non si riaccetta: «${gia.errore}», nessuna lista aperta`);
 
   // ---- 4. la freccia della riga porta un altro episodio: Errore grave, niente cliccato
+  await modo("triage");
   await tel.reload();
   await aspettaTel(/Triage ·/i);
   srv.frecciaEp[ROSA.ep] = "710099";
@@ -299,6 +309,7 @@ try {
   await doc.waitForSelector("#psassist-host", { state: "attached", timeout: 15000 });
   await doc.goto(URL_PAZ(MEDICO));
   await doc.waitForSelector("#psassist-host", { state: "attached", timeout: 15000 });
+  await modo("lista");
   await tel.reload();
   await aspettaTel(/GIALLI UGO/);
   await tel.locator(`.paz[data-ep="${GIALLI.ep}"]`).first().click();
