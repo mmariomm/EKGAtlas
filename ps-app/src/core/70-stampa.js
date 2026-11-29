@@ -978,7 +978,7 @@
           if (u.origin !== location.origin) throw new Error("fuori dal gestionale");
           const { blob } = await fetchPdf(u.href, {});
           return { ok: true, pdf: bufB64(await blob.arrayBuffer()) };
-        })().catch((e) => ({ ok: false, why: String(e?.head || e?.message || e).slice(0, 120) })).then(reply);
+        })().catch((e) => ({ ok: false, why: "Niente inviato: il PC ha avuto un errore. Riprova; se continua, ricarica la pagina del gestionale sul PC.", tecnico: String(e?.head || e?.message || e).slice(0, 120) })).then(reply);   // (le parole vanno al telefono; il perché tecnico resta al giornale degli errori di bg.js)
         return true;
       });
     } catch { /* niente estensione */ }

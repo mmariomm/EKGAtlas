@@ -26,8 +26,8 @@ const stub = {
   chiedi: (cmd, args, tempo, auto, o) => { chiamate.push(cmd); tardiFn = o && o.tardi; return esito === "tempo" ? Promise.reject(Object.assign(new Error("x"), { tempo: true })) : Promise.resolve({}); },
 };
 const nomi = Object.keys(stub);
-const sorgente = pezzo("  async function ordQui", "  // «Etichetta anagrafica»") + pezzo("  function ordineHtml", "  // (un ordine finito bene");
-const F = new Function("S", "esc", ...nomi, sorgente + "\nreturn { ordQui, ristampa, secondoTocco, ristampeHtml, ordineHtml };")(S, esc, ...nomi.map((k) => stub[k]));
+const sorgente = pezzo("  // L'unica frase per un invio", "  // «Etichetta anagrafica»") + pezzo("  function ordineHtml", "  // (un ordine finito bene");
+const F = new Function("S", "esc", ...nomi, sorgente + "\nreturn { nonSo, nonSoParti, ordQui, ristampa, secondoTocco, ristampeHtml, ordineHtml };")(S, esc, ...nomi.map((k) => stub[k]));
 const p = { ep: "E1" };
 S.ristampe.set("E1", [{ id: "R1", quando: "11:40", esami: "ECG", cosa: "etichette" }]);
 const k = "risE1.R1";
@@ -36,7 +36,7 @@ await F.ristampa("E1", "R1");
 check(chiamate.length === 1 && S.forse.has(k), "il PC non risponde: la frase è tenuta nello stato, non solo mostrata");
 check(avvisi.length === 0, "niente avviso di 6 secondi: c'è la riga");
 let h = F.ristampeHtml(p);
-check(h.includes("Non so se la ristampa è partita: guarda la stampante prima di rifarla") && h.includes('data-a="forseVia"'), "la riga della richiesta porta la frase e la ✕");
+check(h.includes("Non so se la ristampa è andata a buon fine: il PC non ha risposto. Guardala sul PC prima di rifarla") && h.includes('data-a="forseVia"'), "la riga della richiesta porta la frase e la ✕");
 check(h.includes("Tocca di nuovo per ristampare lo stesso"), "il bottone di quella riga chiede un secondo tocco");
 t += 60e3;   // (passa il tempo: la frase c'è ancora)
 check(F.ristampeHtml(p).includes("Non so se la ristampa"), "dopo un minuto è ancora lì");
@@ -60,7 +60,7 @@ const o = { id: "tel1l", ep: "E1", titolo: "Stampa", testo: "la stazione non ris
 await F.ordQui("tel1l");
 check(S.forse.has("quitel1l") && avvisi.length === 0, "ordine: la frase resta, niente toast");
 h = F.ordineHtml(o);
-check(h.includes("Non so se la stampa sul PC è partita") && h.includes("Tocca di nuovo per stampare lo stesso") && h.includes('data-k="quitel1l"'), "ordine: frase, ✕ e bottone a due tocchi sulla carta");
+check(h.includes("Non so se la stampa è andata a buon fine") && h.includes("Tocca di nuovo per stampare lo stesso") && h.includes('data-k="quitel1l"'), "ordine: frase, ✕ e bottone a due tocchi sulla carta");
 check(/else if \(a === "ordQui"\) \{ if \(!S\.forse\.has\("qui" \+ b\.dataset\.id\) \|\| secondoTocco/.test(APP), "ordine: il tocco passa per il secondo tocco solo se c'è il dubbio");
 check(/if \(S\.forse\.has\("ris" \+ ep \+ "\." \+ b\.dataset\.id\) && !secondoTocco/.test(APP), "ristampa: idem");
 check(!F.ordineHtml({ ...o, qui: false }).includes("Non so se"), "senza «Stampa sul PC» sulla carta (il PC ha risposto) niente frase");
