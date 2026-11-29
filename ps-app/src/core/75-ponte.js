@@ -484,17 +484,16 @@
     // Che cosa il PC legge da sé, adesso che il medico l'ha aperto sul telefono (il suo tocco è il gesto):
     // «apri» — in questo turno il PC non l'ha ancora aperto: la sua pagina dietro, come un clic sulla lista
     // (chi è, le allergie, la cartella, i valori, i referti); «nuovi» — come aprendo gli Esiti sul PC
-    // (autoCarica): la firma del laboratorio della pagina non è quella già letta (mai letto, o cambiata),
-    // o un laboratorio a metà non si ricontrolla da 10 minuti; o un referto non è ancora salvato. Lo chiede
-    // il telefono, con «aggiornaValori»; quello che da solo non è riuscito si riprova più tardi (riprovaDaSolo).
+    // (autoCarica): i valori secondo la regola sola, serveLab (mai letti, la firma cambiata, a metà da più di
+    // 30 minuti); o un referto non ancora salvato. Lo chiede il telefono, con «aggiornaValori»; quello che da
+    // solo non è riuscito si riprova una volta (riprovaDaSolo), poi solo a richiesta. Il telefono non decide da sé.
     // (un episodio precedente si guarda e basta: niente si legge da sé)
     const riga = pontePazienti().find((x) => x.ep === p.ep) || null;   // (le allergie, lo stato: dopo una lettura sono nuovi)
     let leggi = "";
     // (la pagina dice del laboratorio qualcosa che nessuna lettura ha visto: la tabella mandata non è aggiornata, e il telefono lo dice)
     const daLeggere = !!pagina && labNuovoInPagina(pagina.lab, pagina.firma, (store.get(AUTO_CARICA, {}) || {})[p.ep]);
     if (pagina && !riga?.prec) {
-      const prima = (store.get(AUTO_CARICA, {}) || {})[p.ep] || {};
-      const lab = pagina.lab && (pagina.firma !== prima.lab || (pagina.aMeta && Date.now() - (prima.parz || 0) >= PARZ_MS)) && riprovaDaSolo(p.ep, "lab", pagina.firma);
+      const lab = serveLab(p.ep, pagina.firma, pagina.lab, pagina.aMeta);
       const ref = referti.some((e) => refertoTipo(e) !== "lab" && !salvati[e.id] && riprovaDaSolo(p.ep, e.id));
       leggi = !apertoNelTurno(p) ? "apri" : lab || ref ? "nuovi" : "";
     }
