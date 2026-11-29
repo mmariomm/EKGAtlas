@@ -588,7 +588,12 @@
     // scheda del pannello sceglie già dove andare.
     defaultView() {
       // una pagina «altra» del gestionale: gli Esiti del suo paziente, o il tabellone
-      if (this.pageType === "vista") return this.epDiQuesta() ? "esiti" : "home";
+      if (this.pageType === "vista") {
+        // la pagina di dimissione del gestionale («Apri Dimissione»: MVPG=PsoEpisodioConclusione…): lì serve la
+        // scheda Dimissioni (i fogli, i moduli, la ricetta), non gli Esiti
+        if (/^PsoEpisodioConclusione/.test(param(location.href, "MVPG") || "")) return "dimissioni";
+        return this.epDiQuesta() ? "esiti" : "home";
+      }
       if (this.pageType !== "patient") return "richieste";
       // senza i link per ordinare non è la scheda di un paziente ma la lista
       // del pronto soccorso: lì si mostra l'elenco dei pazienti
