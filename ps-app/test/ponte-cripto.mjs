@@ -503,6 +503,10 @@ async function pcFinto({ sessione = {}, locale = {}, scheda = null, gest = null,
   vm.runInContext(EXT("fuori-sw.js"), ctx);
   vm.runInContext(EXT("cassa.js"), ctx);
   vm.runInContext(EXT("archivio.js"), ctx);   // (i registri per numero e i nomi delle chiavi: bg.js lo carica prima del ponte)
+  // (dove stampano gli ordini: la funzione vera di bg.js, staDecidiOra — ponteStampaDove la chiama)
+  { const bg = EXT("bg.js"), a = bg.indexOf("async function staDecidiOra()"), z = bg.indexOf("// …e la pubblica, decisa", a);
+    if (a < 0 || z < a) throw new Error("staDecidiOra non trovata in extension/bg.js");
+    vm.runInContext(bg.slice(a, z), ctx); }
   vm.runInContext(EXT("ponte-sw.js"), ctx);
   const ev = (codice) => vm.runInContext(codice, ctx);
   await ev("ponteCaricato");
