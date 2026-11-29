@@ -32,9 +32,10 @@ console.log("\npublic/ponte/app.js: «Etichetta anagrafica», il numero scelto")
 const APP = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "public/ponte/app.js"), "utf8");
 const telSrc = pezzo(APP, "  const nato = (o, oid) =>", "  const paziente = (ep) =>", "ordineVisto")
   + pezzo(APP, "  const ANAG_MAX = 10;", "  // Tornati sull'app", "anagStampa")
-  + pezzo(APP, "  const ordiniDi = (ep) =>", "  // La barra degli ordini", "ordiniDi");
+  + pezzo(APP, "  const ordiniDi = (ep) =>", "  // La barra degli ordini", "ordiniDi")
+  + pezzo(APP, "  const nonSoParti", "  // «Stampa sul PC» sulla carta", "nonSo");
 function telefono({ stazione = "", anag = true, risposta } = {}) {
-  const S = { ordini: new Map(), sel: new Map(), bloccati: new Map(), inviati: new Map(), nascosti: new Set(), occupato: new Set(), vista: { nome: "paziente", ep: "E7" },
+  const S = { forse: new Map(), ordini: new Map(), sel: new Map(), bloccati: new Map(), inviati: new Map(), nascosti: new Set(), occupato: new Set(), vista: { nome: "paziente", ep: "E7" },
     scheda: "richieste", scarto: 0, anag: null, catalogo: { stampa: { auto: true, ...(stazione ? { stazione, dove: "stazione" } : {}), ...(anag ? { anag: true } : {}) } } };
   const chiesti = [], avvisi = [];
   const P = { b64u: (b) => Buffer.from(b).toString("base64url"), casuale: (n) => webcrypto.getRandomValues(new Uint8Array(n)) };
@@ -98,7 +99,7 @@ const aperto = (tel, n = 1) => { tel.S.anag = { ep: "E7", n, errore: "" }; };
   aperto(tel, 2);
   await tel.anagStampa("E7");
   const l = tel.ordiniDi("E7");
-  check(l.length === 1 && l[0].tono === "warn" && l[0].fine === true && /non so se è stampata/.test(l[0].titolo) && /guarda la stampante prima di rifarla/.test(l[0].testo) && !tel.avvisi.length,
+  check(l.length === 1 && l[0].tono === "warn" && l[0].fine === true && /Non so se l.etichetta anagrafica è andata a buon fine/.test(l[0].titolo) && /il PC non ha risposto\. Guardala sul PC prima di rifarla/.test(l[0].testo) && !tel.avvisi.length,
     `incerto: una carta «${l[0] && l[0].titolo} · ${l[0] && l[0].testo}», nessun avviso che sparisce`);
   const dopo = Date.now;
   Date.now = () => dopo() + 3600e3;
