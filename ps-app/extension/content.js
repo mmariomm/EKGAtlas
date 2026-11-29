@@ -69,7 +69,7 @@
 
   // ================================================================ CONFIG
   const APP = "PS Assist";
-  const VERSION = "3.92.0";
+  const VERSION = "3.93.0";
   const NS = "psassist:"; // storage namespace
   // La build «mini» (PS Assist · Lettura e stampa): sola lettura. La bandiera
   // la mette sola-lettura.js, caricato prima di content.js (vedi manifest). Qui
@@ -3566,8 +3566,12 @@
   // area, o la sua pagina): il posto, «Da fare» e l'area passano a lui.
   function fondiSmart(l, ep, nome, nato) {
     if (!nato) return null;
-    const s = l.find((x) => x.smart && x.ep !== ep && normNome(x.name) === normNome(nome) && x.nato === nato);
+    const uguale = (x) => x.smart && x.ep !== ep && normNome(x.name) === normNome(nome) && x.nato === nato;
+    const s = l.find((x) => uguale(x) && !x.arch) || l.find(uguale);   // (chi è tornato: il suo, non quello di ieri)
     if (!s) return null;
+    // (l'episodio archiviato prima che questa voce entrasse — quello di ieri, riaperto: non è il suo)
+    const t = l.find((x) => x.ep === ep);
+    if (t && t.arch && t.archTs > 0 && s.arrivo > t.archTs) return null;
     const da = s.ep;
     for (const k of TUTTI_I_POSTI()) {
       const posti = store.get(k, null);
@@ -3636,13 +3640,19 @@
     let nuovi = 0;
     for (const [n, r] of righe.entries()) {
       if (!r.nato || !r.nome) continue;
-      const noti = l.filter((p) => normNome(p.name) === normNome(r.nome) && p.nato === r.nato);
+      // Archiviato (a mano o da qui) PRIMA dell'ingresso della riga: è tornato, un episodio
+      // nuovo, non quello di ieri riportato fra i vivi. Senza l'ora d'ingresso (o senza
+      // archTs) non si sa: come sempre, è lo stesso.
+      const passato = (p) => p.arch && r.arrivo > 0 && p.archTs > 0 && r.arrivo > p.archTs;
+      const noti = l.filter((p) => normNome(p.name) === normNome(r.nome) && p.nato === r.nato && !passato(p));
       for (const p of noti) presenti.add(p.ep);
       if (quante.get(chiave(r)) > 1 || noti.filter((p) => !p.smart).length > 1) continue;
       const k = chiaveArea(r.area), tr = TRIAGE_COLORI.includes(r.triage) ? { triage: r.triage, triageTs: ora } : {};
       let p = noti.find((x) => !x.smart) || noti[0];
       if (!p) {
-        p = { ep: chiaveSmart(r.nome, r.nato), name: spazi(r.nome).slice(0, 60), url: "", ts: 0, pk: "", nato: r.nato, smart: true };
+        let ep = chiaveSmart(r.nome, r.nato);
+        if (l.some((x) => x.ep === ep)) ep = chiaveSmart(r.nome, `${r.nato}|${r.arrivo}`);   // (la chiave di ieri è presa)
+        p = { ep, name: spazi(r.nome).slice(0, 60), url: "", ts: 0, pk: "", nato: r.nato, smart: true };
         l.push(p);
         nuovi++;
       }
@@ -6607,6 +6617,12 @@
     .ricbtn:disabled, .ricetta .btn:disabled { opacity: .45; cursor: default; }
     .ricvoci { display: flex; flex-direction: column; gap: 4px; }
     .ricv { display: flex; align-items: center; gap: 8px; border: 1px solid #EDF1F6; border-radius: 8px; padding: 5px 6px 5px 9px; font-size: 12px; }
+    .ricv.concampi { flex-wrap: wrap; }
+    .ricv.concampi .ricvd { flex-basis: 0; }
+    .riccampi { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 4px; margin-top: -4px; }
+    .riccampo { display: inline-flex; align-items: center; max-width: 100%; background: var(--att-f); color: var(--testo); border-radius: 6px; padding: 0 0 0 6px; font-size: 11px; line-height: 18px; white-space: nowrap; }
+    .riccampot { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .riccampo .ricx { font-size: 11px; padding: 0 4px; }
     .ricvd { flex: 1 1 auto; min-width: 0; font-weight: 600; color: var(--testo); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .ricvd i { font-style: normal; font-weight: 400; color: var(--neutro); font-variant-numeric: tabular-nums; }
     .ricq { display: flex; align-items: center; gap: 4px; color: var(--neutro); }
@@ -8126,18 +8142,25 @@
       } catch { /* senza la memoria dell'estensione la stampa automatica non c'è: il pannello sì */ }
     }
     // L'app si aggiorna da sola (aggiorna.js, nel service worker). Qui solo la
-    // riga in fondo al ⋯, quando c'è una versione nuova ma da questa cartella non
-    // si può applicare: dice come rimediare (niente puntino, niente tocco).
+    // riga in fondo al ⋯, accanto alla versione, quando c'è una versione nuova ma
+    // da questa cartella non si può applicare (dice come rimediare), o quando
+    // l'ultimo tentativo è andato male (perché, e quando riprova: `aggiornaPausa`,
+    // sei ore). Niente puntino, niente tocco.
     seguiAggiorna() {
-      const leggi = () => chrome.storage.local.get("aggiorna").then((o) => {
+      const leggi = () => chrome.storage.local.get(["aggiorna", "aggiornaPausa"]).then((o) => {
         const prima = this.agg && this.agg.come;
-        const a = o.aggiorna || null;
-        this.agg = a && a.nuova && !a.puo && a.come ? a : null;
+        const a = o.aggiorna || null, p = o.aggiornaPausa || null;
+        const dopo = p && Number(p.ts) + 6 * 3600e3;
+        // (solo per una versione più nuova di questa: una pausa rimasta da prima non dice niente)
+        const piuNuova = (x, y) => { const u = String(x).split(".").map(Number), w = String(y).split(".").map(Number); for (let i = 0; i < 4; i++) { const d = (u[i] || 0) - (w[i] || 0); if (d) return d > 0; } return false; };
+        const no = p && p.v && piuNuova(p.v, VERSION) && dopo > Date.now() && Date.now() >= Number(p.ts)
+          ? { come: `Aggiornamento alla ${p.v} non riuscito: ${String(p.why || "senza motivo").replace(/\.$/, "")} — riprovo alle ${hhmm(dopo)}` } : null;
+        this.agg = a && a.nuova && !a.puo && a.come ? a : no;
         if (this.menuAperto && (this.agg && this.agg.come) !== prima) this.render();
       }).catch(() => {});
       try {
         leggi();
-        chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.aggiorna) leggi(); });
+        chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && (ch.aggiorna || ch.aggiornaPausa)) leggi(); });
       } catch { /* senza la memoria dell'estensione niente aggiornamenti: il pannello sì */ }
     }
     // ⋯ → Registrazioni (registra.js): finché il medico registra, «● REC» sulla
@@ -8228,13 +8251,16 @@
       const k = this.uiKey();
       const s = k ? tabStore.get(k, null) : null;
       if (!s || Date.now() - (s.ts || 0) > 6 * 3600e3) {
-        this._q = store.get("lastQ", "") || ""; // keep the last quesito typed
-        this.quesitoMio = false;   // l'ultimo quesito di un altro giro: non scritto per questo paziente
+        // un paziente nuovo (nessuno stato suo, o scaduto) parte con la casella VUOTA:
+        // il quesito di un altro paziente non si ripropone (e il motore lo scriverebbe
+        // nella richiesta se il triage non ne ha). I recenti restano i chip.
+        this._q = "";
+        this.quesitoMio = false;
         this._qrx = "";
         this.view = this.defaultView() === "home" ? "home" : (this.view || this.defaultView());
         return;
       }
-      this._q = s.q || store.get("lastQ", "") || "";
+      this._q = s.q || ""; // lo stesso episodio: quello che il medico ha scritto qui
       this.quesitoMio = !!(s.q && s.qMio);
       this._qrx = s.qrx || "";
       this.eoSel = s.eoSel || "";
@@ -9225,7 +9251,7 @@
         return false;
       }
       // niente scheda di sottofondo (non si apre, o la pagina non va): l'ordine lo manda questa pagina, come sempre
-      this.log(`${now()}  scheda di sottofondo non disponibile (${r.why || "?"}): mando da questa pagina`);
+      this.log(`${now()}  scheda di sottofondo non disponibile (${r.tecnico || r.why || "?"}): mando da questa pagina`);
       if (this.striscia && this.striscia.daOrdine) this.segnala(null);
       ripiego();
       return false;
@@ -14507,6 +14533,11 @@
     // prestazione): una ricetta alla volta, mai mescolati (non è provato che il
     // SISS li tenga insieme). Una visita non ha quantità né «non sostituibile».
     ricTipoDi(codice) { return /^\d{9}$/.test(String(codice || "")) ? "farmaco" : "visita"; }
+    // il nome di un campo imparato del SISS (formcontrolname), in parole
+    ricCampoNome(k) {
+      const s = String(k || "");
+      return /^note?s?$/i.test(s) ? "Nota" : /posolog|dosag|dose/i.test(s) ? "Posologia" : /durat/i.test(s) ? "Durata" : /freq/i.test(s) ? "Frequenza" : s;
+    }
     ricVoce(codice, descr, qta, cerca) {
       const r = this.ric;
       if (r.voci.some((v) => v.codice === codice) || r.voci.length >= 10) return;
@@ -14527,17 +14558,18 @@
       const cf = this.ricCf(), nome = nomeInPagina();
       const scelti = new Set(r.voci.map((v) => v.codice));
       const visite = this.ricConVisite();
-      const pref = (this.ricPref || []).map((p) => `<span class="ricchipw${p.pin ? " fisso" : ""}" data-ricw="${esc(p.codice)}"${p.pin ? ` draggable="true" title="Trascina per cambiare l'ordine (o Alt+← →)"` : ""}><button class="ricchip${scelti.has(p.codice) ? " on" : ""}" data-ricpref="${esc(p.codice)}" aria-pressed="${scelti.has(p.codice)}" title="${esc(p.codice)}${this.ricTipoDi(p.codice) === "visita" ? " · visita/esame" : ` · quantità ${esc(p.qta || 1)}${p.ns ? " · non sostituibile" : ""}${Object.entries(p.campi || {}).map(([k, v]) => ` · ${esc(k)}: ${esc(v)}`).join("")}`} · ${esc(p.n || 1)} volte">${esc(p.descr)}</button><button class="ricpin${p.pin ? " on" : ""}" data-ricpin="${esc(p.codice)}" aria-pressed="${!!p.pin}" aria-label="${p.pin ? "Togli da" : "Fissa fra"} i preferiti: ${esc(p.descr)}" title="${p.pin ? "Fissato: tocca per toglierlo (Alt+← → lo sposta)" : "Fissa in testa"}">📌</button></span>`).join("");
+      const pref = (this.ricPref || []).map((p) => `<span class="ricchipw${p.pin ? " fisso" : ""}" data-ricw="${esc(p.codice)}"${p.pin ? ` draggable="true" title="Trascina per cambiare l'ordine (o Alt+← →)"` : ""}><button class="ricchip${scelti.has(p.codice) ? " on" : ""}" data-ricpref="${esc(p.codice)}" aria-pressed="${scelti.has(p.codice)}" title="${esc(p.codice)}${this.ricTipoDi(p.codice) === "visita" ? " · visita/esame" : ` · quantità ${esc(p.qta || 1)}${p.ns ? " · non sostituibile" : ""}${Object.entries(p.campi || {}).map(([k, v]) => ` · ${esc(this.ricCampoNome(k))}: ${esc(v)}`).join("")}`} · ${esc(p.n || 1)} volte">${esc(p.descr)}</button><button class="ricpin${p.pin ? " on" : ""}" data-ricpin="${esc(p.codice)}" aria-pressed="${!!p.pin}" aria-label="${p.pin ? "Togli da" : "Fissa fra"} i preferiti: ${esc(p.descr)}" title="${p.pin ? "Fissato: tocca per toglierlo (Alt+← → lo sposta)" : "Fissa in testa"}">📌</button></span>`).join("");
       const ris = attiva && j.risultati && j.cerca && j.risultati.n === j.cerca.n ? j.risultati : null;
       const risHtml = !ris ? "" : `<div class="ricris">${ris.voci.map((v) => `<button class="ricrisv${scelti.has(v.codice) ? " on" : ""}" data-ricadd="${esc(v.codice)}" data-descr="${esc(v.descr)}" data-tipo="${this.ricTipoDi(v.codice)}"><b>${esc(v.codice)}</b> ${esc(v.descr)}${this.ricTipoDi(v.codice) === "visita" ? ` <i class="rictipo">visita/esame</i>` : ""}</button>`).join("")
         || `<div class="ricnota">Niente per «${esc(ris.q)}»${ris.why ? ` (${esc(ris.why)})` : ""}.</div>`}</div>`;
       const righe = r.voci.map((v, i) => `
-        <div class="ricv" data-ricriga="${esc(v.codice)}">
+        <div class="ricv${v.tipo !== "visita" && v.campi && Object.keys(v.campi).length ? " concampi" : ""}" data-ricriga="${esc(v.codice)}">
           <span class="ricvd" title="${esc(v.codice)}">${esc(v.descr || v.codice)} <i>${esc(v.codice)}</i></span>
           ${v.tipo === "visita" ? `<i class="rictipo">visita/esame</i>` : `
           <label class="ricq">Qtà <input type="number" min="1" max="99" id="ricqta${i}" data-ricqta="${i}" value="${esc(v.qta)}" aria-label="Quantità di ${esc(v.descr)}"></label>
           <label class="ricns"><input type="checkbox" id="ricns${i}" data-ricns="${i}"${v.ns ? " checked" : ""}> non sostituibile</label>`}
           <button class="ricx" data-ricvia="${i}" title="Togli" aria-label="Togli ${esc(v.descr)}">✕</button>
+          ${v.tipo !== "visita" && v.campi && Object.keys(v.campi).length ? `<div class="riccampi">${Object.entries(v.campi).map(([k, val]) => `<span class="riccampo" title="${esc(this.ricCampoNome(k))}: ${esc(val)} (imparato: va nella ricetta)"><span class="riccampot">${esc(this.ricCampoNome(k))}: ${esc(val)}</span><button class="ricx" data-riccampo="${i}" data-k="${esc(k)}" title="Non metterlo in questa ricetta (e non ricordarlo più)" aria-label="Togli ${esc(this.ricCampoNome(k))} da ${esc(v.descr)}">✕</button></span>`).join("")}</div>` : ""}
         </div>`).join("");
       const puo = !!cf && !!nome && r.voci.length > 0 && !altro && !(attiva && j.voci);
       const tono = !j ? "" : j.grave || j.stato === "errore" ? "err" : (j.vista && j.vista.tono) || "";
@@ -14630,6 +14662,15 @@
         if (v) v.ns = !!x.checked;
       }));
       this.root.querySelectorAll("[data-ricvia]").forEach((b) => b.addEventListener("click", () => { r.voci.splice(Number(b.getAttribute("data-ricvia")), 1); ridisegna(); }));
+      // ✕ su un campo imparato: fuori da questa ricetta, e il farmaco non lo ricorda più
+      this.root.querySelectorAll("[data-riccampo]").forEach((b) => b.addEventListener("click", () => {
+        const v = r.voci[Number(b.getAttribute("data-riccampo"))], k = b.getAttribute("data-k");
+        if (!v || !v.campi) return;
+        delete v.campi[k];
+        if (!Object.keys(v.campi).length) delete v.campi;
+        ask({ t: "ricettaDimentica", codice: v.codice, campo: k });
+        ridisegna();
+      }));
       $("#ricprepara")?.addEventListener("click", () => this.ricPrepara());
       $("#ricferma")?.addEventListener("click", () => { const j = this.ricQui(); if (j) ask({ t: "ricettaFerma", id: j.id }); });
     }
@@ -18141,7 +18182,7 @@
           if (u.origin !== location.origin) throw new Error("fuori dal gestionale");
           const { blob } = await fetchPdf(u.href, {});
           return { ok: true, pdf: bufB64(await blob.arrayBuffer()) };
-        })().catch((e) => ({ ok: false, why: String(e?.head || e?.message || e).slice(0, 120) })).then(reply);
+        })().catch((e) => ({ ok: false, why: "Niente inviato: il PC ha avuto un errore. Riprova; se continua, ricarica la pagina del gestionale sul PC.", tecnico: String(e?.head || e?.message || e).slice(0, 120) })).then(reply);   // (le parole vanno al telefono; il perché tecnico resta al giornale degli errori di bg.js)
         return true;
       });
     } catch { /* niente estensione */ }
@@ -18680,6 +18721,11 @@
   // laboratorio e la radiologia si confermano da soli, due ordini in fila,
   // come dal pannello. Il numero dell'ordine
   // lo dà il service worker: chiesto due volte, l'ordine è uno.
+  // Un errore del PC al telefono, in parole, quando niente può essere partito. Il messaggio tecnico va solo nel
+  // Registro del PC (`registro`), mai al telefono. (Quando qualcosa può essere partito: «Non so se … è andato a buon fine».)
+  const PONTE_NIENTE = "Niente inviato: il PC ha avuto un errore. Riprova; se continua, ricarica la pagina del gestionale sul PC.";
+  // Un errore imprevisto a metà di un comando: non si sa a che punto era, quindi non si dice «niente inviato».
+  const PONTE_ERRORE = "Il PC ha avuto un errore. Guarda sul PC com'è andata prima di rifarlo; se continua, ricarica la pagina del gestionale sul PC.";
   async function ponteOrdina(p, a) {
     const url = ponteUrlPaziente(p);
     if (!url) return nonQui(p);
@@ -18706,9 +18752,13 @@
       let r = { ok: false };
       for (let k = 0; k < 3 && !r.ok && !r.no; k++) r = await ask({ t: "ordineNuovo", job });
       if (!r.ok) {
-        const perche = r.no ? r.why || "rifiutato" : "PS Assist non ha risposto: guarda il carrello prima di rifarlo";
+        // (un motivo già in parole — sola lettura, aggiornamento in corso — si dice com'è; uno tecnico o assente va solo nel Registro)
+        const chiaro = r.no && r.why && !r.tecnico;
+        const perche = r.no ? (chiaro ? r.why : "il PC ha avuto un errore") : "il PC non ha risposto: guardalo sul PC prima di rifarlo";
         // (senza risposta non si sa se è partito: «Da controllare» sul telefono, come sul PC — mai «niente inviato»)
-        if (!ordini.length) return { ok: false, ...(r.no ? {} : { incerto: true }), errore: r.no ? `Ordine non partito: ${perche}` : `Non so se l'ordine è partito: ${perche}` };
+        if (!ordini.length) return { ok: false, ...(r.no ? {} : { incerto: true }),
+          errore: !r.no ? "Non so se l'ordine è andato a buon fine: il PC non ha risposto. Guardalo sul PC prima di rifarlo." : chiaro ? `Ordine non partito: ${r.why}` : PONTE_NIENTE,
+          ...(r.no && !chiaro ? { registro: `ordine non partito: ${r.tecnico || r.why || "rifiutato"}` } : {}) };
         // (una gamba dopo la prima senza risposta: anche lei può essere partita — da controllare; quelle dopo, non mandate)
         const dubbio = r.no ? "" : gambe[g][2], fuori = gambe.slice(r.no ? g : g + 1).map(([, , nome]) => nome).join(", ");
         const avviso = [dubbio ? `Da controllare: ${dubbio} (${perche})` : "", fuori ? `Non partiti: ${fuori}${dubbio ? "" : ` (${perche})`}` : ""].filter(Boolean).join(" · ");
@@ -18776,7 +18826,7 @@
     let r = { ok: false };
     for (let k = 0; k < 3 && !r.ok && !r.no; k++) r = await ask({ t: "ordineFogli", job });
     if (r.no) return { ok: false, errore: r.aggiorna ? `${cosa} non partita: PS Assist si sta aggiornando, riprova fra un minuto` : `${cosa} non partita: la stampa automatica non è impostata sul PC` };
-    if (!r.ok) return { ok: false, incerto: true, errore: "Non so se la stampa è partita: guarda la stampante prima di rifarla" };
+    if (!r.ok) return { ok: false, incerto: true, errore: "Non so se la stampa è andata a buon fine: il PC non ha risposto. Guarda la stampante prima di rifarla." };
     return { ok: true, id: r.id || job.id };
   }
   // L'etichetta anagrafica dal telefono, `n` copie scelte lì: il «Stampa
@@ -19016,7 +19066,8 @@
           return;
         }
         if (m.t !== "ponteEsegui") return;
-        ponteEsegui(m).then(reply, (e) => reply({ ok: false, errore: `Errore sul PC: ${e?.head || e?.message || e}` }));
+        // (l'errore tecnico resta nel Registro del PC; al telefono, parole — senza dire «niente inviato»: a metà di un comando non si sa)
+        ponteEsegui(m).then(reply, (e) => { try { PANNELLO && PANNELLO.log(`${now()}  iPhone · errore (${m.cmd}): ${e?.head || e?.message || e}`); } catch { /* il Registro non c'è */ } reply({ ok: false, errore: PONTE_ERRORE }); });
         return true;
       });
       const segui = (s, primo = false) => {
