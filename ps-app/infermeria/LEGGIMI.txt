@@ -33,7 +33,7 @@ COLLEGARE AL PC DEL MEDICO (una volta)
 2. Il medico, sull'iPhone, nell'app PS Assist: ⋯ → Scansiona il QR, e inquadra il QR.
 3. Sul telefono tocca «Collega». La pagina dice «Collegata al PC del medico», con lo
    stesso codice di sei cifre del telefono.
-4. Sul PC del medico, nel menu ⋯ del pannello: «Stampa su: Infermeria».
+4. Sul PC del medico, tocca la stampantina in alto nel pannello e scegli Infermeria.
 
 
 SCEGLIERE LE STAMPANTI (una volta)
