@@ -314,9 +314,14 @@ async function appRuotaOra(stanza) {
 // Dal telefono: «📌» su un paziente — chi è lo dice la scheda del gestionale (cognome, nome, CF, nascita,
 // l'indirizzo della sua pagina), poi il pin lassù.
 const APP_TEL_NO = "Su questo PC i pin «Da rivedere» sono di un altro medico: da questo iPhone non se ne aggiungono";
+const APP_TEL_CHI = "Sul PC non so ancora chi è entrato nel gestionale: apri una sua pagina sul PC e riprova";
 async function appuntiPinDalTel(d) {
   const mia = await appChiave();
-  if (mia && !(await appInFila(() => appTelSuo(mia)).catch(() => false))) return { ok: false, errore: APP_TEL_NO };
+  if (mia && !(await appInFila(() => appTelSuo(mia)).catch(() => false))) {
+    // (l'associazione non sa ancora di chi è — nessuna pagina del gestionale ha detto il nome —: non è «un altro medico»)
+    const c = pt.coppia;
+    return { ok: false, errore: c && !c.pausa && !c.operatore ? APP_TEL_CHI : APP_TEL_NO };
+  }
   const r = await ponteSuScheda("pinDati", { ep: typeof d.ep === "string" && /^[\w.-]{1,40}$/.test(d.ep) ? d.ep : "" });
   if (!r || !r.ok) return r || { ok: false, errore: "Il PC non risponde" };
   const x = await appAggiungi({ ...r.dati, nota: typeof d.nota === "string" ? d.nota : "", quando: Date.now() });
