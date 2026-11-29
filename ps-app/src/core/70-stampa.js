@@ -55,6 +55,17 @@
     const dest = opzioni.dest || (opzioni.tag === "Confermata" ? "ricordata" : "qui");
     const motivo = jobs.some((j) => j.motivo);
     if (!motivo && (dest === "stazione" || (dest === "ricordata" && await allaStazione())) && await stampaAltrove(jobs, { ...opzioni, dest })) return;
+    // (i fogli per QUELLA stazione che il service worker non ha preso — si aggiorna, la scheda dei PDF non si
+    // apre, la pagina del paziente non c'è qui —: mai qui da soli, né l'aiutante né il dialogo. Regola 21.)
+    if (dest === "stazione") {
+      const { panel = null } = opzioni, nome = opzioni.destNome || "Infermeria";
+      panel?.log(`${now()}  ${jobs.map((j) => j.name).join(", ")}: non partiti per ${nome} — niente stampato qui`);
+      if (panel) {
+        panel.segnala({ tag: opzioni.tag || "Stampa", testo: `Non partita per ${nome}: niente stampato, riprova`, tono: "warn", paziente: opzioni.paziente || "", ...panel.avvisoVisto() });
+        panel.render();
+      }
+      return;
+    }
     if (!motivo && await stampaAutomatica() && await stampaAltrove(jobs, { ...opzioni, dest: "qui" })) return;
     openPrintWizard(jobs, opzioni);
   }
