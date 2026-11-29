@@ -1216,8 +1216,8 @@ firmare, dentro l'estensione: **Emocolture**, **HIV Dipendente**, **Lesioni
 Animali**, **Antitetano**, **TAC cmdc**, **Emotrasfusione** (il pacchetto trasfusionale:
 consenso informato, richiesta emocomponenti, dichiarazione del medico in urgenza).
 Le **deleghe per il ritiro** — **Ritiro esami**, **Ritiro referto RX**, **Ritiro cartella e CD**
-— non sono consensi: si danno a chi va a casa, e stanno in fondo, in una
-riga quieta («Moduli per il ritiro ▸») sotto i consensi.
+— non sono consensi: si danno a chi va a casa, e stanno in fondo, sempre
+aperte, in un riquadro loro («Moduli per il ritiro», un altro sfondo) sotto i consensi.
 Un tocco apre direttamente il dialogo di stampa, come per la lista esami (con la stampa
 automatica va dritto all'A4, senza dialogo); un modulo di più pagine
 dice **quanta carta esce** prima che tu prema Stampa. (Che i moduli stanno dentro l'estensione e che non

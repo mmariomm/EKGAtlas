@@ -27,8 +27,9 @@
                   aria-label="Modifica il foglio ${esc(d.nome)}">✎</button>
         </div>`;
       }).join("");
-      // sotto i fogli i moduli di consenso (la stessa riga), e chiuse le deleghe
-      // per il ritiro, che si danno a chi va a casa
+      // sotto i fogli i moduli di consenso (la stessa riga), e le deleghe per il
+      // ritiro, che si danno a chi va a casa: sempre aperte, in un riquadro loro
+      // (un altro sfondo), così non si confondono coi consensi da firmare
       const consensi = CONSENSI.filter((c) => !c.gruppo), ritiro = CONSENSI.filter((c) => c.gruppo === "ritiro");
       return `
         ${this.apertiHtml()}
@@ -49,10 +50,10 @@
           <div class="mlist">${consensi.map((c) => this.rigaModulo(c)).join("")}</div>
         </div>
         ${ritiro.length ? `
-        <details class="sec ritiro" id="ritiro"${this.ritiroAperto ? " open" : ""}>
-          <summary title="${esc(this.notaModuli())}">Moduli per il ritiro</summary>
+        <div class="sec ritiro" id="ritiro">
+          <div class="lbl" title="${esc(this.notaModuli())}">Moduli per il ritiro (${ritiro.length})</div>
           <div class="mlist">${ritiro.map((c) => this.rigaModulo(c)).join("")}</div>
-        </details>` : ""}`;
+        </div>` : ""}`;
     }
 
     // The editor keeps a draft in tabStore at every keystroke: the EHR retitles

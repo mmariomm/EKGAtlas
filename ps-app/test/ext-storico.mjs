@@ -251,13 +251,10 @@ check((await paziente.locator('#psassist-host .consensi [data-cons^="ritiro"]').
   && /9 pagine/.test(await paziente.locator('#psassist-host [data-cons="emotrasfusione"]').innerText()),
   "le deleghe per il ritiro non stanno fra i consensi, e un modulo lungo dice quanta carta esce");
 // …stanno anche loro nella schermata Dimissioni, dove si danno a chi va a casa
-// (sotto i consensi, nella riga chiusa «Moduli per il ritiro ▸»: un tocco la apre)
-await paziente.waitForSelector('#psassist-host #ritiro summary', { timeout: 8000 });
-const chiusa = (await paziente.locator("#psassist-host #ritiro").getAttribute("open")) === null;
-await paziente.locator("#psassist-host #ritiro summary").click();
-await paziente.waitForSelector('#psassist-host [data-cons^="ritiro"]', { timeout: 8000 });
-check(chiusa && (await paziente.locator('#psassist-host [data-cons^="ritiro"]').count()) === 3,
-  "i tre moduli per il ritiro sono nella schermata Dimissioni, in una riga chiusa che si apre con un tocco");
+// (sotto i consensi, nel loro riquadro «Moduli per il ritiro»: sempre aperti, senza un tocco)
+await paziente.waitForSelector('#psassist-host #ritiro [data-cons^="ritiro"]', { timeout: 8000 });
+check((await paziente.locator("#psassist-host #ritiro summary").count()) === 0 && (await paziente.locator('#psassist-host #ritiro [data-cons^="ritiro"]').count()) === 3,
+  "i tre moduli per il ritiro sono nella schermata Dimissioni, sempre aperti, nel loro riquadro");
 await paziente.locator('#psassist-host [data-cons="antitetano"]').click();
 await paziente.waitForSelector("#psassist-print iframe", { timeout: 15000 });
 // arrivato il PDF, la scheda lo mostra in anteprima (e il dialogo di stampa parte da lì)
