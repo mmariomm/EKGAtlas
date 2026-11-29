@@ -82,7 +82,11 @@
       return letto;
     }
     async leggiValori(opts) {
-      if (!this.conPortale()) return !!(await this.reloadTuttiValori(opts));
+      // Senza il portale, un laboratorio tutto refertato non ha più finestre Risultati: non c'è niente da
+      // leggere, ed è una lettura riuscita (la firma si scrive). Prima reloadTuttiValori, senza prelievi
+      // aperti, non rispondeva niente: «non letto», la firma mai scritta, e ogni ritorno sul paziente — anche
+      // dal telefono — rileggeva un laboratorio finito e immutato (dopo 2 e 10 minuti, e da capo).
+      if (!this.conPortale()) return this.esiti.some((e) => e.kind === "valori" && !e.storico) ? !!(await this.reloadTuttiValori(opts)) : true;
       const letto = await this.storicoInSottofondo();
       if (!letto && !(opts.ferma && opts.ferma())) {
         this.log(`${now()}  leggo i prelievi dalle finestre Risultati, uno alla volta`);
