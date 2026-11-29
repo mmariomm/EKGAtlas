@@ -511,7 +511,13 @@ export function intestazioniApp(url) {
  *
  * Chi legge: solo un telefono che prova un'associazione vera — l'HMAC con la chiave d'entrata `tel` di una
  * stanza (la stessa delle prese) su «registro.<ora>», che la stanza controlla (Stanza.provaRegistro) e non
- * accetta due volte. L'elenco che esce non ha gli `id`: un'impronta corta di ognuno.
+ * accetta due volte. L'elenco che esce non ha gli `id`: un'impronta corta di ognuno. E per intero (versione,
+ * impronte, `fa` al millisecondo) solo le righe di chi prova: il PC la cui impronta `tel` è quella della stanza
+ * provata, e le stazioni legate a lui dal tag (la sua `sta`/`stas` = il loro `stz.tag`). Le altre — di altri
+ * medici, o di nessuno — escono con il nome, il tipo e un `quando` a grandi linee (QUANDO_REG: «adesso», «oggi»,
+ * «giorni»), mai un'ora: una stanza la può creare chiunque, e l'ora esatta, letta a intervalli, direbbe quando
+ * lavora chi. Le fasce si contano dalla fine della mezz'ora dell'annuncio: si passa dall'una all'altra solo sulla
+ * mezz'ora, così nemmeno il passaggio dice l'ora.
  *
  * Chi scrive: chiunque abbia l'estensione (non si evita): per questo i tetti — un annuncio di al più
  * REGISTRO.byte, al più REGISTRO.max righe, per IP al più tanti annunci e tante righe nuove ogni 10 minuti; a
@@ -535,6 +541,15 @@ export const REGISTRO = {
   ipMax: 5000,                // i conti per IP in memoria: oltre, si ricomincia
 };
 export const REGISTRO_ETICHETTA = "registro.";   // la «sfida» della prova di lettura: registro.<ora in ms>
+// Quando si è fatta sentire una riga d'altri, a grandi linee: «adesso» (questa mezz'ora o quella prima), «oggi» (le
+// ultime 24 ore), «giorni» (fino ai 7 giorni del registro). Contate dalla fine della mezz'ora dell'annuncio.
+export const QUANDO_REG = { mezzora: 30 * 60e3, oggi: 24 * 3600e3 };
+export function quandoReg(visto, ora) {
+  const fine = (Math.floor((Number(visto) || 0) / QUANDO_REG.mezzora) + 1) * QUANDO_REG.mezzora;
+  return ora - fine < QUANDO_REG.mezzora ? "adesso" : ora - fine < QUANDO_REG.oggi ? "oggi" : "giorni";
+}
+// l'impronta `tel` di una stanza (come registro-sw.js, annImpronta): quella che annuncia il PC associato lì
+export const improntaTel = (stanza) => b64u(sha256(new TextEncoder().encode("ps-registro/tel|" + stanza)).subarray(0, 16));
 const TIPI_REG = /^[a-z]{2,12}$/;
 const IMPRONTA = /^[A-Za-z0-9_-]{22}$/;          // 16 byte, base64url
 const VERSIONE_REG = /^\d{1,4}(\.\d{1,6}){0,3}$/;
@@ -587,6 +602,32 @@ export function leggiProvaRegistro(testo) {
   return prova.length ? { r: m.r, t: m.t, prova } : null;
 }
 
+// Chi si conta, nei conti per indirizzo: un IPv4 com'è; un IPv6 per il suo /64 (i primi quattro gruppi) — chi ha
+// un /64 ha 2^64 indirizzi, e contati uno per uno non avrebbe tetti. Un IPv4 scritto da IPv6 («::ffff:1.2.3.4»,
+// come lo dà Node) è l'IPv4. Fuori forma: com'è (si conta lo stesso, a parte).
+export function ipConto(ip) {
+  const t = String(ip || "").trim().toLowerCase();
+  if (!t.includes(":")) return t;
+  let x = t.replace(/^\[|\]$/g, "").replace(/%.*$/, "");
+  const v4 = /^(.*:)(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(x);
+  if (v4) {
+    const n = v4.slice(2).map(Number);
+    if (n.some((y) => y > 255)) return t;
+    x = v4[1] + ((n[0] << 8) | n[1]).toString(16) + ":" + ((n[2] << 8) | n[3]).toString(16);
+  }
+  const parti = x.split("::");
+  if (parti.length > 2) return t;
+  const g = (s2) => (s2 ? s2.split(":") : []);
+  const testa = g(parti[0]), coda = parti.length === 2 ? g(parti[1]) : [];
+  const manca = 8 - testa.length - coda.length;
+  if (parti.length === 2 ? manca < 1 : manca !== 0) return t;
+  const tutti = [...testa, ...Array(parti.length === 2 ? manca : 0).fill("0"), ...coda];
+  if (tutti.length !== 8 || tutti.some((y) => !/^[0-9a-f]{1,4}$/.test(y))) return t;
+  const n = tutti.map((y) => parseInt(y, 16));
+  if (n.slice(0, 5).every((y) => y === 0) && n[5] === 0xffff) return [n[6] >> 8, n[6] & 255, n[7] >> 8, n[7] & 255].join(".");
+  return tutti.slice(0, 4).map((y) => parseInt(y, 16).toString(16)).join(":") + "::/64";
+}
+
 /*
  * Il registro, sopra:
  *   io.leggi()        l'elenco salvato ({ id → riga }), o null
@@ -610,12 +651,12 @@ export class Registro {
     return via;
   }
   salva() { this.io.scrivi(this.elenco); }
-  // un conto per IP nella sua finestra: true se oltre
+  // un conto per IP (un IPv6: per /64, ipConto) nella sua finestra: true se oltre
   contaIp(ip, cosa, max, finestra, ora) {
     const m = this.io.ip;
     if (!m) return false;
     if (m.size > REGISTRO.ipMax) m.clear();
-    const k = cosa + "|" + String(ip || "?");
+    const k = cosa + "|" + (ipConto(ip) || "?");
     let x = m.get(k);
     if (!x || ora - x.inizio >= finestra) x = { inizio: ora, n: 0 };
     x = { inizio: x.inizio, n: x.n + 1 };
@@ -652,15 +693,28 @@ export class Registro {
     if (!uguale) { e[id] = riga; cambia = true; }
     return fine(200, "ok");
   }
-  // l'elenco, per un telefono che ha già provato l'associazione (Stanza.provaRegistro): { stato, corpo }
-  elencoPer(ip, ora) {
+  // l'elenco, per un telefono che ha già provato l'associazione della stanza `stanza` (Stanza.provaRegistro):
+  // intere le righe sue (il PC di quella stanza e le sue stazioni), le altre col nome, il tipo e `quando`. { stato, corpo }
+  elencoPer(ip, ora, stanza = "") {
     if (this.contaIp(ip, "l", REGISTRO.lettureAlMinuto, 60e3, ora)) return { stato: 429, corpo: "troppe letture" };
     if (this.pota(ora)) this.salva();
+    const righe = Object.entries(this.carica());
+    const tel = /^[0-9a-f]{32}$/.test(stanza || "") ? improntaTel(stanza) : "";
+    const tag = new Set();
+    for (const [, r] of righe) {
+      if (!tel || r.tel !== tel) continue;
+      if (r.sta && r.sta.tag) tag.add(r.sta.tag);
+      for (const x of Array.isArray(r.stas) ? r.stas : []) if (x && x.tag) tag.add(x.tag);
+    }
+    const sua = (r) => !!tel && (r.tel === tel || !!(r.stz && r.stz.tag && tag.has(r.stz.tag)));
+    const RANGO = { adesso: 0, oggi: 1, giorni: 2 };
     // (`fa`, non l'ora: l'orologio del telefono non è questo)
-    const l = Object.entries(this.carica()).map(([id, r]) => ({ h: improntaId(id), nome: r.nome, kind: r.kind,
+    const l = righe.map(([id, r]) => (sua(r) ? { h: improntaId(id), nome: r.nome, kind: r.kind,
       ...(r.ver ? { ver: r.ver } : {}), ...(r.tel ? { tel: r.tel } : {}), ...(r.sta ? { sta: r.sta } : {}), ...(Array.isArray(r.stas) ? { stas: r.stas } : {}), ...(r.stz ? { stz: r.stz } : {}),
-      fa: Math.max(0, ora - r.visto) }));
-    l.sort((x, y) => x.fa - y.fa);
+      fa: Math.max(0, ora - r.visto) } : { h: improntaId(id), nome: r.nome, kind: r.kind, quando: quandoReg(r.visto, ora) }));
+    // (in ordine di fascia, e dentro la fascia per impronta: nemmeno l'ordine dice chi si è fatto sentire per ultimo)
+    const rango = (x) => (x.quando ? RANGO[x.quando] : x.fa < QUANDO_REG.mezzora ? 0 : x.fa < QUANDO_REG.oggi ? 1 : 2);
+    l.sort((x, y) => rango(x) - rango(y) || (x.h < y.h ? -1 : x.h > y.h ? 1 : 0));
     return { stato: 200, corpo: JSON.stringify({ pc: l }) };
   }
   // (gli appunti, più sotto) Un id di appunti nuovo, già provato da una stanza (Stanza.provaAppunti): i tetti — per

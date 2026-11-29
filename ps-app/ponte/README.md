@@ -357,9 +357,13 @@ della stazione dove stampa (`sta`), della stazione che è (`stz`). **Mai pazient
 gestionale, mai chiavi, mai il numero della stanza.** Al più ogni 30 minuti di lavoro, e solo con una
 pagina aperta (mai di notte a gestionale chiuso). Lo legge solo un telefono associato, provando di avere
 la chiave d'entrata di una sua stanza (un HMAC sull'ora), da ⋯ → Dispositivi: così il telefono riconosce i
-suoi PC (dalle impronte) e vede gli altri come «Associato a un altro telefono» o «Non associato». Una riga
+suoi PC (dalle impronte). **Per intero** (versione, impronte, da quanto, al millisecondo) escono solo le righe
+della stanza provata: il PC la cui impronta `tel` è quella stanza, e le stazioni legate a lui dal tag (3.94; con
+più PC il telefono prova la stanza di ognuno). Una stanza la può creare chiunque: le altre righe escono solo col
+nome, il tipo e `quando` — «adesso» (questa mezz'ora o la prima), «oggi» (24 ore), «giorni» — contato dalla fine
+della mezz'ora dell'annuncio, in ordine di fascia e d'impronta: letto a intervalli, non dice quando lavora chi. Una riga
 non annunciata da 7 giorni se ne va; il registro tiene al più 500 righe, e il Worker conta gli annunci e le
-righe nuove per IP. «Non comparire nella lista» (⋯ → iPhone sul PC) toglie la riga e smette di annunciare.
+righe nuove per IP (un IPv6 per il suo /64: così anche le letture e gli id nuovi dei pin). «Non comparire nella lista» (⋯ → iPhone sul PC) toglie la riga e smette di annunciare.
 
 ### I pin «Da rivedere»
 

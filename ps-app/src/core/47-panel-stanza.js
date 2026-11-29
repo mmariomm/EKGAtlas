@@ -944,10 +944,14 @@
         this._pinAscolto = true;
         chrome.storage.onChanged.addListener((c, area) => {
           if (area !== "local" || !c["appunti.copia"]) return;
-          this.pins = c["appunti.copia"].newValue?.pin || {};
-          this._pinSenza = false;
-          if (this._stanzaMenu?.ep === "pin") { this.stanzaChiudiMenu(); this.render(); this.pinMenu(this.root.querySelector("#menubtn"), "", false); }
-          else if (!this.root.activeElement) this.render();
+          // (mai la copia così com'è: la chiede al service worker, che la dà solo all'operatore dei pin — appunti-sw.js)
+          ask({ t: "appunti", azione: "copia" }).then((r) => {
+            if (!r || !r.pin) return;
+            this.pins = r.pin;
+            this._pinNo = r.rifiutato ? r.errore : "";
+            this._pinSenza = false;
+            this.pinRifai();
+          }).catch(() => {});
         });
       }
       const prima = JSON.stringify(this.pins || {});   // (prima della domanda: la copia può cambiare intanto, appunti.copia)
@@ -955,12 +959,16 @@
         if (!r || !r.pin) return;
         this.pins = r.pin;
         this._pinSenza = !!r.senza;
-        if (JSON.stringify(r.pin) === prima) return;
-        // (il riquadro «Da rivedere» aperto si rifà con i pin riletti)
-        const aperto = this._stanzaMenu?.ep === "pin";
-        if (aperto) { this.stanzaChiudiMenu(); this.render(); this.pinMenu(this.root.querySelector("#menubtn"), "", false); }
-        else if (!this.root.activeElement) this.render();
+        const no = r.rifiutato ? r.errore : "", cambiato = no !== (this._pinNo || "");
+        this._pinNo = no;
+        if (JSON.stringify(r.pin) === prima && !cambiato) return;
+        this.pinRifai();
       }).catch(() => {});
+    }
+    // (il riquadro «Da rivedere» aperto si rifà con i pin riletti)
+    pinRifai() {
+      if (this._stanzaMenu?.ep === "pin") { this.stanzaChiudiMenu(); this.render(); this.pinMenu(this.root.querySelector("#menubtn"), "", false); }
+      else if (!this.root.activeElement) this.render();
     }
     pinDi(ep) {
       const p = knownPatients().find((x) => x.ep === ep);
@@ -1041,7 +1049,7 @@
       const riga = ([k, x]) => `<div class="pinr${k === evid ? " evid" : ""}" data-pink="${esc(k)}"><div class="pinchi">${esc(this.pinTesto(x))}</div>${
         x.nota ? `<div class="pinnota">${esc(x.nota)}</div>` : ""}<div class="pinaz"><button type="button" class="stmi" data-pinapri="${esc(k)}">Apri</button><button type="button" class="stmi" data-pintogli="${esc(k)}">Togli</button></div></div>`;
       wrap.insertAdjacentHTML("beforeend", `<div class="stmenu pinmenu" role="dialog" aria-label="Da rivedere"><div class="stmenuhd">📌 Da rivedere (${l.length})</div>${
-        l.length ? l.map(riga).join("") : `<div class="pinnota">Nessun paziente da rivedere. Tasto destro su un paziente: «Aggiungi a Da rivedere…».</div>`}${
+        l.length ? l.map(riga).join("") : this._pinNo ? `<div class="pinnota">${esc(this._pinNo)}</div>` : `<div class="pinnota">Nessun paziente da rivedere. Tasto destro su un paziente: «Aggiungi a Da rivedere…».</div>`}${
         l.length ? `<div class="stmsep" role="separator"></div><button type="button" class="stmi" data-pinvia="1" title="Toglie tutti i pazienti da rivedere, anche dall'iPhone">Elimina tutti…</button>` : ""}</div>`);
       const menu = wrap.lastElementChild, wr = wrap.getBoundingClientRect(), ar = (anchor?.isConnected ? anchor : wrap).getBoundingClientRect();
       menu.style.left = Math.max(8, Math.min(ar.left, innerWidth - menu.offsetWidth - 8)) - wr.left + "px";
