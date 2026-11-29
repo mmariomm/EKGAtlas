@@ -1018,6 +1018,10 @@ sezione("i pin «Da rivedere»: dal telefono e dal PC, cifrati sul ponte");
 
 // ===========================================================================
 sezione("esiti, e «Aggiorna i valori»");
+// Il service worker tiene un minuto gli esiti appena controllati e li ridà senza guardare (ponteEsitiRiuso, 3.93):
+// dove una prova cambia da sé quello che il PC sa (un PDF salvato, un testo, «non aperto»: nella vita succede
+// leggendo, e non un attimo dopo un controllo) e richiede gli esiti subito, se ne va anche quel minuto.
+const scordaControlli = () => sw.evaluate(() => Promise.all([...ponteEsitiInControllo.values()]).then(() => { ponteEsitiVisti.clear(); }));
 // (la risposta nuova, non gli esiti di prima che restano sullo schermo intanto)
 const esitiDi = async (ep, re = /./) => {
   await tocca(tel, '[data-a="indietro"]'); await aspettaTel(tel, /BIANCHI ANNA/);
@@ -1144,7 +1148,8 @@ const esitiDi = async (ep, re = /./) => {
 {
   const c0 = await chiaveNota(tel);
   const clone = { ...c0, id: "ZZclone0001", nome: "Altro PC" };
-  const resetB = () => doc.evaluate(() => { const K = "psassist:patients.v1", l = JSON.parse(localStorage.getItem(K) || "[]"); for (const p of l) if (p.ep === "999002") Object.assign(p, { ts: 0, lista: Date.now() }); localStorage.setItem(K, JSON.stringify(l)); });
+  // («non aperto in questo turno», di nuovo: e il controllo di un attimo fa, che diceva «aperto», non vale più)
+  const resetB = () => doc.evaluate(() => { const K = "psassist:patients.v1", l = JSON.parse(localStorage.getItem(K) || "[]"); for (const p of l) if (p.ep === "999002") Object.assign(p, { ts: 0, lista: Date.now() }); localStorage.setItem(K, JSON.stringify(l)); }).then(scordaControlli);
   const aperteB = () => APERTE.filter((x) => /EPISODIO_ID=999002/.test(x.url)).length;
   await resetB();
   await tel.evaluate((v) => localStorage.setItem("psassist.ponte.pcs.v1", JSON.stringify({ v, attivo: v[0].id })), [c0, clone]);
@@ -1262,6 +1267,7 @@ check(rxNuovoPrima && await finche(visteRx, 8000) && !(await nuovoRx()),
   const pdfRis = refertoRxPdf(["OSPEDALE ZQINTESTA", "Reparto ZQREPARTO", "69-140 RX TORACE (A6900) 22/08/2026 03:10", "Modalita ZQMODALITA", "OPERATORE ZQOPER", TR, "Torace ZQCORPO nei limiti.", TR, "Firma ZQPIEDE"]);
   await sw.evaluate(([k, ep, data]) => chrome.storage.local.set({ [k]: { ep, data, ts: Date.now() } }), ["ref:" + ID_RX, "999001", pdfRis.toString("base64")]);
   await sw.evaluate(() => chrome.storage.local.get("storicoArch").then((o) => { for (const r of Object.values(o.storicoArch || {})) r.referti = []; return chrome.storage.local.set(o); }));
+  await scordaControlli();
   await tocca(tel, '[data-a="indietro"]'); await aspettaTel(tel, /BIANCHI ANNA/);
   const n1 = await esitiRossi();
   await tocca(tel, '.paz[data-ep="999001"]'); await aspettaTel(tel, /RX TORACE/, 20000);
@@ -1283,6 +1289,7 @@ check(rxNuovoPrima && await finche(visteRx, 8000) && !(await nuovoRx()),
       for (const r of Object.values(o.storicoArch || {})) r.referti = [{ id, quando: "2026-08-22 03:10:00.0", titolo: "RX TORACE", sistema: "HL7RIS", testo, ...(mostrato ? { mostrato } : {}) }];
       return chrome.storage.local.set(o);
     }), [ID_RX, testo.join("\n"), mostrato]);
+    await scordaControlli();
     await tocca(tel, '[data-a="indietro"]'); await aspettaTel(tel, /BIANCHI ANNA/);
     const n = await esitiRossi();
     await tocca(tel, '.paz[data-ep="999001"]'); await aspettaTel(tel, /RX TORACE/, 20000);
@@ -1301,6 +1308,7 @@ check(rxNuovoPrima && await finche(visteRx, 8000) && !(await nuovoRx()),
   await sw.evaluate(([k, ep, data]) => chrome.storage.local.set({ [k]: { ep, data, ts: Date.now() } }), ["ref:" + ID_RX, "999001", senza.toString("base64")]);
   await sw.evaluate(() => chrome.storage.local.get("storicoArch").then((o) => { for (const r of Object.values(o.storicoArch || {})) r.referti = []; return chrome.storage.local.set(o); }));
   const chiRx = () => sw.evaluate((k) => chrome.storage.local.get(k).then((o) => (o[k] || {}).chi || ""), "ref:" + ID_RX);
+  await scordaControlli();
   await esitiDi("999001", /RX TORACE/);
   const pdfBtn = () => tel.locator('.refw:has(.ref:has-text("RX TORACE")) [data-a="pdf"]').count();
   await finche(async () => (await chiRx()) === "vuoto", 15000);
@@ -1354,7 +1362,7 @@ sezione("un referto PDF salvato sul PC, sul telefono");
   // più di due pezzi: il PDF vero, e dietro un riempitivo (i pezzi sono da ~390 KB)
   const pdf = Buffer.concat([refertoRxPdf(["RADIOLOGIA - prova", SEGNO, "Non focolai a carattere broncopneumonico."]), Buffer.alloc(900000, 0x41)]);
   const esa = (x) => [...x].map((c) => c.charCodeAt(0).toString(16).padStart(4, "0")).join("");
-  const seme = (ep) => sw.evaluate(([k, ep, data]) => chrome.storage.local.set({ [k]: { ep, data, ts: Date.now() } }), ["ref:" + idRef, ep, pdf.toString("base64")]);
+  const seme = (ep) => sw.evaluate(([k, ep, data]) => chrome.storage.local.set({ [k]: { ep, data, ts: Date.now() } }), ["ref:" + idRef, ep, pdf.toString("base64")]).then(scordaControlli);
   // (gli esiti di prima restano sullo schermo finché non arriva la risposta nuova: si aspetta lei)
   const riapri = async () => {
     await tocca(tel, '[data-a="indietro"]'); await aspettaTel(tel, /BIANCHI ANNA/);

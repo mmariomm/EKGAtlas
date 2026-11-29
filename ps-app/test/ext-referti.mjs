@@ -940,8 +940,10 @@ check(/non si vede da qui/.test(rosso) && /portale \/clin-port\/loginPC\.jsp/.te
   const VIA_EXT = ["ref:zz", "storicoArch"], RESTA_EXT = ["portale", "stampa", "stampaEsito", "stampaMisura", "ponte.coppia", "ponte.host", "errori.v1"];   // (il registro degli errori resta, senza le voci coi pazienti)
   // (del ponte: via le letture di cartella e terapie che tiene per il telefono; restano i numeri delle
   // richieste dal telefono — chi ne rimanda una ha la stessa risposta, mai un secondo invio — e chi è loggato)
-  const VIA_SESS = ["apertura", "sotto:999", "ordine:o-fine", "ponte.cartella", "ponte.terapia"],
-    RESTA_SESS = ["ponte", "ordiniVisti", "ordiniFogli", "stampaVerificata", "ponte.terapia.rq", "ponte.accetta.rq", "ponte.operatore"];
+  // (e chi era nel gestionale, ponte.operatore: dopo «Dimentica i dati…» non lo si sa più — i pin «Da rivedere»
+  // non si aprono col nome di chi è uscito; ponteAzzera)
+  const VIA_SESS = ["apertura", "sotto:999", "ordine:o-fine", "ponte.cartella", "ponte.terapia", "ponte.operatore"],
+    RESTA_SESS = ["ponte", "ordiniVisti", "ordiniFogli", "stampaVerificata", "ponte.terapia.rq", "ponte.accetta.rq"];
 
   const pR = await ctx.newPage();
   await pR.goto(mock.patientUrl);
