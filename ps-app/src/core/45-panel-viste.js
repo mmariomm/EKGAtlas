@@ -309,15 +309,15 @@
       } finally { this._staccando = false; }
       this.ponteRimetti();
       this.bind();
-      this.dfAdatta();
-      this.avvisiAdatta();   // le chip Allergie/Attenzione e il nome, quando l'intestazione non ci sta (49)
-      this.episodioAdatta();
       // Al passaggio la pill resta sopra la finestra: se copre i comandi in fondo all'intestazione (⋯, —), quelli si fanno in là
+      // (prima di misurare il Da fare e le chip: devono vedere l'intestazione com'è davvero)
       const pin = this.root.querySelector("#pinpill"), hd = this.root.querySelector("#draghd");
       if (pin && hd) {
         const a = pin.getBoundingClientRect(), b = hd.getBoundingClientRect();
         if (a.bottom > b.top && a.top < b.bottom && a.right > b.right - 90 && a.left < b.right) hd.style.paddingRight = `${Math.round(b.right - a.left) + 8}px`;
       }
+      this.dfAdatta();
+      this.avvisiAdatta();   // le chip Allergie/Attenzione: nella riga del nome se c'è posto, se no sotto (49)
       // …e se l'intestazione non ci sta lo stesso (schermo stretto, la pill larga, un ordine che gira, il REC: le scritte
       // che non si accorciano spingono ⋯ e — nel margine, sotto la pill), la stampantina resta la sola icona — il colore
       // dice ancora dove (blu la stazione, grigio questo PC, rosso se non va), il titolo e il tocco il resto
