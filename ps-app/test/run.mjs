@@ -5523,6 +5523,26 @@ async function scenarioStanza(browser) {
   await $panel(page, "#stpiusedia").click();
   check(scen, /La stanza è piena/.test(await $panel(page, ".banner").innerText().catch(() => "")) && (await $panel(page, ".stbed").count()) === 48,
     "e così + Sedia");
+  // in Mappa la vista sceglie solo la mappa: con «Bassa» (la mappa del PS) la lista ha anche quelli
+  // dell'Alta — chi non ha un posto, e chi è seduto nell'Alta col nome del suo posto
+  await page.evaluate(() => {
+    const ora = Date.now();
+    localStorage.setItem("psassist:aree.v1", JSON.stringify({ membri: { 999001: { k: "alta", ts: ora }, 999002: { k: "alta", ts: ora } }, viste: {} }));
+    localStorage.setItem("psassist:stanza.alta.posti.v1", JSON.stringify({ 999001: { tipo: "letto", id: "a1", ts: ora } }));
+    localStorage.setItem("psassist:stanza.ps.posti.v1", JSON.stringify({}));
+    localStorage.removeItem("psassist:stanza.alta.v1");
+    localStorage.setItem("psassist:tabellone.vista.v1", JSON.stringify("bassa"));
+    localStorage.setItem("psassist:tabellone.modo.v1", JSON.stringify("mappa"));
+  });
+  await page.reload();
+  await alleStanze();
+  const altrove = await page.evaluate(() => {
+    const r = document.getElementById("psassist-host").shadowRoot, riga = (ep) => r.querySelector(`.pzcoda .pzrow[data-pz="${ep}"]`);
+    return { mappe: [...r.querySelectorAll(".stmap")].map((m) => m.dataset.mappa).join(), senza: !!riga("999002") && !riga("999002").classList.contains("haposto"),
+      seduto: riga("999001")?.querySelector(".pzposto")?.textContent || "", titolo: [...r.querySelectorAll(".pzcoda .pzsez")].map((s) => s.textContent.trim()).join("|") };
+  });
+  check(scen, altrove.mappe === "ps" && altrove.senza && altrove.seduto === "Letto 1",
+    `Mappa con «Bassa»: in lista chi dell'Alta non ha un posto, e chi è seduto nell'Alta col suo posto (got: ${JSON.stringify(altrove)})`);
   await context.close();
 }
 

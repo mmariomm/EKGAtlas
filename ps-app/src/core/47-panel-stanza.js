@@ -222,10 +222,14 @@
     // Chi è su questa pagina per primo, l'episodio precedente in fondo.
     viewLista(m, patientName) {
       const canOrder = !!(this.entry && (this.entry.labUrl || this.entry.radioUrl));
-      // tutti quelli della vista (l'area e il triage). In Lista, tutti; in Mappa
-      // solo chi non ha ancora un posto: gli altri sono sulla mappa
-      const tutti = [...m.info.values()].filter((i) => i.vista !== false || i.qui).sort((a, b) => b.qui - a.qui || a.prec - b.prec || !!a.posto - !!b.posto);
-      const inLista = this.modoTab() === "lista", lista = inLista ? tutti : tutti.filter((i) => !i.posto);
+      // In Lista: tutti quelli della vista (l'area e il triage). In Mappa la vista
+      // sceglie solo QUALE mappa si disegna: la lista ha tutti quelli che non sono
+      // sulla mappa che si vede, delle due aree — chi non ha un posto e chi ce l'ha
+      // nell'altra mappa (la riga dice dove): ognuno o sulla mappa o qui. (Il
+      // tabellone nella sua scheda: com'era, la lista della vista, chi non ha un posto.)
+      const inLista = this.modoTab() === "lista", tutteAree = !inLista && !TABELLONE, visibili = new Set(this.mappeVisibili());
+      const tutti = [...m.info.values()].filter((i) => tutteAree || i.vista !== false || i.qui).sort((a, b) => b.qui - a.qui || a.prec - b.prec || !!a.posto - !!b.posto);
+      const lista = inLista ? tutti : tutti.filter((i) => !i.posto || (tutteAree && !visibili.has(i.mk)));
       // Il nome è quello con cui il paziente è stato conosciuto. Il titolo
       // della pagina si usa solo se non ne abbiamo uno: sulla lista PS quel
       // titolo è «PRONTO SOCCORSO - LISTA», e stamparlo dove va il nome del
@@ -270,7 +274,7 @@
             aria-label="Cerca fra i pazienti: la lista si stringe, nella stanza gli altri si spengono">
           <button type="button" class="pzfx" id="pzcercax" title="Togli il filtro (Esc)" aria-label="Togli il filtro">✕</button>
         </div>`;
-      const righe = this.listaPerArea(lista, riga, tutti, inLista);
+      const righe = this.listaPerArea(lista, riga, tutti, inLista, tutteAree);
       if (righe) return `${filtro}<div class="pzcoda" data-drop="tray" role="group" aria-label="Pazienti: ${lista.length}"><div class="pzvuoto pzfnone" hidden></div>${righe}</div>`;
       // in Mappa, con tutti al loro posto: la colonna accanto alla mappa resta (larga, è
       // dove si lascia chi perde il posto); sotto la mappa, stretta, non prende spazio
@@ -289,11 +293,12 @@
     // In Lista (`ordinata`) ogni area ha solo chi c'è, nell'ordine del gestionale
     // — la riga dell'ultima lista intera letta; chi non è mai stato in una lista
     // viene dopo, per ingresso — e chi non ha area sta in fondo.
-    listaPerArea(lista, riga, tutti = lista, ordinata = false) {
+    // `tutteAree` (Mappa): i titoli di tutte le aree, come con «Entrambe».
+    listaPerArea(lista, riga, tutti = lista, ordinata = false, tutteAree = false) {
       const a = areeLeggi(), k = (i) => a.membri[i.p.ep]?.k || "";
       if (!ordinata && !Object.keys(a.viste).length && !tutti.some(k)) return lista.map(riga).join("");
       // (le aree vuote solo se sono della vista: il loro titolo apre la loro lista)
-      const v = this.vistaTab(), dellaVista = (c) => v === "entrambe" || (c === "obi" ? true : tabelloniDi(c, "").length === 1 && tabelloniDi(c, "")[0] === v);
+      const v = tutteAree ? "entrambe" : this.vistaTab(), dellaVista = (c) => v === "entrambe" || (c === "obi" ? true : tabelloniDi(c, "").length === 1 && tabelloniDi(c, "")[0] === v);
       const chiavi = [...new Set([...Object.keys(a.viste).filter(dellaVista), ...tutti.map(k).filter(Boolean)])]
         .sort((x, y) => ordineArea(x) - ordineArea(y) || x.localeCompare(y));
       const gruppi = new Map([["", []], ...chiavi.map((c) => [c, []])]);

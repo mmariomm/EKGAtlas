@@ -437,6 +437,17 @@ await blocco("Chi va dove: l'area e il triage", async () => {
   srv.s.pazienti = []; srv.s.contoLista = 99; srv.s.area = "bassa";
   await page.goto(URL_LISTA);
   await pannello(page);
+  // in Mappa la vista sceglie solo la mappa: nella lista ci sono tutti (nessuno ha un posto), di tutt'e due le aree
+  const inMappa = {};
+  for (const v of ["alta", "bassa"]) {
+    await $p(page, `[data-vista="${v}"]`).click();
+    await page.waitForTimeout(150);
+    inMappa[v] = new Set(await righe(page));
+  }
+  check(["alta", "bassa"].every((v) => inMappa[v].size === combos.length), `Mappa, con Alta o con Bassa: la lista ha tutti, delle due aree (got: alta ${inMappa.alta.size}, bassa ${inMappa.bassa.size} di ${combos.length})`);
+  // l'instradamento per area e triage: in Lista
+  await $p(page, '[data-modo="lista"]').click();
+  await page.waitForTimeout(150);
   const per = {};
   for (const v of ["alta", "bassa", "entrambe"]) {
     await $p(page, `[data-vista="${v}"]`).click();
