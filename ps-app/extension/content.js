@@ -18959,6 +18959,12 @@
   // sessione è aperta. Niente qui manda dati fuori dall'ospedale: le risposte
   // vanno al service worker, che le cifra per il telefono.
   let PANNELLO = null;       // il pannello di questa pagina (per il Registro)
+  // Dove PANNELLO non c'è, dentro /sa4pso/ — una pagina «vista» (la dimissione, le terapie, le stampe: il suo
+  // pannello, PONTE_RISP = quello) o una senza pannello (la lista smart, la pagina che stampa: un risponditore senza
+  // interfaccia, ponteSenzaPannello) —: chi risponde al telefono, come la lista. Mai questa pagina letta come quella
+  // di un paziente: i comandi leggono la memoria del PC e le pagine del gestionale per indirizzo (ponteEsegui).
+  let PONTE_RISP = null;
+  const pannelloPonte = () => PANNELLO || PONTE_RISP;
   let PONTE_STATO = null;    // lo stato del ponte (storage.session), per l'intestazione
   let PONTE_VALORI = null;   // questa scheda l'ha aperta il ponte per «Aggiorna i valori» di { ep }
   let PONTE_CARTELLA = null; // questa scheda l'ha aperta il ponte per salvare la cartella: { ep, fase, campi }
@@ -19062,13 +19068,13 @@
     return e && nome && normNome(e.name) === nome ? e : null;
   }
   function pontePazienti() {
-    const m = PANNELLO.pazModello();
+    const P = pannelloPonte(), m = P.pazModello();
     // (il telefono mette i titoli delle aree)
     return inOrdineTabellone(m).map(({ i, area }) => ({
       area,
       // (due con lo stesso nome: il nome porta il segno che li distingue, «· …9001», anche nella conferma)
       ep: i.p.ep, nome: i.lungo + i.coda, breve: i.breve + i.coda, omonimo: !!i.omonimo, triage: i.p.triage || "",
-      posto: PANNELLO.nomePosto(m, i), nota: dfNota(i.p.ep, m.df)?.testo || "", prec: !!i.prec, spento: !!i.spento, visto: i.p.ts || 0,
+      posto: P.nomePosto(m, i), nota: dfNota(i.p.ep, m.df)?.testo || "", prec: !!i.prec, spento: !!i.spento, visto: i.p.ts || 0,
       eta: Number.isInteger(i.p.eta) ? i.p.eta : String(i.p.pk || "").startsWith("cf:") ? etaDaCf(i.p.pk.slice(3)) : null,
       prom: promDi(i.p.ep, m.prom).map((x) => ({ id: x.id, t: x.t, testo: x.testo })),
       df: dfDi(i.p.ep, m.df).map((x) => ({ id: x.id, testo: x.testo, t: x.t, fatto: x.fatto })),
@@ -19092,7 +19098,7 @@
   // in un posto solo (se due mappe lo dicono vale l'ultimo, come nel tabellone); gli
   // episodi precedenti non hanno posto. `vista` è quella che il PC sta guardando.
   function ponteMappe() {
-    const ks = ["alta", "ps"].filter((k) => MAPPE[k]), per = new Map(ks.map((k) => [k, PANNELLO.conMappa(k, () => PANNELLO.pazModello())]));
+    const P = pannelloPonte(), ks = ["alta", "ps"].filter((k) => MAPPE[k]), per = new Map(ks.map((k) => [k, P.conMappa(k, () => P.pazModello())]));
     const dove = new Map();
     for (const [k, m] of per) for (const [ep, v] of Object.entries(m.posti)) {
       if (m.info.get(ep)?.prec) continue;
@@ -19100,14 +19106,14 @@
       if (!x || (v.ts || 0) > (x.v.ts || 0)) dove.set(ep, { k, v });
     }
     return {
-      vista: PANNELLO.vistaTab(), cols: PIANTA.cols, rows: PIANTA.rows, modifica: true,
+      vista: P.vistaTab(), cols: PIANTA.cols, rows: PIANTA.rows, modifica: true,
       mappe: ks.map((k) => ({
         k, nome: NOME_VISTA[MAPPE[k].vista],
         letti: per.get(k).sala.letti.map((l) => ({ id: l.id, c: l.c, r: l.r, ...misuraLetto(l), nome: l.nome, ...(l.forma && { forma: l.forma }) })),
         aree: per.get(k).sala.aree.map((a) => ({ id: a.id, c: a.c, r: a.r, w: a.w, h: a.h, nome: a.nome })),
         posti: [...dove].filter(([, x]) => x.k === k).map(([ep, x]) => ({ ep, tipo: x.v.tipo, id: x.v.id })),
         // chi è al Triage (la sua chiave: il nome il telefono lo ha dalla riga di `triage`), di partenza in Sala attesa
-        ospiti: PANNELLO.conMappa(k, () => PANNELLO.ospitiIn(k, per.get(k).pazienti))
+        ospiti: P.conMappa(k, () => P.ospitiIn(k, per.get(k).pazienti))
           .filter((o) => o.posto.tipo === "area" || !per.get(k).perLetto[o.posto.id]).map((o) => ({ ep: o.r.k, tipo: o.posto.tipo, id: o.posto.id })),
       })),
     };
@@ -19203,7 +19209,7 @@
       return { x, k: chiaveEsame(examLabel(r, c)), ros: (RADIO_SET.includes(r) ? ATTESA_IMG : ATTESA_LAB)[1] };
     });
     const out = {};
-    for (const i of PANNELLO.pazModello().info.values()) {
+    for (const i of pannelloPonte().pazModello().info.values()) {
       if (i.prec) continue;
       const m = ultimiDi(i.p.ep), e = {};
       for (const { x, k, ros } of chiavi) {
@@ -19610,15 +19616,22 @@
   async function ponteEsegui(m) {
     if (classify(document) === "login") return { no: "login" };
     if (LAVORO || PONTE_VALORI || PONTE_CARTELLA || PONTE_TERAPIA || PONTE_ACCETTA || PONTE_LISTA) return { no: "lavoro" };
-    if (!PANNELLO) return { no: "pannello" };
+    // (fuori da /sa4pso/ niente: lì PONTE_RISP non nasce, e questa scheda non ascolta nemmeno)
+    const PN = pannelloPonte();
+    if (!PN) return { no: "pannello" };
     const a = m.args || {}, cmd = m.cmd;
+    // Senza il pannello della lista, del paziente o delle richieste (PONTE_RISP): «Passa il PC all'area …» muove
+    // QUESTA scheda (apriArea) e guarda i suoi campi (paginaToccata) — da una dimissione o da una stampa no: la
+    // prossima scheda; e il link della lista (listaChi, accetta) viene dal menu di questa pagina — se qui non c'è, la prossima.
+    if (!PANNELLO && cmd === "areaApri") return { no: "pannello" };
+    const conMenu = (r) => (!PANNELLO && r && r.ok && r.dati && "url" in r.dati && !r.dati.url ? { no: "pannello" } : r);
     // Secondo muro della build mini (il primo è nel service worker): qui, nella
     // scheda, solo le letture e la ristampa. Una scrittura che per qualunque
     // ragione arrivasse fin qui non tocca il gestionale.
     if (SOLA_LETTURA && !PONTE_LETTURA_SCHEDA.has(cmd)) return { ok: false, errore: "Questo PC è in sola lettura", solaLettura: true };
     const fatto = (r) => {
-      if (r && r.registro) PANNELLO.log(`${now()}  iPhone · ${r.registro}`);
-      if (r && r.ok && ["nota", "promemoria", "fatto", "dfAggiungi", "dfSpunta", "dfTogli"].includes(cmd) && !PANNELLO.root.activeElement) PANNELLO.render();
+      if (r && r.registro) PN.log(`${now()}  iPhone · ${r.registro}`);
+      if (r && r.ok && ["nota", "promemoria", "fatto", "dfAggiungi", "dfSpunta", "dfTogli"].includes(cmd) && !PN.root.activeElement) PN.render();
       return r;
     };
     if (cmd === "pazienti") return fatto({ ok: true, dati: pontePazienti(), registro: "elenco dei pazienti" });
@@ -19636,14 +19649,14 @@
     if (cmd === "richieste") { const c = ponteCatalogo(); return fatto({ ok: true, dati: { ...c, ultimi: ponteUltimi(c) }, registro: "catalogo degli esami" }); }
     // chi è al Triage, portato sulla mappa dal telefono: lo stesso gesto del PC (non è fra i pazienti)
     if (cmd === "posto" && /^tr[0-9a-z]{1,10}$/.test(String(a.ep || "")) && !pontePaziente(a.ep)) {
-      const o = triageOspiti(PANNELLO.pazModello().pazienti).find((r) => r.k === a.ep);
+      const o = triageOspiti(PN.pazModello().pazienti).find((r) => r.k === a.ep);
       if (!o) return { ok: false, errore: "Non è più al triage, sul PC" };
       if (!/^(tray|(letto|area):[\w.-]{1,40})(@\w{1,8})?$/.test(String(a.dove || ""))) return { ok: false, errore: "Posto non valido" };
-      PANNELLO.stanzaSposta(a.ep, a.dove);
+      PN.stanzaSposta(a.ep, a.dove);
       return fatto({ ok: true, dati: ponteMappe(), registro: `posto di ${o.breve || o.nome} (al triage)` });
     }
     // «Accetta in ambulatorio»: qui solo chi è e la lista del triage da aprire; il resto la scheda di sottofondo
-    if (cmd === "accetta") return ponteAccetta(a);
+    if (cmd === "accetta") return conMenu(ponteAccetta(a));
     // un pin toccato sul telefono: il PC lo conosce adesso? (le sue liste; mai una ricerca nel gestionale)
     if (cmd === "pinApri") return { ok: true, dati: { ep: pinNoto({ ...(a.chi || {}), ep: a.ep || "" })?.ep || "" } };
     const p = a.ep ? pontePaziente(a.ep) : null;
@@ -19654,10 +19667,10 @@
     if (p.arch) return { ok: false, errore: "Dimesso sul PC: niente inviato", dimesso: true, via: true };
     // noto solo dalla lista smart: chi è e il link della lista della sua area, per la scheda dietro (una lettura);
     // e «Passa il PC all'area …», il gesto del medico dal telefono (qui, nella sua scheda davanti)
-    if (cmd === "listaChi") return ponteListaChi(p);
+    if (cmd === "listaChi") return conMenu(ponteListaChi(p));
     if (cmd === "areaApri") return fatto(ponteAreaApri(p, a));
     // un episodio precedente si legge, ma non si ordina e non si promemora
-    if (["ordina", "promemoria", "cartellaSalva", "terapiaAggiungi"].includes(cmd) && PANNELLO.pazModello().info.get(p.ep)?.prec) {
+    if (["ordina", "promemoria", "cartellaSalva", "terapiaAggiungi"].includes(cmd) && PN.pazModello().info.get(p.ep)?.prec) {
       return { ok: false, errore: `Episodio precedente: ${{ ordina: "per ordinare", cartellaSalva: "per scrivere in cartella", terapiaAggiungi: "per prescrivere" }[cmd] || "per un Da fare con l'ora"} apri quello di oggi` };
     }
     // la pagina Terapia: qui i controlli del paziente, il suo indirizzo (e,
@@ -19700,7 +19713,7 @@
         // (l'ora dei visti non torna mai indietro: una tabella più vecchia di quanto il PC ha già visto non riaccende i «nuovi»)
         scriviStato(p.ep, (s) => ({ ...s, ...(dopo ? {} : { valori: { nuovi: 0, fuori: 0, fuoriTot: 0 } }), esitiVisto: Math.max(s.esitiVisto || 0, fino || ora), ...(fino > (s.valoriVisti || 0) ? { valoriVisti: fino } : {}) }));
       }
-      if (!PANNELLO.root.activeElement) PANNELLO.render();
+      if (!PN.root.activeElement) PN.render();
       return fatto({ ok: true, registro: `visti sul telefono: ${[ids.length ? (ids.length === 1 ? "un referto" : `${ids.length} referti`) : "", a.valori ? "gli esiti" : ""].filter(Boolean).join(" e ") || "niente"} di ${p.name}` });
     }
     if (cmd === "aggiornaValori") {
@@ -19732,7 +19745,7 @@
     }
     // Da fare: la stessa lista del PC. Una voce con l'ora dentro è un promemoria, se no una cosa da fare.
     if (cmd === "dfAggiungi") {
-      if (p.arch || PANNELLO.pazModello().info.get(p.ep)?.prec) return { ok: false, errore: "Episodio precedente: per un Da fare apri quello di oggi" };
+      if (p.arch || PN.pazModello().info.get(p.ep)?.prec) return { ok: false, errore: "Episodio precedente: per un Da fare apri quello di oggi" };
       if (!dfAggiungi(p.ep, a.testo)) return { ok: false, errore: dfAperte(p.ep).length >= PROM_MAX ? `Già ${PROM_MAX} cose da fare per questo paziente` : "Da fare non salvato: scrivi qualcosa, o la memoria del browser del PC è piena" };
       return fatto({ ok: true, dati: riga(), registro: `Da fare per ${p.name}: nuova voce` });
     }
@@ -19747,7 +19760,7 @@
     // La mappa: lo stesso gesto del trascinamento sul PC (un posto per paziente, un letto uno solo, le aree molti)
     if (cmd === "posto") {
       if (!/^(tray|(letto|area):[\w.-]{1,40})(@\w{1,8})?$/.test(String(a.dove || ""))) return { ok: false, errore: "Posto non valido" };
-      PANNELLO.stanzaSposta(p.ep, a.dove);
+      PN.stanzaSposta(p.ep, a.dove);
       return fatto({ ok: true, dati: ponteMappe(), registro: `posto di ${p.name}` });
     }
     if (cmd === "ordina") return fatto(await ponteOrdina(p, a));
@@ -19756,6 +19769,23 @@
     if (cmd === "anagrafica") return fatto(await ponteAnagrafica(p, a));
     if (cmd === "immagine") return ponteImmagine(p);
     return { ok: false, errore: "Comando sconosciuto" };
+  }
+  // Il risponditore delle pagine senza pannello, dentro /sa4pso/ (la lista smart aperta dal medico, la pagina che
+  // stampa): il modello del pannello (la memoria del PC: elenco, mappe, Da fare, posti) senza interfaccia — niente
+  // pill, niente finestra, niente nella pagina (la sua radice non è in pagina). Il Registro qui non c'è.
+  function ponteSenzaPannello() {
+    const r = Object.create(Panel.prototype);
+    return Object.assign(r, { pageType: "vista", episodeId: null, entry: { labUrl: null, radioUrl: null }, stanzaEdit: false, message: null,
+      logLines: [], ordini: [], esiti: [], root: document.createElement("div").attachShadow({ mode: "open" }), render() {}, log() {} });
+  }
+  // Una pagina del gestionale senza il pannello della lista, del paziente o delle richieste: risponde al telefono
+  // se è del medico — non una scheda di sottofondo (schedaNostra, come la pill: una risposta che non arriva vale
+  // «nostra»). La pagina «vista» mette il suo pannello (bootVista); le altre, il risponditore senza interfaccia.
+  function ponteRispondiQui(pannello = null) {
+    if (!IN_PSO || !hasExt() || PANNELLO || LAVORO || PONTE_VALORI || PONTE_CARTELLA || PONTE_TERAPIA || PONTE_ACCETTA || PONTE_LISTA) return;
+    if (pannello) { PONTE_RISP = pannello; return; }
+    if (PONTE_RISP) return;
+    ask({ t: "schedaNostra" }).then((r) => { if (r && r.ok && r.nostra === false && !PANNELLO && !PONTE_RISP) PONTE_RISP = ponteSenzaPannello(); }).catch(() => {});
   }
   // In ogni scheda del gestionale: i comandi, e lo stato per l'intestazione.
   // Finché un iPhone è associato le schede tengono sveglio il service worker
@@ -20263,7 +20293,7 @@
       const p = pontePaziente(a.ep);
       if (!p) return { ok: false, errore: "Questo paziente non è più nell'elenco del PC" };
       if (p.arch) return { ok: false, errore: "Dimesso sul PC: niente fatto", dimesso: true };
-      if (PANNELLO.pazModello().info.get(p.ep)?.prec) return { ok: false, errore: "Episodio precedente: niente fatto" };
+      if (pannelloPonte().pazModello().info.get(p.ep)?.prec) return { ok: false, errore: "Episodio precedente: niente fatto" };
       if (!ponteInTriage(p)) return { ok: false, errore: "Non è più al triage sul PC: niente fatto" };
       chi = { ep: p.ep, nome: p.name, ...(p.nato ? { k: chiaveSmart(p.name, p.nato) } : {}) };
     } else if (a.k) {
@@ -20804,6 +20834,8 @@
       // terapie, le stampe…): mai nella scheda di un ordine o del ponte, mai
       // mentre questa pagina stampa, mai nella lista smart.
       if (!stampa && !LAVORO && !PONTE_VALORI && !eSmart(document, location.href)) vistaQui();
+      // …e il telefono: anche da qui l'elenco, gli esiti, gli ordini (ponteRispondiQui — la vista mette il suo pannello)
+      if (!LAVORO && !PONTE_VALORI) ponteRispondiQui();
       if (!LAVORO && !PONTE_VALORI) terapiaQui().catch(() => {});   // la pagina delle terapie: impara, e il giro preparato dal pannello
       return;
     }
@@ -21062,6 +21094,7 @@
     panel.restoreUi();
     panel.render();
     panel.caricaStorico();
+    ponteRispondiQui(panel);   // (dentro /sa4pso/: risponde al telefono questo pannello, come la lista)
   }
 
   // ---------------------------------------------------------- la terapia
