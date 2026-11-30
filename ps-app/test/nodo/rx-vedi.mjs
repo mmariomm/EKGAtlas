@@ -97,8 +97,8 @@ console.log("\nla scheda: le fotocamere della pagina, e quali il telefono può g
 // Il canvas della PAGINA: chi lo copia (drawImage in un canvas suo) ne vede i pixel; `contesti` dice chi gli ha
 // chiesto un contesto (getContext: il visualizzatore non l'ha ancora preparato — non lo si tocca).
 // `webgl`: "tiene" (preserveDrawingBuffer) — la copia lo vede; true — la copia viene vuota (trasparente).
-function tela(W, H, colore, { sporca = false, stile, webgl = false } = {}) {
-  const t = { width: W, height: H, stile, letture: 0, contesti: [],
+function tela(W, H, colore, { sporca = false, stile, webgl = false, nome = "" } = {}) {
+  const t = { width: W, height: H, stile, nome, letture: 0, contesti: [],
     getBoundingClientRect: () => ({ width: W / 2, height: H / 2 }),
     getContext: (k) => { t.contesti.push(k); return null; },
     // (per il canvas di copia: i pixel di questa tela, scalati su w×h)
@@ -131,7 +131,10 @@ function pagine({ canvas = () => [], jpeg = 6000 } = {}) {
         querySelectorAll: (sel) => (sel === "canvas" && u.hostname === HOST ? canvas() : []),
         createElement: (tag) => {
           const c = { tag, width: 0, height: 0, disegno: null,
-            getContext: () => ({ fillStyle: "", fillRect() {}, drawImage: (src, x, y, w, h) => { c.da = src; c.disegno = { src: src.width + "x" + src.height, w, h }; },
+            // (drawImage a 5 argomenti: tutta la sorgente; a 9: il ritaglio sx, sy, sw, sh — la copia la guarda tutta)
+            getContext: () => ({ fillStyle: "", fillRect() {}, drawImage: (src, ...a) => {
+              const [sx, sy, sw, sh, , , w, h] = a.length === 8 ? a : [0, 0, src.width, src.height, ...a];
+              c.da = src; c.disegno = { src: src.width + "x" + src.height, nome: src.nome || "", w, h, ritaglio: [sx, sy, sw, sh] }; },
               getImageData: (x0, y0, w, h) => ({ data: c.da && c.da.__copia ? c.da.__copia(w, h) : new Uint8ClampedArray(w * h * 4), width: w, height: h }) }),
             toBlob: (cb, tipo, q) => { codifiche.push({ tipo, q, w: c.width, h: c.height, disegno: c.disegno }); setTimeout(() => cb(new Blob([jpegFinto(typeof jpeg === "function" ? jpeg() : jpeg)], { type: tipo })), 1); } };
           return c;
@@ -245,7 +248,7 @@ console.log("\nil link aperto è quello della pagina, byte per byte; l'immagine 
   const r = await comando(pc, "immagine", { ep: "E7", tok: g.find((x) => x.attesa).tok, nato: Date.now() }, "rq-imm-ok-00001");
   const c = pc.ff.chiamate.create[0];
   check(c && c.url === LINK_ATTESA && pc.ff.chiamate.create.length === 1, `windows.create con il link della pagina, identico (${c && c.url})`);
-  check(c && c.focused === false && c.type === "popup", "una finestra sua, senza prendere il fuoco");
+  check(c && c.focused === true && c.type === "popup", "una finestra sua, che nasce davanti (dietro le altre Chrome la crede nascosta e il visualizzatore può fermarsi)");
   check(pc.mandati.length === 1 && pc.mandati[0].cmd === "immagine" && json(pc.mandati[0].args) === json({ ep: "E7" }), "alla scheda solo l'episodio (il gettone resta qui)");
   check(r && r.ok && r.dati.size === 6000 && r.dati.n === 1 && r.dati.w === 400 && r.dati.h === 300, `pronta: ${json(r && r.dati)}`);
   check(pg.codifiche.length === 1 && pg.codifiche[0].tipo === "image/jpeg" && pg.codifiche[0].q === 0.85, "JPEG, qualità 0,85, una codifica sola");
@@ -331,6 +334,31 @@ console.log("\nil canvas: vuoto o uniforme no, uno che cambia si aspetta, uno sp
   const gl = tela(400, 300, prova, { webgl: true });
   x = await corri(() => [gl], "rq-imm-webgl-001");
   check(x.r && !x.r.ok && x.r.errore === VUO && !x.pg.codifiche.length, `un canvas WebGL che non lo tiene: la copia è vuota, niente mandato — «${x.r && x.r.errore}»`);
+  // «a pezzo»: il visualizzatore fermo al primo rettangolo (su fondo nero) non è la lastra
+  const NERO = [0, 0, 0, 255];
+  const rett = (px, py) => (px < 200 && py < 150 ? prova(px, py) : NERO);            // 20% × 19% del canvas
+  const lastra = (px, py) => (px >= 300 && px < 700 ? prova(px, py) : NERO);          // 40% × 100%: un torace verticale, bordi neri
+  const PEZ = "Sul PC il visualizzatore ha disegnato solo un pezzo della lastra: niente mandato, riprova";
+  const fermo = tela(1000, 800, rett);
+  x = await corri(() => [fermo], "rq-imm-pezzo-001");
+  check(x.r && !x.r.ok && x.r.errore === PEZ && !x.pg.codifiche.length && finestraChiusa(x.pc), `solo il rettangolino, fermo: niente mandato — «${x.r && x.r.errore}»`);
+  check(davanti(x.pc) >= 1 && x.pc.ff.chiamate.create[0].focused === true, "…la finestra nata davanti, e riportata davanti appena il disegno si ferma a pezzo");
+  const errC = x.pc.errori.filter((e) => e.tipo === "immagine copia");
+  check(errC.length === 1 && errC[0].dati.largo === 20 && errC[0].dati.alto === 19 && errC[0].dati.canvas === 1 && json(errC[0].dati.misure) === json(["1000×800/500×400"]),
+    `segnaErrore «immagine copia», soli numeri (${json(errC[0] && errC[0].dati)})`);
+  check(/iPhone · immagine, misure: canvas 1 \(1000×800\/500×400\) · scelto 1 · disegno 20%×19% · davanti [1-9] · sguardi \d+ · \d+ ms/.test(registro(x.pc)) && registroPulito(x.pc),
+    "nel registro la riga dei numeri: canvas, misure, quale, quanto copre il disegno, davanti, sguardi, ms");
+  check(!x.pc.disco.session["ponte.imm.copie"], "…e nessuna copia tenuta");
+  const finisce = tela(1000, 800, (px, py, n) => (n < 6 ? rett(px, py) : lastra(px, py)));
+  x = await corri(() => [finisce], "rq-imm-pezzo-002");
+  const rg = x.pg.codifiche[0] && x.pg.codifiche[0].disegno.ritaglio;
+  check(x.r && x.r.ok && finisce.letture >= 7 && davanti(x.pc) >= 1, `a pezzo, poi intera: aspettata e mandata (${finisce.letture} letture)`);
+  check(rg && rg[0] >= 270 && rg[0] <= 300 && rg[2] >= 400 && rg[2] <= 460 && rg[1] === 0 && rg[3] === 800 && x.r.dati.w === rg[2] && x.r.dati.h === 800,
+    `ritagliata al disegno, via i bordi neri, con un margine (${json(rg)}, ${x.r && x.r.dati.w}×${x.r && x.r.dati.h})`);
+  check(/disegno (3[89]|4[0-9])%×100%/.test(registro(x.pc)) && !x.pc.errori.some((e) => e.tipo === "immagine copia"), "intera: la riga dei numeri nel registro, nessun segnaErrore");
+  const aPezzo = tela(600, 400, (px, py) => (px < 100 && py < 80 ? prova(px, py) : NERO), { nome: "A" }), intera = tela(600, 400, prova, { nome: "B" });
+  x = await corri(() => [aPezzo, intera], "rq-imm-pezzo-003");
+  check(x.r && x.r.ok && x.pg.codifiche[0].disegno.nome === "B" && /scelto 2/.test(registro(x.pc)), "due canvas della stessa taglia, uno a pezzo e uno intero: l'intero");
   // sporcato da un'altra origine: un errore, subito — non un giro dopo l'altro
   const sporca = tela(400, 300, prova, { sporca: true });
   x = await corri(() => [sporca], "rq-imm-sporca-01");
