@@ -69,46 +69,57 @@
       const n = t.split(/[,;·]/).filter((x) => x.trim()).length;
       return m ? { primo: m[1], resto: m[2], n } : { primo: t, resto: "", n: t ? 1 : 0 };
     }
-    // Le chip nella riga del nome o nella riga sotto. In riga cedono per prime (lo stile); se una è più
-    // stretta del suo bisogno — «Etichetta: prima voce» (al massimo 230 px, 100 per l'Attenzione) e il
-    // posto del «(n)» — scendono sotto; da sotto risalgono quando lo spazio libero della riga (.hsp) basta
-    // per tutte, con 16 px di margine (così non oscillano). Si rivaluta a ogni disegno, DOPO il posto
-    // lasciato alla pill (45), e quando l'intestazione, il suo spazio libero o le chip cambiano misura.
+    // Le chip nella riga del nome o nella riga sotto. In riga cedono per prime (lo stile), ma mai sotto
+    // il loro bisogno — «Etichetta: prima voce» (al massimo 230 px, 100 per l'Attenzione) e il posto del
+    // «(n)» —: è la loro larghezza minima, e lì il resto della riga non cede affatto. Se così la riga non
+    // ci sta (l'ultimo comando esce dal bordo, o finisce sotto la pill) scendono sotto; da sotto risalgono
+    // quando lo spazio libero della riga (.hsp) basta per i bisogni di tutte, con 16 px di margine. Le due
+    // soglie non si toccano: niente altalena. Si rivaluta a ogni disegno, DOPO il posto lasciato alla
+    // pill (45), e quando qualcosa nell'intestazione cambia misura (anche il Da fare rifatto sul posto).
     avvisiAdatta() {
       this._avRO?.disconnect();
       this._avRO = null;
       const hd = this.root.querySelector("#draghd"), box = this.root.querySelector(".hdavs");
       if (!hd || !box) return;
+      // il bisogno si misura una volta, sul testo intero (non cambia fino al prossimo disegno)
+      for (const c of box.querySelectorAll(".hdav")) {
+        const a = c.querySelector(".hda1"), b = c.querySelector(".hda2");
+        const cs = getComputedStyle(c), pad = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+        const wa = a ? a.scrollWidth : 0, wb = b ? b.scrollWidth : 0;
+        const tetto = c.classList.contains("idatt") ? 100 : 230;
+        // (mai più della chip intera: un resto corto, «, ASA», è più stretto del posto del «(n)»)
+        c._bisogno = Math.ceil(Math.min(wa + wb, Math.min(wa, tetto) + (b && c.dataset.n ? 38 : 0)) + pad);
+      }
       this.avvisiValuta();
       if (typeof ResizeObserver === "undefined") return;
       this._avRO = new ResizeObserver(() => { if (this._avRO) this.avvisiValuta(); });
       this._avRO.observe(hd);
-      const hsp = hd.querySelector(".hsp");
-      if (hsp) this._avRO.observe(hsp);
+      for (const el of hd.querySelectorAll(":scope > *, .hdpaz > *")) this._avRO.observe(el);
       for (const c of box.querySelectorAll(".hdav")) this._avRO.observe(c);
-    }
-    avvisiBisogno(c) {
-      const a = c.querySelector(".hda1"), b = c.querySelector(".hda2");
-      const cs = getComputedStyle(c), pad = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
-      const tetto = c.classList.contains("idatt") ? 100 : 230;
-      return Math.ceil(Math.min(a ? a.scrollWidth : 0, tetto) + pad + (b && c.dataset.n ? 38 : 0));
     }
     avvisiValuta() {
       const hd = this.root.querySelector("#draghd"), box = this.root.querySelector(".hdavs");
       if (!hd || !box || !box.isConnected) return;
       const chips = [...box.querySelectorAll(".hdav")];
       const prima = box.classList.contains("sotto");
-      if (!box.classList.contains("sotto")) {
-        if (chips.some((c) => c.getBoundingClientRect().width + 0.5 < this.avvisiBisogno(c))) {
+      if (!prima) {
+        for (const c of chips) c.style.minWidth = `${c._bisogno || 0}px`;
+        const ult = hd.querySelector("#collapse") || hd.lastElementChild;
+        const b = hd.getBoundingClientRect(), pr = parseFloat(getComputedStyle(hd).paddingRight) || 0;
+        if (ult && ult.getBoundingClientRect().right > b.right - pr + 1) {
+          for (const c of chips) c.style.minWidth = "";
           box.classList.add("sotto");
           hd.after(box);
         }
       } else {
         const hsp = hd.querySelector(".hsp"), gap = parseFloat(getComputedStyle(hd).columnGap) || 10;
-        const serve = chips.reduce((n, c) => n + this.avvisiBisogno(c), 0) + gap * chips.length + 16;
+        const serve = chips.reduce((n, c) => n + (c._bisogno || 0), 0) + gap * chips.length + 16;
         if (hsp && hsp.getBoundingClientRect().width >= serve) {
           const dopo = hd.querySelector(".sub") || hd.querySelector(".who");
-          if (dopo) { box.classList.remove("sotto"); dopo.after(box); }
+          if (dopo) {
+            box.classList.remove("sotto"); dopo.after(box);
+            for (const c of chips) c.style.minWidth = `${c._bisogno || 0}px`;
+          }
         }
       }
       // cambiata riga: il Da fare ha un altro posto (la sua parola o la sola icona)
@@ -427,6 +438,7 @@
         if (h) b.title = this.dfNotaTitolo(ep, tutti, ora); else b.removeAttribute("title");
       }
       this.dfAdatta();
+      this.avvisiValuta();   // (il Da fare ha cambiato misura: le chip Allergie/Attenzione, in riga o sotto)
     }
     promClic(e) {
       const segno = e.target.closest?.("[data-prurg]");
