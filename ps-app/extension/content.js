@@ -69,7 +69,7 @@
 
   // ================================================================ CONFIG
   const APP = "PS Assist";
-  const VERSION = "3.94.1";
+  const VERSION = "3.94.2";
   const NS = "psassist:"; // storage namespace
   // La build «mini» (PS Assist · Lettura e stampa): sola lettura. La bandiera
   // la mette sola-lettura.js, caricato prima di content.js (vedi manifest). Qui
@@ -7394,6 +7394,13 @@
       .pzunita:not(.lista):not(.edit) > .pzcoda > .pzrow.haposto .pzchi > .pzposto { grid-row: 2; grid-column: nm / metti; justify-self: start; margin-left: 10px; }
       .pzunita:not(.lista):not(.edit) > .pzcoda > .pzrow.haposto > :is(.pztr, .pzmetti, .pzx) { grid-row: 1 / 4; }
       .pzunita:not(.lista):not(.edit) > .pzcoda > .pzrow.haposto { grid-template-rows: auto auto auto; min-height: 68px; }
+      /* (nella colonna i segni stanno più stretti: Lab, ECG e RX insieme ci stanno senza spingere fuori ▾) */
+      .pzunita:not(.lista):not(.edit) > .pzcoda .esm { padding: 0 5px; gap: 2px; }
+      .pzunita:not(.lista):not(.edit) > .pzcoda .esm.es-lab { margin-left: 4px; }
+      .pzunita:not(.lista):not(.edit) > .pzcoda .esm:is(.es-ecg, .es-img) { margin-left: 3px; }
+      .pzunita:not(.lista):not(.edit) > .pzcoda .pzmetti { width: 26px; }
+      /* la ✕ (compare passandoci sopra) non prende una colonna: sta sulla riga del nome, accanto a ▾ */
+      .pzunita:not(.lista):not(.edit) > .pzcoda .pzx { position: absolute; top: 4px; right: 30px; width: 24px; height: 24px; background: #fff; }
       .pzunita:not(.lista):not(.edit) > .pzpiede { grid-row: 3; max-height: 40vh; background: #fff; border-top: 1px solid #E8EDF2; }
       .pzunita:not(.lista):not(.edit) > .pzrimetti { left: auto; right: 8px; top: 8px; bottom: 8px; width: calc(var(--rail) - 16px); height: auto; flex-direction: column; text-align: center; box-shadow: none; }
       .pzunita:not(.lista):not(.edit) > .pzrimetti svg { transform: rotate(90deg); }
@@ -7601,6 +7608,28 @@
     .starbody .stp { max-width: 240px; }
     /* anche nell'area il nome va a capo invece di perdere le lettere (colonna stretta) */
     .starbody .stpn { white-space: normal; overflow-wrap: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+    /* il conto accanto al nome dell'area («SALA ATTESA · 6») e, se qualcuno è fuori vista, «+N» */
+    .sthd .stn { margin-left: 4px; font-size: 11px; font-weight: 600; letter-spacing: .04em; color: #5D7185; }
+    .stpiu { margin-left: auto; padding: 0 6px; border-radius: 999px; background: #fff; font-size: 11px; font-weight: 700; line-height: 16px; color: var(--azione); }
+    .stpiu[hidden] { display: none; }
+    /* LE AREE AFFOLLATE (areeDensita): se le schede non ci stanno tutte, una riga per paziente —
+       la striscia del triage, cognome e iniziale (intero nel title), l'icona Da fare se ce n'è —
+       su più colonne se l'area è larga; se ancora non bastano, righe più basse (testo 12px, 22px) */
+    .starea.compatta > .sthd { padding: 5px 10px 3px; }
+    .starea.compatta .starbody { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(128px, 100%), 1fr)); align-content: start; gap: 3px 6px; padding: 0 6px 6px; }
+    .starea.compatta .starbody .stp { flex-direction: row; align-items: center; max-width: none; min-height: 26px; padding: 2px 6px 2px 14px; border-radius: 6px; }
+    .starea.compatta .stp.tri::before { top: 5px; bottom: 5px; }
+    .starea.compatta .stp2 { display: none; }
+    .starea.compatta .stp1 { flex: 1 1 auto; align-items: center; min-width: 0; }
+    .starea.compatta .starbody .stpn { flex: 1 1 auto; min-width: 0; font-size: 13px; line-height: 18px; }
+    /* (compatta il nome può ancora andare a capo; fitta sta su una riga, intero nel title) */
+    .starea.fitta .starbody .stpn { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .starea.compatta .stp1 .dfic:not(.vuota) { height: 18px; line-height: 18px; }
+    .starea.fitta .starbody { gap: 2px 4px; }
+    .starea.fitta .starbody .stp { min-height: 22px; padding: 1px 4px 1px 12px; }
+    .starea.fitta .stp.tri::before { top: 4px; bottom: 4px; }
+    .starea.fitta .starbody .stpn { font-size: 12px; line-height: 16px; }
+    .starea.fitta .stp1 .dfic:not(.vuota) { height: 16px; line-height: 16px; font-size: 10.5px; }
     /* Modifica: i pazienti si fermano; l'oggetto scelto (o sotto il mouse) mostra la × e, l'area, l'angolo */
     .stmap.edit .stp { opacity: .4; pointer-events: none; }
     .stmap.edit .stbed, .stmap.edit .starea { cursor: move; touch-action: none; }
@@ -11440,7 +11469,7 @@
       const cuore = i.prec ? "" : this.cuoreHtml(p.ep), es = i.prec ? "" : statoHtml(statoEsami(statoDi(p.ep)), { breve: true });
       const sotto = `${cuore}${stato}${es}${post}`;
       return `<div class="${cls}" data-stp="${esc(p.ep)}" data-cerca="${esc(normNome(i.lungo))}" role="button" tabindex="${edit ? -1 : 0}"${i.prec ? "" : ' aria-haspopup="menu"'} aria-label="${etichetta}">
-        <span class="stp1">${i.omonimo ? `<b class="stom" aria-hidden="true">⚠</b>` : ""}<b class="stpn">${esc(i.breve)}${i.coda ? `<span class="stcoda">${esc(i.coda)}</span>` : ""}</b>${i.prec ? "" : this.dfSlot(p.ep, m.df, "area")}</span>${
+        <span class="stp1">${i.omonimo ? `<b class="stom" aria-hidden="true">⚠</b>` : ""}<b class="stpn" title="${esc(i.lungo + i.coda)}">${esc(i.breve)}${i.coda ? `<span class="stcoda">${esc(i.coda)}</span>` : ""}</b>${i.prec ? "" : this.dfSlot(p.ep, m.df, "area")}</span>${
         sotto ? `<span class="stp2">${sotto}</span>` : ""}</div>`;
     }
     // il letto (o la sedia) vuoto: a tratto, appena accennato
@@ -11514,7 +11543,7 @@
         const osp = ospiteIn("area", a.id), n = dentro.length + osp.length;   // (chi è al triage dopo i pazienti)
         return `<div class="starea${edit && this._stanzaSel === "area:" + a.id ? " sel" : ""}" data-area="${esc(a.id)}" data-drop="area:${esc(a.id)}" role="group" aria-label="${esc(a.nome)}: ${n} ${n === 1 ? "paziente" : "pazienti"}"${edit ? "" : ` title="${esc(a.nome)} — trascina qui i pazienti"`}
           style="${celle(a.c, a.r, a.w, a.h)}">
-          <div class="sthd">${this.stanzaNome("area", a)}${n ? `<span class="stn">${n}</span>` : ""}</div>
+          <div class="sthd">${this.stanzaNome("area", a)}${n >= 2 ? `<span class="stn">· ${n}</span>` : ""}<span class="stpiu" hidden></span></div>
           <div class="starbody">${dentro.map(chip).join("")}${osp.map((o) => this.stanzaOspite(o)).join("")}</div>
           ${edit ? this.stanzaCtl("area", a) : ""}
         </div>`;
@@ -11529,6 +11558,34 @@
               : `<div class="stvuota"><b>La stanza è vuota</b><button type="button" class="stbtn" id="stdisegna">Disegna la stanza</button><button type="button" class="stlink" id="stpianta" title="${esc(this.mappa().rimette)}">o riprendi la pianta ${esc(this.mappa().nome)}</button></div>`}
           </div>
         </div>`;
+    }
+    // Le aree (sale d'attesa): finché le schede ci stanno tutte, restano schede. Se no
+    // l'area passa a righe compatte (una per paziente, su più colonne se è larga) e, se
+    // ancora non bastano, più basse («fitta»: testo 12px, riga 22px). Chi resta fuori
+    // vista non sparisce in silenzio: accanto al nome dell'area «+N», e si scorre.
+    // Si misura dopo il disegno e quando l'area cambia misura (mai durante un
+    // trascinamento: le aree non cambiano misura, e le classi non spostano i posti).
+    areeDensita() {
+      this._roAree?.disconnect();
+      const aree = [...this.root.querySelectorAll(".stmap .starea")];
+      if (!aree.length) return;
+      const misura = (a) => {
+        const b = a.querySelector(".starbody"), piu = a.querySelector(".stpiu");
+        if (!b) return;
+        a.classList.remove("compatta", "fitta");
+        const trabocca = () => b.scrollHeight > b.clientHeight + 1;
+        if (trabocca()) a.classList.add("compatta");
+        if (trabocca()) a.classList.add("fitta");
+        const fuori = () => { const B = b.getBoundingClientRect(), su = B.top + b.clientTop, giu = su + b.clientHeight;
+          return [...b.children].filter((x) => { const q = x.getBoundingClientRect(); return q.bottom > giu + 1 || q.top < su - 1; }).length; };
+        const scrivi = () => { const n = fuori(); if (piu) { piu.hidden = !n; piu.textContent = n ? `+${n}` : ""; piu.title = n ? `${n} fuori vista: scorri l'area` : ""; } };
+        scrivi();
+        if (!b._scorreLegato) { b._scorreLegato = true; b.addEventListener("scroll", scrivi, { passive: true }); }
+      };
+      aree.forEach(misura);
+      if (typeof ResizeObserver === "undefined") return;
+      this._roAree = new ResizeObserver((voci) => { for (const v of voci) if (v.target.isConnected) misura(v.target); });
+      aree.forEach((a) => this._roAree.observe(a));
     }
     // «Annulla» per 8 secondi dopo ogni cosa che si può rimpiangere
     stanzaSnack() {
@@ -11592,6 +11649,7 @@
         this.render();
       });
       this.filtroApplica();
+      this.areeDensita();
       this.tdLega();
       // Alta | Bassa | Entrambe, e ⟳: la lista smart adesso
       this.root.querySelectorAll("[data-vista]").forEach((b) => b.addEventListener("click", () => this.sceglieVista(b.getAttribute("data-vista"))));
