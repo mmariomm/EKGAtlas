@@ -425,7 +425,7 @@
       const p = pontePaziente(a.ep);
       if (!p) return { ok: false, errore: "Questo paziente non è più nell'elenco del PC" };
       if (p.arch) return { ok: false, errore: "Dimesso sul PC: niente fatto", dimesso: true };
-      if (PANNELLO.pazModello().info.get(p.ep)?.prec) return { ok: false, errore: "Episodio precedente: niente fatto" };
+      if (pannelloPonte().pazModello().info.get(p.ep)?.prec) return { ok: false, errore: "Episodio precedente: niente fatto" };
       if (!ponteInTriage(p)) return { ok: false, errore: "Non è più al triage sul PC: niente fatto" };
       chi = { ep: p.ep, nome: p.name, ...(p.nato ? { k: chiaveSmart(p.name, p.nato) } : {}) };
     } else if (a.k) {
