@@ -211,7 +211,7 @@
         if (el.hasAttribute("title")) { el.dataset.titolo = el.getAttribute("title"); el.removeAttribute("title"); }
         this._spT = setTimeout(() => { if (this._spEl === el) apri(el); }, subito ? 0 : 60);
       };
-      for (const box of this.root.querySelectorAll(".esiti.ctvon, #draghd")) {
+      for (const box of this.root.querySelectorAll(".esiti.ctvon, .hdavs")) {
         box.addEventListener("pointerover", (ev) => entra(ev.target?.closest?.("[data-spiega]"), false));
         box.addEventListener("pointerout", (ev) => {
           const el = ev.target?.closest?.("[data-spiega]");

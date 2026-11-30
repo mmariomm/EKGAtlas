@@ -1202,33 +1202,32 @@
     .esst.vecchio .esatt.amb, .esst.vecchio .esatt.ros { background: none; color: inherit; font-weight: 400; }
     .stp2 .esst { display: inline-flex; flex: 0 1 auto; flex-wrap: wrap; gap: 3px; font-size: 11.5px; min-width: 0; }
     .stp2 .esp { height: 18px; padding: 0 5px; }
-    /* Nella riga del nome: le Allergie e l'Attenzione del gestionale, una chip ciascuna (49, avvisiPaz).
-       Cedono prima del nome (flex-shrink), dopo episodio, cuore e Da fare; mai sotto «Allergie: <prima
-       voce>» (min-width misurata in avvisiAdatta). Il resto finisce coi puntini e, tagliato, «(N)» voci;
-       il testo intero nel fumetto (passandoci sopra o col fuoco). Rosso le allergie presenti, ambra
-       «non lette» e l'Attenzione, grigio «nega» e «non compilate»: come la riga di prima. */
+    /* Le Allergie e l'Attenzione del gestionale, una chip ciascuna (49, avvisiPaz): nella riga del nome
+       se c'è posto — e lì cedono per prime, prima di episodio, cuore e Da fare —, se no nella riga sotto
+       (avvisiAdatta, «sotto»), come la riga di prima. Il resto finisce coi puntini e, tagliato, «(N)» voci;
+       il testo intero nel fumetto. Rosso le allergie presenti, ambra «non lette» e l'Attenzione, grigio
+       «nega» e «non compilate». */
     .hdavs { display: contents; }
-    /* con le chip il nome non cede affatto (cedeva di un pixel e prendeva i puntini): solo se
-       l'intestazione non ci sta nemmeno con le chip al minimo (avvisiAdatta, «nomecede») */
-    .hd:has(.hdav):not(.nomecede) .who { flex-shrink: 0; }
-    .hd .hdav { flex: 0 1000 auto; min-width: 0; display: inline-flex; align-items: center; height: 26px; padding: 0 10px;
-                border-radius: 999px; font-size: 12.5px; line-height: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default; }
-    .hd .hdav > span { white-space: nowrap; }
-    .hd .hdav .hda1 { flex: none; overflow: hidden; text-overflow: ellipsis; }
-    .hd .hdav.corta .hda1 { flex: 0 1 auto; }
-    /* del resto ne resta troppo poco («penicillina,…»): via del tutto, «Allergie: penicillina… (6)» */
-    .hd .hdav.corta .hda2 { display: none; }
-    /* la forma più breve («Allergie (3)», «Attenzione (2)»): il colore resta, il testo nel fumetto */
-    .hd .hdav .hda0 { display: none; font-weight: 700; }
-    .hd .hdav.solonum .hda0 { display: inline; }
-    .hd .hdav .hda0::before { content: attr(data-corto); }
-    .hd .hdav.solonum .hda1, .hd .hdav.solonum .hda2 { display: none; }
-    .hd .hdav.solonum::after { content: none; }
-    .hd .hdav.corta .hda1::after { content: "…"; }
-    .hd .hdav .hda2 { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-    .hd .hdav.taglia::after { content: "(" attr(data-n) ")"; flex: none; margin-left: 4px; font-weight: 700; }
-    .hd .hdav:focus-visible { outline: 2px solid var(--azione); outline-offset: 1px; }
+    .hd .hdav { flex: 0 10000000 auto; min-width: 0; }
+    .hdav { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 999px; font-size: 12.5px;
+            line-height: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default; }
+    .hdav > span { white-space: nowrap; }
+    .hdav .hda1 { flex: none; overflow: hidden; text-overflow: ellipsis; }
+    .hdav.corta .hda1 { flex: 0 1 auto; min-width: 0; }
+    .hdav .hda2 { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .hdav.taglia::after { content: "(" attr(data-n) ")"; flex: none; margin-left: 4px; font-weight: 700; }
+    .hdav.corta .hda2 { display: none; }
+    .hdav.corta .hda1::after { content: "…"; }
+    .hdav:focus-visible { outline: 2px solid var(--azione); outline-offset: 1px; }
     .hd .hdav + .hdav { margin-left: -4px; }
+    /* con le chip in riga cedono SOLO loro: il resto non perde nemmeno un pixel (un pixel bastava a fare
+       i puntini al nome o a ridurre il Da fare alla sola icona); se non bastano, scendono sotto */
+    .hd:has(.hdav) .who, .hd:has(.hdav) .sub, .hd:has(.hdav) .hdpaz > .cuore, .hd:has(.hdav) .hdpaz > .dfslot { flex-shrink: 0; }
+    /* sotto il nome: una riga sola, i puntini; le allergie non cedono oltre il 60% */
+    .hdavs.sotto { flex: none; display: flex; gap: 8px; min-width: 0; padding: 0 20px 8px; background: #fff; border-bottom: 1px solid #E6EBF0; }
+    .hdavs.sotto .hdav { flex: 0 1 auto; min-width: 0; }
+    .hdavs.sotto .hdav.idall { flex-shrink: 0; max-width: 60%; }
+    .hd:has(+ .hdavs.sotto) { border-bottom: 0; }
     .idall.ros { color: var(--err); background: var(--err-f); font-weight: 600; }
     .idall.nl { color: var(--att); background: var(--att-f); }
     .idall.nega, .idall.nc { color: var(--neutro); background: #EEF2F6; }
