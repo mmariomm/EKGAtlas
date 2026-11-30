@@ -365,7 +365,7 @@
       const cuore = i.prec ? "" : this.cuoreHtml(p.ep), es = i.prec ? "" : statoHtml(statoEsami(statoDi(p.ep)), { breve: true });
       const sotto = `${cuore}${stato}${es}${post}`;
       return `<div class="${cls}" data-stp="${esc(p.ep)}" data-cerca="${esc(normNome(i.lungo))}" role="button" tabindex="${edit ? -1 : 0}"${i.prec ? "" : ' aria-haspopup="menu"'} aria-label="${etichetta}">
-        <span class="stp1">${i.omonimo ? `<b class="stom" aria-hidden="true">⚠</b>` : ""}<b class="stpn">${esc(i.breve)}${i.coda ? `<span class="stcoda">${esc(i.coda)}</span>` : ""}</b>${i.prec ? "" : this.dfSlot(p.ep, m.df, "area")}</span>${
+        <span class="stp1">${i.omonimo ? `<b class="stom" aria-hidden="true">⚠</b>` : ""}<b class="stpn" title="${esc(i.lungo + i.coda)}">${esc(i.breve)}${i.coda ? `<span class="stcoda">${esc(i.coda)}</span>` : ""}</b>${i.prec ? "" : this.dfSlot(p.ep, m.df, "area")}</span>${
         sotto ? `<span class="stp2">${sotto}</span>` : ""}</div>`;
     }
     // il letto (o la sedia) vuoto: a tratto, appena accennato
@@ -439,7 +439,7 @@
         const osp = ospiteIn("area", a.id), n = dentro.length + osp.length;   // (chi è al triage dopo i pazienti)
         return `<div class="starea${edit && this._stanzaSel === "area:" + a.id ? " sel" : ""}" data-area="${esc(a.id)}" data-drop="area:${esc(a.id)}" role="group" aria-label="${esc(a.nome)}: ${n} ${n === 1 ? "paziente" : "pazienti"}"${edit ? "" : ` title="${esc(a.nome)} — trascina qui i pazienti"`}
           style="${celle(a.c, a.r, a.w, a.h)}">
-          <div class="sthd">${this.stanzaNome("area", a)}${n ? `<span class="stn">${n}</span>` : ""}</div>
+          <div class="sthd">${this.stanzaNome("area", a)}${n >= 2 ? `<span class="stn">· ${n}</span>` : ""}<span class="stpiu" hidden></span></div>
           <div class="starbody">${dentro.map(chip).join("")}${osp.map((o) => this.stanzaOspite(o)).join("")}</div>
           ${edit ? this.stanzaCtl("area", a) : ""}
         </div>`;
@@ -454,6 +454,34 @@
               : `<div class="stvuota"><b>La stanza è vuota</b><button type="button" class="stbtn" id="stdisegna">Disegna la stanza</button><button type="button" class="stlink" id="stpianta" title="${esc(this.mappa().rimette)}">o riprendi la pianta ${esc(this.mappa().nome)}</button></div>`}
           </div>
         </div>`;
+    }
+    // Le aree (sale d'attesa): finché le schede ci stanno tutte, restano schede. Se no
+    // l'area passa a righe compatte (una per paziente, su più colonne se è larga) e, se
+    // ancora non bastano, più basse («fitta»: testo 12px, riga 22px). Chi resta fuori
+    // vista non sparisce in silenzio: accanto al nome dell'area «+N», e si scorre.
+    // Si misura dopo il disegno e quando l'area cambia misura (mai durante un
+    // trascinamento: le aree non cambiano misura, e le classi non spostano i posti).
+    areeDensita() {
+      this._roAree?.disconnect();
+      const aree = [...this.root.querySelectorAll(".stmap .starea")];
+      if (!aree.length) return;
+      const misura = (a) => {
+        const b = a.querySelector(".starbody"), piu = a.querySelector(".stpiu");
+        if (!b) return;
+        a.classList.remove("compatta", "fitta");
+        const trabocca = () => b.scrollHeight > b.clientHeight + 1;
+        if (trabocca()) a.classList.add("compatta");
+        if (trabocca()) a.classList.add("fitta");
+        const fuori = () => { const B = b.getBoundingClientRect(), su = B.top + b.clientTop, giu = su + b.clientHeight;
+          return [...b.children].filter((x) => { const q = x.getBoundingClientRect(); return q.bottom > giu + 1 || q.top < su - 1; }).length; };
+        const scrivi = () => { const n = fuori(); if (piu) { piu.hidden = !n; piu.textContent = n ? `+${n}` : ""; piu.title = n ? `${n} fuori vista: scorri l'area` : ""; } };
+        scrivi();
+        if (!b._scorreLegato) { b._scorreLegato = true; b.addEventListener("scroll", scrivi, { passive: true }); }
+      };
+      aree.forEach(misura);
+      if (typeof ResizeObserver === "undefined") return;
+      this._roAree = new ResizeObserver((voci) => { for (const v of voci) if (v.target.isConnected) misura(v.target); });
+      aree.forEach((a) => this._roAree.observe(a));
     }
     // «Annulla» per 8 secondi dopo ogni cosa che si può rimpiangere
     stanzaSnack() {
@@ -517,6 +545,7 @@
         this.render();
       });
       this.filtroApplica();
+      this.areeDensita();
       this.tdLega();
       // Alta | Bassa | Entrambe, e ⟳: la lista smart adesso
       this.root.querySelectorAll("[data-vista]").forEach((b) => b.addEventListener("click", () => this.sceglieVista(b.getAttribute("data-vista"))));

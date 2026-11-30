@@ -5543,6 +5543,26 @@ async function scenarioStanza(browser) {
   });
   check(scen, altrove.mappe === "ps" && altrove.senza && altrove.seduto === "Letto 1",
     `Mappa con «Bassa»: in lista chi dell'Alta non ha un posto, e chi è seduto nell'Alta col suo posto (got: ${JSON.stringify(altrove)})`);
+  // una sala d'attesa affollata, con «Entrambe» a 1366×768: almeno 4 pazienti interi senza scorrere
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.evaluate(() => {
+    const ora = Date.now(), k = "psassist:patients.v1", l = JSON.parse(localStorage.getItem(k) || "[]"), posti = {};
+    for (let i = 0; i < 6; i++) { const ep = String(800200 + i); l.push({ ep, name: `ATTESA PROVA${String.fromCharCode(65 + i)}`, url: location.href, ts: ora - (i + 2) * 60e3 }); posti[ep] = { tipo: "area", id: "attesa2", ts: ora - i * 1000 }; }
+    localStorage.setItem(k, JSON.stringify(l));
+    localStorage.setItem("psassist:stanza.ps.posti.v1", JSON.stringify(posti));
+    localStorage.removeItem("psassist:stanza.ps.v1");
+    localStorage.setItem("psassist:tabellone.vista.v1", JSON.stringify("entrambe"));
+  });
+  await page.reload();
+  await alleStanze();
+  await page.waitForTimeout(300);
+  const sala = await page.evaluate(() => {
+    const a = document.getElementById("psassist-host").shadowRoot.querySelector('.stmap[data-mappa="ps"] [data-area="attesa2"]'), b = a.querySelector(".starbody"), B = b.getBoundingClientRect();
+    const interi = [...b.querySelectorAll(".stp")].filter((x) => { const q = x.getBoundingClientRect(); return q.top >= B.top - 0.5 && q.bottom <= B.bottom + 0.5 && q.left >= B.left - 0.5 && q.right <= B.right + 0.5; });
+    return { n: b.querySelectorAll(".stp").length, interi: interi.length, conto: a.querySelector(".sthd .stn")?.textContent || "", forma: a.className };
+  });
+  check(scen, sala.n === 6 && sala.interi >= 4 && /6/.test(sala.conto),
+    `sala d'attesa con 6 pazienti, «Entrambe» a 1366×768: almeno 4 interi senza scorrere, e il conto accanto al nome (got: ${JSON.stringify(sala)})`);
   await context.close();
 }
 
