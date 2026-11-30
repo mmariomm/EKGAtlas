@@ -176,12 +176,13 @@ function Stampa($d, [string]$pdf64) {
   # etichettatrici (Zebra, TSC, Citizen) l'etichetta uscirebbe di traverso, e
   # per loro la rotazione è spenta («ruota: no», dalle impostazioni).
   $opzioni = if ($d.tipo -ne 'etichette') { 'fit' } elseif ($d.ruota -eq 'no') { 'noscale,disable-auto-rotation' } else { 'noscale' }
-  # Più alta che larga (l'etichetta del paziente): SumatraPDF non la gira mai da sé. Girata
-  # solo se la prova su questa stampante è uscita bene («alta: gira»); se no non parte niente.
+  # Più alta che larga (l'etichetta del paziente): SumatraPDF non la gira mai da sé. Girata se la
+  # prova su questa stampante è uscita bene («alta: gira»); non parte se la prova l'ha data storta
+  # («alta: no»); altrimenti (prova non fatta, o un'estensione che non lo dice) le opzioni di sempre.
   $pagina = Misura $byte
   if ($d.tipo -eq 'etichette' -and $pagina -and $pagina[1] -gt $pagina[0]) {
-    if ([string]$d.alta -ne 'gira') { Esito 'fallito' 'etichetta più alta che larga: su questa stampante non è ancora stata provata' }
-    $opzioni = 'noscale,landscape,disable-auto-rotation'
+    if ([string]$d.alta -eq 'no') { Esito 'fallito' 'etichetta più alta che larga: la Prova su questa stampante l''ha data storta o tagliata' }
+    if ([string]$d.alta -eq 'gira') { $opzioni = 'noscale,landscape,disable-auto-rotation' }
   }
   # Le copie (l'etichetta anagrafica ×3): un lavoro solo, e SumatraPDF le fa
   # tutte («3x»). Un intero da 1 a 10; qualunque altra cosa è una copia.

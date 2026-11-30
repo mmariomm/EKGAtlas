@@ -408,9 +408,12 @@ if (await prova("le impostazioni: aiutante non installato, poi le due stampanti 
     `l'ID è fisso (${ID_FISSO}, dalla chiave del manifest): niente ID da copiare per installa.cmd (got ${ID})`);
   installa(true);
   await impostazioni.click("#sric");
-  await impostazioni.waitForFunction(() => /da provare$/.test(document.getElementById("sst").textContent), null, { timeout: 15000 }).catch(() => {});
-  // (le due stampanti si scelgono da sole: l'A4 è la predefinita di Windows, l'etichettatrice la sola che si chiama Zebra; finché la prova non è confermata: «da provare»)
-  check(await stato() === "Stampa automatica: da provare", `«Ricontrolla» con l'aiutante: ora chiede le stampanti, e le due sono già scelte — «da provare» (got ${await stato()})`);
+  await impostazioni.waitForFunction(() => /attiva$/.test(document.getElementById("sst").textContent), null, { timeout: 15000 }).catch(() => {});
+  // (le due stampanti si scelgono da sole: l'A4 è la predefinita di Windows, l'etichettatrice la sola che si chiama Zebra. La
+  // «Prova» è un di più, non un cancello: senza, «attiva» — in verde —, e sotto, piano, che la Prova è facoltativa)
+  const facoltativa = async () => /^Facoltativo: «Prova» accanto all'etichettatrice/.test((await impostazioni.locator("#sperche").innerText().catch(() => "")).trim());
+  check(await stato() === "Stampa automatica: attiva" && await facoltativa() && !/warn|ko/.test(await impostazioni.locator("#sst").getAttribute("class")),
+    `«Ricontrolla» con l'aiutante: ora chiede le stampanti, e le due sono già scelte — «attiva», e la Prova detta facoltativa, senza ambra (got ${await stato()})`);
   const opzioni = await impostazioni.locator("#setic option").allInnerTexts();
   check(JSON.stringify(opzioni) === JSON.stringify(["— scegli —", ...STAMPANTI]), `l'elenco delle stampanti di Windows (got ${opzioni.join(" | ")})`);
   check(await impostazioni.inputValue("#sa4") === "HP LaserJet A4" && (await memoria()).stampa?.a4 === "HP LaserJet A4",
@@ -418,8 +421,8 @@ if (await prova("le impostazioni: aiutante non installato, poi le due stampanti 
   await impostazioni.selectOption("#setic", "Zebra ZD421");
   await finche(async () => (await memoria()).stampa?.etichette === "Zebra ZD421", 8000);
   const m = (await memoria()).stampa || {};
-  check(await stato() === "Stampa automatica: da provare" && m.etichette === "Zebra ZD421" && m.a4 === "HP LaserJet A4" && !("attiva" in m) && !m.provata,
-  `scelta l'etichettatrice: salvata, ma «da provare» finché la prova non è confermata (got ${await stato()} · ${JSON.stringify(m)})`);
+  check(await stato() === "Stampa automatica: attiva" && await facoltativa() && m.etichette === "Zebra ZD421" && m.a4 === "HP LaserJet A4" && !("attiva" in m) && !m.provata,
+  `scelta l'etichettatrice: salvata, «attiva» anche senza la prova (facoltativa) (got ${await stato()} · ${JSON.stringify(m)})`);
   await impostazioni.click("#sprovaetic");
   await impostazioni.locator("#sdom").waitFor({ state: "visible", timeout: 15000 }).catch(() => {});
   await finche(() => lavori().length >= 2, 15000);
@@ -428,7 +431,7 @@ if (await prova("le impostazioni: aiutante non installato, poi le due stampanti 
   await impostazioni.getByRole("button", { name: "Sì, a posto" }).click();
   await impostazioni.waitForFunction(() => /attiva$/.test(document.getElementById("sst").textContent), null, { timeout: 8000 }).catch(() => {});
   const m2 = (await memoria()).stampa || {};
-  check(await stato() === "Stampa automatica: attiva" && m2.provata && m2.provata.nome === "Zebra ZD421",
+  check(await stato() === "Stampa automatica: attiva" && !(await facoltativa()) && m2.provata && m2.provata.nome === "Zebra ZD421",
     `«Sì, a posto»: la prova è confermata per quell'etichettatrice, e la stampa automatica è attiva (got ${await stato()} · ${JSON.stringify(m2.provata)})`);
   await impostazioni.click("#sprovaa4");
   await finche(() => lavori().length >= 3, 15000);
@@ -804,8 +807,8 @@ if (await prova("niente interruttore: la stampa automatica «spenta» di prima r
   await chiudiStampa(doc);
   let imp = await impostazioniDicono();
   // (aperte le Impostazioni con una sola etichettatrice e l'A4 predefinita, le due stampanti si scelgono da sole: da lì
-  // lo stato è «da provare» — la «Prova» a due etichette non è ancora confermata, stampanti.js)
-  check(!imp.interruttore && /da provare$/.test(imp.stato), `e le impostazioni: niente interruttore, le stampanti scelte da sole, «Stampa automatica: da provare» (got ${imp.stato})`);
+  // lo stato è «attiva»: la «Prova» a due etichette non è fatta, ma è facoltativa, stampanti.js)
+  check(!imp.interruttore && /attiva$/.test(imp.stato), `e le impostazioni: niente interruttore, le stampanti scelte da sole, «Stampa automatica: attiva» (got ${imp.stato})`);
   // accesa: l'interruttore se ne va, le stampanti restano, e stampa da sola
   await scelte({ ...ATTIVA });
   await sw.evaluate(() => stampaMigra());
@@ -818,8 +821,8 @@ if (await prova("niente interruttore: la stampa automatica «spenta» di prima r
   const { rec } = await ristampaSenzaScheda(doc);
   check(!!rec && rec.stato === "avviso" && lavori().length === 2 && (await stampe(doc)).length === 0, `e la ristampa va da sola: due fogli, niente dialogo (got ${lavori().length})`);
   imp = await impostazioniDicono();
-  // (le stampanti ci sono, la «Prova» non è confermata: «da provare», non ancora «attiva»)
-  check(!imp.interruttore && /da provare$/.test(imp.stato), `e le impostazioni: niente interruttore, «Stampa automatica: da provare» finché la Prova non è confermata (got ${imp.stato})`);
+  // (le stampanti ci sono, la «Prova» non è fatta: facoltativa, la stampa automatica è «attiva» lo stesso)
+  check(!imp.interruttore && /attiva$/.test(imp.stato), `e le impostazioni: niente interruttore, «Stampa automatica: attiva» anche senza la Prova (got ${imp.stato})`);
 }
 
 // ---- 7. l'ordine in sottofondo, il medico lontano --------------------------

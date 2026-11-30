@@ -54,8 +54,8 @@ const check = (c, m) => { console.log((c ? "  ✓ " : "  ✗ ") + m); if (!c) fa
   const nuove = [
     "  $pagina = Misura $byte\n",
     "  if ($d.tipo -eq 'etichette' -and $pagina -and $pagina[1] -gt $pagina[0]) {\n",
-    "    if ([string]$d.alta -ne 'gira') { Esito 'fallito' 'etichetta più alta che larga: su questa stampante non è ancora stata provata' }\n",
-    "    $opzioni = 'noscale,landscape,disable-auto-rotation'\n",
+    "    if ([string]$d.alta -eq 'no') { Esito 'fallito' 'etichetta più alta che larga: la Prova su questa stampante l''ha data storta o tagliata' }\n",
+    "    if ([string]$d.alta -eq 'gira') { $opzioni = 'noscale,landscape,disable-auto-rotation' }\n",
     "  }\n",
   ];
   const st2 = st.replace(/\r\n/g, "\n");
@@ -63,9 +63,9 @@ const check = (c, m) => { console.log((c ? "  ✓ " : "  ✗ ") + m); if (!c) fa
   check(st2.split(oggi).length === 2 && at.every((x, k) => x > st2.indexOf(oggi) && (k === 0 || x > at[k - 1])),
     "le opzioni di oggi per le etichette larghe restano quella riga; dopo, solo per una pagina misurata più alta che larga, le righe nuove");
   check(at[0] < st2.indexOf("$copie = 1") && at[2] < st2.indexOf("[IO.File]::WriteAllBytes") && at[2] < st2.indexOf("[Diagnostics.Process]::Start"),
-    "…prima delle copie («,Nx» resta in coda) e prima di scrivere il file e di avviare SumatraPDF: rifiutata, non è uscito niente");
-  check((st2.match(/landscape/g) || []).length === 1 && (st2.match(/\$d\.alta/g) || []).length === 1,
-    "«landscape» una volta sola, e solo con «alta: gira»: ogni altra etichetta va con le opzioni di sempre");
+    "…prima delle copie («,Nx» resta in coda) e prima di scrivere il file e di avviare SumatraPDF: con «alta: no» rifiutata, non è uscito niente");
+  check((st2.match(/landscape/g) || []).length === 1 && (st2.match(/\$d\.alta/g) || []).length === 2 && !/\$d\.alta -ne/.test(st2) && !/non è ancora stata provata/.test(st2),
+    "«landscape» una volta sola, e solo con «alta: gira»; il no solo con «alta: no»; ogni altra cosa (assente, vuota, sconosciuta) va con le opzioni di sempre");
 }
 
 // La Stampa Infermeria: l'installazione e la disinstallazione con un doppio clic, e il LEGGIMI, in cima
