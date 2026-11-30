@@ -1212,8 +1212,10 @@
     .hdav { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 999px; font-size: 12.5px;
             line-height: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default; }
     .hdav > span { white-space: nowrap; }
+    /* cede il resto; la prima voce solo quando il resto non c'è più (corta) o non c'è mai stato (una voce
+       sola e lunga: finisce coi puntini, non mozzata) — mai le due insieme: mezzo pixel basta a fare i puntini */
     .hdav .hda1 { flex: none; overflow: hidden; text-overflow: ellipsis; }
-    .hdav.corta .hda1 { flex: 0 1 auto; min-width: 0; }
+    .hdav.corta .hda1, .hdav .hda1:only-child { flex: 0 1 auto; min-width: 0; }
     .hdav .hda2 { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
     .hdav.taglia::after { content: "(" attr(data-n) ")"; flex: none; margin-left: 4px; font-weight: 700; }
     .hdav.corta .hda2 { display: none; }
