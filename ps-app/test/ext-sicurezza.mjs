@@ -232,7 +232,7 @@ check(await finche(() => vero.rinnovata, 10000) && vero.comandi.includes("rinnov
 const disco = await tel.evaluate(async () => {
   const ls = localStorage.getItem("psassist.ponte.pcs.v1");
   const db = await new Promise((ok) => { const r = indexedDB.open("psassist-ponte"); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); });
-  const v = db ? await new Promise((ok) => { const t = db.transaction("chiavi").objectStore("chiavi").getAll(); t.onsuccess = () => ok(t.result); t.onerror = () => ok([]); }) : [];
+  const v = db ? await new Promise((ok) => { const st = db.transaction("chiavi").objectStore("chiavi"), ks = st.getAllKeys(), vs = st.getAll(); vs.onsuccess = () => ok(vs.result.filter((_, i) => !/^copia[:.]/.test(String(ks.result[i])))); vs.onerror = () => ok([]); }) : [];   // (le chiavi delle associazioni: non la copia su disco, 3.95)
   let esportata = true;
   try { await crypto.subtle.exportKey("raw", v[0].k); } catch { esportata = false; }
   return { ls, n: v.length, estraibile: v[0] && v[0].k.extractable, esportata };
@@ -288,7 +288,7 @@ sezione("il telefono: il rinnovo, la cassa, il QR nuovo (rev-s2)");
   const sul = await t2.evaluate(async () => {
     const o = JSON.parse(localStorage.getItem("psassist.ponte.pcs.v1") || "null");
     const db = await new Promise((ok) => { const r = indexedDB.open("psassist-ponte"); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); });
-    const n = db ? await new Promise((ok) => { const t = db.transaction("chiavi").objectStore("chiavi").count(); t.onsuccess = () => ok(t.result); t.onerror = () => ok(-1); }) : -1;
+    const n = db ? (await new Promise((ok) => { const st = db.transaction("chiavi").objectStore("chiavi"), ks = st.getAllKeys(), vs = st.getAll(); vs.onsuccess = () => ok(vs.result.filter((_, i) => !/^copia[:.]/.test(String(ks.result[i])))); vs.onerror = () => ok([]); })).length : -1;   // (le chiavi delle associazioni: non la copia su disco, 3.95)
     return { righe: o ? o.v.length : 0, chiavi: n };
   });
   check(sul.righe === 1 && sul.chiavi === 1, `P2-7. mentre il telefono chiede «Sostituisco?», il PC nuovo non è salvato (righe ${sul.righe}, chiavi ${sul.chiavi}: solo quello di prima)`);
@@ -333,7 +333,7 @@ sezione("il telefono: il rinnovo, la cassa, il QR nuovo (rev-s2)");
   await sospendi(20000);
   const tiene = await t5.evaluate(async () => {
     const db = await new Promise((ok) => { const r = indexedDB.open("psassist-ponte"); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); });
-    const v = db ? await new Promise((ok) => { const t = db.transaction("chiavi").objectStore("chiavi").getAll(); t.onsuccess = () => ok(t.result); t.onerror = () => ok([]); }) : [];
+    const v = db ? await new Promise((ok) => { const st = db.transaction("chiavi").objectStore("chiavi"), ks = st.getAllKeys(), vs = st.getAll(); vs.onsuccess = () => ok(vs.result.filter((_, i) => !/^copia[:.]/.test(String(ks.result[i])))); vs.onerror = () => ok([]); }) : [];   // (le chiavi delle associazioni: non la copia su disco, 3.95)
     return v.length === 1 && !!v[0].prossima;
   });
   check(tiene && perde.saluti.length === n0, "P2-4. chiesto il rinnovo, una risposta con K non fa buttare la chiave nuova: il telefono saluta solo con lei (e qui nessuno risponde)");

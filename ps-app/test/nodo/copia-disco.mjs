@@ -120,5 +120,10 @@ check(/data-a="copiavia"/.test(tutto) && /if \(armaVia\("copia"\)\) \{ S\.nonSal
 check(/if \(!S\.canale && !auto && S\.daCopia && vedeDati\(\)\) \{\n\s*return dopoCollegato\(\)/.test(tutto) && /new Error\("PC non raggiungibile: niente fatto"\)/.test(tutto),
   "senza collegamento, il tocco che vuole il PC prova a collegarsi; se no «PC non raggiungibile: niente fatto» (mai in coda)");
 
+// (giro 17) riaprendo l'app si torna dove si era DAVVERO: la vista va su disco subito quando cambia, non 1,5 s dopo
+check(/if \(vistaOra\(\) !== vistaSalvata\) subito = true;/.test(tutto), "cambiata la vista (l'elenco, un paziente, la scheda): salvata subito — mai un paziente già lasciato alla riapertura");
+// il medico che si muove nella copia, prima che il PC risponda: il paziente di prima non gli si riapre addosso, e «‹» non è un «niente fatto»
+check(/if \(!auto\) S\.riprendi = null;/.test(tutto) && /S\.riprendi = null; render\(\); if \(S\.canale\) aggiornaLista\(\);/.test(tutto),
+  "un tocco su un paziente o su «‹» dalla copia: «dov'eri» non vale più; «‹» senza sessione non rilegge (niente «PC non raggiungibile: niente fatto»)");
 console.log(`\ncopia-disco: ${ok} ✓, ${ko} ✗`);
 process.exit(ko ? 1 : 0);
