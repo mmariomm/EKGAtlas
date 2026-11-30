@@ -299,8 +299,10 @@
       if (!ordinata && !Object.keys(a.viste).length && !tutti.some(k)) return lista.map(riga).join("");
       // (le aree vuote solo se sono della vista: il loro titolo apre la loro lista)
       const v = tutteAree ? "entrambe" : this.vistaTab(), dellaVista = (c) => v === "entrambe" || (c === "obi" ? true : tabelloniDi(c, "").length === 1 && tabelloniDi(c, "")[0] === v);
+      // (in Mappa con una mappa sola: prima le aree di quella mappa — sono i loro pazienti che si portano lì —, poi le altre)
+      const vera = this.vistaTab(), dopo = (c) => (tutteAree && vera !== "entrambe" && !tabelloniDi(c, "").includes(vera) ? 1 : 0);
       const chiavi = [...new Set([...Object.keys(a.viste).filter(dellaVista), ...tutti.map(k).filter(Boolean)])]
-        .sort((x, y) => ordineArea(x) - ordineArea(y) || x.localeCompare(y));
+        .sort((x, y) => dopo(x) - dopo(y) || ordineArea(x) - ordineArea(y) || x.localeCompare(y));
       const gruppi = new Map([["", []], ...chiavi.map((c) => [c, []])]);
       for (const i of lista) gruppi.get(k(i)).push(i);
       if (ordinata) {
