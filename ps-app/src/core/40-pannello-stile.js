@@ -1421,6 +1421,13 @@
       .pzunita:not(.lista):not(.edit) > .pzcoda > .pzrow.haposto .pzchi > .pzposto { grid-row: 2; grid-column: nm / metti; justify-self: start; margin-left: 10px; }
       .pzunita:not(.lista):not(.edit) > .pzcoda > .pzrow.haposto > :is(.pztr, .pzmetti, .pzx) { grid-row: 1 / 4; }
       .pzunita:not(.lista):not(.edit) > .pzcoda > .pzrow.haposto { grid-template-rows: auto auto auto; min-height: 68px; }
+      /* (nella colonna i segni stanno più stretti: Lab, ECG e RX insieme ci stanno senza spingere fuori ▾) */
+      .pzunita:not(.lista):not(.edit) > .pzcoda .esm { padding: 0 5px; gap: 2px; }
+      .pzunita:not(.lista):not(.edit) > .pzcoda .esm.es-lab { margin-left: 4px; }
+      .pzunita:not(.lista):not(.edit) > .pzcoda .esm:is(.es-ecg, .es-img) { margin-left: 3px; }
+      .pzunita:not(.lista):not(.edit) > .pzcoda .pzmetti { width: 26px; }
+      /* la ✕ (compare passandoci sopra) non prende una colonna: sta sulla riga del nome, accanto a ▾ */
+      .pzunita:not(.lista):not(.edit) > .pzcoda .pzx { position: absolute; top: 4px; right: 30px; width: 24px; height: 24px; background: #fff; }
       .pzunita:not(.lista):not(.edit) > .pzpiede { grid-row: 3; max-height: 40vh; background: #fff; border-top: 1px solid #E8EDF2; }
       .pzunita:not(.lista):not(.edit) > .pzrimetti { left: auto; right: 8px; top: 8px; bottom: 8px; width: calc(var(--rail) - 16px); height: auto; flex-direction: column; text-align: center; box-shadow: none; }
       .pzunita:not(.lista):not(.edit) > .pzrimetti svg { transform: rotate(90deg); }
@@ -1628,6 +1635,28 @@
     .starbody .stp { max-width: 240px; }
     /* anche nell'area il nome va a capo invece di perdere le lettere (colonna stretta) */
     .starbody .stpn { white-space: normal; overflow-wrap: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+    /* il conto accanto al nome dell'area («SALA ATTESA · 6») e, se qualcuno è fuori vista, «+N» */
+    .sthd .stn { margin-left: 4px; font-size: 11px; font-weight: 600; letter-spacing: .04em; color: #5D7185; }
+    .stpiu { margin-left: auto; padding: 0 6px; border-radius: 999px; background: #fff; font-size: 11px; font-weight: 700; line-height: 16px; color: var(--azione); }
+    .stpiu[hidden] { display: none; }
+    /* LE AREE AFFOLLATE (areeDensita): se le schede non ci stanno tutte, una riga per paziente —
+       la striscia del triage, cognome e iniziale (intero nel title), l'icona Da fare se ce n'è —
+       su più colonne se l'area è larga; se ancora non bastano, righe più basse (testo 12px, 22px) */
+    .starea.compatta > .sthd { padding: 5px 10px 3px; }
+    .starea.compatta .starbody { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(128px, 100%), 1fr)); align-content: start; gap: 3px 6px; padding: 0 6px 6px; }
+    .starea.compatta .starbody .stp { flex-direction: row; align-items: center; max-width: none; min-height: 26px; padding: 2px 6px 2px 14px; border-radius: 6px; }
+    .starea.compatta .stp.tri::before { top: 5px; bottom: 5px; }
+    .starea.compatta .stp2 { display: none; }
+    .starea.compatta .stp1 { flex: 1 1 auto; align-items: center; min-width: 0; }
+    .starea.compatta .starbody .stpn { flex: 1 1 auto; min-width: 0; font-size: 13px; line-height: 18px; }
+    /* (compatta il nome può ancora andare a capo; fitta sta su una riga, intero nel title) */
+    .starea.fitta .starbody .stpn { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .starea.compatta .stp1 .dfic:not(.vuota) { height: 18px; line-height: 18px; }
+    .starea.fitta .starbody { gap: 2px 4px; }
+    .starea.fitta .starbody .stp { min-height: 22px; padding: 1px 4px 1px 12px; }
+    .starea.fitta .stp.tri::before { top: 4px; bottom: 4px; }
+    .starea.fitta .starbody .stpn { font-size: 12px; line-height: 16px; }
+    .starea.fitta .stp1 .dfic:not(.vuota) { height: 16px; line-height: 16px; font-size: 10.5px; }
     /* Modifica: i pazienti si fermano; l'oggetto scelto (o sotto il mouse) mostra la × e, l'area, l'angolo */
     .stmap.edit .stp { opacity: .4; pointer-events: none; }
     .stmap.edit .stbed, .stmap.edit .starea { cursor: move; touch-action: none; }
