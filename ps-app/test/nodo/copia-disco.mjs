@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /*
- * La copia sul telefono (decisione del medico, 3.95): all'apertura dell'app, invece di «Mi collego al PC…», l'ultimo
+ * La copia sul telefono (decisione del medico, 3.94.3): all'apertura dell'app, invece di «Mi collego al PC…», l'ultimo
  * elenco ricevuto e le copie degli esiti dei pazienti aperti, di UN PC, per al più 12 ore, cifrati nella cassa
  * (IndexedDB, chiave AES-GCM non estraibile). Qui, senza browser, le funzioni VERE di public/ponte/app.js
  * (copiaFoto, copiaValida, copiaMetti, copiaSostituita, discoScrivi/Leggi/Togli/TogliTutte, caricaCopia) con una
