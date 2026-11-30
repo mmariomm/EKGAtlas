@@ -8,7 +8,7 @@
 // niente interruttore: il dialogo del browser resta il ripiego, senza aiutante
 // o senza le due stampanti. «Prova» sull'etichettatrice stampa due etichette
 // (esami e paziente) e chiede se sono uscite intere: `provata` è la risposta,
-// legata al nome di quella etichettatrice (un'altra è da provare). `ruota`
+// legata al nome di quella etichettatrice (un'altra non è provata: va come sempre). `ruota`
 // (se SumatraPDF gira le etichette larghe) non si sceglie più: la cambia un
 // «No: la prima» alla domanda. In fondo, la
 // stazione di stampa collegata a questo PC; dove stampano gli ordini («Stampa
@@ -18,7 +18,8 @@ const $ = (id) => document.getElementById(id);
 const sel = { etichette: $("setic"), a4: $("sa4") };
 // i nomi delle etichettatrici (come ruotaDi in bg.js)
 const ETICHETTATRICE = /zebra|zdesigner|tsc|citizen/i;
-const PAZIENTE_DIALOGO = "Le etichette del paziente su questa stampante escono col dialogo di stampa";
+const PAZIENTE_DIALOGO = "Le etichette del paziente su questa stampante escono col dialogo di stampa: la Prova le ha date storte o tagliate";
+const PROVA_FACOLTATIVA = "Facoltativo: «Prova» accanto all'etichettatrice stampa due etichette e chiede se sono uscite intere. Senza, le etichette escono da sole come sempre.";
 let stampanti = [];   // quelle dell'aiutante; [] = aiutante non raggiungibile
 let motivo = "";      // perché, se non è raggiungibile
 
@@ -37,8 +38,9 @@ async function mostra() {
     ? (/non è installato/.test(motivo) ? ["non installata", "", motivo] : ["errore", "ko", motivo])
     : persa ? ["errore", "ko", `La stampante «${persa}» non c'è più su questo PC: scegline un'altra.`]
     : !pronta ? ["scegli le due stampanti", "warn", "Finché non ci sono tutt'e due, i fogli passano dal dialogo di stampa."]
-    : !provata ? ["da provare", "warn", "Premi «Prova» accanto all'etichettatrice: escono due etichette, poi una domanda. Intanto le etichette degli esami escono lo stesso; quella del paziente passa dal dialogo."]
-    : ["attiva", "ok", e && e.ok === false ? `L'ultima stampa ${e.esito === "sconosciuto" ? "ha un esito sconosciuto" : "non è uscita"}: ${e.why}` : provata.alta === "no" ? PAZIENTE_DIALOGO : ""];
+    // (la Prova è un di più, non un cancello: senza, tutte le etichette escono da sole come sempre — lo si dice piano)
+    : ["attiva", "ok", e && e.ok === false ? `L'ultima stampa ${e.esito === "sconosciuto" ? "ha un esito sconosciuto" : "non è uscita"}: ${e.why}`
+      : !provata ? PROVA_FACOLTATIVA : provata.alta === "no" ? PAZIENTE_DIALOGO : ""];
   $("sst").textContent = `Stampa automatica: ${testo}`;
   $("sst").className = "stato " + tono;
   $("sperche").textContent = perche;
