@@ -236,6 +236,7 @@
                   : this.view === "eotesto" ? "Torna all'esame obiettivo"
                   : "Tutti i pazienti"}" aria-label="Indietro">${ICO.indietro}</button>` : `<span class="logo">${LOGO_BLU}</span>`}${titolo ? `<b class="who">${esc(titolo)}</b>` : TABELLONE ? `<b class="who">Tabellone</b>${this.tabelloneSpia()}` : ""}
                 ${sub ? `<span class="sub" title="${esc(who)} — episodio ${esc(ep || "?")}">${sub}</span>` : ""}
+                ${idp ? this.avvisiPaz(idp.ep || ep) : ""}
                 ${idp && this.epDiQuesta() ? `<span class="hdpaz">${this.cuoreHtml(this.epDiQuesta())}${this.dfSlot(this.epDiQuesta(), undefined, "testa")}${this.braccialeHtml()}</span>` : ""}
                 <span class="hsp"></span>
                 <span id="girow">${this.chipGiro()}</span>
@@ -272,7 +273,6 @@
                 </span>`}
                 ${TABELLONE ? "" : `<button class="iconbtn" id="collapse" title="Riduci alla pill (Esc)" aria-label="Riduci">${ICO.riduci}</button>`}
               </div>
-              ${idp ? this.avvisiPaz(idp.ep || ep) : ""}
               ${this._tdSolo ? this.tdPazHtml(this._tdSolo) : ""}
               ${running && this.runData?.steps?.length ? `<div class="pbar"><i style="width:${Math.round((this.runData.steps.filter((x) => x.status === "ok").length / this.runData.steps.length) * 100)}%"></i></div>` : ""}
               <div class="cap">
@@ -310,6 +310,8 @@
       this.ponteRimetti();
       this.bind();
       this.dfAdatta();
+      this.avvisiAdatta();   // le chip Allergie/Attenzione e il nome, quando l'intestazione non ci sta (49)
+      this.episodioAdatta();
       // Al passaggio la pill resta sopra la finestra: se copre i comandi in fondo all'intestazione (⋯, —), quelli si fanno in là
       const pin = this.root.querySelector("#pinpill"), hd = this.root.querySelector("#draghd");
       if (pin && hd) {

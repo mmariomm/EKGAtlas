@@ -34,22 +34,113 @@
       }
       return meglio ? this.nomePostoIn(meglio) : "";
     }
-    // Allergie e Attenzione del gestionale, sotto il nome, parola per parola:
-    // dalla pagina se ci sono, se no da quella del paziente letta poco fa. Mai
-    // «nessuna»: non lette è non lette.
+    // Allergie e Attenzione del gestionale, nella riga del nome (una chip
+    // ciascuna, mai fuse), parola per parola: dalla pagina se ci sono, se no da
+    // quella del paziente letta poco fa. Mai «nessuna»: non lette è non lette.
+    // Una chip mostra quanto ci sta («Allergie: penicillina, FANS… (3)»), mai
+    // meno della parola e della prima voce; il testo intero passandoci sopra o
+    // col fuoco (il fumetto, legaSpiega), e nel title e nell'aria-label.
     avvisiPaz(ep) {
       const qui = this.pageType === "patient" ? { allergie: allergiePagina(document), attenzione: attenzionePagina(document) } : null;
       const st = statoDi(ep);
       const a = qui && (qui.allergie || qui.attenzione) ? qui : st && st.anag ? st.anag : null;
       const all = a && a.allergie;
+      // (`corta`: la forma più breve, «Allergie (3)», per un'intestazione che non ci sta; solo per le
+      // allergie presenti e l'Attenzione — «non lette», «nega», «non compilate» sono già brevi)
+      const chip = (cls, etichetta, testo, spiega = "", voci = null, corta = false) => {
+        const intero = `${etichetta}: ${testo}`;
+        const pz = voci ? { primo: voci[0], resto: voci.length > 1 ? " · " + voci.slice(1).join(" · ") : "", n: voci.length } : this.pezziAvviso(testo);
+        return `<span class="hdav ${cls}" tabindex="0" role="note" title="${esc(intero)}" aria-label="${esc(intero)}" data-spiega="${esc(spiega ? intero + "\n" + spiega : intero)}"${
+          pz.n > 1 ? ` data-n="${pz.n}"` : ""}>${corta ? `<span class="hda0" data-corto="${esc(this.avvisoCorto(etichetta, pz.n))}"></span>` : ""}<span class="hda1">${esc(etichetta)}: ${esc(pz.primo)}</span>${
+          pz.resto ? `<span class="hda2">${esc(pz.resto)}</span>` : ""}</span>`;
+      };
       const pezzi = [];
-      if (!all) pezzi.push(`<span class="idall nl">Allergie: non lette</span>`);
-      else if (!all.nega && !all.testo) pezzi.push(`<span class="idall nc" title="Il campo Allergie del gestionale è vuoto e «Nega» non è spuntato: nessuno l'ha compilato">Allergie: non compilate</span>`);
-      else if (all.nega) pezzi.push(`<span class="idall nega" title="Allergie, dal gestionale: Nega/Non riferisce">Allergie: nega</span>`);
-      else if (all.testo) pezzi.push(`<span class="idall ros" title="${esc("Allergie: " + all.testo)}">Allergie: ${esc(all.testo)}</span>`);
+      if (!all) pezzi.push(chip("idall nl", "Allergie", "non lette", "Il pannello non ha ancora letto il campo Allergie del gestionale"));
+      else if (!all.nega && !all.testo) pezzi.push(chip("idall nc", "Allergie", "non compilate", "Il campo Allergie del gestionale è vuoto e «Nega» non è spuntato: nessuno l'ha compilato"));
+      else if (all.nega) pezzi.push(chip("idall nega", "Allergie", "nega", "Dal gestionale: Nega/Non riferisce"));
+      else if (all.testo) pezzi.push(chip("idall ros", "Allergie", all.testo, "", null, true));
       const att = (a && a.attenzione) || [];
-      if (att.length) pezzi.push(`<span class="idatt" title="${esc("Attenzione: " + att.join(" · "))}">Attenzione: ${esc(att.join(" · "))}</span>`);
-      return pezzi.length ? `<div class="idriga">${pezzi.join("")}</div>` : "";
+      if (att.length) pezzi.push(chip("idatt", "Attenzione", att.join(" · "), "", att, true));
+      return pezzi.length ? `<span class="hdavs">${pezzi.join("")}</span>` : "";
+    }
+    // La forma più breve di una chip: la parola e quante voci, mai meno — «Allergie (3)», «Allergie (1)».
+    avvisoCorto(etichetta, n) { return `${etichetta} (${Math.max(1, n || 0)})`; }
+    // Il nome del paziente non scende sotto il cognome e l'iniziale del nome: «ROSSI M…».
+    nomeMinimo(nome) {
+      const p = String(nome || "").trim().split(/\s+/).filter(Boolean);
+      return p.length > 1 ? `${p[0]} ${p[1][0]}…` : p[0] || "";
+    }
+    // «penicillina, FANS; lattice» → la prima voce, il resto COM'È SCRITTO (separatori compresi) e
+    // quante voci sono. La prima voce non è mai vuota (se il testo non ha separatori è tutto il testo).
+    pezziAvviso(testo) {
+      const t = String(testo || "").replace(/^[\s,;·]+/, "").trim();
+      const m = /^(.*?\S)(\s*[,;·]\s*\S[\s\S]*)$/.exec(t);
+      const n = t.split(/[,;·]/).filter((x) => x.trim()).length;
+      return m ? { primo: m[1], resto: m[2], n } : { primo: t, resto: "", n: t ? 1 : 0 };
+    }
+    // Dopo il disegno: una chip d'avviso non scende mai sotto «Allergie: <la prima voce>»
+    // (la sua larghezza minima la misura qui), e il numero delle voci compare solo quando il resto è tagliato.
+    // Quando l'intestazione non ci sta, in quest'ordine: (1) episodio, cuore, Da fare (lo stile);
+    // (2) le chip fino a «Allergie: <prima voce>… (n)»; (3) l'Attenzione fino a «Attenzione (n)»;
+    // (4) le allergie fino a «Allergie (n)» (il colore resta); (5) il nome, mai sotto «ROSSI M…»;
+    // (6) poi la stampantina diventa icona (45, «stretta»). Chi è il paziente prima del dettaglio degli avvisi.
+    avvisiAdatta() {
+      const chips = [...this.root.querySelectorAll(".hd .hdav")];
+      const who = chips.length ? this.root.querySelector(".hd .who") : null;
+      const hd = who && who.closest(".hd");
+      if (who) {
+        who.style.minWidth = "";
+        const min = this.nomeMinimo(who.textContent);
+        if (min) {
+          const cv = this._cvNome || (this._cvNome = document.createElement("canvas")), g = cv.getContext("2d");
+          g.font = getComputedStyle(who).font;
+          who.style.minWidth = `${Math.ceil(Math.min(who.scrollWidth, g.measureText(min).width + 2))}px`;
+        }
+      }
+      const fuori = () => {
+        if (!hd) return false;
+        const ult = hd.querySelector("#collapse") || hd.lastElementChild;
+        const b = hd.getBoundingClientRect(), pr = parseFloat(getComputedStyle(hd).paddingRight) || 0;
+        return !!ult && ult.getBoundingClientRect().right > b.right - pr + 1;
+      };
+      if (hd) hd.classList.remove("nomecede");
+      for (const c of chips) c.classList.remove("solonum");
+      for (const c of chips) {
+        const a = c.querySelector(".hda1"), b = c.querySelector(".hda2");
+        const cs = getComputedStyle(c), pad = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+        c.style.minWidth = "";
+        c.classList.remove("taglia", "corta");
+        const conta = c.dataset.n ? 38 : 0;   // (il posto di «… (N)»)
+        // (la prima voce: intera fino a 230 px per le allergie, 100 per l'Attenzione; oltre, i puntini)
+        const tetto = c.classList.contains("idatt") ? 100 : 230;
+        if (a) {
+          a.style.minWidth = "";
+          const min = Math.ceil(Math.min(a.scrollWidth, tetto));
+          a.style.minWidth = `${min}px`;
+          c.style.minWidth = `${Math.ceil(min + pad + (b ? conta : 0))}px`;
+        }
+        if (b && b.scrollWidth > b.clientWidth + 1) c.classList.add("taglia", ...(b.clientWidth < 44 ? ["corta"] : []));
+      }
+      // le chip sono al minimo e ancora non ci sta: l'Attenzione al solo numero, poi le allergie, poi il nome
+      // (la forma breve la scrive lo stile, dal data-corto: il testo della chip resta quello del gestionale)
+      const corta = (c) => {
+        c.classList.add("solonum");
+        c.classList.remove("taglia", "corta");
+        const cs = getComputedStyle(c), pad = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+        c.style.minWidth = `${Math.ceil(c.querySelector(".hda0").scrollWidth + pad)}px`;
+      };
+      for (const sel of [".idatt", ".idall"]) {
+        if (!fuori()) return;
+        for (const c of chips) if (c.matches(sel) && c.querySelector(".hda0")) corta(c);
+      }
+      if (fuori() && hd) hd.classList.add("nomecede");
+    }
+    // (l'episodio stretto fino a una lettera sola non dice niente: allora non si mostra — resta nella pill)
+    episodioAdatta() {
+      const sub = this.root.querySelector(".hd .sub");
+      if (!sub) return;
+      sub.style.visibility = "";
+      if (sub.clientWidth < 28 && sub.scrollWidth > sub.clientWidth) sub.style.visibility = "hidden";
     }
     // Per le Richieste: esame per esame (il nome del catalogo, identico), le
     // ore delle richieste già tornate e la più vecchia ancora in attesa.
