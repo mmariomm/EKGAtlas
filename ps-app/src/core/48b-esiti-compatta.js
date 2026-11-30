@@ -176,14 +176,14 @@
       return !a.chiuso && Date.now() - (a.ts || 0) < 60e3
         ? `<div class="ctavvr"><span class="ctavv" role="note">Torni alla vista classica da qui<button type="button" id="vistaok" aria-label="Chiudi">×</button></span></div>` : "";
     }
-    // La legenda della Compatta, sul segno: passandoci sopra un valore segnato (parziale, un'altra
-    // macchina) o un fuori range in cima, un fumetto subito — non il title del browser, che arriva
-    // dopo un secondo. Il testo è nel data-spiega dell'elemento (e nell'aria-label del segno).
+    // Il fumetto del pannello: passandoci sopra (o col fuoco) un elemento con data-spiega, subito —
+    // non il title del browser, che arriva dopo un secondo (e intanto si tace, per non fare due fumetti:
+    // il title torna al suo posto quando il fumetto si chiude). Lo usano la legenda della Compatta
+    // (un valore segnato, un fuori range in cima) e le chip Allergie/Attenzione dell'intestazione.
     legaSpiega() {
-      const chiudi = () => { clearTimeout(this._spT); this._spEl = null; this.root.querySelector(".ctspiega")?.remove(); };
+      const rimetti = (el) => { if (el && el.dataset.titolo != null) { el.setAttribute("title", el.dataset.titolo); delete el.dataset.titolo; } };
+      const chiudi = () => { clearTimeout(this._spT); rimetti(this._spEl); this._spEl = null; this.root.querySelector(".ctspiega")?.remove(); };
       chiudi();
-      const es = this.root.querySelector(".esiti.ctvon");
-      if (!es) return;
       const apri = (el) => {
         const wrap = this.root.querySelector(".wrap");
         if (!wrap || !el.isConnected) return;
@@ -204,18 +204,23 @@
         box.style.left = x - wr.left + "px";
         box.style.top = y - wr.top + "px";
       };
-      es.addEventListener("pointerover", (ev) => {
-        const el = ev.target?.closest?.("[data-spiega]");
+      const entra = (el, subito) => {
         if (!el || el === this._spEl) return;
         chiudi();
         this._spEl = el;
-        this._spT = setTimeout(() => { if (this._spEl === el) apri(el); }, 60);
-      });
-      es.addEventListener("pointerout", (ev) => {
-        const el = ev.target?.closest?.("[data-spiega]");
-        if (el && el === this._spEl && !el.contains(ev.relatedTarget)) chiudi();
-      });
-      es.addEventListener("pointerdown", chiudi, true);
+        if (el.hasAttribute("title")) { el.dataset.titolo = el.getAttribute("title"); el.removeAttribute("title"); }
+        this._spT = setTimeout(() => { if (this._spEl === el) apri(el); }, subito ? 0 : 60);
+      };
+      for (const box of this.root.querySelectorAll(".esiti.ctvon, #draghd")) {
+        box.addEventListener("pointerover", (ev) => entra(ev.target?.closest?.("[data-spiega]"), false));
+        box.addEventListener("pointerout", (ev) => {
+          const el = ev.target?.closest?.("[data-spiega]");
+          if (el && el === this._spEl && !el.contains(ev.relatedTarget) && el !== this.root.activeElement) chiudi();
+        });
+        box.addEventListener("focusin", (ev) => entra(ev.target?.closest?.("[data-spiega]"), true));
+        box.addEventListener("focusout", (ev) => { if (ev.target === this._spEl) chiudi(); });
+        box.addEventListener("pointerdown", chiudi, true);
+      }
     }
     // dopo il disegno: l'interruttore, l'avviso, e quanti valori stanno nella barra
     legaVistaEsiti() {
