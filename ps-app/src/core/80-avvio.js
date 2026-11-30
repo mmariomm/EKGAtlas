@@ -402,6 +402,8 @@
       // terapie, le stampe…): mai nella scheda di un ordine o del ponte, mai
       // mentre questa pagina stampa, mai nella lista smart.
       if (!stampa && !LAVORO && !PONTE_VALORI && !eSmart(document, location.href)) vistaQui();
+      // …e il telefono: anche da qui l'elenco, gli esiti, gli ordini (ponteRispondiQui — la vista mette il suo pannello)
+      if (!LAVORO && !PONTE_VALORI) ponteRispondiQui();
       if (!LAVORO && !PONTE_VALORI) terapiaQui().catch(() => {});   // la pagina delle terapie: impara, e il giro preparato dal pannello
       return;
     }
@@ -660,5 +662,6 @@
     panel.restoreUi();
     panel.render();
     panel.caricaStorico();
+    ponteRispondiQui(panel);   // (dentro /sa4pso/: risponde al telefono questo pannello, come la lista)
   }
 
