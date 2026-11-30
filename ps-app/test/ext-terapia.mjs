@@ -872,6 +872,9 @@ try {
   await tel.reload();
   const lista25 = await aspettaTel(/ROSSI MARIO/, 40000);
   if (!lista25) console.log(`    (25: il telefono dopo il ricaricamento: ${(await testoTel()).replace(/\s+/g, " ").slice(0, 200)})`);
+  // (3.95: la copia la rimette dov'era — sul paziente: si torna all'elenco dalla copia, e si aspetta il PC collegato)
+  if (await tel.locator('.top [data-a="indietro"]').count()) await tel.locator('.top [data-a="indietro"]').first().click();
+  await finche(async () => await tel.locator(".stpc.ok").count() === 1, 20000);
   await tel.locator('.paz[data-ep="700001"]').first().click({ timeout: 10000 });
   await tel.locator('[data-a="scheda"][data-s="terapia"]').click();
   await aspettaTel(/Letto sul PC alle \d\d:\d\d/, 60000);

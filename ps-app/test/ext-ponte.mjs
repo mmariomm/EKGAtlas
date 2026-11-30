@@ -294,6 +294,15 @@ async function aspettaTel(t, re, timeout = 20000) {
   return ok ? testoTel(t) : "";
 }
 const tocca = (t, sel) => t.locator(sel).first().click();
+// (3.95) L'app ricaricata (iOS la riapre da capo): la copia la rimette subito dov'eri — anche su un paziente — e intanto
+// si collega. Le prove ricominciano dall'elenco col PC collegato: il «‹» dalla copia (come il medico, prima che il PC
+// risponda: così non gli si riapre da sé il paziente di prima), poi l'icona «collegato».
+const riapriApp = async (t) => {
+  await t.reload();
+  await finche(async () => (await t.locator('.top [data-a="indietro"]').count()) > 0 || (await t.locator(".paz").count()) > 0 || /Mi collego al PC|Sessione chiusa/.test(await testoTel(t)), 20000);
+  if (await t.locator('.top [data-a="indietro"]').count()) await t.locator('.top [data-a="indietro"]').first().click();
+  await finche(async () => await t.locator(".stpc.ok").count() === 1, 20000);
+};
 // (3.95) la copia sul telefono, nella cassa (IndexedDB «psassist-ponte»): per ogni voce «copia:…», se è cifrata ({ iv, ct }) e se
 // porta in chiaro un nome inventato
 const copiaSuDisco = (t) => t.evaluate(() => new Promise((ok) => {
@@ -606,7 +615,7 @@ check(/Aggiornato alle \d\d:\d\d/.test(lista) && !/Dal PC del pronto soccorso/.t
     ? localStorage.setItem("psassist:triage.lista.v1", JSON.stringify({ ts, righe })) : localStorage.removeItem("psassist:triage.lista.v1")), { righe, ts });
   const min = (m) => Date.now() - m * 60e3;
   const titoliTel = async () => JSON.stringify(await tel.locator(".lbl").evaluateAll((l) => l.map((x) => x.textContent.replace(/\s+/g, " ").trim())));
-  const ricarica = async () => { await tel.reload(); await aspettaTel(tel, /ROSSI MARIO/, 20000); };
+  const ricarica = async () => { await riapriApp(tel); await aspettaTel(tel, /ROSSI MARIO/, 20000); };
   check(!/Triage/.test(titoli), "senza niente letto al Triage, la sezione non c'è");
   await triagePc([
     { nome: "GRIGI TINA", breve: "GRIGI T.", eta: 30, triage: "VERDE", area: "", arrivo: min(80) },
@@ -676,9 +685,9 @@ await tocca(tel, '[data-a="menu"]');
 const vociMenu = await tel.locator(".menu button").evaluateAll((l) => l.map((b) => [...b.childNodes].filter((n) => n.nodeName !== "SMALL").map((n) => n.textContent).join("").replace(/\s+/g, " ").trim()));
 check(await tel.locator('.menu [data-a="stampaPdf"]').isDisabled() === /stampa automatica non è impostata/.test(await tel.locator('.menu [data-a="stampaPdf"]').innerText()),
   "«Stampa PDF» spenta solo col suo perché (il PC senza stampa automatica), accesa senza");
-check(JSON.stringify(vociMenu) === JSON.stringify(["📄 Stampa PDF", "🏷️ Etichetta", "📷 Scansiona il QR", "🖥️ Dispositivi", "📌 Da rivedere", "● Registrazioni", "🗑️ Scollega il PC"])
+check(JSON.stringify(vociMenu) === JSON.stringify(["📄 Stampa PDF", "🏷️ Etichetta", "📷 Scansiona il QR", "🖥️ Dispositivi", "📌 Da rivedere", "● Registrazioni", "🗑️ Cancella i dati salvati", "🗑️ Scollega il PC"])
   && !/codice|Aggiorna elenco|Chiudi sessione|Stampa su|Dimentica|Associato/.test(await tel.locator(".menu").innerText()),
-  `il ⋯ del telefono: solo quello che non c'è altrove — niente «Aggiorna elenco», «Chiudi sessione», codice; per finire una parola sola, «Scollega» (${vociMenu.join(" | ")})`);
+  `il ⋯ del telefono: solo quello che non c'è altrove — niente «Aggiorna elenco», «Chiudi sessione», codice; per finire «Cancella i dati salvati» (la copia, 3.95) e una parola sola, «Scollega» (${vociMenu.join(" | ")})`);
 await shot(tel, "tel-1-menu");
 await tocca(tel, '[data-a="menu"]');
 const st1 = await statoPonte();
@@ -837,7 +846,7 @@ for (const f of rimandata) { try { rifiutata = (await P.apri(CH1.salutoPc, new U
 // (3.87: chi rimanda la richiesta senza la chiave d'entrata della stanza non arriva nemmeno al PC: il ripetitore lo chiude, 4403)
 check(!!richiestaCambio && (rifiutata || rimandata.length === 0) && (await coppiaPc()).dev === dev0, `la richiesta di prima, rimandata più tardi da chi sta in mezzo: ${rifiutata ? "rifiutata" : "non arriva nemmeno al PC (senza la prova d'entrata)"}, il telefono associato resta quello`);
 await rimando.c.close();
-await tel.reload();
+await riapriApp(tel);
 await aspettaTel(tel, /ROSSI MARIO/, 20000);
 
 // ===========================================================================
@@ -1025,7 +1034,7 @@ sezione("i pin «Da rivedere»: dal telefono e dal PC, cifrati sul ponte");
   await tocca(tel, '[data-a="pinsalva"]');
   await aspettaTel(tel, /Da rivedere: salvato/, 15000);
   await tel.evaluate(() => new Promise((ok) => { const r = indexedDB.open("psassist-ponte", 1); r.onsuccess = () => { const t = r.result.transaction("chiavi", "readwrite"); t.objectStore("chiavi").delete("appunti"); t.oncomplete = () => ok(); }; }));
-  await tel.reload();
+  await riapriApp(tel);
   await aspettaTel(tel, /BIANCHI ANNA/, 20000);
   await tocca(tel, '[data-a="menu"]');
   await tocca(tel, '.menu [data-a="rivedere"]');
@@ -1077,6 +1086,13 @@ const esitiDi = async (ep, re = /./) => {
   const vistoR = () => doc.evaluate(() => (JSON.parse(localStorage.getItem("psassist:patients.v1") || "[]").find((p) => p.ep === "999001") || {}).ts);
   const vistoR0 = await vistoR();
   await tel.reload();
+  // (3.95: riaperta l'app, la copia la rimette dov'era — su ROSSI. Il medico torna all'elenco subito, dalla copia: il PC,
+  // collegato, non glielo riapre da sé; poi lo si apre col tocco, come lui. Gli esiti controllati intanto, via di nuovo)
+  await finche(async () => (await tel.locator('[data-a="indietro"]').count()) > 0 || /BIANCHI ANNA/.test(await testoTel(tel)), 20000);
+  if (await tel.locator('[data-a="indietro"]').count()) await tocca(tel, '[data-a="indietro"]');
+  await finche(async () => await tel.locator(".stpc.ok").count() === 1, 20000);
+  await aspettaTel(tel, /BIANCHI ANNA/, 20000);
+  await scordaControlli();
   await aspettaTel(tel, /ROSSI MARIO/, 20000);
   await tocca(tel, '.paz[data-ep="999001"]');
   await tocca(tel, '[data-a="scheda"][data-s="esiti"]');
@@ -1173,7 +1189,7 @@ const esitiDi = async (ep, re = /./) => {
   const aperteB = () => APERTE.filter((x) => /EPISODIO_ID=999002/.test(x.url)).length;
   await resetB();
   await tel.evaluate((v) => localStorage.setItem("psassist.ponte.pcs.v1", JSON.stringify({ v, attivo: v[0].id })), [c0, clone]);
-  await tel.reload();
+  await riapriApp(tel);
   await aspettaTel(tel, /ROSSI MARIO/, 20000);
   const n0 = aperteB();
   await tocca(tel, '.paz[data-ep="999002"]');
@@ -1227,7 +1243,7 @@ const esitiDi = async (ep, re = /./) => {
     `il 🗑️ di un PC della lista: il primo tocco arma («${armato}»), un doppio tocco non toglie niente, il secondo tocco sì (${ids1} → ${await idsTel()})`);
   // com'era: un PC solo in lista
   await tel.evaluate((c) => localStorage.setItem("psassist.ponte.pcs.v1", JSON.stringify({ v: [c], attivo: c.id })), c0);
-  await tel.reload();
+  await riapriApp(tel);
   await aspettaTel(tel, /ROSSI MARIO/, 20000);
   await tocca(tel, '.paz[data-ep="999002"]');   // (come prima del blocco: sul paziente)
   await aspettaTel(tel, /Richieste/, 20000);
@@ -1769,7 +1785,7 @@ sezione("gli EO salvati, sopra l'esame obiettivo della cartella dal telefono");
 
   await doc.bringToFront();
   await suPagina(doc, A.patientUrl);
-  await tel.reload();   // (senza le bozze della sezione di prima)
+  await riapriApp(tel);   // (senza le bozze della sezione di prima)
   await aspettaTel(tel, /ROSSI MARIO/, 20000);
   await tocca(tel, '.paz[data-ep="999001"]');
   await tocca(tel, '[data-a="scheda"][data-s="cartella"]');
@@ -1863,7 +1879,7 @@ sezione("gli EO salvati, sopra l'esame obiettivo della cartella dal telefono");
   // un PC più vecchio non conosce i comandi («Comando sconosciuto»): niente chip, niente scheda «Terapia», nessun errore, la cartella com'è
   await tel.route(/\/app\.js/, async (rr) => { const t = await (await rr.fetch()).text(); await rr.fulfill({ status: 200, contentType: "text/javascript", body: "window.__eoVecchio = true;" + t.replace('chiedi("eo"', 'chiedi("eo_vecchio"').replace('chiedi("terapie", {}', 'chiedi("terapie_vecchio", {}') }); });
   await tel.evaluate(() => navigator.serviceWorker?.getRegistrations().then((x) => Promise.all(x.map((y) => y.unregister()))));
-  await tel.reload();
+  await riapriApp(tel);
   await aspettaTel(tel, /ROSSI MARIO/, 20000);
   await tocca(tel, '.paz[data-ep="999001"]');
   await tocca(tel, '[data-a="scheda"][data-s="cartella"]');
@@ -1877,7 +1893,7 @@ sezione("gli EO salvati, sopra l'esame obiettivo della cartella dal telefono");
   // via la prova
   await doc.evaluate(() => localStorage.removeItem("psassist:eo.v1"));
   CART.on = false;
-  await tel.reload();
+  await riapriApp(tel);
   await aspettaTel(tel, /ROSSI MARIO/, 20000);
   await tocca(tel, '.paz[data-ep="999001"]');
   await aspettaTel(tel, /Richieste/, 10000);
@@ -2553,7 +2569,7 @@ sezione("la mappa sul telefono: sola lettura, Lista · Mappa, Alta · Bassa");
   const torna = await modoTel();
   check(torna.mappa && torna.seg === "Lista|Mappa*|Da fare", "«indietro»: di nuovo la mappa");
   // ricordata: ricaricata la pagina, ancora la Mappa
-  await tel.reload();
+  await riapriApp(tel);
   await aspettaTel(tel, /Lista\s*Mappa/, 20000);
   await finche(async () => (await modoTel()).mappa, 10000);
   const m2 = await modoTel();
@@ -2579,7 +2595,7 @@ sezione("la mappa sul telefono: sola lettura, Lista · Mappa, Alta · Bassa");
   // un PC più vecchio non conosce il comando: niente scelta, la lista di sempre, nessun errore
   await tel.route(/\/app\.js/, async (r) => { const t = await (await r.fetch()).text(); await r.fulfill({ status: 200, contentType: "text/javascript", body: "window.__mappaVecchia = true;" + t.replace('chiedi("mappa"', 'chiedi("mappa_vecchia"') }); });
   await tel.evaluate(() => navigator.serviceWorker?.getRegistrations().then((l) => Promise.all(l.map((x) => x.unregister()))));
-  await tel.reload();
+  await riapriApp(tel);
   await aspettaTel(tel, /ROSSI MARIO/, 20000);
   const vecchia = await tel.evaluate(() => ({ prova: window.__mappaVecchia === true, seg: [...document.querySelectorAll("main > .seg button")].map((b) => b.textContent).join("|"), mappa: !!document.querySelector(".mappa"), righe: document.querySelectorAll(".paz[data-ep]").length, err: document.querySelectorAll(".avviso, [role=alert]").length }));   // (l'ordine finito male di prima, che sta su ogni pagina, non è un errore di questa)
   check(vecchia.prova && vecchia.seg === "Lista|Da fare" && !vecchia.mappa && vecchia.righe >= 8 && !vecchia.err, `con un PC che non conosce «mappa» («Comando sconosciuto»): niente «Mappa» nella scelta, la lista com'è, nessun errore (${JSON.stringify(vecchia)})`);
@@ -2593,7 +2609,7 @@ sezione("la mappa sul telefono: sola lettura, Lista · Mappa, Alta · Bassa");
     localStorage.removeItem("psassist:stanza.alta.posti.v1");
   }, { EXTRA, POSTI_PRIMA });
   await tel.evaluate(() => localStorage.removeItem("psassist.ponte.modo"));
-  await tel.reload();
+  await riapriApp(tel);
   await aspettaTel(tel, /ROSSI MARIO/, 20000);
   check(!/NERI SARA|ROSA ELIO/.test(await testoTel(tel)), "(finita la prova: i pazienti inventati non ci sono più, la Lista come prima)");
 }
@@ -2637,7 +2653,7 @@ check(!avvisi.some((x) => /Non so se l'ordine/.test(x)), `e la risposta persa di
 
 // ===========================================================================
 sezione("la pagina del telefono si ricarica (iOS la butta via in sottofondo)");
-await tel.reload();
+await riapriApp(tel);
 check(/ROSSI MARIO/.test(await aspettaTel(tel, /ROSSI MARIO/, 15000)), "ricaricata: di nuovo dentro subito, senza QR (la sessione di prima non la blocca)");
 check(/iPhone ricollegato: sessione nuova/.test(await registroPonte()), "sul PC: «iPhone ricollegato: sessione nuova»");
 
@@ -3387,7 +3403,7 @@ sezione("⋯ → Dispositivi: i PC associati, chi c'è, chi è collegato a quest
   // la stazione del PC vero, come se fosse collegata (quello che ponte-sw.js legge da stazione-sw.js e dal giornale delle stampe)
   await sw.evaluate(() => { self.__staVera = ponteStazioniDi; self.ponteStazioniDi = async () => [{ nome: "Infermeria", presente: true, ultimo: { esito: "stampato", fa: 4 * 60e3 } }]; });
   await tel.evaluate((v) => localStorage.setItem("psassist.ponte.pcs.v1", JSON.stringify({ v, attivo: v[0].id })), [vero, mini, vecchiaMini, spento]);
-  await tel.reload();
+  await riapriApp(tel);
   await aspettaTel(tel, /BIANCHI ANNA/, 20000);
   await sospendi(500);
   const suDisco = await tel.evaluate(() => JSON.parse(localStorage.getItem("psassist.ponte.pcs.v1")).v.map((p) => p.id));
@@ -3434,7 +3450,7 @@ sezione("⋯ → Dispositivi: i PC associati, chi c'è, chi è collegato a quest
   await sw.evaluate(() => { self.ponteStazioniDi = self.__staVera; delete self.__staVera; });
   const resta = (await tel.evaluate(() => JSON.parse(localStorage.getItem("psassist.ponte.pcs.v1")).v)).filter((p) => p.id === vero.id);
   await tel.evaluate((v) => localStorage.setItem("psassist.ponte.pcs.v1", JSON.stringify({ v, attivo: v[0].id })), resta);
-  await tel.reload();
+  await riapriApp(tel);
   await aspettaTel(tel, /BIANCHI ANNA/, 20000);
 }
 
@@ -3673,7 +3689,7 @@ sezione("la rete del telefono: ascensore, 5G, presa tagliata, rete lenta");
   // 10. un ordine partito ma trattenuto per strada oltre i 30 secondi (e l'orologio
   // del telefono 5 minuti avanti): il PC non lo fa, e il telefono lo dice
   await tel.evaluate(() => sessionStorage.setItem("__salto", String(5 * 60e3)));
-  await tel.reload();
+  await riapriApp(tel);
   await aspettaTel(tel, /BIANCHI ANNA/, 20000);
   await tocca(tel, '.paz[data-ep="999002"]');
   await aspettaTel(tel, /Rileggi/, 20000);
@@ -3692,7 +3708,7 @@ sezione("la rete del telefono: ascensore, 5G, presa tagliata, rete lenta");
     "un ordine trattenuto per strada 35 secondi (orologio del telefono 5 minuti avanti): il PC non lo fa, e il telefono dice «Scaduta: non inviata»");
   await tocca(tel, '.coda [data-a="codaVia"]');
   await tel.evaluate(() => sessionStorage.removeItem("__salto"));
-  await tel.reload();
+  await riapriApp(tel);
   await aspettaTel(tel, /ROSSI MARIO/, 20000);
 }
 
@@ -3767,7 +3783,7 @@ sezione("il PC muto (addormentato, rete caduta senza dirlo): per il telefono è 
   const torna = await finche(async () => !(await pill()), 60000);
   check(torna, "il PC torna: il telefono lo ritrova da sé (niente più «PC non raggiungibile»)");
   await tocca(tel, '.coda [data-a="codaVia"]').catch(() => {});
-  await tel.reload();
+  await riapriApp(tel);
   await aspettaTel(tel, /ROSSI MARIO/, 20000);
 }
 

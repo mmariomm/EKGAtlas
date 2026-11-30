@@ -239,6 +239,14 @@ const tel = await telCtx.newPage();
 const testoTel = (t = tel) => t.locator("#app").innerText().catch(() => "");
 const aspettaTel = async (re, timeout = 20000, t = tel) => ((await finche(async () => re.test(await testoTel(t)), timeout)) ? testoTel(t) : "");
 const tocca = (sel, t = tel) => t.locator(sel).first().click();
+// (3.95) riaperta l'app col PC acceso: la copia rimette dov'eri (qui il paziente) e l'elenco del PC arriva da solo;
+// le prove ricominciano dall'elenco, col PC collegato
+const dallElenco = async () => {
+  await finche(async () => (await tel.locator('[data-a="indietro"]').count()) > 0 || (await tel.locator('[data-a="paz"]').count()) > 0, 20000);
+  if (await tel.locator('[data-a="indietro"]').count()) await tocca('[data-a="indietro"]');
+  await finche(async () => await tel.locator(".stpc.ok").count() === 1, 20000);
+  await aspettaTel(/ROSSI MARIO/, 10000);
+};
 // dove stampa il telefono: la stampantina («🖨 PC · locale», «🖨 Infermeria») apre il foglio «Dove stampa»; un tocco su una voce sceglie e chiude
 const scegliDove = async (d) => { await tocca('.dove [data-a="dovepop"]'); await tocca(`.foglio [data-a="dove"][data-d="${d}"]`); };
 const doveTel = async () => (await tel.locator(".dove .dovechip").first().innerText().catch(() => "")).replace(/^🖨\s*/, "").trim();
@@ -378,6 +386,7 @@ await shot(pSta, "stazione-4-pagina-collegata");
 sezione("«Stampa: PC · Infermeria» sopra un ordine si ricorda: poi «Stampa PDF» dal telefono, alla stazione, non al PC");
 await tel.reload();
 await aspettaTel(/ROSSI MARIO/, 30000);
+await dallElenco();
 // la scelta si fa dove si stampa: sopra «Conferma e stampa» (scelto un esame), e resta — per questo PC, sul telefono
 await tocca('[data-a="paz"]:has-text("ROSSI MARIO")');
 await aspettaTel(/Richieste/, 10000);
@@ -407,6 +416,7 @@ await tocca('[data-a="stampaVia"]').catch(() => {});
 sezione("un ordine dal telefono: la scelta del PC, e per un ordine «PC»");
 await tel.reload();
 await aspettaTel(/ROSSI MARIO/, 30000);
+await dallElenco();   // (3.95: riaperta l'app, la copia la rimette sul paziente dov'era)
 await tocca('[data-a="paz"]:has-text("ROSSI MARIO")');
 await aspettaTel(/Richieste/, 10000);
 await tocca('[data-a="scheda"][data-s="richieste"]');
@@ -438,6 +448,7 @@ check((await sw.evaluate(() => chrome.storage.local.get("stampa"))).stampa?.dove
 // riaperta l'app, la scelta del telefono è quella toccata l'ultima volta: «PC»
 await tel.reload();
 await aspettaTel(/ROSSI MARIO/, 30000);
+await dallElenco();   // (3.95: riaperta l'app, la copia la rimette sul paziente dov'era)
 await tocca('[data-a="paz"]:has-text("ROSSI MARIO")');
 await aspettaTel(/Richieste/, 10000);
 await tocca('[data-a="scheda"][data-s="richieste"]');
@@ -511,6 +522,7 @@ sezione("dal telefono, in Infermeria: un referto con 🖨️, e «Ristampa» sol
   await sw.evaluate(([k, data]) => chrome.storage.local.set({ [k]: { ep: "999001", data, ts: Date.now(), chi: "ok" } }), ["ref:" + ID_TC, pdfRef.toString("base64")]);
   await tel.reload();
   await aspettaTel(/ROSSI MARIO/, 30000);
+  await dallElenco();
   await tocca('[data-a="paz"]:has-text("ROSSI MARIO")');
   await aspettaTel(/Richieste/, 10000);
   await tocca('[data-a="scheda"][data-s="esiti"]');
@@ -550,6 +562,7 @@ sezione("l'etichetta libera: dal telefono (anteprima, poi Stampa) e dal pannello
 {
   await tel.reload();
   await aspettaTel(/ROSSI MARIO/, 30000);
+  await dallElenco();
   await tocca('[data-a="menu"]');
   await tocca('.menu [data-a="etichetta"]');
   await tel.locator("#etitesto").waitFor({ timeout: 8000 });

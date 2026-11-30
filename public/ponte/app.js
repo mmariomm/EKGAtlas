@@ -242,13 +242,17 @@
     copiaMetti(S, c);
     return true;
   }
-  // Salvata da sé, un poco dopo ogni ridisegno con dati freschi del PC (mai la copia stessa: la sua ora resta quella)
-  let tDisco = 0;
+  // Salvata da sé, un poco dopo ogni ridisegno con dati freschi del PC (mai la copia stessa: la sua ora resta quella);
+  // SUBITO quando cambia dove sei (l'elenco, un paziente, la scheda): riaprendo l'app si torna lì, mai su un paziente
+  // già lasciato (un'app chiusa entro il secondo e mezzo ritrovava quello di prima)
+  let tDisco = 0, vistaSalvata = "";
+  const vistaOra = () => `${S.vista.nome}|${S.vista.ep}|${S.scheda}`;
   function salvaCopiaPresto(subito = false) {
     if (senzaCassa || !S.coppia || S.daCopia || !Array.isArray(S.pazienti) || !S.aggiornato || S.nonSalvare) return;
+    if (vistaOra() !== vistaSalvata) subito = true;
     if (!subito && tDisco) return;   // (già in programma: i ridisegni non la rimandano all'infinito)
     clearTimeout(tDisco);
-    const fai = () => { tDisco = 0; if (S.coppia && !S.daCopia && !S.nonSalvare) discoScrivi(copiaFoto(S, S.coppia.id)).catch(() => {}); };
+    const fai = () => { tDisco = 0; if (S.coppia && !S.daCopia && !S.nonSalvare) { vistaSalvata = vistaOra(); discoScrivi(copiaFoto(S, S.coppia.id)).catch(() => { vistaSalvata = ""; }); } };
     if (subito) fai(); else tDisco = setTimeout(fai, 1500);
   }
   function svuota(tieni = false) {
@@ -1175,6 +1179,7 @@
   }
   // (`auto`: riaperto da sé, dopo una sessione ricollegata — non un tocco: niente «apri» sul PC)
   function apriPaziente(ep, auto = false) {
+    if (!auto) S.riprendi = null;   // (un tocco del medico: «dov'eri» non vale più — la copia non lo riporta indietro)
     S.vista = { nome: "paziente", ep };
     S.menu = false; S.arma = null; S.promTesto = ""; S.vitAperti = ""; S.dfFoglio = false; S.anag = null;
     window.scrollTo(0, 0);
@@ -3877,7 +3882,7 @@
       if (S.modo === "triage" && !triageFresco() && !S.occupato.has("lista")) aggiornaLista(true, true);
     }
     else if (a === "mappasel") { S.mappaSel = b.dataset.k; render(); }
-    else if (a === "indietro") { S.vista = { nome: "lista", ep: "" }; S.arma = null; S.eti = null; render(); aggiornaLista(); }
+    else if (a === "indietro") { S.vista = { nome: "lista", ep: "" }; S.arma = null; S.eti = null; S.riprendi = null; render(); if (S.canale) aggiornaLista(); }
     else if (a === "aggiornaLista") aggiornaLista(false, true);
     else if (a === "dimentica") { if (armaVia("*")) scollegaAttivo(); }   // «Scollega il PC» (due tocchi)
     else if (a === "sostituisci") sostituisci(true);

@@ -257,6 +257,7 @@ try {
   await modo("triage");
   await tel.reload();
   await aspettaTel(/Triage ·/i);
+  await finche(async () => await tel.locator(".stpc.ok").count() === 1, 20000);   // (3.95: prima la copia, poi il PC collegato)
   srv.frecciaEp[ROSA.ep] = "710099";
   const r4 = accetti().length;
   await accettaDalTelefono(ROSA);
@@ -312,6 +313,7 @@ try {
   await modo("lista");
   await tel.reload();
   await aspettaTel(/GIALLI UGO/);
+  await finche(async () => await tel.locator(".stpc.ok").count() === 1, 20000);   // (3.95: prima la copia, poi il PC collegato)
   await tel.locator(`.paz[data-ep="${GIALLI.ep}"]`).first().click();
   const bp = tel.locator(`.accpaz [data-a="accetta"][data-id="${GIALLI.ep}"]`);
   check(await finche(async () => (await bp.count()) === 1, 10000) && /Al triage/.test(await tel.locator(".accpaz").innerText()), "sulla sua pagina del telefono: «Al triage · Accetta in ambulatorio»");
