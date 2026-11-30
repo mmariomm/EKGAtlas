@@ -5,8 +5,10 @@
  * aiutante finto che annota le domande:
  *   - un'etichetta larga (esami, 50×37 mm) o di misura ignota: all'aiutante
  *     la stessa domanda di prima, byte per byte (e8db7d5);
- *   - un'etichetta alta (paziente, 37×50 mm): «alta: gira» solo con la prova
- *     confermata per QUELLA etichettatrice; se no non parte, e il perché;
+ *   - un'etichetta alta (paziente, 37×50 mm): «alta: gira» con la prova
+ *     confermata per QUELLA etichettatrice; «la seconda no» → non parte, e il
+ *     perché; prova non fatta → la domanda di prima della 3.92 (niente `alta`),
+ *     e con un aiutante 3.92–3.94.1 che dice di no, una volta «gira»;
  *   - la prova: due etichette fisse (MediaBox, cornice, una pagina ciascuna),
  *     e la risposta alla domanda legata al nome della stampante.
  * Niente rete, niente stampanti vere. (npm run test:nodo)
@@ -42,7 +44,7 @@ function sw({ stampa = {}, risponde } = {}) {
     return risponde ? risponde(msg) : { ok: true, esito: "stampato", stampante: msg.stampante, copie: msg.copie || 1, pagina: [142, 105] };
   };
   const f = new Function("chrome", "ospite", "corto", "STAMPA_ATTESA", "sulGestionale", "stampaScelte",
-    `${STAMPA}\nreturn { ruotaDi, altaDi, paginaDi, stampaPdf, paginaDiProva, ALTA_NO, ALTA_DIALOGO };`);
+    `${STAMPA}\nreturn { ruotaDi, altaDi, paginaDi, stampaPdf, paginaDiProva, ALTA_NO, ALTA_NO_VECCHIO, ALTA_DIALOGO };`);
   const api = f(chrome, ospite, (s, n = 160) => String(s == null ? "" : s).slice(0, n), 90e3, () => false, async () => null);
   // una domanda dalla pagina delle impostazioni, com'è
   const chiedi = (msg) => new Promise((r) => {
@@ -85,23 +87,49 @@ console.log("\nl'etichetta del paziente (più alta che larga)");
   const m = JSON.parse(s.chiesti[0] || "{}");
   check(r.ok && s.chiesti.length === 1 && m.alta === "gira" && m.copie === 2 && m.ruota === "no" && m.pdf === PAZIENTE,
     "con la prova confermata su questa etichettatrice: all'aiutante con «alta: gira» (e le copie)");
+  // prova non fatta (o fatta su un'altra etichettatrice): all'aiutante la domanda di prima della 3.92, byte per byte
   for (const [come, stampa] of [["senza prova", { etichette: ZEBRA, a4: "HP" }],
-    ["confermata per un'altra etichettatrice", { etichette: ZEBRA, a4: "HP", provata: { nome: "Zebra ZD421", alta: "gira" } }],
-    ["«la seconda no» alla prova", { etichette: ZEBRA, a4: "HP", provata: { nome: ZEBRA, alta: "no" } }]]) {
+    ["confermata per un'altra etichettatrice", { etichette: ZEBRA, a4: "HP", provata: { nome: "Zebra ZD421", alta: "gira" } }]]) {
+    const x = sw({ stampa });
+    const e = await x.stampaPdf("etichette", PAZIENTE, ZEBRA, x.ruotaDi(stampa), 2, x.altaDi(stampa));
+    check(e.ok && x.chiesti.length === 1 && x.chiesti[0] === `{"t":"stampa","tipo":"etichette","stampante":"${ZEBRA}","ruota":"no","copie":2,"pdf":"${PAZIENTE}"}`,
+      `${come}: parte da sola, con le opzioni di sempre (niente «alta», niente rifiuto, niente dialogo)`);
+  }
+  {
+    const stampa = { etichette: ZEBRA, a4: "HP", provata: { nome: ZEBRA, alta: "no" } };
     const x = sw({ stampa });
     const e = await x.stampaPdf("etichette", PAZIENTE, ZEBRA, x.ruotaDi(stampa), 1, x.altaDi(stampa));
-    check(!x.chiesti.length && !e.ok && e.esito === "fallito" && e.why === x.ALTA_NO && !("stampaEsito" in x.local),
-      `${come}: non va all'aiutante (niente stampa muta), «fallito» col perché — «${e.why}»`);
+    check(!x.chiesti.length && !e.ok && e.esito === "fallito" && e.why === x.ALTA_NO && /la Prova/.test(e.why) && !("stampaEsito" in x.local),
+      `«la seconda no» alla prova: non va all'aiutante, «fallito» col perché — «${e.why}»`);
   }
-  check(s.altaDi({ etichette: "Altra", provata: { nome: ZEBRA, alta: "gira" } }) === "" && s.altaDi({ etichette: ZEBRA }) === "" && s.altaDi(null) === "",
-    "la conferma vale solo per il nome dell'etichettatrice scelta");
+  // un aiutante 3.92–3.94.1 già installato: senza «gira» dice di no prima di SumatraPDF — una volta sola, girata
+  {
+    const stampa = { etichette: ZEBRA, a4: "HP" };
+    const v = sw({ stampa, risponde: (m) => (m.alta === "gira" ? { ok: true, esito: "stampato", stampante: m.stampante, copie: 1 } : { ok: false, esito: "fallito", why: "etichetta più alta che larga: su questa stampante non è ancora stata provata" }) });
+    const e = await v.stampaPdf("etichette", PAZIENTE, ZEBRA, "no", 1, v.altaDi(stampa));
+    const m = v.chiesti.map((y) => JSON.parse(y));
+    check(e.ok && m.length === 2 && !("alta" in m[0]) && m[1].alta === "gira" && v.ALTA_NO_VECCHIO === "etichetta più alta che larga: su questa stampante non è ancora stata provata",
+      "un aiutante 3.92–3.94.1 dice «non ancora provata»: una seconda domanda, con «alta: gira», e l'etichetta esce");
+    const w = sw({ stampa, risponde: () => ({ ok: false, esito: "fallito", why: "la stampante risulta spenta o offline" }) });
+    const e2 = await w.stampaPdf("etichette", PAZIENTE, ZEBRA, "no", 1, "");
+    check(!e2.ok && w.chiesti.length === 1, "un altro no (spenta): niente seconda domanda");
+    const z = sw({ stampa, risponde: () => ({ ok: false, esito: "sconosciuto", why: "etichetta più alta che larga: su questa stampante non è ancora stata provata" }) });
+    await z.stampaPdf("etichette", PAZIENTE, ZEBRA, "no", 1, "");
+    check(z.chiesti.length === 1, "solo un «fallito»: un esito sconosciuto non si rimanda mai");
+    const l = sw({ stampa, risponde: () => ({ ok: false, esito: "fallito", why: "etichetta più alta che larga: su questa stampante non è ancora stata provata" }) });
+    await l.stampaPdf("etichette", ESAMI, ZEBRA, "no", 1, "");
+    check(l.chiesti.length === 1, "un'etichetta larga: mai la seconda domanda");
+  }
+  check(s.altaDi({ etichette: "Altra", provata: { nome: ZEBRA, alta: "gira" } }) === "" && s.altaDi({ etichette: ZEBRA }) === "" && s.altaDi(null) === ""
+    && s.altaDi({ etichette: "Altra", provata: { nome: ZEBRA, alta: "no" } }) === "" && s.altaDi({ etichette: ZEBRA, provata: { nome: ZEBRA, alta: "boh" } }) === "",
+    "la risposta alla prova vale solo per il nome dell'etichettatrice scelta");
   const a4 = sw();
   await a4.stampaPdf("a4", PAZIENTE, "HP", "auto", 1, "");
   check(a4.chiesti.length === 1 && !("alta" in JSON.parse(a4.chiesti[0])), "un A4 (più alto che largo, sempre) va come sempre");
-  // l'aiutante (anche uno più vecchio dell'estensione) che dice no da sé: lo stesso perché, che arriva al medico
-  const h = sw({ stampa: { etichette: ZEBRA, a4: "HP", provata: { nome: ZEBRA, alta: "gira" } }, risponde: () => ({ ok: false, esito: "fallito", why: "etichetta più alta che larga: su questa stampante non è ancora stata provata" }) });
+  // l'aiutante che dice no da sé (host.ps1 di adesso, con «alta: no»): lo stesso perché, che arriva al medico
+  const h = sw({ stampa: { etichette: ZEBRA, a4: "HP" }, risponde: () => ({ ok: false, esito: "fallito", why: "etichetta più alta che larga: la Prova su questa stampante l'ha data storta o tagliata" }) });
   const e = await h.stampaPdf("etichette", PAZIENTE, ZEBRA, "no", 1, "gira");
-  check(!e.ok && e.esito === "fallito" && e.why === h.ALTA_NO, "il no dell'aiutante (host.ps1) arriva con le stesse parole");
+  check(!e.ok && e.esito === "fallito" && e.why === h.ALTA_NO && h.chiesti.length === 1, "il no dell'aiutante (host.ps1) arriva con le stesse parole, e non si rimanda");
 }
 
 console.log("\nla prova: due etichette fisse, mai la misura dell'ultima");
@@ -147,9 +175,9 @@ console.log("\nla risposta alla domanda, legata all'etichettatrice");
   r = await s.chiedi({ t: "stampaProvaRisposta", stampante: ZEBRA, risposta: "si" });
   check(r.ok && JSON.stringify(s.local.stampa.provata) === JSON.stringify({ nome: ZEBRA, alta: "gira" }) && s.altaDi(s.local.stampa) === "gira",
     "«Sì, a posto»: confermata per quel nome, e da qui l'etichetta del paziente va con «alta: gira»");
-  check(s.altaDi({ ...s.local.stampa, etichette: "Zebra ZD421" }) === "", "un'altra etichettatrice scelta: di nuovo da provare");
+  check(s.altaDi({ ...s.local.stampa, etichette: "Zebra ZD421" }) === "", "un'altra etichettatrice scelta: non provata, le opzioni di sempre");
   r = await s.chiedi({ t: "stampaProvaRisposta", stampante: ZEBRA, risposta: "seconda" });
-  check(r.ok && s.local.stampa.provata.alta === "no" && s.altaDi(s.local.stampa) === "", "«la seconda (paziente)»: mai «alta: gira» su questa stampante");
+  check(r.ok && s.local.stampa.provata.alta === "no" && s.altaDi(s.local.stampa) === "no", "«la seconda (paziente)»: «no» su questa stampante — mai girata, e non parte da sola");
   const ruota0 = s.ruotaDi(s.local.stampa);
   r = await s.chiedi({ t: "stampaProvaRisposta", stampante: ZEBRA, risposta: "prima" });
   check(r.ok && ruota0 === "no" && s.local.stampa.ruota === "auto" && !s.local.stampa.provata, "«la prima (esami)»: la rotazione delle larghe cambia (no → auto), e la prova è da rifare");
@@ -160,28 +188,28 @@ console.log("\nla risposta alla domanda, legata all'etichettatrice");
   // le impostazioni del PC: cambiata l'etichettatrice, la conferma se ne va (stampanti.js)
   const SP = leggi("extension/stampanti.js");
   check(/salva\(\{ \[tipo\]: el\.value, \.\.\.\(tipo === "etichette" \? \{ ruota: undefined, provata: undefined \} : \{\}\) \}\)/.test(SP)
-    && /s\.provata && s\.provata\.nome === s\.etichette/.test(SP) && /\["da provare", "warn"/.test(SP) && !/sruota/.test(SP) && !/sruota/.test(leggi("extension/portale.html")),
-  "stampanti.js: un'altra etichettatrice toglie la conferma; «da provare» finché non c'è per quella scelta; la tendina della rotazione non c'è più");
+    && /s\.provata && s\.provata\.nome === s\.etichette/.test(SP) && !/da provare/.test(SP) && /!provata \? PROVA_FACOLTATIVA/.test(SP) && /\["attiva", "ok"/.test(SP) && !/sruota/.test(SP) && !/sruota/.test(leggi("extension/portale.html")),
+  "stampanti.js: un'altra etichettatrice toglie la conferma; senza la prova lo stato è «attiva» (verde) e la Prova è detta facoltativa — niente «da provare» in ambra; la tendina della rotazione non c'è più");
 }
 
-console.log("\nl'etichetta del paziente non provata: dove arriva il perché");
+console.log("\nl'etichetta del paziente che la Prova ha dato storta: dove arriva il perché");
 {
   const s = sw();
   // il PC del medico: al dialogo, con la riga che dice perché e che cosa fare (ordStampoFine)
   const riga = pezzo(BG, "  let rotti = rec.stampa.jobs.map(", "\n");
   const rottiDi = new Function("rec", "altaNo", "ALTA_DIALOGO", `${riga}\nreturn rotti;`);
-  const altaNo = (w) => String(w || "").startsWith(s.ALTA_NO);
+  const altaNo = (w) => String(w || "").startsWith(s.ALTA_NO) || String(w || "").startsWith(s.ALTA_NO_VECCHIO);
   const rec = { stampa: { jobs: [{ name: "Etichetta anagrafica", url: "u" }, { name: "Lista", url: "v" }] },
     fogli: [{ stato: "fallito", why: s.ALTA_NO }, { stato: "fallito", why: "la stampante «HP» risulta spenta o offline" }] };
   const r = rottiDi(rec, altaNo, s.ALTA_DIALOGO);
-  check(r.length === 2 && r[0].motivo === "L'etichetta del paziente qui esce col dialogo: per farla uscire da sola, Impostazioni → Stampa automatica → Prova"
+  check(r.length === 2 && r[0].motivo === "L'etichetta del paziente qui esce col dialogo: la Prova su questa etichettatrice l'ha data storta o tagliata"
     && r[1].motivo === rec.fogli[1].why, `al dialogo: «${r[0].motivo}»; gli altri fogli col loro perché`);
   // il motore passa la conferma dell'etichettatrice di QUESTO PC (mai per la stazione: lì decide la stazione, con la sua)
   check(/ruota: ruotaDi\(s\), alta: s\.stazione \? "" : altaDi\(s\),/.test(BG) && /await stampaPdf\(passo\.tipo, pdf\.pdf, passo\.stampante, passo\.ruota, va\.length, passo\.alta\)/.test(BG),
     "il motore (ordStampaFogli): stampaPdf con la conferma di questo PC");
   const STZ = leggi("extension/stazione-sw.js");
   check(/await stampaPdf\(c\.tipo, pdf, s\[c\.tipo\], ruotaDi\(s\), c\.copie, altaDi\(s\)\)/.test(STZ),
-    "la stazione: con la SUA conferma; senza, «fallito» col perché, che torna al PC del medico come «NON stampate» (esitoDa)");
+    "la stazione: con la SUA prova; con «la seconda no», «fallito» col perché, che torna al PC del medico come «NON stampate» (esitoDa); senza prova, come sempre");
   check(/&& !altaNo\(r\.why\)\) segnaErrore\("stampa"/.test(BG), "…e non è un guasto: niente nel registro degli errori");
 }
 
