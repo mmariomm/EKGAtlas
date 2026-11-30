@@ -7,11 +7,14 @@
  * poterli leggere (cripto.js). Il PC esegue ogni comando con il codice di
  * sempre e risponde.
  *
- * Cosa resta sul telefono: solo la chiave dell'associazione (dal QR, una
- * volta per turno), la sua scadenza e il numero di questo telefono (il PC
- * accetta solo il primo telefono che entra). I dati dei pazienti stanno nella
- * memoria di questa pagina, mai in localStorage, IndexedDB o nelle cache, e
- * si cancellano quando la sessione finisce.
+ * Cosa resta sul telefono: la chiave dell'associazione (dal QR, una volta
+ * per turno; non estraibile, in IndexedDB) e il numero di questo telefono (il
+ * PC accetta solo il primo telefono che entra). E, dalla 3.95 (decisione del
+ * medico), l'ultima copia di quello che il PC ha mandato — l'elenco, il
+ * triage, la mappa, le copie degli esiti dei pazienti aperti, mai PDF né
+ * immagini —, di un PC, per al più 12 ore, cifrata in IndexedDB con una chiave
+ * non estraibile: si vede all'apertura, mentre ci si collega (la copia su
+ * disco, più sotto). Mai in localStorage o nelle cache.
  */
 (function () {
   "use strict";
@@ -85,7 +88,7 @@
     scarto: 0,           // l'orologio del PC meno quello del telefono, misurato al saluto (in memoria)
     coda: new Map(),     // oid → un ordine toccato senza collegamento: { ep, oid, quando, paziente, n, sel, stato: "coda" | "scaduta" }
     fase: "avvio", perche: "", testoFine: "", scaduta: 0,
-    pazienti: null, triage: null, aggiornato: 0, erroreLista: "", rinfresca: false, catalogo: null, esiti: new Map(), esitiTs: new Map(), copie: new Map(), controllo: new Map(), azzerato: new Map(), ristampe: new Map(), ristApri: null, ordini: new Map(), nascosti: new Set(),
+    pazienti: null, triage: null, aggiornato: 0, erroreLista: "", rinfresca: false, catalogo: null, esiti: new Map(), esitiTs: new Map(), copie: new Map(), controllo: new Map(), azzerato: new Map(), daCopia: 0, copiaMappa: null, nonSalvare: false, ristampe: new Map(), ristApri: null, ordini: new Map(), nascosti: new Set(),
     legge: new Map(),    // ep → { modo, dal }: una lettura dei valori sul PC che sta andando («↻ Rileggi», o da sé)
     nonLetti: new Map(), // ep → perché la lettura partita da sé non è riuscita (una riga piccola)
     vista: { nome: "lista", ep: "" }, scheda: "esiti", dfFoglio: false, precAperti: false,
@@ -125,12 +128,12 @@
   };
   const MODO = "psassist.ponte.modo";
   try { const m = localStorage.getItem(MODO); if (m === "mappa" || m === "dafare" || m === "triage") S.modo = m; } catch { /* solo in memoria */ }
-  // Le copie degli esiti (solo in memoria, mai su disco): quello che il PC ha mandato, tenuto dopo una sessione
-  // chiusa per i 3 minuti o per l'estensione riavviata — al più COPIA_MS —, da mostrare subito come copia
+  // Le copie degli esiti: quello che il PC ha mandato, tenuto dopo una sessione chiusa per i 3 minuti o per
+  // l'estensione riavviata — al più COPIA_MS, come la copia su disco (più sotto) —, da mostrare subito come copia
   // («Copia delle HH:MM · controllo sul PC…») finché il PC non risponde. La risposta la SOSTITUISCE (mai fusa);
   // un no del PC (il paziente non c'è più, un altro episodio) la toglie. Via con Scollega, un altro PC,
-  // «Dimentica i dati…» (la sessione finita così, o il contatore del PC cambiato) e pagehide.
-  const COPIA_MS = 15 * 60e3;
+  // «Dimentica i dati…» (la sessione finita così, o il contatore del PC cambiato).
+  const COPIA_MS = 12 * 3600e3;
   function tieniCopie() {
     const ora = Date.now();
     for (const [ep, e] of S.esiti) {
@@ -153,8 +156,104 @@
   // «nuovo» da spegnere, niente lettura da sé.
   const copiaDaMostrare = (c) => ({ ...c.e, referti: (c.e.referti || []).map((r) => { const { pdf, ...x } = r; return { ...x, nuovo: false }; }),
     immagini: [], leggi: "", valoriNuovi: 0, nuovo: false, dopoOrdine: false, copia: 0, controllato: 0 });
+  // ------------------------------------------------ la copia su disco (decisione del medico, 3.95)
+  // All'apertura dell'app, e mentre il PC non risponde, si vede l'ultima copia di quello che il PC ha mandato, invece
+  // di «Mi collego al PC…»: l'elenco (pazienti, aree, posti, triage, Da fare: la risposta «pazienti»), il triage, la
+  // mappa se c'era, le copie degli esiti dei pazienti aperti (senza PDF né immagini: i loro numeri valevano per la
+  // sessione di allora) e dov'eri. Di UN PC (`pc`, il suo id), con l'ora della risposta del PC (`ts`): vale DISCO_MS,
+  // poi si cancella da sé. Niente di nuovo chiesto al PC per riempirla. Sola lettura: quello che vuole il PC prova a
+  // collegarsi (chiedi). I dati freschi la sostituiscono (mai fusi). Funzioni pure: test/nodo/copia-disco.mjs.
+  const DISCO_MS = 12 * 3600e3;
+  const DISCO_AVANTI = 5 * 60e3;   // (un'ora un po' avanti: l'orologio; oltre, non è una copia di questo telefono)
+  const senzaFile = (e) => ({ ...e, referti: (Array.isArray(e && e.referti) ? e.referti : []).map((r) => { const { pdf, ...x } = r || {}; return x; }),
+    immagini: [], leggi: "", valoriNuovi: 0, nuovo: false, dopoOrdine: false });
+  function copiaFoto(St, pc) {
+    if (!pc || !Array.isArray(St.pazienti) || !St.aggiornato) return null;
+    const qui = new Set(St.pazienti.map((p) => p && p.ep)), esiti = [];
+    for (const [ep, e] of St.esiti) {
+      const ts = St.esitiTs.get(ep) || 0;
+      if (e && !e.mai && ts && qui.has(ep)) esiti.push([ep, { e: senzaFile(e), ts }]);
+    }
+    for (const [ep, c] of St.copie) if (qui.has(ep) && !esiti.some((x) => x[0] === ep)) esiti.push([ep, { e: senzaFile(c.e), ts: c.ts }]);
+    const vista = St.vista && St.vista.nome === "paziente" && qui.has(St.vista.ep) ? { nome: "paziente", ep: St.vista.ep } : { nome: "lista", ep: "" };
+    const az = St.azzerato && St.azzerato.get(pc);   // (il contatore di «Dimentica i dati…» del PC: cambiato, la copia va — classificaCiao)
+    return { v: 1, pc, ts: St.aggiornato, pazienti: St.pazienti, triage: St.triage || null, mappa: St.mappa || null, esiti, vista, scheda: St.scheda || "",
+      ...(Number.isSafeInteger(az) ? { az } : {}) };
+  }
+  const copiaValida = (c, pc, ora) => !!c && c.v === 1 && !!pc && c.pc === pc && Number.isFinite(c.ts) && c.ts <= ora + DISCO_AVANTI && ora - c.ts < DISCO_MS && Array.isArray(c.pazienti);
+  // La copia a schermo (al posto di niente: chi chiama ha già svuotato). `daCopia`: l'ora dei dati — «dati delle HH:MM».
+  function copiaMetti(St, c) {
+    St.pazienti = c.pazienti; St.triage = c.triage || null; St.mappa = c.mappa || null; St.copiaMappa = St.mappa;
+    St.aggiornato = c.ts; St.daCopia = c.ts;
+    if (Number.isSafeInteger(c.az) && St.azzerato && !St.azzerato.has(c.pc)) St.azzerato.set(c.pc, c.az);
+    for (const [ep, x] of Array.isArray(c.esiti) ? c.esiti : []) if (x && x.e && Number.isFinite(x.ts)) St.copie.set(ep, { e: x.e, ts: x.ts });
+    if (c.vista && c.vista.nome === "paziente" && c.pazienti.some((p) => p && p.ep === c.vista.ep)) {
+      St.vista = { nome: "paziente", ep: c.vista.ep };
+      if (typeof c.scheda === "string" && c.scheda) St.scheda = c.scheda;
+      St.riprendi = { ep: c.vista.ep, scheda: St.scheda };
+    }
+  }
+  // I dati freschi del PC: la copia non c'è più (quello della copia che il PC non ha rimandato — la mappa — va via, mai fuso)
+  function copiaSostituita(St) {
+    if (!St.daCopia) return;
+    if (St.mappa && St.mappa === St.copiaMappa) St.mappa = null;
+    St.daCopia = 0; St.copiaMappa = null;
+  }
+  // Su disco: nella cassa (IndexedDB, «copia:<id del PC>»), cifrata con una chiave AES-GCM NON ESTRAIBILE che sta
+  // nella cassa stessa («copia.chiave»): i suoi byte non escono, nemmeno per uno script di questo sito. Senza
+  // IndexedDB niente su disco (solo in memoria, come prima). «Cancella i dati salvati» butta anche la chiave.
+  const DISCO_K = "copia.chiave", discoId = (pc) => "copia:" + pc;
+  let discoChiaveP = null;
+  const discoChiave = () => discoChiaveP || (discoChiaveP = (async () => {
+    const x = await cassaLeggi(DISCO_K);
+    if (x && x.algorithm) return x;
+    const k = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+    await cassaScrivi(DISCO_K, k);
+    return k;
+  })().catch((e) => { discoChiaveP = null; throw e; }));
+  async function discoScrivi(c) {
+    if (senzaCassa || !c) return;
+    const k = await discoChiave(), iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: new TextEncoder().encode(discoId(c.pc)) }, k, new TextEncoder().encode(JSON.stringify(c)));
+    await cassaScrivi(discoId(c.pc), { iv, ct });
+  }
+  async function discoLeggi(pc) {
+    if (senzaCassa || !pc) return null;
+    const x = await cassaLeggi(discoId(pc));
+    if (!x || !x.iv || !x.ct) return null;
+    const k = await cassaLeggi(DISCO_K);
+    if (!k) return null;
+    try { return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: x.iv, additionalData: new TextEncoder().encode(discoId(pc)) }, k, x.ct))); }
+    catch { return null; }
+  }
+  const discoTogli = (pc) => (pc ? cassaTogli(discoId(pc)) : Promise.resolve());
+  async function discoTogliTutte() {
+    discoChiaveP = null;
+    try {
+      const chiavi = await cassaFai("readonly", (st) => st.getAllKeys());
+      for (const k of chiavi || []) if (typeof k === "string" && (k === DISCO_K || k.startsWith("copia:"))) await cassaTogli(k);
+    } catch { /* la cassa non risponde: niente da togliere qui */ }
+  }
+  // All'apertura (o passando a un altro PC): la copia di QUEL PC, se vale; se no via
+  async function caricaCopia(pc) {
+    const c = await discoLeggi(pc).catch(() => null);
+    if (!c) return false;
+    if (!copiaValida(c, pc, Date.now())) { discoTogli(pc); return false; }
+    copiaMetti(S, c);
+    return true;
+  }
+  // Salvata da sé, un poco dopo ogni ridisegno con dati freschi del PC (mai la copia stessa: la sua ora resta quella)
+  let tDisco = 0;
+  function salvaCopiaPresto(subito = false) {
+    if (senzaCassa || !S.coppia || S.daCopia || !Array.isArray(S.pazienti) || !S.aggiornato || S.nonSalvare) return;
+    if (!subito && tDisco) return;   // (già in programma: i ridisegni non la rimandano all'infinito)
+    clearTimeout(tDisco);
+    const fai = () => { tDisco = 0; if (S.coppia && !S.daCopia && !S.nonSalvare) discoScrivi(copiaFoto(S, S.coppia.id)).catch(() => {}); };
+    if (subito) fai(); else tDisco = setTimeout(fai, 1500);
+  }
   function svuota(tieni = false) {
     if (tieni) tieniCopie(); else S.copie.clear();
+    S.daCopia = 0; S.copiaMappa = null;
     for (const c of S.controllo.values()) clearTimeout(c.t);
     S.controllo.clear();
     S.esitiTs.clear();
@@ -324,7 +423,7 @@
     // «Dimentica i dati…» o un logout sul PC mentre il telefono non c'era: il suo contatore è cambiato — via le copie
     if (d && Number.isSafeInteger(d.azzerato)) {
       const prima = S.azzerato.get(S.coppia.id);
-      if (prima !== undefined && prima !== d.azzerato) S.copie.clear();
+      if (prima !== undefined && prima !== d.azzerato) { S.copie.clear(); discoTogli(S.coppia.id); if (S.daCopia) svuota(); }
       S.azzerato.set(S.coppia.id, d.azzerato);
     }
     const altri = S.pcs.filter((p) => p.id !== S.coppia.id);
@@ -374,6 +473,7 @@
     if (ws) try { ws.close(); } catch { /* già chiusa */ }
     svuota(); zitto();
     S.attivo = id; S.menu = false; S.classifica = false; salvaPcs();
+    await caricaCopia(p.id);   // (solo la copia di QUEL PC)
     await parti(p);
   }
   // «Scollega» un PC della lista (la sua chiave via da qui). L'attivo: via quello e si passa a un altro
@@ -381,7 +481,7 @@
   function dimenticaPcId(id) {
     if (!S.coppia || id === S.coppia.id) return scollegaAttivo();   // (l'attivo: come «Scollega il PC», lo sa anche il PC)
     S.pcs = S.pcs.filter((p) => p.id !== id);
-    cassaTogli(id);
+    cassaTogli(id); discoTogli(id);
     salvaPcs(); render();
   }
   // «Scollega» (il ⋯, o il 🗑️ di un PC della lista) non si disfa — serve un QR nuovo —: due tocchi, come un
@@ -414,11 +514,12 @@
   function dimentica(fase) {
     // via l'associazione ATTIVA; se ne restano altre, si passa alla prima
     if (S.coppia) {
-      cassaTogli(S.coppia.id);
+      cassaTogli(S.coppia.id); discoTogli(S.coppia.id);
       const resto = S.pcs.filter((p) => p.id !== S.coppia.id);
       if (resto.length) { S.pcs = resto; S.attivo = resto[0].id; salvaPcs(); return attivaPc(resto[0].id); }
     }
     for (const p of S.pcs) cassaTogli(p.id);
+    discoTogliTutte();   // (nessun PC: nessuna copia)
     S.pcs = []; S.attivo = ""; S.pcsGrezze = [];
     try { localStorage.removeItem(PCS); localStorage.removeItem(CHIAVE); } catch { /* niente */ }
     S.coppia = null; S.chiavi = null; S.canale = null; S.saluto = null; S.nSessione = "";
@@ -556,7 +657,9 @@
   window.addEventListener("pagehide", () => document.documentElement.classList.add("coperto"));
   window.addEventListener("pageshow", copri);
   window.addEventListener("pagehide", () => sottofondo(true));
-  window.addEventListener("pagehide", () => S.copie.clear());   // (le copie degli esiti: solo finché la pagina vive)   // (la pagina si congela: non c'è tempo per la grazia)
+  // (le copie degli esiti restano: sono la copia, anche su disco — salvata subito, la pagina può non tornare)
+  window.addEventListener("pagehide", () => salvaCopiaPresto(true));
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") salvaCopiaPresto(true); });
   // Il battito: se il «pong» non torna, la presa è morta anche se sembra
   // aperta (una rete che la lascia cadere senza dirlo): se ne apre un'altra.
   // Su una rete lenta il «pong» arriva dopo quello che è già per strada (un
@@ -645,6 +748,7 @@
   // (una volta per associazione, anche per quelle di prima della 3.87: in silenzio), poi l'elenco.
   async function dopoCiao(nuova, d = S.ultimoCiao) {
     S.ultimoCiao = d || null;
+    S.nonSalvare = false;   // («Cancella i dati salvati» vale fino alla sessione dopo)
     if (d && typeof d.pausa === "string" && d.pausa) {
       S.pausa = d.pausa.slice(0, 120);
       S.fase = "pausa"; render();
@@ -784,7 +888,31 @@
   // chiede di nuovo fra OCCUPATO_MS, finché l'ordine finisce (al più OCCUPATO_GIRI volte: un ordine dura al più
   // 4 minuti); mai «il PC non risponde». Solo le letture: una scrittura (`o.rq`) non si rifà da sé.
   const OCCUPATO_MS = 4e3, OCCUPATO_GIRI = 60;
+  // Con la copia a schermo e la sessione chiusa (all'apertura, dopo i 3 minuti): il tocco che vuole il PC prova a
+  // collegarsi — al più COLLEGA_MS, con l'icona che gira — e, se ci riesce, il comando parte come sempre; se no
+  // «PC non raggiungibile: niente fatto». Mai messo in coda per dopo, mai un «fatto» finto. Le letture che partono
+  // aprendo un paziente o una scheda (LETTURE_VISTA) restano zitte: si vede la copia.
+  const COLLEGA_MS = 8000;
+  const LETTURE_VISTA = new Set(["esiti", "cartella", "ristampe", "richieste", "terapie", "dispositivo"]);
+  let collegando = null;
+  function dopoCollegato() {
+    if (collegando) return collegando;
+    if (S.fase === "chiusa" || S.fase === "pc") riapri(); else collega();
+    collegando = new Promise((ok, no) => {
+      const t0 = Date.now();
+      const giro = setInterval(() => {
+        if (S.canale && S.fase === "pronta" && pronto()) { clearInterval(giro); collegando = null; ok(); }
+        else if (Date.now() - t0 >= COLLEGA_MS || !S.coppia) { clearInterval(giro); collegando = null; no(new Error("PC non raggiungibile: niente fatto")); render(); }
+      }, 200);
+    });
+    render();   // (l'icona gira)
+    return collegando;
+  }
   function chiedi(cmd, args = {}, tempo = TEMPO, auto = false, o = {}) {
+    if (!S.canale && !auto && S.daCopia && vedeDati()) {
+      return dopoCollegato().then(() => chiedi(cmd, args, tempo, auto, o),
+        (e) => { throw LETTURE_VISTA.has(cmd) ? Object.assign(e, { offline: true }) : e; });
+    }
     if (o.rq) return chiediUna(cmd, args, tempo, auto, o);
     const giro = (n) => chiediUna(cmd, args, tempo, auto, o).catch((e) => {
       if (!e || !e.occupato || n >= OCCUPATO_GIRI) throw e;
@@ -852,7 +980,9 @@
       render();
     } });
   }
-  // La sessione è finita: niente dati dei pazienti restano qui.
+  // La sessione è finita. Per i 3 minuti senza comandi o l'estensione del PC riavviata, quello che si vedeva resta
+  // come copia (copiaMetti: «dati delle HH:MM», sola lettura, l'icona «non collegato») e ci si ricollega al primo
+  // tocco o tornando sull'app; per ogni altra fine niente dati dei pazienti restano a schermo.
   function chiusa(perche, testo) {
     S.canale = null; S.saluto = null; S.nSessione = "";
     for (const a of S.attese.values()) { clearTimeout(a.t); a.no(new Error("Sessione chiusa")); }
@@ -861,9 +991,16 @@
     // scheda (in memoria); lo si riapre quando il PC risponde, se è ancora nel suo elenco — dei suoi dati resta solo la
     // copia degli esiti (tieniCopie: in memoria, 15 minuti, mostrata come copia finché il PC non risponde)
     // (e una copia degli esiti, in memoria, per al più 15 minuti: tieniCopie — mostrata come copia finché il PC risponde)
-    const rip = (perche === "inattivo" || perche === "riavvio") && S.vista.nome === "paziente" ? { ep: S.vista.ep, scheda: S.scheda } : null;
-    svuota(perche === "inattivo" || perche === "riavvio");
+    const tieni = perche === "inattivo" || perche === "riavvio";
+    const rip = tieni && S.vista.nome === "paziente" ? { ep: S.vista.ep, scheda: S.scheda } : null;
+    const foto = tieni && S.coppia ? (S.daCopia ? null : copiaFoto(S, S.coppia.id)) : null;
+    const gia = tieni && S.daCopia ? { pazienti: S.pazienti, triage: S.triage, mappa: S.mappa, ts: S.daCopia } : null;   // (era già la copia: resta lei)
+    if (foto && !S.nonSalvare) discoScrivi(foto).catch(() => {});
+    svuota(tieni);
     S.riprendi = rip;
+    if (foto) copiaMetti(S, { ...foto, esiti: [] });   // (gli esiti: tieniCopie li ha già tenuti in S.copie)
+    else if (gia) copiaMetti(S, { v: 1, pc: "", esiti: [], ...gia });
+    if (rip && (foto || gia)) { S.vista = { nome: "paziente", ep: rip.ep }; S.scheda = rip.scheda; }
     S.perche = perche || "";
     S.testoFine = testo || PERCHE[perche] || "La sessione è finita";
     if (FINITE.has(perche)) return dimentica("finita");   // la chiave non vale più
@@ -935,6 +1072,7 @@
     S.attese.clear();
     S.canale = null; S.saluto = null; S.nSessione = "";
     clearTimeout(S.tRiprova);
+    if (S.coppia) discoTogli(S.coppia.id);   // (il ponte non lo riconosce più: la copia di quel PC via)
     svuota(); zitto();
     S.fase = "scollegato"; S.menu = false;
     render();
@@ -982,22 +1120,25 @@
     S.occupato.add("lista"); render();
     try {
       const [pazienti, catalogo, ordini, triage] = await Promise.all([chiedi("pazienti", {}, TEMPO, true), chiedi("richieste", {}, TEMPO, true), chiedi("ordini", {}, TEMPO, true), chiediTriage(true, true), chiediMappa(), chiediTerapia()]);
-      S.pazienti = pazienti; S.triage = triage; S.catalogo = catalogo; S.aggiornato = Date.now(); S.erroreLista = ""; potaCopie();
+      S.pazienti = pazienti; S.triage = triage; S.catalogo = catalogo; S.aggiornato = Date.now(); S.erroreLista = ""; copiaSostituita(S); potaCopie();
       for (const o of ordini || []) if (!S.ordini.has(o.id) || !S.ordini.get(o.id).fine || S.ordini.get(o.id).locale) ordineVisto(o);
     } catch (e) { S.erroreLista = e.message; }
     S.occupato.delete("lista"); render();
-    // (chiusa per i 3 minuti: il PC ha risposto — se il paziente c'è ancora e non si è già andati altrove, ci si riapre)
-    if (S.riprendi && S.pazienti) {
+    // (chiusa per i 3 minuti: il PC ha risposto — se il paziente c'è ancora e non si è già andati altrove, ci si riapre;
+    // con la copia a schermo si è ancora lì: lo stesso, si richiede da sé)
+    if (S.riprendi && S.pazienti && !S.daCopia) {
       const r = S.riprendi; S.riprendi = null;
       // (senza il tocco del medico: gli esiti chiesti da sé — la sua pagina sul PC non si apre per questo)
-      if (S.vista.nome === "lista" && paziente(r.ep)) { S.scheda = r.scheda; apriPaziente(r.ep, true); }
+      const qui = S.vista.nome === "paziente" && S.vista.ep === r.ep;
+      if ((S.vista.nome === "lista" || qui) && paziente(r.ep)) { S.scheda = r.scheda; apriPaziente(r.ep, true); }
+      else if (qui) { S.vista = { nome: "lista", ep: "" }; render(); }   // (non c'è più nell'elenco del PC)
     }
   }
   async function aggiornaLista(auto = false, rileggi = false) {
     if (!S.catalogo) return carica();
     S.occupato.add("lista"); render();
-    try { [S.pazienti, S.triage] = await Promise.all([chiedi("pazienti", {}, TEMPO, auto), chiediTriage(auto, rileggi), chiediMappa(auto), chiediTerapia()]); S.aggiornato = Date.now(); S.erroreLista = ""; potaCopie(); }
-    catch (e) { if (S.pazienti) { if (!auto) errore(e); } else S.erroreLista = e.message; }
+    try { [S.pazienti, S.triage] = await Promise.all([chiedi("pazienti", {}, TEMPO, auto), chiediTriage(auto, rileggi), chiediMappa(auto), chiediTerapia()]); S.aggiornato = Date.now(); S.erroreLista = ""; copiaSostituita(S); potaCopie(); }
+    catch (e) { if (S.pazienti) { if (!auto) errore(e); if (S.daCopia) S.erroreLista = e.message; } else S.erroreLista = e.message; }
     S.occupato.delete("lista"); render();
   }
   async function aggiornaOrdini() {
@@ -2381,20 +2522,38 @@
     render();
   }
   function zitto() { clearTimeout(tAvviso); S.avviso = null; }
-  // il collegamento si dice solo quando manca
+  // Il collegamento col PC, sempre in testa: tre stati, ognuno con la sua forma (non solo il colore) —
+  // «gira» (un anello che gira: ci si collega), «ok» (un punto pieno, verde: collegato, l'elenco è del PC),
+  // «no» (un anello vuoto, ambra: PC non raggiungibile, senza rete, gestionale chiuso o da riaprire, sessione chiusa).
+  // «no» si tocca (44 pt): riprova, e dice perché in una riga. Con la copia a schermo, accanto «dati delle HH:MM».
+  function vedeDati() { return S.fase === "pronta" || (!!S.daCopia && Array.isArray(S.pazienti) && ["avvio", "collego", "pc", "chiusa"].includes(S.fase)); }
+  function statoIcona() {
+    if (!inLinea()) return { k: "no", t: "Senza rete", perche: "Senza rete: il telefono non è collegato a internet" };
+    if (S.fase === "pronta") {
+      if (!S.ws || S.ws.readyState !== 1) return { k: "gira", t: "Ricollego…" };
+      if (S.pari === false) return { k: "no", t: "PC non raggiungibile", perche: "PC non raggiungibile" };
+      if (S.erroreLista) return { k: "no", t: String(S.erroreLista).split(":")[0].slice(0, 28), perche: S.erroreLista };
+      return { k: "ok", t: "" };
+    }
+    if ((S.fase === "avvio" || S.fase === "collego") || collegando) return { k: "gira", t: "Mi collego…" };
+    if (S.fase === "chiusa") return { k: "no", t: "Non collegato", perche: `${S.testoFine || "Sessione chiusa"}: tocca per ricollegarti` };
+    return { k: "no", t: "PC non raggiungibile", perche: S.pari ? "Il PC è sul ponte ma non risponde" : "PC non raggiungibile" };
+  }
   const statoPc = () => {
-    const t = !inLinea() ? "Senza rete" : !S.ws || S.ws.readyState !== 1 ? "Ricollego…" : S.pari === false ? "PC non raggiungibile" : "";
-    return t ? `<span class="statopc" role="status"><i></i>${t}</span>` : "";
+    const x = statoIcona(), dati = S.daCopia ? `<small>dati delle ${hhmm(S.daCopia)}</small>` : "";
+    if (x.k === "ok") return `<span class="statopc stpc ok" role="status" aria-label="Collegato al PC"><i></i>${dati}</span>`;
+    if (x.k === "gira") return `<span class="statopc stpc gira" role="status"><i></i>${x.t}${dati}</span>`;
+    return `<button type="button" class="statopc stpc no" data-a="statopc" aria-label="${esc(x.t)}: tocca per riprovare"><i></i>${esc(x.t)}${dati}</button>`;
   };
   // il menu ⋯: un'emoji e poche parole, che si leggono a colpo d'occhio
   const em = (e) => `<span class="em" aria-hidden="true">${e}</span> `;
   function testata() {
-    if (S.fase !== "pronta") return "";
+    if (!vedeDati()) return "";
     const suPaz = S.vista.nome === "paziente", p = suPaz ? paziente(S.vista.ep) : null;
     const suZip = { registrazioni: "Registrazioni", dispositivi: "Dispositivi", etichetta: "Etichetta", rivedere: "Da rivedere" }[S.vista.nome] || "";   // (una pagina del ⋯: il suo titolo, e «‹»)
     const sx = suPaz || suZip ? `<button class="ico" data-a="indietro" aria-label="Tutti i pazienti">${ICO.indietro}</button>` : "";
     const tit = p ? `<b>${p.omonimo ? '<span class="om">⚠ </span>' : ""}${esc(chi(p))}</b>${p.prec ? "<small>Episodio precedente</small>" : ""}`
-      : suZip ? `<b>${suZip}</b>` : suPaz ? "" : S.aggiornato ? `<small>Aggiornato alle ${hhmm(S.aggiornato)}</small>` : "";
+      : suZip ? `<b>${suZip}</b>` : suPaz ? "" : S.aggiornato && !S.daCopia ? `<small>Aggiornato alle ${hhmm(S.aggiornato)}</small>` : "";
     const nome = suPaz ? `<button type="button" class="tit" data-a="indietro" aria-label="Torna alla ${S.modo === "mappa" && S.mappa ? "mappa" : "lista"}">${tit}</button>` : `<div class="tit">${tit}</div>`;
     // più PC in lista (un QR di un PC associato a un altro telefono, rimasto qui): si
     // scelgono dal menu. Con un PC solo niente lista: meno è meglio. L'attivo in cima.
@@ -2419,6 +2578,8 @@
         <button data-a="dispositivi">${em("🖥️")}Dispositivi</button>
         <button data-a="rivedere">${em("📌")}Da rivedere${nPin() ? ` (${nPin()})` : ""}</button>
         <button data-a="registrazioni"><span class="em rec" aria-hidden="true">●</span> Registrazioni</button>
+        <button class="via${S.viaArma && S.viaArma.id === "copia" ? " arma" : ""}" data-a="copiavia">${em("🗑️")}${
+          S.viaArma && S.viaArma.id === "copia" ? "Cancello i dati salvati? Tocca di nuovo" : "Cancella i dati salvati"}</button>
         <button class="via${S.viaArma && S.viaArma.id === "*" ? " arma" : ""}" data-a="dimentica">${em("🗑️")}${
           S.viaArma && S.viaArma.id === "*" ? "Scollego? Tocca di nuovo: servirà un QR nuovo" : `Scollega ${S.pcs.length >= 2 ? "questo PC" : "il PC"}`}</button>
       </div>` : ""}</header>`;
@@ -3460,12 +3621,12 @@
     const fuoco = att ? { id: att.id, a: att.selectionStart, b: att.selectionEnd } : null;
     const mp = $app.querySelector(".mappa"), scorri = mp ? { x: mp.scrollLeft, y: mp.scrollTop } : null;
     const fg = $app.querySelector(".foglio .pannello"), fgy = fg ? { k: fg.dataset.k, y: fg.scrollTop } : null;   // (un foglio aperto resta dov'era)
-    const corpo = S.fase === "pronta" ? (S.vista.nome === "paziente" ? vistaPaziente() : S.vista.nome === "registrazioni" ? vistaRegistrazioni() : S.vista.nome === "dispositivi" ? vistaDispositivi() : S.vista.nome === "etichetta" && S.eti ? vistaEtichetta() : S.vista.nome === "rivedere" ? vistaRivedere() : vistaLista()) : S.vista.nome === "dispositivi" ? vistaDispositivi() : schermata();
+    const corpo = vedeDati() ? (S.vista.nome === "paziente" ? vistaPaziente() : S.vista.nome === "registrazioni" ? vistaRegistrazioni() : S.vista.nome === "dispositivi" ? vistaDispositivi() : S.vista.nome === "etichetta" && S.eti ? vistaEtichetta() : S.vista.nome === "rivedere" ? vistaRivedere() : vistaLista()) : S.vista.nome === "dispositivi" ? vistaDispositivi() : schermata();
     const tutto = testata() + corpo + foglioStazione() + (S.avviso ? `<div class="avviso ${esc(S.avviso.tono)}${S.avviso.alto ? " alto" : ""}" role="alert"><span>${esc(S.avviso.testo)}</span>${S.avviso.azione ? `<button type="button" data-a="avvisoAz">${esc(S.avviso.azione.testo)}</button>` : ""}</div>` : "");
     // Le schermate senza sessione («Mi collego al PC…», «PC non raggiungibile»…) uguali a prima non si ridisegnano:
     // il PC che non c'è fa rifare la presa ogni 4–60 secondi (presenza, GIRO_MS), e ogni volta la schermata tornava
     // identica — con bottoni nuovi al posto di quelli sotto il dito. (Lì niente si ritocca fuori da qui.)
-    const senza = S.fase !== "pronta" && S.vista.nome !== "dispositivi";
+    const senza = !vedeDati() && S.vista.nome !== "dispositivi";
     if (senza && tutto === disegnata) return;
     disegnata = senza ? tutto : "";
     disegno = true;   // (un campo tolto dal ridisegno non è un campo lasciato)
@@ -3480,13 +3641,16 @@
     // Senza rete, o senza PC: in grigio quello che va chiesto al PC, e i
     // pazienti che il telefono non ha in memoria; il resto si guarda come prima.
     // Tornato il collegamento, tornano da soli.
-    if (S.fase === "pronta" && !pronto()) {
+    // (con la copia e la sessione chiusa: in grigio ma toccabili — il tocco prova a collegarsi: chiedi, dopoCollegato)
+    if (vedeDati() && !pronto()) {
+      const copia = S.fase !== "pronta";
       for (const el of $app.querySelectorAll("button[data-a]")) {
         const a = el.dataset.a;
-        const serve = SERVE_PC.has(a) && !(a === "aggiornaLista" && el.closest(".piena")) || (a === "paz" && !S.esiti.has(el.dataset.ep));
-        if (serve) { el.setAttribute("aria-disabled", "true"); el.classList.add("nopc"); }
+        const serve = SERVE_PC.has(a) && !(a === "aggiornaLista" && el.closest(".piena")) || (a === "paz" && !S.esiti.has(el.dataset.ep) && !S.copie.has(el.dataset.ep));
+        if (serve) { if (!copia) el.setAttribute("aria-disabled", "true"); el.classList.add("nopc"); }
       }
     }
+    salvaCopiaPresto();   // (dati freschi del PC: su disco, un poco dopo)
     if (fuoco) {
       const el = document.getElementById(fuoco.id);
       if (el) { el.focus({ preventScroll: true }); try { el.setSelectionRange(fuoco.a, fuoco.b); } catch { /* non un campo di testo */ } }
@@ -3659,6 +3823,10 @@
     if (a !== "menu" && S.menu) S.menu = false;
     if (a === "menu") { S.menu = !S.menu; S.viaArma = null; render(); }
     else if (a === "riapri") riapri();
+    else if (a === "statopc") { const x = statoIcona(); if (x.perche) avviso(x.perche, "warn"); if (S.fase === "pronta") { if (pronto()) aggiornaLista(false); else rifai(); } else riapri(); }
+    // «Cancella i dati salvati» (due tocchi): la copia su disco di ogni PC, e la sua chiave; a schermo, se è la copia, via
+    // anche lì. Non si risalva fino alla prossima sessione (nonSalvare)
+    else if (a === "copiavia") { if (armaVia("copia")) { S.nonSalvare = true; clearTimeout(tDisco); discoTogliTutte(); if (S.daCopia && S.fase !== "pronta") svuota(); avviso("Dati salvati cancellati da questo telefono"); render(); } }
     else if (a === "pc") attivaPc(b.dataset.id);                 // passa a un altro PC della lista
     else if (a === "pcvia") { if (armaVia(b.dataset.id)) dimenticaPcId(b.dataset.id); }   // «Scollega» un PC della lista (due tocchi)
     else if (a === "regpc") { S.regAiuto = S.regAiuto === b.dataset.id ? "" : b.dataset.id; render(); }   // un PC non associato: come si collega
@@ -3913,6 +4081,7 @@
     const c = S.pcs.find((p) => p.id === S.attivo) || S.pcs[0] || null;
     if (!c) { S.perche = S.scaduta ? "scaduta" : ""; S.fase = S.scaduta ? "finita" : "senza"; render(); return; }
     S.attivo = c.id;
+    await caricaCopia(c.id);   // (la copia di questo PC, se vale: subito l'elenco, e intanto ci si collega)
     await parti(c);
   })();
 })();

@@ -216,6 +216,21 @@ la chiude. Ogni comando del telefono finisce nel **Registro** del pannello («iP
 esami per ROSSI MARIO…»), e la pagina ⋯ → iPhone ha il registro del ponte (sessioni aperte e
 chiuse, comandi, un altro telefono rifiutato).
 
+**La copia sul telefono (3.95, decisione del medico).** Aprendo l'app non c'è più «Mi collego al PC…»: si vede
+subito l'ultima copia di quello che il PC ha mandato — l'elenco (pazienti, aree, posti, triage, Da fare), la mappa
+se c'era, le copie degli esiti dei pazienti aperti (mai PDF né immagini) e il paziente dov'eri —, e intanto ci si
+collega. In testa un'icona dice il collegamento, con tre forme: un anello che gira (mi collego), un punto pieno
+verde (collegato), un anello vuoto ambra (non collegato: PC non raggiungibile, senza rete, gestionale chiuso o da
+riaprire, sessione chiusa — un tocco riprova e dice perché); con la copia, accanto, «dati delle HH:MM». Appena il
+PC risponde i suoi dati prendono il posto della copia, mai fusi. La copia è in sola lettura: quello che vuole il
+PC, toccato, prova a collegarsi (al più 8 secondi) e se ci riesce va avanti, se no «PC non raggiungibile: niente
+fatto» — mai in coda per dopo. Sta nella cassa del telefono (IndexedDB, «copia:<PC>»), cifrata (AES-GCM) con una
+chiave non estraibile che sta lì accanto, di UN PC: passando a un altro PC si vede solo la sua. Vale 12 ore
+dall'ultima risposta del PC, poi si cancella da sé; si cancella anche scollegando quel PC dal telefono, quando il
+ponte non riconosce più il telefono (4403), quando il PC ha fatto «Dimentica i dati…», e con **⋯ → Cancella i
+dati salvati** (due tocchi: tutte, con la chiave; non si risalva fino alla sessione dopo). Senza IndexedDB
+niente su disco.
+
 **La sessione finisce** dopo **3 minuti senza comandi del medico** (quello che l'app chiede da sé —
 rileggere l'elenco, gli ordini — non conta; un tocco con l'app davanti sì (anche quello che comincia a
 scorrere; uno «scroll» da solo no: lo fa anche il ridisegno, che rimette la mappa dov'era), al più uno al
@@ -224,8 +239,9 @@ lasciato lì sì), con «Scollega» sul PC,
 con la revoca, se l'estensione o il browser si riavviano (il service worker che Chrome ferma e riavvia no: la
 sessione continua), o se **una scheda del gestionale torna
 alla pagina d'accesso** (senza il gestionale il ponte non fa niente). Il telefono lo dice («Sessione
-chiusa · 3 minuti senza comandi», «Il gestionale sul PC è tornato alla pagina d'accesso») e cancella
-dalla sua memoria tutto quello che sapeva dei pazienti, avvisi compresi; **Riapri** ne apre un'altra
+chiusa», «Il gestionale sul PC è tornato alla pagina d'accesso») e cancella dallo schermo tutto quello
+che sapeva dei pazienti, avvisi compresi — tranne per i 3 minuti e l'estensione riavviata (3.95): lì quello che
+si vedeva resta come copia, l'icona dice «non collegato», e al primo tocco o tornando sull'app ci si ricollega; **Riapri** ne apre un'altra
 con un tocco, senza QR. Chiusa per i 3 minuti, tornando sull'app (o se lo era già in sottofondo) se ne
 apre un'altra da sola, senza passare da «Sessione chiusa»: ricollegarsi è questione di un attimo. L'estensione
 del PC riavviata (Chrome, il PC che dorme, un aggiornamento) non la chiude nessuno: il telefono se ne accorge al
@@ -881,6 +897,9 @@ suo aiutante non l'ha stampato (e il suo file temporaneo, come per ogni foglio).
   l'iPhone** dal PC (la chiave di quel telefono non apre più niente, e i pin «Da rivedere» passano a una
   chiave che lui non ha — [i pin](#i-pin-da-rivedere): senza ripetitore in quel momento, appena si può):
   se il telefono si perde sbloccato, la prima cosa è **Revoca** sul PC (su ogni PC a cui era associato).
+  Dalla 3.95 sul telefono resta anche la copia dell'ultimo elenco (al più 12 ore, cifrata con una chiave
+  non estraibile, ma leggibile da chi apre l'app sul telefono sbloccato): la Revoca la cancella solo quando
+  il telefono riprova a collegarsi (4403); prima, **⋯ → Cancella i dati salvati** sul telefono.
 - **Il QR sullo schermo** vale quanto la chiave, ma per poco e per uno: si rivede solo nei primi due
   minuti, si toglie da solo appena l'iPhone entra, dopo il primo telefono non apre a nessun altro, e
   finita la sua finestra non apre più niente (la chiave si è rinnovata). Nel dubbio, Revoca. Sul

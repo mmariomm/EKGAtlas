@@ -111,7 +111,7 @@ console.log("\nC3 · «Letti alle HH:MM» e «Nuovi risultati nella pagina, non 
 }
 
 // ---------------------------------------------------------------- C5
-console.log("\nC5 · il telefono: la copia degli esiti in memoria, 15 minuti, sempre come copia");
+console.log("\nC5 · il telefono: la copia degli esiti, 12 ore (come la copia su disco: copia-disco.mjs), sempre come copia");
 {
   const APP = leggi("public/ponte/app.js");
   const blocco = taglia(APP, "  const COPIA_MS = ", "  function svuota(");
@@ -127,9 +127,9 @@ console.log("\nC5 · il telefono: la copia degli esiti in memoria, 15 minuti, se
   const e7 = { ep: "E7", tabella: { x: 1 }, letto: NOW - 3600e3, referti: [{ id: "r1", testo: "t", pdf: 1234, nuovo: true }], immagini: [{ tok: "AAAAAAAAAAAAAAAA" }], leggi: "nuovi", valoriNuovi: 2 };
   S.esiti.set("E7", e7); S.esitiTs.set("E7", NOW - 60e3);
   S.esiti.set("E8", { ep: "E8", mai: true }); S.esitiTs.set("E8", NOW);
-  S.esiti.set("E9", { ep: "E9" }); S.esitiTs.set("E9", NOW - 16 * 60e3);
+  S.esiti.set("E9", { ep: "E9" }); S.esitiTs.set("E9", NOW - 13 * 3600e3);
   F.tieniCopie();
-  check(S.copie.has("E7") && !S.copie.has("E8") && !S.copie.has("E9"), "tenute: quelle arrivate da meno di 15 minuti (mai «solo dalla lista smart»)");
+  check(S.copie.has("E7") && !S.copie.has("E8") && !S.copie.has("E9"), "tenute: quelle arrivate da meno di 12 ore (mai «solo dalla lista smart»)");
   const m = F.copiaDaMostrare(F.copiaDi("E7"));
   check(!m.copia && !m.controllato && !("pdf" in m.referti[0]) && m.referti[0].nuovo === false && !m.immagini.length && m.leggi === "" && m.valoriNuovi === 0,
     "la copia si guarda e basta: niente PDF né immagini della sessione di prima, niente «nuovo», niente lettura da sé");
@@ -140,8 +140,8 @@ console.log("\nC5 · il telefono: la copia degli esiti in memoria, 15 minuti, se
   check(v.includes(`Copia delle ${hhmm(NOW - 60e3)} · controllo sul PC…`) && v.includes('"copia":') && !S.esiti.size, "in vista: «Copia delle HH:MM · controllo sul PC…» (e le risposte vere restano dove sono)");
   S.occupato.clear();
   check(F.vistaCopia({ ep: "E7" }, F.copiaDi("E7")).includes("non ancora ricontrollata"), "senza una domanda in corso: «non ancora ricontrollata»");
-  D.piu = 15 * 60e3;
-  check(F.copiaDi("E7") === null && !S.copie.has("E7"), "dopo 15 minuti: via");
+  D.piu = 12 * 3600e3;
+  check(F.copiaDi("E7") === null && !S.copie.has("E7"), "dopo 12 ore: via");
   D.piu = 0;
   S.copie.set("E7", { e: e7, ts: NOW + 60e3 });
   check(F.copiaDi("E7") === null, "un'ora nel futuro (orologio rotto): via");
@@ -150,17 +150,17 @@ console.log("\nC5 · il telefono: la copia degli esiti in memoria, 15 minuti, se
   F.potaCopie();
   check(S.copie.has("E7") && !S.copie.has("E5"), "chi non è più nell'elenco del PC: la sua copia va");
   // le regole intorno, nel codice vero
-  check(/svuota\(perche === "inattivo" \|\| perche === "riavvio"\);/.test(APP), "chiusa: si tengono solo per i 3 minuti o l'estensione riavviata");
+  check(/const tieni = perche === "inattivo" \|\| perche === "riavvio";/.test(APP) && /svuota\(tieni\);/.test(APP), "chiusa: si tengono solo per i 3 minuti o l'estensione riavviata");
   check(/function svuota\(tieni = false\) \{\n\s*if \(tieni\) tieniCopie\(\); else S\.copie\.clear\(\);/.test(APP), "ogni altra fine (Scollega, un altro PC, «dimentica», altrove): via");
   check(/S\.esiti\.set\(ep, e\);\n\s*S\.esitiTs\.set\(ep, Date\.now\(\)\);\n\s*S\.copie\.delete\(ep\);/.test(APP), "la risposta del PC sostituisce la copia: mai fuse");
   check(/catch \(e\) \{ if \(e && e\.dalPc\) S\.copie\.delete\(ep\);/.test(APP) && /errDa = \(d\) => Object\.assign\(new Error\([^)]*\), \{ dalPc: true,/.test(APP), "un no del PC (non c'è più, un altro episodio): la copia va subito; la rete caduta no");
   check(/const c = S\.esiti\.has\(p\.ep\) \? null : copiaDi\(p\.ep\);\n\s*if \(c\) return vistaCopia\(p, c\);/.test(APP), "vistaEsiti: la copia solo quando non c'è la risposta vera");
-  check(/addEventListener\("pagehide", \(\) => S\.copie\.clear\(\)\)/.test(APP), "pagehide: via");
-  check(/prima !== undefined && prima !== d\.azzerato\) S\.copie\.clear\(\)/.test(APP), "il contatore del PC cambiato (un «Dimentica» o un logout mentre il telefono non c'era): via");
+  check(/addEventListener\("pagehide", \(\) => salvaCopiaPresto\(true\)\)/.test(APP) && !/addEventListener\("pagehide", \(\) => S\.copie\.clear\(\)\)/.test(APP), "pagehide: restano (sono la copia, anche su disco: salvata subito)");
+  check(/prima !== undefined && prima !== d\.azzerato\) \{ S\.copie\.clear\(\); discoTogli\(S\.coppia\.id\);/.test(APP), "il contatore del PC cambiato (un «Dimentica» o un logout mentre il telefono non c'era): via");
   const PS = leggi("ps-app/extension/ponte-sw.js");
   check(/await ponteAzzera\(\);\n\s*await ponteFine\("dimentica"\)/.test(PS) && /await ponteAzzera\(\);[^\n]*\n\s*await ponteFine\("login"\);/.test(PS) && /azzerato, \.\.\.\(operatore/.test(PS),
     "il PC: «Dimentica i dati…» e il logout fanno avanzare il contatore, il saluto lo porta");
-  check(!/localStorage|indexedDB|sessionStorage/.test(blocco + vistaCopiaSrc), "le copie stanno solo in memoria");
+  check(!/localStorage|indexedDB|sessionStorage/.test(blocco + vistaCopiaSrc) && /crypto\.subtle\.encrypt\(\{ name: "AES-GCM"/.test(blocco), "le copie: in memoria, e su disco solo cifrate nella cassa (mai localStorage o sessionStorage)");
 }
 
 // ---------------------------------------------------------------- C6

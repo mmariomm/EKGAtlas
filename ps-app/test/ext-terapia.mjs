@@ -882,10 +882,12 @@ try {
   // della chiave rinnovata; tornato indietro, al primo comando la riporta in quella del QR, dove il telefono, che
   // l'ha trovato nella nuova, non lo cerca più. Un orologio che torna indietro il PC vero non ce l'ha.)
   await sw.evaluate(() => { if (pt.sessione) pt.sessione.ultimo -= 4 * 60e3; return ponteControlla(); });
-  check(!!(await aspettaTel(/Sessione chiusa/, 40000)), "(25) 3 minuti senza comandi: la sessione si chiude");
+  // (3.95: la sessione si chiude, ma il paziente resta a schermo come copia, l'icona «non collegato»)
+  check(await finche(async () => await tel.locator(".stpc.no").count() === 1, 40000) && /ROSSI/.test(await tel.locator(".top").innerText().catch(() => "")),
+    "(25) 3 minuti senza comandi: la sessione si chiude (il paziente resta, come copia: l'icona «non collegato»)");
   const p25 = srv.pagineTer.length, n25 = schede().length;
   await tel.evaluate(() => { Date.now = window.__oraVera; document.dispatchEvent(new Event("visibilitychange")); });
-  check(await finche(async () => await tel.locator('.seg [data-s="terapia"].on').count() === 1 && /ROSSI/.test(await tel.locator(".top").innerText().catch(() => "")), 30000),
+  check(await finche(async () => await tel.locator('.seg [data-s="terapia"].on').count() === 1 && /ROSSI/.test(await tel.locator(".top").innerText().catch(() => "")) && await tel.locator(".stpc.ok").count() === 1, 30000),
     "(25) tornati sull'app: si riapre da sola sul paziente, scheda Terapia");
   await sospendi(4000);
   check(srv.pagineTer.length === p25 && schede().length === n25 && /Tocca per leggere la terapia/.test(await testoTel()),
