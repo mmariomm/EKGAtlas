@@ -310,7 +310,8 @@
       this.ponteRimetti();
       this.bind();
       this.dfAdatta();
-      this.avvisiAdatta();   // le chip Allergie/Attenzione: mai meno della prima voce (49)
+      this.avvisiAdatta();   // le chip Allergie/Attenzione e il nome, quando l'intestazione non ci sta (49)
+      this.episodioAdatta();
       // Al passaggio la pill resta sopra la finestra: se copre i comandi in fondo all'intestazione (⋯, —), quelli si fanno in là
       const pin = this.root.querySelector("#pinpill"), hd = this.root.querySelector("#draghd");
       if (pin && hd) {

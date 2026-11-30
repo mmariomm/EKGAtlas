@@ -1218,6 +1218,12 @@
     .hd .hdav.corta .hda1 { flex: 0 1 auto; }
     /* del resto ne resta troppo poco («penicillina,…»): via del tutto, «Allergie: penicillina… (6)» */
     .hd .hdav.corta .hda2 { display: none; }
+    /* la forma più breve («Allergie (3)», «Attenzione (2)»): il colore resta, il testo nel fumetto */
+    .hd .hdav .hda0 { display: none; font-weight: 700; }
+    .hd .hdav.solonum .hda0 { display: inline; }
+    .hd .hdav .hda0::before { content: attr(data-corto); }
+    .hd .hdav.solonum .hda1, .hd .hdav.solonum .hda2 { display: none; }
+    .hd .hdav.solonum::after { content: none; }
     .hd .hdav.corta .hda1::after { content: "…"; }
     .hd .hdav .hda2 { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
     .hd .hdav.taglia::after { content: "(" attr(data-n) ")"; flex: none; margin-left: 4px; font-weight: 700; }
