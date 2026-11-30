@@ -54,7 +54,7 @@ try {
   check(disegni.some((d) => d.h1 === "PC non raggiungibile"), `la schermata «PC non raggiungibile» c'è (${disegni.map((d) => d.h1).join(" → ")})`);
   check(disegni.length >= 2 && !disegni.some((d) => d.uguale), `ogni ridisegno cambia qualcosa: niente ridisegni uguali mentre la presa si rifà (${disegni.length} ridisegni, ${disegni.filter((d) => d.uguale).length} uguali)`);
   const APP = readFileSync(join(radice, "public/ponte/app.js"), "utf8");
-  check(/const senza = S\.fase !== "pronta" && S\.vista\.nome !== "dispositivi";\n\s*if \(senza && tutto === disegnata\) return;/.test(APP), "solo le schermate senza sessione (in sessione i ritocchi, ritoccaCta e ritoccaRiep, cambiano la pagina fuori da render)");
+  check(/const senza = !vedeDati\(\) && S\.vista\.nome !== "dispositivi";\n\s*if \(senza && tutto === disegnata\) return;/.test(APP), "solo le schermate senza sessione (in sessione i ritocchi, ritoccaCta e ritoccaRiep, cambiano la pagina fuori da render)");
 } finally {
   await relay.chiudi?.();
 }

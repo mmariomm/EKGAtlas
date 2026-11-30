@@ -294,6 +294,26 @@ async function aspettaTel(t, re, timeout = 20000) {
   return ok ? testoTel(t) : "";
 }
 const tocca = (t, sel) => t.locator(sel).first().click();
+// (3.95) la copia sul telefono, nella cassa (IndexedDB «psassist-ponte»): per ogni voce «copia:…», se è cifrata ({ iv, ct }) e se
+// porta in chiaro un nome inventato
+const copiaSuDisco = (t) => t.evaluate(() => new Promise((ok) => {
+  const r = indexedDB.open("psassist-ponte", 1);
+  r.onerror = () => ok([]);
+  r.onsuccess = () => {
+    const st = r.result.transaction("chiavi", "readonly").objectStore("chiavi"), out = [];
+    const c = st.openCursor();
+    c.onsuccess = () => {
+      const x = c.result;
+      if (!x) return ok(out);
+      if (typeof x.key === "string" && x.key.startsWith("copia:")) {
+        const v = x.value || {}, ct = v.ct ? new TextDecoder("latin1").decode(new Uint8Array(v.ct)) : JSON.stringify(v);
+        out.push({ k: x.key, cifrata: !!(v.iv && v.ct), inChiaro: /ROSSI|BIANCHI/.test(ct) });
+      }
+      x.continue();
+    };
+    c.onerror = () => ok(out);
+  };
+}));
 // tornati sull'app: l'elenco si rilegge da solo (nel ⋯ non c'è più «Aggiorna elenco»)
 const rileggiTel = (t) => t.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
 const qrUrl = () => sw.evaluate(() => ponteQr());
@@ -2804,8 +2824,8 @@ const orologio = () => sw.evaluate(() => { if (self.__oraVera) Date.now = self._
   check(ridisegnata && p0 && p0[0] > 0 && JSON.stringify(await posMappa()) === JSON.stringify(p0) && await ultimoPc() === u0,
     `nessuno tocca, sulla Mappa spostata: il ridisegno la rimette dov'era (${JSON.stringify(p0)}), e non è un comando — niente al PC`);
   await tel.evaluate(() => { Date.now = () => window.__oraVera() + 3 * 60e3 + 10e3; });
-  check(!!(await aspettaTel(tel, /Sessione chiusa/, 35000)) && await finche(async () => !(await statoPonte())?.sessione, 10000),
-    "…e ai 3 minuti senza un tocco si chiude, sul telefono e sul PC");
+  check(await finche(async () => await tel.locator(".stpc.no").count() === 1, 35000) && await finche(async () => !(await statoPonte())?.sessione, 10000),
+    "…e ai 3 minuti senza un tocco si chiude, sul telefono (l'icona «non collegato»; la mappa resta, come copia) e sul PC");
   await tel.evaluate(() => { Date.now = window.__oraVera; document.dispatchEvent(new Event("visibilitychange")); });   // tornati sull'app: si riapre
   await finche(async () => !!(await statoPonte())?.sessione && await tel.locator('[data-a="modo"][data-m="lista"]').count() === 1, 20000);
   await tocca(tel, '[data-a="modo"][data-m="lista"]');
@@ -2840,8 +2860,11 @@ check(!!(await statoPonte())?.sessione, "a 2 minuti la sessione c'è ancora");
 await avanti(4 * 60e3);
 check(!(await statoPonte())?.sessione, "a 4 minuti senza comandi la sessione è chiusa");
 await orologio();
-const inatt = await aspettaTel(tel, /Sessione chiusa/, 10000);
-check(/3 minuti senza comandi/.test(inatt) && !/ROSSI/.test(inatt), "il telefono davanti lo dice, «3 minuti senza comandi», e i pazienti non ci sono più");
+// (3.95, decisione del medico: i pazienti restano a schermo come copia — «dati delle HH:MM» —, l'icona «non collegato»)
+await finche(async () => await tel.locator(".stpc.no").count() === 1, 10000);
+const inatt = await testoTel(tel);
+check(/Non collegato/.test(inatt) && /dati delle \d\d:\d\d/.test(inatt) && /ROSSI/.test(inatt) && !/Sessione chiusa/.test(inatt),
+  "il telefono davanti lo dice con l'icona («Non collegato», «dati delle HH:MM»), e i pazienti restano come copia");
 await shot(tel, "tel-7-sessione-chiusa");
 check(await finche(async () => (await $panel(doc, ".pontespia").count()) === 0, 8000), "e sul PC la spia si spegne");
 // (che cosa si vede, da qui in poi: «Sessione chiusa» non deve passare nemmeno per un attimo)
@@ -2857,8 +2880,9 @@ await tel.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
 const riaperta0 = await aspettaTel(tel, /ROSSI MARIO/, 15000);
 check(/ROSSI MARIO/.test(riaperta0) && !!(await statoPonte())?.sessione, `tornati sull'app dopo la chiusura: si riapre da sola, senza QR e senza un tocco (${s0} → ${await sessioniNuove()}; ${riaperta0.replace(/\s+/g, " ").slice(0, 100)})`);
 check(await finche(async () => await tel.locator(".top button.tit").count() === 1 && await tel.locator('.seg [data-s="esiti"].on').count() === 1, 10000)
-  && (await tel.evaluate(() => Object.keys(localStorage))).every((k) => /^psassist\.ponte\.(pcs\.v1|modo)$/.test(k)) && !/ROSSI/.test(await tel.evaluate(() => JSON.stringify(Object.entries(localStorage)))),
-  "(12) dopo i 3 minuti si riapre sul paziente dov'eri e sulla stessa scheda (Esiti); su disco niente più della lista dei PC");
+  && (await tel.evaluate(() => Object.keys(localStorage))).every((k) => /^psassist\.ponte\.(pcs\.v1|modo)$/.test(k)) && !/ROSSI/.test(await tel.evaluate(() => JSON.stringify(Object.entries(localStorage))))
+  && await finche(async () => (await copiaSuDisco(tel)).some((x) => /^copia:/.test(x.k) && x.cifrata && !x.inChiaro), 5000),
+  "(12) dopo i 3 minuti si riapre sul paziente dov'eri e sulla stessa scheda (Esiti); in localStorage niente più della lista dei PC — la copia (3.95) sta nella cassa, cifrata");
 await tocca(tel, '[data-a="indietro"]'); await aspettaTel(tel, /BIANCHI ANNA/, 10000);
 // l'app lasciata in sottofondo: le riletture da sola non contano come comandi
 await guardaChiusa();
@@ -2871,7 +2895,7 @@ const dalDi = () => sw.evaluate(() => pt.sessione && pt.sessione.dal);   // (il 
 const riaperta = await finche(async () => (await dalDi()) !== sess1 && /ROSSI MARIO/.test(await testoTel(tel)), 15000);
 await tel.evaluate(() => { Date.now = window.__oraVera; });
 check(riaperta && await dalDi() !== sess1,
-  `…ma non conta: a 4 minuti dall'ultimo comando del medico la sessione di prima è chiusa (via i pazienti), e se ne apre un'altra da sola${riaperta ? "" : ` (registro: ${(await registroPonte()).slice(-240).replace(/\s+/g, " ")})`}`);
+  `…ma non conta: a 4 minuti dall'ultimo comando del medico la sessione di prima è chiusa, e se ne apre un'altra da sola${riaperta ? "" : ` (registro: ${(await registroPonte()).slice(-240).replace(/\s+/g, " ")})`}`);
 check(!(await tel.evaluate(() => window.__chiusa)), "e «Sessione chiusa» non si è visto nemmeno per un attimo");
 
 // ===========================================================================
@@ -2895,18 +2919,25 @@ sezione("nessun gestionale aperto, sessione del gestionale scaduta");
 await doc.close();
 await tocca(tel, '.paz[data-ep="999002"]');
 check(/Apri il gestionale sul PC/.test(await aspettaTel(tel, /Apri il gestionale sul PC/, 15000)), "senza schede del gestionale: «Apri il gestionale sul PC»");
+await tocca(tel, '[data-a="indietro"]'); await aspettaTel(tel, /BIANCHI ANNA/, 10000); await sospendi(2500);   // (sull'elenco: la copia lo ricorda)
 await tel.reload();   // (la sessione di nuovo da capo, senza gestionale)
-check(/Elenco non letto/.test(await aspettaTel(tel, /Elenco non letto/, 15000)) && await tel.locator('[data-a="aggiornaLista"]:has-text("Riprova")').count() === 1,
-  "riaperta senza gestionale: «Elenco non letto» e «Riprova», non una rotella per sempre");
+// (3.95) aperta l'app: subito la copia — mai «Mi collego al PC…» —, e l'icona dice perché il PC non dà l'elenco
+check(/ROSSI MARIO/.test(await aspettaTel(tel, /ROSSI MARIO/, 15000)) && !/Mi collego al PC/.test(await testoTel(tel)),
+  "riaperta: subito l'elenco salvato (la copia), non «Mi collego al PC…»");
+await shot(tel, "tel-8a-copia-si-collega");   // (l'elenco dalla copia, l'icona che gira — se il PC non ha già risposto)
+check(await finche(async () => /Apri il gestionale sul PC/.test(await tel.locator(".stpc.no").innerText().catch(() => "")), 15000) && /dati delle \d\d:\d\d/.test(await testoTel(tel)),
+  "senza gestionale: l'icona «non collegato» dice «Apri il gestionale sul PC», e l'elenco resta la copia («dati delle HH:MM»), non una rotella per sempre");
 await shot(tel, "tel-8-elenco-non-letto");
 const doc2 = await ctx.newPage();
 // il gestionale aperto, ma su una pagina che non è la lista né un paziente (qui una che il gestionale finto non
 // conosce: dentro /sa4pso/, solo la pill): l'elenco c'è lo stesso — mai «Sul PC apri la lista…»
 await suPagina(doc2, A.worklistUrl.replace("MVPG=PsoLista", "MVPG=PsoAltraPagina"));
 await sospendi(1500);
-await tocca(tel, '[data-a="aggiornaLista"]');
-const altrove = await aspettaTel(tel, /ROSSI MARIO|apri la lista del pronto soccorso/, 15000);
-check(/ROSSI MARIO/.test(altrove) && !/Elenco non letto/.test(altrove), `il gestionale aperto su una pagina che non è la lista né un paziente: «Riprova» dà l'elenco lo stesso (${altrove.replace(/\s+/g, " ").slice(0, 80)})`);
+await tocca(tel, ".stpc.no");   // (l'icona: riprova)
+await finche(async () => !/dati delle/.test(await testoTel(tel)) || /apri la lista del pronto soccorso/.test(await testoTel(tel)), 15000);
+const altrove = await testoTel(tel);
+check(/ROSSI MARIO/.test(altrove) && !/Elenco non letto|dati delle/.test(altrove) && await tel.locator(".stpc.ok").count() === 1,
+  `il gestionale aperto su una pagina che non è la lista né un paziente: un tocco sull'icona dà l'elenco del PC al posto della copia (${altrove.replace(/\s+/g, " ").slice(0, 80)})`);
 await suPagina(doc2, A.worklistUrl);
 await rileggiTel(tel);
 check(/ROSSI MARIO/.test(await aspettaTel(tel, /ROSSI MARIO/, 15000)), "tornato sulla lista: l'elenco");
