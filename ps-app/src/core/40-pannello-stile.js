@@ -1412,6 +1412,15 @@
       .pzunita:not(.lista):not(.edit) > .pzcoda { grid-row: 2; max-height: none; border-top: 0; padding: 0 6px 6px 8px; }
       .pzunita:not(.lista):not(.edit) > .pzcoda.vuota { display: grid; }
       .pzunita:not(.lista):not(.edit) > .pzcoda > .pzvuoto:not(.pzfnone) { padding: 16px 8px; }
+      /* chi ha il posto nell'altra mappa: sotto il nome, dov'è (riga sua: nella colonna stretta non
+         c'è posto accanto ai segni degli esami, che scendono una riga sotto) */
+      .pzunita:not(.lista):not(.edit) > .pzcoda > .pzrow.haposto .pzchi > *,
+      .pzunita:not(.lista):not(.edit) > .pzcoda > .pzrow.haposto .pzchi > .esst > * { grid-row: 3; }
+      .pzunita:not(.lista):not(.edit) > .pzcoda > .pzrow.haposto .pzchi > .pzapri { grid-row: 1; }
+      .pzunita:not(.lista):not(.edit) > .pzcoda > .pzrow.haposto .pzchi > .dfslot:has(.dfic.vuota) { grid-row: 1; }
+      .pzunita:not(.lista):not(.edit) > .pzcoda > .pzrow.haposto .pzchi > .pzposto { grid-row: 2; grid-column: nm / metti; justify-self: start; margin-left: 10px; }
+      .pzunita:not(.lista):not(.edit) > .pzcoda > .pzrow.haposto > :is(.pztr, .pzmetti, .pzx) { grid-row: 1 / 4; }
+      .pzunita:not(.lista):not(.edit) > .pzcoda > .pzrow.haposto { grid-template-rows: auto auto auto; min-height: 68px; }
       .pzunita:not(.lista):not(.edit) > .pzpiede { grid-row: 3; max-height: 40vh; background: #fff; border-top: 1px solid #E8EDF2; }
       .pzunita:not(.lista):not(.edit) > .pzrimetti { left: auto; right: 8px; top: 8px; bottom: 8px; width: calc(var(--rail) - 16px); height: auto; flex-direction: column; text-align: center; box-shadow: none; }
       .pzunita:not(.lista):not(.edit) > .pzrimetti svg { transform: rotate(90deg); }
