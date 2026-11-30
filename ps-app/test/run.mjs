@@ -5554,7 +5554,7 @@ async function scenarioStanza(browser) {
     localStorage.setItem("psassist:tabellone.vista.v1", JSON.stringify("entrambe"));
   });
   await page.reload();
-  await alleStanze();
+  await aiPazienti('.stmap[data-mappa="ps"]');   // (con «Entrambe» le mappe sono due: si aspetta quella della Bassa)
   await page.waitForTimeout(300);
   const sala = await page.evaluate(() => {
     const a = document.getElementById("psassist-host").shadowRoot.querySelector('.stmap[data-mappa="ps"] [data-area="attesa2"]'), b = a.querySelector(".starbody"), B = b.getBoundingClientRect();
