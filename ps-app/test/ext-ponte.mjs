@@ -1331,6 +1331,9 @@ check(rxNuovoPrima && await finche(visteRx, 8000) && !(await nuovoRx()),
   // il pallino del tabellone e «N nuovi» si spengono anche sul PC (la memoria dell'estensione, niente nel gestionale)
   const statoR = () => doc.evaluate(() => JSON.parse(localStorage.getItem("psassist:stato.v1") || "{}")["999001"] || {});
   await doc.evaluate(() => { const K = "psassist:stato.v1", S = JSON.parse(localStorage.getItem(K) || "{}"); S["999001"] = { ...(S["999001"] || {}), valori: { nuovi: 2, fuori: 1, fuoriTot: 1 }, esitiVisto: 0 }; localStorage.setItem(K, JSON.stringify(S)); });
+  // (cambiato a mano, non leggendo: gli esiti controllati che il service worker tiene un minuto — quelli del PDF
+  // senza testo, qui sopra — non lo sanno, e si ridarebbero senza «N nuovi»)
+  await scordaControlli();
   const t0 = Date.now();
   const es = await esitiDi("999001", /● 2 nuovi/);
   const visti = await finche(async () => { const s = await statoR(); return s.valori?.nuovi === 0 && s.valori?.fuori === 0 && s.esitiVisto > 0 && s.esitiVisto === s.valoriVisti && s.esitiVisto <= Date.now(); }, 15000);
@@ -1339,6 +1342,7 @@ check(rxNuovoPrima && await finche(visteRx, 8000) && !(await nuovoRx()),
   // …ma una tabella letta sul PC dopo quella che il telefono ha mostrato (`fino`): quei valori nuovi non li ha visti nessuno
   await doc.evaluate(() => { const K = "psassist:stato.v1", S = JSON.parse(localStorage.getItem(K) || "{}"); S["999001"] = { ...(S["999001"] || {}), valori: { nuovi: 2, fuori: 1, fuoriTot: 1 } }; localStorage.setItem(K, JSON.stringify(S)); });
   const reg0 = ((await registroPonte()).match(/visti sul telefono: gli esiti di ROSSI MARIO/g) || []).length;
+  await scordaControlli();
   const es2 = await esitiDi("999001", /● 2 nuovi/);
   await sw.evaluate(() => chrome.storage.local.get("storicoArch").then((o) => { for (const r of Object.values(o.storicoArch || {})) if (r.ep === "999001" || /ROSSI/.test(JSON.stringify(r.paziente || {}))) r.letto = Date.now(); return chrome.storage.local.set(o); }));
   const detto = await finche(async () => ((await registroPonte()).match(/visti sul telefono: gli esiti di ROSSI MARIO/g) || []).length > reg0, 15000);
@@ -1370,6 +1374,13 @@ sezione("un referto PDF salvato sul PC, sul telefono");
     await tocca(tel, '.paz[data-ep="999001"]'); await aspettaTel(tel, /TC ENCEFALO/, 20000);
     await finche(() => inoltrati.length >= n + 2, 15000); await sospendi(500);
   };
+  // (la TC, da sola, il PC non la riprende in questa sezione: con la copia sotto un altro episodio per lui
+  // non è salvata, e una lettura sua — il PDF del portale finto — sostituirebbe la copia seminata qui sotto
+  // mentre il telefono la scarica a pezzi. Nella vita la copia è quella che la lettura salva.)
+  const autoTc = (si) => doc.evaluate(([id, si]) => { const K = "psassist:autoFalliti.v1", o = JSON.parse(localStorage.getItem(K) || "{}"), e = o["999001"] || {};
+    if (si) e[id] = { ts: Date.now(), n: 2 }; else delete e[id];
+    o["999001"] = e; localStorage.setItem(K, JSON.stringify(o)); }, [idRef, si]);
+  await autoTc(true);
   // la copia sta sotto un altro episodio: non è di questo paziente, non si offre
   await seme("999002");
   await riapri();
@@ -1413,6 +1424,7 @@ sezione("un referto PDF salvato sul PC, sul telefono");
   const revocato = await finche(async () => (await tel.evaluate(() => window.__rev)).includes(blob[0].url), 8000);
   check(revocato, "chiusa la finestra, il blob si revoca");
   await sw.evaluate((k) => chrome.storage.local.remove(k), "ref:" + idRef);
+  await autoTc(false);
 }
 lentoRef = 8000;   // la TC, qui sotto, arriva al PC dopo 8 secondi
 // anche la radiografia non è più sul PC (né la copia né il testo): «↻ Rileggi» la riprende
