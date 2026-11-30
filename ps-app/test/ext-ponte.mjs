@@ -3335,7 +3335,7 @@ sezione("⋯ → Dispositivi: i PC associati, chi c'è, chi è collegato a quest
   });
   await new Promise((ok, no) => { finto.once("open", ok); finto.once("error", no); });
   // la stazione del PC vero, come se fosse collegata (quello che ponte-sw.js legge da stazione-sw.js e dal giornale delle stampe)
-  await sw.evaluate(() => { self.__staVera = ponteStazioneDi; self.ponteStazioneDi = async () => ({ nome: "Infermeria", presente: true, ultimo: { esito: "stampato", fa: 4 * 60e3 } }); });
+  await sw.evaluate(() => { self.__staVera = ponteStazioniDi; self.ponteStazioniDi = async () => [{ nome: "Infermeria", presente: true, ultimo: { esito: "stampato", fa: 4 * 60e3 } }]; });
   await tel.evaluate((v) => localStorage.setItem("psassist.ponte.pcs.v1", JSON.stringify({ v, attivo: v[0].id })), [vero, mini, vecchiaMini, spento]);
   await tel.reload();
   await aspettaTel(tel, /BIANCHI ANNA/, 20000);
@@ -3381,7 +3381,7 @@ sezione("⋯ → Dispositivi: i PC associati, chi c'è, chi è collegato a quest
   check(relay.entrate().tel === e1, "e fuori dalla pagina, niente in sottofondo: nessuna presa verso gli altri PC");
   // com'era: il PC finto se ne va, la stazione vera torna quella di prima, e sul telefono solo il PC vero
   finto.close();
-  await sw.evaluate(() => { self.ponteStazioneDi = self.__staVera; delete self.__staVera; });
+  await sw.evaluate(() => { self.ponteStazioniDi = self.__staVera; delete self.__staVera; });
   const resta = (await tel.evaluate(() => JSON.parse(localStorage.getItem("psassist.ponte.pcs.v1")).v)).filter((p) => p.id === vero.id);
   await tel.evaluate((v) => localStorage.setItem("psassist.ponte.pcs.v1", JSON.stringify({ v, attivo: v[0].id })), resta);
   await tel.reload();
