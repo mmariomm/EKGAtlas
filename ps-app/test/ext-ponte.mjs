@@ -1394,8 +1394,13 @@ sezione("un referto PDF salvato sul PC, sul telefono");
   const aperto = await finche(() => /^blob:/.test(popup.url()), 20000);
   const blob = await tel.evaluate(() => window.__blob);
   check(aperto && blob.length === 1 && popup.url() === blob[0].url, `il telefono lo mostra nel suo visore, da un blob: in memoria (${popup.url().slice(0, 40)})`);
+  // (se non arriva: cosa dice il telefono e cosa ha il PC — per capirlo dal registro della prova, senza rifarla)
+  if (!aperto || !blob.length) {
+    const copiaPc = await sw.evaluate(async ([k, ep, id]) => { const h = (await chrome.storage.local.get(k))[k]; return { c: h ? { ep: h.ep, chi: h.chi, eta: Date.now() - (h.ts || 0), lung: (h.data || "").length } : null, copia: typeof (await ponteCopia(ep, id)) }; }, ["ref:" + idRef, "999001", idRef]).catch((e) => String(e));
+    console.log("    (PDF non arrivato) telefono:", JSON.stringify((await testoTel(tel)).slice(-400)), "· PC:", JSON.stringify(copiaPc), "· finestra chiusa:", popup.isClosed());
+  }
   check(blob[0] && blob[0].type === "application/pdf" && blob[0].size === pdf.length, `ricomposto dai pezzi, della misura giusta (${blob[0] && blob[0].size} su ${pdf.length} byte)`);
-  check(await finche(async () => (await tel.evaluate(() => window.__blob[0].testa)) === "%PDF-", 3000), "e comincia come un PDF");
+  check(await finche(async () => (await tel.evaluate(() => window.__blob[0]?.testa)) === "%PDF-", 3000), "e comincia come un PDF");
   const visti = inoltrati.slice(n0), tuttiPdf = Buffer.concat(visti);
   const nomi = ["%PDF", "JVBERi", "endstream", SEGNO, esa(SEGNO), esa(SEGNO).toUpperCase(), "ROSSI", "MARIO", "ENCEFALO", "RADIOLOGIA", pdf.subarray(2000, 2040).toString("latin1"), pdf.subarray(2000, 2040).toString("base64").slice(4, 40)];
   const trovati = nomi.filter((x) => tuttiPdf.includes(Buffer.from(x, "latin1")) || tuttiPdf.includes(Buffer.from(x, "utf16le")));
