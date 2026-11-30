@@ -252,7 +252,7 @@
           <i class="pztr${tr}" aria-hidden="true"></i>
           <div class="pzchi">
             <button type="button" class="pzapri" data-go="esiti" data-ep="${esc(p.ep)}"${mobile ? ' aria-haspopup="menu"' : ""} aria-label="${esc(this.pazTitolo(m, i, mobile).replace(/\n/g, " · "))}">
-              <span class="pznm">${i.omonimo ? `<b class="stom" aria-label="attenzione, stesso cognome di un altro paziente">⚠</b>` : ""}${esc(i.lungo)}${i.coda ? `<span class="stcoda">${esc(i.coda)}</span>` : ""}${
+              <span class="pznm">${i.omonimo ? `<b class="stom" aria-label="attenzione, stesso cognome di un altro paziente">⚠</b>` : ""}<span class="pznt">${esc(i.lungo)}</span>${i.coda ? `<span class="stcoda">${esc(i.coda)}</span>` : ""}${
                 eta != null ? ` <span class="pzeta">${eta}</span>` : ""}</span>${p.triage ? `<span class="stsr">, triage ${esc(p.triage)}</span>` : ""}
             </button>
             ${posto ? `<span class="pzposto">${esc(posto)}</span>` : ""}
@@ -342,9 +342,11 @@
         const nome = String(i.breve).split(" ").filter(Boolean)
           .map((w) => w.split(/(?<=')/).map((x) => `<span class="stw">${esc(x)}</span>`).join("<wbr>")).join(" ");
         const segni = i.prec ? "" : `<span class="stsegni">${this.cuoreHtml(p.ep, undefined, true)}<span class="stsegslot" data-dfseg="${esc(p.ep)}">${this.segnaleHtml(p.ep, m.df)}</span></span>`;
-        // Con l'altezza per una riga in più: gli stessi segni della riga della lista
-        // (Lab · ECG · RX, quante cose da fare). Senza posto, non ci sono (vedi .stmarchi)
-        const marchi = i.prec ? "" : marchiEsami(statoEsami(statoDi(p.ep))) + this.dfSlot(p.ep, m.df, "letto");
+        // Con l'altezza per una riga in più: gli stessi segni degli esami della riga
+        // della lista (Lab · ECG · RX). Senza posto, non ci sono (vedi .stmarchi). Le
+        // cose da fare restano il pallino, che le dice al passaggio del mouse: niente
+        // icona nel letto (un segnale solo, non due)
+        const marchi = i.prec ? "" : marchiEsami(statoEsami(statoDi(p.ep)));
         return `<div class="${cls}" data-stp="${esc(p.ep)}" data-cerca="${esc(normNome(i.lungo))}" role="button" tabindex="${edit ? -1 : 0}"${i.prec ? "" : ' aria-haspopup="menu"'} aria-label="${etichetta}">
         <span class="stp1">${i.omonimo ? `<b class="stom" aria-hidden="true">⚠</b>` : ""}<b class="stpn">${nome}${i.coda ? `<span class="stcoda">${esc(i.coda)}</span>` : ""}</b>${
           Number.isInteger(p.eta) ? ` <span class="steta">${p.eta}</span>` : ""}</span>${segni}${marchi ? `<span class="stmarchi">${marchi}</span>` : ""}</div>`;

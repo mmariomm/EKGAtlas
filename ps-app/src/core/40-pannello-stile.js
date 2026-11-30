@@ -1316,6 +1316,11 @@
     .pztr { flex: none; width: 4px; height: 22px; border-radius: 2px; background: var(--tr, transparent); }
     .pznm { flex: none; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
             font-size: 14px; font-weight: 600; }
+    /* stretta (la colonna accanto alla mappa): cede il nome, mai l'episodio che distingue due omonimi né l'età */
+    .pznm:has(> .pznt) { display: inline-flex; align-items: baseline; }
+    .pznt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pznm > .stom, .pznm > .stcoda, .pznm > .pzeta { flex: none; }
+    .pznm > .pzeta { margin-left: .3em; }
     /* l'icona «Da fare» vuota, come la ✕: compare passandoci sopra */
     .pzrow:not(:hover):not(:focus-within) .dfic.vuota { opacity: 0; }
     /* ▾: metterlo nella stanza senza trascinare. Sempre lì, quieto; il bordo
@@ -1501,7 +1506,7 @@
     /* portando un paziente: i posti liberi si colorano appena (niente si muove, niente cambia misura) */
     .pzunita.trascino .stmap:not(.edit) .stbed:not(.occ) { border-color: #8FB4DA; background: #EAF2FB; }
     .pzunita.trascino .stmap:not(.edit) .stbed:not(.occ) .stname { color: #35506B; }
-    .stmap:not(.edit) .stbed:not(.occ) .stbedin { align-items: center; justify-content: center; text-align: center; }
+    .stmap:not(.edit) .stbed:not(.occ):not(.box) .stbedin { inset: 6px; align-items: center; justify-content: center; text-align: center; }
     .stmap:not(.edit) .stbed:not(.occ) .stname { color: #7D8FA1; }
     .stmap:not(.edit) .stbed:not(.occ) .stglifo { display: none; }
     .stmap:not(.edit) .stbed.occ { cursor: grab; touch-action: none; }
@@ -1531,13 +1536,13 @@
        finisce in «…» (ogni parola è un pezzo, .stw; intera nel passaggio del mouse) */
     .stbed .stp1 { display: block; max-height: 54px; overflow: hidden; line-height: 18px; overflow-wrap: normal; word-break: normal; }
     .stbed .stw { display: inline-block; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; vertical-align: top; }
-    /* sotto il nome, se l'altezza lo permette: Lab · ECG · RX e quante cose da fare, come nella
-       lista; quelli che non ci stanno in larghezza vanno a capo, cioè fuori vista */
+    /* sotto il nome, se l'altezza lo permette: Lab · ECG · RX come nella lista (le cose da fare
+       le dice il pallino); quelli che non ci stanno in larghezza vanno a capo, cioè fuori vista */
     .stbed .stmarchi { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: auto; max-height: 20px; overflow: hidden; }
-    .stbed .stmarchi .esm { height: 20px; padding: 0 6px; font-size: 11.5px; }
-    .stbed .stmarchi .dfslot { display: inline-flex; }
-    .stbed .stmarchi:not(:has(.esm, .dfic:not(.vuota))) { display: none; }
+    .stbed .stmarchi .esm { flex: none; height: 20px; padding: 0 6px; font-size: 11.5px; }
+    .stbed .stmarchi:not(:has(.esm)) { display: none; }
     @container stbed (max-height: 95px) { .stbed .stmarchi { display: none; } }
+    @container stbed (max-width: 80px) { .stbed .stmarchi { display: none; } }   /* (la barella stretta: un segno intero non ci sta) */
     .stbed .stpn { display: inline; overflow: visible; white-space: normal; font-size: 14px; }
     .stbed.barella .stp1 { max-height: 54px; line-height: 16px; }
     .stbed .steta { font-size: 12px; font-weight: 400; color: var(--neutro); white-space: nowrap; font-variant-numeric: tabular-nums; }
