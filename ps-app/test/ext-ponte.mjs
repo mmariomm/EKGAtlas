@@ -303,8 +303,8 @@ const riapriApp = async (t) => {
   if (await t.locator('.top [data-a="indietro"]').count()) await t.locator('.top [data-a="indietro"]').first().click();
   await finche(async () => await t.locator(".stpc.ok").count() === 1, 20000);
 };
-// (3.95) la copia sul telefono, nella cassa (IndexedDB «psassist-ponte»): per ogni voce «copia:…», se è cifrata ({ iv, ct }) e se
-// porta in chiaro un nome inventato
+// (3.95) la copia sul telefono, nella cassa (IndexedDB «psassist-ponte»): per ogni voce «copia:…» (l'elenco) e «copia.file:…» (un PDF,
+// una radiografia aperti), se è cifrata ({ iv, ct }) e se porta in chiaro un nome inventato o un PDF
 const copiaSuDisco = (t) => t.evaluate(() => new Promise((ok) => {
   const r = indexedDB.open("psassist-ponte", 1);
   r.onerror = () => ok([]);
@@ -314,9 +314,9 @@ const copiaSuDisco = (t) => t.evaluate(() => new Promise((ok) => {
     c.onsuccess = () => {
       const x = c.result;
       if (!x) return ok(out);
-      if (typeof x.key === "string" && x.key.startsWith("copia:")) {
+      if (typeof x.key === "string" && (x.key.startsWith("copia:") || x.key.startsWith("copia.file:"))) {
         const v = x.value || {}, ct = v.ct ? new TextDecoder("latin1").decode(new Uint8Array(v.ct)) : JSON.stringify(v);
-        out.push({ k: x.key, cifrata: !!(v.iv && v.ct), inChiaro: /ROSSI|BIANCHI/.test(ct) });
+        out.push({ k: x.key, cifrata: !!(v.iv && v.ct), inChiaro: /ROSSI|BIANCHI|%PDF|ENCEFALO/.test(ct) });
       }
       x.continue();
     };
@@ -1454,11 +1454,30 @@ sezione("un referto PDF salvato sul PC, sul telefono");
   check(visti.length >= 6 && !trovati.length, `sul ripetitore (${visti.length} messaggi, ${tuttiPdf.length} byte) niente «%PDF», niente del suo testo, niente del nome (trovati: ${trovati.length})`);
   const dopo = await stato();
   check(dopo.ls === prima.ls && dopo.ss === prima.ss && dopo.idb === prima.idb && dopo.cache === prima.cache,
-    "sul telefono non resta niente: localStorage, sessionStorage, IndexedDB e Cache Storage come prima");
+    "localStorage, sessionStorage, le basi IndexedDB e Cache Storage come prima (il PDF aperto sta solo nella cassa, cifrato: sotto)");
   check(!/pdf|blob/i.test(dopo.cache.replace(/ponte-guscio/g, "")), "e il suo service worker non l'ha messo in cassa");
   await popup.close();
   const revocato = await finche(async () => (await tel.evaluate(() => window.__rev)).includes(blob[0].url), 8000);
   check(revocato, "chiusa la finestra, il blob si revoca");
+  // (3.95, decisione del medico) aperto, il PDF resta nella copia del telefono, cifrato; chiusa la sessione, «PDF» lo riapre
+  // da lì — «copia delle HH:MM» —, senza un messaggio al PC
+  {
+    check(await finche(async () => (await copiaSuDisco(tel)).some((x) => /^copia\.file:/.test(x.k) && x.cifrata && !x.inChiaro), 8000),
+      "il PDF aperto: nella cassa del telefono, cifrato (né «%PDF» né il nome in chiaro)");
+    await tel.evaluate(() => { window.__oraVeraPdf = Date.now; const v = Date.now; Date.now = () => v() + 3 * 60e3 + 10e3; });   // (i 3 minuti, sul telefono)
+    await finche(async () => await tel.locator(".stpc.no").count() === 1, 40000);
+    await tel.evaluate(() => { Date.now = window.__oraVeraPdf; });
+    await sospendi(1500);
+    const n1 = inoltrati.length;
+    const [pop2] = await Promise.all([tel.waitForEvent("popup", { timeout: 15000 }), tocca(tel, '.refw:has-text("TC ENCEFALO") .pdf')]);
+    const dallaCopia = await finche(() => /^blob:/.test(pop2.url()), 10000);
+    await sospendi(1000);
+    check(dallaCopia && inoltrati.length === n1 && /copia delle \d\d:\d\d/i.test(await testoTel(tel)),
+      `sessione chiusa: «PDF» lo riapre dalla copia del telefono («copia delle HH:MM»), nessun messaggio al PC (${inoltrati.length - n1})`);
+    await pop2.close();
+    await rileggiTel(tel);   // (tornati sull'app: la sessione si riapre da sola)
+    await finche(async () => await tel.locator(".stpc.ok").count() === 1, 20000);
+  }
   await sw.evaluate((k) => chrome.storage.local.remove(k), "ref:" + idRef);
   await autoTc(false);
 }

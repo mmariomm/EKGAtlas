@@ -218,7 +218,7 @@ chiuse, comandi, un altro telefono rifiutato).
 
 **La copia sul telefono (3.94.3, decisione del medico).** Aprendo l'app non c'è più «Mi collego al PC…»: si vede
 subito l'ultima copia di quello che il PC ha mandato — l'elenco (pazienti, aree, posti, triage, Da fare), la mappa
-se c'era, le copie degli esiti dei pazienti aperti (mai PDF né immagini) e il paziente dov'eri —, e intanto ci si
+se c'era, le copie degli esiti dei pazienti aperti (coi testi dei referti) e il paziente dov'eri —, e intanto ci si
 collega. In testa un'icona dice il collegamento, con tre forme: un anello che gira (mi collego), un punto pieno
 verde (collegato), un anello vuoto ambra (non collegato: PC non raggiungibile, senza rete, gestionale chiuso o da
 riaprire, sessione chiusa — un tocco riprova e dice perché); con la copia, accanto, «dati delle HH:MM». Appena il
@@ -230,6 +230,19 @@ dall'ultima risposta del PC, poi si cancella da sé; si cancella anche scollegan
 ponte non riconosce più il telefono (4403), quando il PC ha fatto «Dimentica i dati…», e con **⋯ → Cancella i
 dati salvati** (due tocchi: tutte, con la chiave; non si risalva fino alla sessione dopo). Senza IndexedDB
 niente su disco.
+
+**Quello che il medico ha aperto (3.95, decisione del medico).** Nella copia restano anche i PDF dei referti aperti
+con «PDF» e le radiografie viste con «Vedi»: i byte come sono arrivati dal PC, mai scaricati da sé per riempirla.
+Uno per riga nella cassa, «copia.file:<PC>:<episodio>:<p|i>:<id>» (il referto; per una radiografia un'impronta di
+chi è — referto, titolo, ora —, mai il gettone della sessione), cifrati con la chiave della copia e con la riga nei
+dati autenticati: sotto un altro PC o un altro episodio non si aprono. Un indice in chiaro («copia.indice»: l'ora
+d'arrivo e la misura, niente del contenuto) tiene i tetti: 12 ore dall'arrivo, al più 40 file e 150 MB in tutto
+(oltre, via i più vecchi); una cassa piena non dice niente, quella copia semplicemente non c'è. Si cancellano con la
+copia (scollegando quel PC, 4403, «Dimentica i dati…» del PC, «Cancella i dati salvati») e quando il paziente non è
+più nell'elenco del PC. «PDF» e «Vedi» li aprono da lì, con o senza PC, senza chiederli di nuovo al PC («copia
+delle HH:MM»); «Ricopia» rifà la radiografia dal PC. Senza la copia, senza PC: come sempre (prova a collegarsi,
+poi «PC non raggiungibile: niente fatto»). La cartella e la terapia lette non si tengono: riaperte, il PC le
+rileggerebbe da sé (la terapia aprirebbe la sua pagina senza un tocco).
 
 **La sessione finisce** dopo **3 minuti senza comandi del medico** (quello che l'app chiede da sé —
 rileggere l'elenco, gli ordini — non conta; un tocco con l'app davanti sì (anche quello che comincia a
@@ -897,8 +910,8 @@ suo aiutante non l'ha stampato (e il suo file temporaneo, come per ogni foglio).
   l'iPhone** dal PC (la chiave di quel telefono non apre più niente, e i pin «Da rivedere» passano a una
   chiave che lui non ha — [i pin](#i-pin-da-rivedere): senza ripetitore in quel momento, appena si può):
   se il telefono si perde sbloccato, la prima cosa è **Revoca** sul PC (su ogni PC a cui era associato).
-  Dalla 3.94.3 sul telefono resta anche la copia dell'ultimo elenco (al più 12 ore, cifrata con una chiave
-  non estraibile, ma leggibile da chi apre l'app sul telefono sbloccato): la Revoca la cancella solo quando
+  Dalla 3.94.3 sul telefono resta anche la copia dell'ultimo elenco, e dalla 3.95 i PDF e le radiografie aperti
+  (al più 12 ore, cifrati con una chiave non estraibile, ma leggibili da chi apre l'app sul telefono sbloccato): la Revoca la cancella solo quando
   il telefono riprova a collegarsi (4403); prima, **⋯ → Cancella i dati salvati** sul telefono.
 - **Il QR sullo schermo** vale quanto la chiave, ma per poco e per uno: si rivede solo nei primi due
   minuti, si toglie da solo appena l'iPhone entra, dopo il primo telefono non apre a nessun altro, e
