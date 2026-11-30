@@ -69,17 +69,23 @@
           // la stessa identità della cella che usa la Classica: i segni passano da una vista all'altra
           const cella = chiaveCol(c) + "|" + valKey(r.nome) + (eEga(r.esame) ? "|ega" : "") + (!r.mnem && r.nome === r.esame ? "|#" + (r.pos ?? 0) : "");
           const segno = segni[cella] === 2 ? " marca2" : segni[cella] === 1 ? " marca1" : "";
-          const tip = [v.um, v.range, sg && daChi ? "fatto con " + daChi : "", v.pct ? v.pct + "%" : "",
-            n === "nuovo" ? "nuovo dall'ultima lettura" : n === "cambiato" ? "aggiornato dall'ultima lettura" : "",
-            v.parziale ? "parziale" : ""].filter(Boolean).join(" · ");
+          // La legenda della Compatta sta SUL valore segnato (deciso dal medico): passandoci sopra, subito,
+          // cosa vuol dire il segno — «parziale: …», «fatto con …» —, poi unità e range. Le altre celle
+          // tengono il title di sempre (unità, range, novità).
+          const prov = sg && daChi ? `${sg} fatto con ${daChi}${p.solita ? " — gli altri con " + p.solita : ""}` : "";
+          const spiega = v.parziale || prov ? [v.parziale ? "parziale: il laboratorio non ha ancora finito" : "", prov,
+            [v.um, v.range].filter(Boolean).join(" · "), v.pct ? v.pct + "%" : "",
+            n === "nuovo" ? "nuovo dall'ultima lettura" : n === "cambiato" ? "aggiornato dall'ultima lettura" : ""].filter(Boolean).join("\n") : "";
+          const tip = spiega ? "" : [v.um, v.range, v.pct ? v.pct + "%" : "",
+            n === "nuovo" ? "nuovo dall'ultima lettura" : n === "cambiato" ? "aggiornato dall'ultima lettura" : ""].filter(Boolean).join(" · ");
           // il fuori range è rosso pieno con la freccia in OGNI prelievo: un valore alterato di ieri
           // non deve sembrare normale. L'ultimo si riconosce dalla colonna (fondo, testa, corpo), non dal rosso.
           const freccia = v.stato ? (v.stato < 0 ? "↓" : "↑") : "";
           // attaccati al numero, nell'angolo della freccia (le cifre restano in colonna): «p» parziale, il segno di provenienza
           // (la «p» la scrive lo stile: il testo della cella resta il valore, anche copiato)
-          const apici = `${v.parziale ? `<b class="pz" title="parziale" aria-label="parziale"></b>` : ""}${sg ? `<b class="prov" title="${esc(daChi ? "fatto con " + daChi + (p.solita ? " — gli altri con " + p.solita : "") : "")}">${esc(sg)}</b>` : ""}`;
+          const apici = `${v.parziale ? `<b class="pz" aria-label="parziale"></b>` : ""}${sg ? `<b class="prov" aria-label="${esc(prov)}">${esc(sg)}</b>` : ""}`;
           return `<td class="c${t}${v.stato ? " fuori" : ""}${v.parziale ? " parz" : ""}${n === "nuovo" ? " nuovo" : n === "cambiato" ? " agg" : ""}${segno}" data-cella="${esc(cella)}"${
-            tip ? ` title="${esc(tip)}"` : ""}><span class="val">${esc(v.v)}${k === 0 && v.pct ? `<span class="pct"> ${esc(v.pct)}%</span>` : ""}<i class="fr">${freccia}${
+            spiega ? ` data-spiega="${esc(spiega)}"` : tip ? ` title="${esc(tip)}"` : ""}><span class="val">${esc(v.v)}${k === 0 && v.pct ? `<span class="pct"> ${esc(v.pct)}%</span>` : ""}<i class="fr">${freccia}${
             apici ? `<sup class="ap">${apici}</sup>` : ""}</i></span></td>`;
         }).join("");
         const nome = inatteso(r)
@@ -140,17 +146,18 @@
     }
     barraCompatta(st, t, { nuovi = "", rileggi = "", extra = "" } = {}) {
       const quando = (d) => (!d ? "" : d.ignota ? "ora ignota" : d.label || `${d.data || ""} ${d.ora || ""}`.trim());
-      const chips = this.chipCompatti(st).map((x) => `<span class="ctc" title="${esc([
-        `${x.sigla}${x.ega ? " (emogas)" : ""} ${x.v}${x.um ? " " + x.um : ""}${x.d ? " — " + quando(x.d) : ""}`,
-        x.range ? "range " + x.range : "", x.prima ? `prima ${x.prima}${x.dp ? " — " + quando(x.dp) : ""}` : ""].filter(Boolean).join(" · "))}" data-testo="${esc(`${x.sigla} ${x.v}`)}"><b>${esc(x.sigla)}</b>${
-        x.ega ? `<sup>EGA</sup>` : ""} <span class="ctcv">${esc(x.v)}${x.stato < 0 ? "↓" : "↑"}</span>${x.delta ? `<span class="ctcd">${esc(x.delta)}</span>` : ""}</span>`);
+      // (passandoci sopra, subito: il valore, quando, il range, quello di prima; «EGA» dice cosa vuol dire)
+      const chips = this.chipCompatti(st).map((x) => `<span class="ctc" data-spiega="${esc([
+        `${x.sigla} ${x.v}${x.um ? " " + x.um : ""}${x.d ? " — " + quando(x.d) : ""}`,
+        x.ega ? "EGA: dall'emogasanalisi, non dal laboratorio" : "",
+        x.range ? "range " + x.range : "", x.prima ? `prima ${x.prima}${x.dp ? " — " + quando(x.dp) : ""}` : ""].filter(Boolean).join("\n"))}" data-testo="${esc(`${x.sigla} ${x.v}`)}"><b>${esc(x.sigla)}</b>${
+        x.ega ? `<sup aria-label="dall'emogasanalisi">EGA</sup>` : ""} <span class="ctcv">${esc(x.v)}${x.stato < 0 ? "↓" : "↑"}</span>${x.delta ? `<span class="ctcd">${esc(x.delta)}</span>` : ""}</span>`);
       const conti = `${t.nTot} ${t.nTot === 1 ? "esame" : "esami"} · ${t.nCol} ${t.nCol === 1 ? "prelievo" : "prelievi"}`;
-      const leg = (t.legenda || []).map((l) => `${l.segno} fatto con ${l.esame}`);
       const filtro = `<button type="button" class="ctf${this.soloAlterati ? " on" : ""}" id="storfiltro" aria-pressed="${this.soloAlterati ? "true" : "false"}" title="${esc(
-        `${conti}${this.soloAlterati ? ` — ne mostro ${t.nAlt}, quelli con almeno un valore fuori range: un tocco, tutti` : " — un tocco: solo quelli con almeno un valore fuori range"}`)}">solo alterati${
+        `${conti} (tocca un valore per segnarlo: giallo, poi arancio, poi via)${this.soloAlterati ? ` — ne mostro ${t.nAlt}, quelli con almeno un valore fuori range: un tocco, tutti` : " — un tocco: solo quelli con almeno un valore fuori range"}`)}">solo alterati${
         this.soloAlterati ? ` <span class="ctfn">${t.nAlt}/${t.nTot}</span>` : ""}</button>`;
       return `<div class="ctbar" role="toolbar" aria-label="Valori">
-          <div class="ctchips" title="${esc(conti + (leg.length ? " · " + leg.join(" · ") : "") + " · tocca un valore per segnarlo: giallo, poi arancio, poi via")}">${
+          <div class="ctchips">${
             chips.length ? chips.join("") : `<span class="ctok">Ultimi valori nel range</span>`}<span class="ctpiu" hidden></span></div>
           ${nuovi}${extra}${filtro}${this.interruttoreVista(true)}${rileggi}
         </div>${this.avvisoVista()}`;
@@ -169,6 +176,47 @@
       return !a.chiuso && Date.now() - (a.ts || 0) < 60e3
         ? `<div class="ctavvr"><span class="ctavv" role="note">Torni alla vista classica da qui<button type="button" id="vistaok" aria-label="Chiudi">×</button></span></div>` : "";
     }
+    // La legenda della Compatta, sul segno: passandoci sopra un valore segnato (parziale, un'altra
+    // macchina) o un fuori range in cima, un fumetto subito — non il title del browser, che arriva
+    // dopo un secondo. Il testo è nel data-spiega dell'elemento (e nell'aria-label del segno).
+    legaSpiega() {
+      const chiudi = () => { clearTimeout(this._spT); this._spEl = null; this.root.querySelector(".ctspiega")?.remove(); };
+      chiudi();
+      const es = this.root.querySelector(".esiti.ctvon");
+      if (!es) return;
+      const apri = (el) => {
+        const wrap = this.root.querySelector(".wrap");
+        if (!wrap || !el.isConnected) return;
+        const box = document.createElement("div");
+        box.className = "ctspiega";
+        box.setAttribute("role", "tooltip");
+        for (const riga of String(el.getAttribute("data-spiega") || "").split("\n")) {
+          const d = document.createElement("div");
+          d.textContent = riga;
+          box.appendChild(d);
+        }
+        wrap.appendChild(box);
+        // sotto l'elemento (sopra, se sotto non c'è posto), sempre dentro la finestra
+        const wr = wrap.getBoundingClientRect(), ar = el.getBoundingClientRect(), g = 6;
+        const w = box.offsetWidth, h = box.offsetHeight;
+        const x = Math.max(g, Math.min(innerWidth - w - g, ar.left));
+        const y = ar.bottom + g + h <= innerHeight - g ? ar.bottom + g : ar.top - g - h;
+        box.style.left = x - wr.left + "px";
+        box.style.top = y - wr.top + "px";
+      };
+      es.addEventListener("pointerover", (ev) => {
+        const el = ev.target?.closest?.("[data-spiega]");
+        if (!el || el === this._spEl) return;
+        chiudi();
+        this._spEl = el;
+        this._spT = setTimeout(() => { if (this._spEl === el) apri(el); }, 60);
+      });
+      es.addEventListener("pointerout", (ev) => {
+        const el = ev.target?.closest?.("[data-spiega]");
+        if (el && el === this._spEl && !el.contains(ev.relatedTarget)) chiudi();
+      });
+      es.addEventListener("pointerdown", chiudi, true);
+    }
     // dopo il disegno: l'interruttore, l'avviso, e quanti valori stanno nella barra
     legaVistaEsiti() {
       this.root.querySelectorAll("[data-vista]").forEach((b) => b.addEventListener("click", () => {
@@ -184,6 +232,7 @@
         store.set("esiti.vista.avviso.v1", { ...(store.get("esiti.vista.avviso.v1", null) || {}), chiuso: true });
         e.currentTarget.closest(".ctavvr")?.remove();
       });
+      this.legaSpiega();
       const box = this.root.querySelector(".ctchips");
       if (this._ctRO) { this._ctRO.disconnect(); this._ctRO = null; }
       if (!box) return;

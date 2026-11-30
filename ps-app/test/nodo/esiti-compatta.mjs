@@ -22,7 +22,7 @@ const appoggi = {
   righeTabella: (x) => x, sigleAmbigue: () => new Set(), siglaCurata: () => true, chiaveAmbigua: (r) => r.nome,
   raggruppaStorico: (righe) => [...new Set(righe.map((r) => r.gruppo))].map((nome) => ({ nome, righe: righe.filter((r) => r.gruppo === nome) })),
   provenienze: () => ({ segno: (x) => (x.esame === "POC" ? "*" : ""), solita: "LAB" }), unitaChiara: (um) => um, chiaveCol: (c) => c.label, valKey: (n) => String(n).toLowerCase(),
-  eEga: () => false, sigla: (n) => n, esc: (s) => String(s),
+  eEga: (e) => /EMOGAS/i.test(e || ""), sigla: (n) => n, esc: (s) => String(s),
 };
 const Panel = new Function(...Object.keys(appoggi), `return class {\n${src}\n};`)(...Object.values(appoggi));
 const panel = Object.assign(new Panel(), { soloAlterati: false, tabellaStorico: () => ({ html: "CLASSICA", legenda: [], nRighe: 1, nCol: 3 }) });
@@ -70,6 +70,16 @@ console.log("\nVista compatta: le colonne, i marchi, le righe, l'interruttore");
   const cellaPlt = /<td class="cu[^"]*"[^>]*data-cella="[^"]*\|plt"[^>]*>([\s\S]*?)<\/td>/.exec(t.html);
   check(!!cellaPlt && /class="prov"[^>]*>\*</.test(cellaPlt[1]) && /class="pz"/.test(cellaPlt[0]) && /\bparz\b/.test(cellaPlt[0]),
     "un valore di un'altra macchina porta il suo segno, un parziale è marcato");
+  // …e la spiegazione sta SUL valore segnato (il fumetto, data-spiega), non in una riga sotto le sezioni
+  const spiega = (/data-spiega="([^"]*)"/.exec(cellaPlt ? cellaPlt[0] : "") || [])[1] || "";
+  check(/parziale: il laboratorio non ha ancora finito/.test(spiega) && /\* fatto con POC — gli altri con LAB/.test(spiega),
+    `sul valore segnato, passandoci sopra: cosa vuol dire il segno (got «${spiega.replace(/\n/g, " / ")}»)`);
+  const nonSegnata = /<td class="cu[^"]*"[^>]*data-cella="[^"]*\|hb"[^>]*>/.exec(t.html)?.[0] || "";
+  check(!/data-spiega/.test(nonSegnata), "un valore senza segni non ha il fumetto (tiene il title di sempre)");
+  const barra = panel.barraCompatta({ date: st.date, righe: [{ nome: "K", gruppo: "Emogas", esame: "EMOGAS", valori: [v(""), v(""), v("5.9", 1)] }] },
+    { nTot: 1, nCol: 3, nAlt: 1, legenda: [] });
+  check(/<sup[^>]*>EGA<\/sup>/.test(barra) && /data-spiega="[^"]*EGA: dall'emogasanalisi/.test(barra),
+    "in cima, un fuori range dall'emogas: il fumetto dice cosa vuol dire «EGA»");
   check(plt.celle[0].testo === "198*", `…e il testo della cella è il valore col suo segno, senza la «p» (la scrive lo stile) (got ${plt.celle[0].testo})`);
 }
 {

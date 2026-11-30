@@ -107,8 +107,13 @@ const tab = await paziente.evaluate(() => {
       .map((tr) => [...tr.cells].slice(1).map((c) => c.textContent.trim()).join("|")),
     // la provenienza: il segno sulla cella e la riga che lo spiega
     segni: r.querySelectorAll(".sttab .prov").length,
-    legenda: [...r.querySelectorAll(".hint")].map((h) => h.textContent.replace(/\s+/g, " ").trim())
-      .filter((t) => /^\* con /.test(t)),
+    // la spiegazione: nella Classica la riga sotto la tabella («* con …»); nella Compatta sul valore
+    // segnato, il suo fumetto (data-spiega) — ogni valore col segno dice con che cosa è stato fatto
+    legenda: r.querySelector(".sttab.ctv")
+      ? [...r.querySelectorAll(".sttab td:has(.prov)")].map((td) => [td.querySelector(".prov").textContent.trim(), td.getAttribute("data-spiega") || ""])
+        .every(([s, t]) => t.includes(`${s} fatto con `)) && r.querySelectorAll(".sttab td:has(.prov)").length ? ["sul valore: " + (r.querySelector(".sttab td:has(.prov)").getAttribute("data-spiega") || "").split("\n").find((x) => /fatto con/.test(x))] : []
+      : [...r.querySelectorAll(".hint")].map((h) => h.textContent.replace(/\s+/g, " ").trim())
+        .filter((t) => /^\* con /.test(t)),
   };
 });
 // dieci analiti dal portale + quelli letti dalla finestra Risultati del
@@ -129,8 +134,11 @@ check(tab.sezioni.includes("Emocromo") && tab.sezioni.includes("Organi"),
 // e un valore che il laboratorio non ha finito è marcato parziale
 const parz = await paziente.evaluate(() => {
   const r = document.getElementById("psassist-host").shadowRoot;
-  return { celle: r.querySelectorAll(".sttab td.parz").length,
-           nota: /corsivo: parziale/.test(r.textContent) };
+  const celle = [...r.querySelectorAll(".sttab td.parz")];
+  // spiegato: nella Classica la riga «corsivo: parziale» sotto la tabella; nella Compatta il fumetto di OGNI valore parziale
+  return { celle: celle.length,
+           nota: r.querySelector(".sttab.ctv") ? celle.every((td) => /parziale: il laboratorio non ha ancora finito/.test(td.getAttribute("data-spiega") || ""))
+             : /corsivo: parziale/.test(r.textContent) };
 });
 check(parz.celle >= 1 && parz.nota, `i valori parziali sono marcati e spiegati (got ${parz.celle} celle)`);
 check(chiamatePortale === 1, "e nessuna richiesta in più al portale per mostrarla");

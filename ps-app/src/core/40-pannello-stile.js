@@ -1072,6 +1072,13 @@
     .ctv .fr { display: inline-block; width: 15px; margin-left: 1px; text-align: left; font-style: normal; white-space: nowrap; }
     .ctv .pct { font-size: 10.5px; font-weight: 400; }
     .ctv .ap .pz::after { content: "p"; }
+    /* il fumetto della legenda, sul valore segnato (legaSpiega) */
+    .ctspiega { position: absolute; z-index: 30; max-width: 320px; padding: 5px 9px; border-radius: 6px; background: #16232E; color: #fff;
+                font-size: 12px; line-height: 1.4; pointer-events: none; box-shadow: 0 4px 14px rgba(22,35,46,.18); }
+    .ctspiega > div:first-child { font-weight: 600; }
+    .ctspiega > div + div { color: #C9D4DE; }
+    .ctc[data-spiega], .sttab.ctv td[data-spiega] { cursor: default; }
+    .sttab.ctv td[data-spiega][data-cella] { cursor: pointer; }
     .ctv .ap .prov { vertical-align: baseline; font-size: inherit; font-weight: 700; font-style: normal; margin-left: 1px; }
     .ctv .ap { vertical-align: 3px; margin-left: 1px; line-height: 0; font-size: 9.5px; font-weight: 600; font-style: italic; color: inherit; cursor: help; }
     .ctv .ap b + b { margin-left: 1px; }
