@@ -521,7 +521,8 @@ if (await prova("stampa automatica: etichette all'etichettatrice, lista all'A4, 
   check(/ROSSI MARIO/.test(str) && /Stampa/.test(str) && /fogli 1 e 2 di 2/.test(str),
     `la striscia: «Stampa · Stampo le etichette su Zebra ZD421 e la lista esami su HP LaserJet A4… · fogli 1 e 2 di 2» (got ${str || await striscia(doc, /./, 1000)})`);
   await shot(doc, "stampo-su-etichettatrice");
-  check(pdfVia.max >= 2, `i PDF delle etichette e della lista si prendono insieme (al massimo ${pdfVia.max} in volo)`);
+  // (la striscia compare prima che la scheda dietro chieda i PDF: letto subito, il conto era ancora 0 — si aspetta che partano)
+  check(await finche(() => pdfVia.max >= 2, 6000), `i PDF delle etichette e della lista si prendono insieme (al massimo ${pdfVia.max} in volo)`);
   const rec = await finche(async () => (await ordini()).find((x) => x.stato === "avviso" && x.fogli), 30000);
   check(!!rec && stampaDi(rec.pubblico) === "Stampato su Zebra ZD421 e HP LaserJet A4" && /^Richiesta 699999 alle \d\d:\d\d$/.test(sottoDi(rec.pubblico))
     && rec.fogli.every((f) => f.stato === "stampato"),
