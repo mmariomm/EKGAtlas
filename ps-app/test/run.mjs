@@ -5226,10 +5226,12 @@ async function scenarioStanza(browser) {
     `al passaggio del mouse sul letto: la scheda, chi è e dove sta (got: ${titolo})`);
   await page.mouse.move(2, 2);
   const vuoto = $panel(page, ".stbed:not(.occ)").first();
-  check(scen, !/vuoto/.test(await vuoto.innerText()) && (await vuoto.locator("svg.stglifo").count()) === 1
-    && (await stile(".stbed:not(.occ)", "backgroundColor")) === "rgba(0, 0, 0, 0)" && (await stile(".stbed:not(.occ)", "borderTopColor")) === "rgb(227, 232, 239)"
-    && (await stile(".stbed.occ", "backgroundColor")) === "rgb(255, 255, 255)",
-    "un letto vuoto: il suo nome e un letto accennato, più quieto di uno occupato");
+  const nomeVuoto = (await vuoto.locator(".stname").innerText()).trim(), nb = await vuoto.locator(".stname").boundingBox(), vb = await vuoto.boundingBox();
+  check(scen, !!nomeVuoto && (await vuoto.innerText()).trim() === nomeVuoto && !(await vuoto.locator("svg.stglifo").isVisible())
+    && Math.abs(nb.x + nb.width / 2 - (vb.x + vb.width / 2)) < 3 && Math.abs(nb.y + nb.height / 2 - (vb.y + vb.height / 2)) < 3
+    && (await stile(".stbed:not(.occ)", "backgroundColor")) === "rgba(0, 0, 0, 0)" && (await stile(".stbed:not(.occ)", "borderTopStyle")) === "dashed"
+    && (await stile(".stbed.occ", "backgroundColor")) === "rgb(255, 255, 255)" && (await stile(".stbed.occ", "borderTopStyle")) === "solid",
+    `un letto vuoto: tratteggiato, il suo nome al centro e nient'altro, più quieto di uno occupato (bianco, bordo pieno) (got: «${nomeVuoto}»)`);
 
   // ricaricando resta tutto: nomi, posti
   await page.reload();
@@ -7983,7 +7985,11 @@ async function scenarioListaLetti(browser) {
         nomeIntero: [...n.getClientRects()].every(dentro), eta: eta ? eta.textContent : "", etaVista: !!eta && [...eta.getClientRects()].every(dentro),
         puntini: (b.textContent.match(/…|\.\.\./g) || []).length + [...b.querySelectorAll("*")].filter((e) => getComputedStyle(e).textOverflow === "ellipsis" && e.scrollWidth > e.clientWidth + 1).length,
         segni: b.querySelectorAll(".stseg").length, cuori: b.querySelectorAll(".cuore").length, esami: b.querySelectorAll(".esst, .esp, .dfpost, .dfic").length,
-        segniDentro: !G || (G.right <= B.right && G.top >= B.top && (!N.width || N.right <= G.left + 0.5)) };
+        segniDentro: !G || (G.right <= B.right && G.top >= B.top && (!N.width || N.right <= G.left + 0.5)),
+        // i segni degli esami (gli stessi della lista): quelli in vista stanno interi dentro il letto, sotto il nome
+        marchi: (() => { const m = b.querySelector(".stmarchi"); if (!m || !m.offsetParent) return { n: 0, dentro: true };
+          const M = m.getBoundingClientRect(), v = [...m.querySelectorAll(".esm")].map((e) => e.getBoundingClientRect()).filter((q) => q.top < M.bottom - 1);
+          return { n: v.length, dentro: v.every((q) => q.right <= Math.min(B.right, M.right) + 0.5 && q.bottom <= B.bottom + 0.5 && q.top >= P.bottom - 0.5) }; })() };
     });
     return { righe, letti };
   });
@@ -8015,12 +8021,14 @@ async function scenarioListaLetti(browser) {
         `${dove}: nella lista (tutti) Lab · ECG · RX in quest'ordine, e ogni segno — e «Da fare» — nella stessa colonna in tutte le righe (colonne diverse: ${colonne.join(", ")}; ${righe.map((r) => r.tipi.join("+")).join(" | ")})`);
       check(scen, !righe.some((r) => r.chipTagliato) && !righe.some((r) => r.post),
         `${dove}: i segni degli esami non si tagliano mai; nella riga niente post-it`);
-      // il letto: nome ed età, un cuore e un pallino al massimo, niente puntini
+      // il letto: nome ed età, un cuore e un pallino al massimo (le cose da fare: il pallino, niente icona
+      // né post-it), niente puntini; e se c'è altezza, sotto il nome i segni degli esami della lista, interi e dentro
       // (un letto stretto — le mappe in scala, mai da scorrere —: sotto i 90 px il nome intero e l'età possono non starci: li dice la scheda al passaggio)
-      const male = letti.filter((l) => (l.w >= 90 && !l.nomeIntero) || l.puntini || l.segni > 1 || l.cuori > 1 || l.esami || !l.segniDentro
+      const male = letti.filter((l) => (l.w >= 90 && !l.nomeIntero) || l.puntini || l.segni > 1 || l.cuori > 1 || l.esami || !l.segniDentro || !l.marchi.dentro
         || (l.w >= 90 && !/DELL/.test(l.nome) && !l.etaVista));
       check(scen, letti.length === 5 && !male.length,
-        `${dove}: nel letto (${letti[0]?.w}×${letti[0]?.h}px) il nome intero e l'età, al massimo il cuore e un pallino, mai «…» (male: ${JSON.stringify(male)})`);
+        `${dove}: nel letto (${letti[0]?.w}×${letti[0]?.h}px) il nome intero e l'età, al massimo il cuore e un pallino, i segni degli esami interi e dentro, mai «…» (male: ${JSON.stringify(male)})`);
+      if (letti[0]?.h >= 110) check(scen, letti.some((l) => l.marchi.n > 0), `${dove}: nel letto alto abbastanza, sotto il nome, i segni degli esami (Lab · ECG · RX) come nella lista`);
       await shot(page, `lista3-${w}${aff ? "-affianca" : ""}`);
     }
   }
