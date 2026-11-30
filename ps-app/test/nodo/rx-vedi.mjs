@@ -454,7 +454,8 @@ console.log("\nil JPEG al telefono, per la strada dei PDF; troppo grande no");
     + pezzo(APP, "  const errDa = (d) =>", "  // Un comando al PC.", "errDa")
     + pezzo(APP, "  const hhmm = (ts)", "  const banda = ", "hhmm, alle")
     + pezzo(APP, "  const IMM_MAX = ", "  // «Stampa un PDF» (⋯)", "vedi")
-    + pezzo(APP, "  // «Vedi»: con gli esiti il PC dà un gettone", "  function vistaEsiti(", "rxPronteHtml");
+    + pezzo(APP, "  // «Vedi»: con gli esiti il PC dà un gettone", "  function vistaEsiti(", "rxPronteHtml")
+    + pezzo(APP, "  function cidImm(", "  const fileVale = ", "cidImm");
   function telefono(chiedi) {
     const S = { esiti: new Map(), occupato: new Set(), imm: null, scarto: 0, canale: {} }, url = { fatti: [], via: [] };
     const URLt = { createObjectURL: (b) => { const u = URL.createObjectURL(b); url.fatti.push({ u, b }); return u; }, revokeObjectURL: (u) => { url.via.push(u); URL.revokeObjectURL(u); } };
@@ -462,6 +463,7 @@ console.log("\nil JPEG al telefono, per la strada dei PDF; troppo grande no");
     const f = new Function("S", "P", "chiedi", "URL", "Blob", "atob",
       `const CODA_MAX = 30e3, PEZZO_B64 = 4 * 130000; const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
        const perRete = (b) => Math.ceil(b / 6e3 * 1e3); const pronto = () => true; const nuovoRq = () => P.b64u(P.casuale(12)); const render = () => {};
+       const copiaDi = () => null, copiaDaMostrare = () => null, fileLeggi = async () => null, fileScrivi = async () => false;   // (3.95: la copia su disco: copia-disco.mjs)
        ${telSrc}
        return { vediApri, immCarica, immChiudi, foglioImm, rxPronteHtml, immDi, IMM_VECCHIO, IMM_PASSI };`);
     const t = f(S, P, chiedi, URLt, Blob, atob);
@@ -624,7 +626,8 @@ console.log("\nle copie: una radiografia vista una volta si rivede subito (2 ore
   // il telefono: l'ora della copia e «Ricopia»
   const APP = readFileSync(join(qui, "..", "..", "..", "public/ponte/app.js"), "utf8");
   const foglio = pezzo(APP, "  function foglioImm(", "  // «Stampa un PDF» (⋯)", "foglioImm");
-  check(/Copiata dal PC \$\{esc\(alle\(x\.quando \|\| Date\.now\(\)\)\)\} · <button type="button" class="btnmini" data-a="immricopia"/.test(foglio), "telefono: «Copiata dal PC alle HH:MM · Ricopia»");
+  check(/Copiata dal PC \$\{esc\(alle\(x\.quando \|\| Date\.now\(\)\)\)\}\$\{x\.tok \? ` · <button type="button" class="btnmini" data-a="immricopia"/.test(foglio),
+    "telefono: «Copiata dal PC alle HH:MM · Ricopia» (Ricopia col gettone del PC: non dalla sola copia sul telefono, 3.95)");
   check(/a === "immricopia"\) \{ if \(S\.imm && S\.imm\.ep === ep\) immCarica\(S\.imm, true\); \}/.test(APP) && /\.\.\.\(nuova \? \{ nuova: true \} : \{\}\)/.test(APP), "telefono: «Ricopia» chiede `nuova`");
 }
 
