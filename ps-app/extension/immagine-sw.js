@@ -13,8 +13,11 @@
  *     ristampa: 75-ponte.js, ponteImmagine) e dà le sue fotocamere
  *     (immaginiModel: il link della pagina, mai costruito, mai ritoccato); qui si
  *     cerca quella del gettone;
- *  3. quel link, così com'è, in una finestra sua (chrome.windows.create, prima
- *     SENZA prendere il fuoco); il numero della finestra in storage.session;
+ *  3. quel link, così com'è, in una finestra sua (chrome.windows.create) che
+ *     nasce DAVANTI: una finestra dietro le altre Chrome la tratta da nascosta e
+ *     il visualizzatore può fermarsi al primo pezzo; il medico in quel momento è
+ *     al telefono, e la finestra si chiude appena copiato. Il numero della
+ *     finestra in storage.session;
  *  4. la sua scheda deve arrivare sulla pagina del visualizzatore
  *     (PONTE_IMM_HOST, che è nel manifest, e PONTE_IMM_PAGINA) entro
  *     PONTE_IMM_TEMPI.arrivo: altrove, o tardi, ci si ferma; lo studio che il
@@ -23,13 +26,18 @@
  *     si annota soltanto (segnaErrore «immagine studio»: uguale/diverso/manca e
  *     le lunghezze, mai i valori);
  *  5. dentro la pagina (chrome.scripting.executeScript, solo in quella scheda:
- *     ponteImmLeggi) si guarda il <canvas> visibile più grande (o, se è vuoto, il
- *     primo disegnato grande almeno la metà), copiato in un canvas nostro — mai
- *     getContext sul suo —: non vuoto, non uniforme, uguale a due sguardi di
- *     fila — poi JPEG (0,85, lato lungo al
- *     più 1600 px). Niente dopo 8 secondi sulla pagina: la finestra davanti, una
- *     volta; in tutto al più 40 secondi. Un canvas che non si lascia leggere è un
- *     errore, non un altro giro;
+ *     ponteImmLeggi) si guardano i <canvas> visibili grandi almeno la metà del più
+ *     grande, copiati in un canvas nostro — mai getContext sul loro —, e si sceglie
+ *     quello col disegno più esteso: non vuoto, non uniforme, uguale a due sguardi
+ *     di fila, e INTERO — non «a pezzo» (PONTE_IMM_PEZZO): un disegno fermo che
+ *     copre meno del 55% del canvas sia in larghezza sia in altezza è un
+ *     visualizzatore che si è fermato al primo pezzo; allora la finestra torna
+ *     davanti e si guarda ancora. Poi JPEG ritagliato al disegno (via i bordi neri,
+ *     con un margine), 0,85, lato lungo al più 1600 px. Niente dopo 8 secondi: la
+ *     finestra davanti di nuovo, una volta; in tutto al più 40 secondi; ancora a
+ *     pezzo allo scadere: niente mandato (PONTE_IMM_FRASI.pezzo). Un canvas che non
+ *     si lascia leggere è un errore, non un altro giro. Nel registro una riga di
+ *     soli numeri (canvas, misure, quale, quanto copre il disegno, sguardi, ms);
  *  6. la finestra si chiude SEMPRE (finally), anche su un errore, a sessione
  *     chiusa (ponteImmFerma, da ponteFine) e, dopo un riavvio del service worker,
  *     quella rimasta (ponteImmAvvio);
@@ -50,6 +58,12 @@ const PONTE_IMM_LATO = 1600;              // il lato lungo, in pixel, al più
 const PONTE_IMM_QUALITA = 0.85;
 const PONTE_IMM_TIENI = 90e3;             // l'immagine aspetta i pezzi del telefono al più tanto (in memoria)
 const PONTE_IMM_FINESTRA_MISURE = { width: 1400, height: 950 };
+// «A pezzo»: il riquadro del disegno (le colonne e le righe dove almeno il 10% dei punti non è il fondo)
+// sotto questa parte del canvas in larghezza E in altezza. Una lastra intera, adattata alla finestra, la
+// riempie in almeno una direzione (~90–100%: un torace verticale in un canvas orizzontale è ~100% in altezza
+// e ~50% in larghezza); un primo pezzo (una tessera, un rettangolo in un angolo) è piccolo in tutte e due.
+// 55%: sopra il 50% di una lastra in un pannello diviso a metà, sotto il 60–80% di una lastra con un bordo largo.
+const PONTE_IMM_PEZZO = 0.55;
 // Le copie già fatte (la scelta del medico: una radiografia vista una volta si rivede subito): in
 // storage.session — la memoria del browser, mai il disco; se ne va chiudendo Chrome —, per episodio e
 // studio, al più 6 e 4 MB in tutto, ognuna 2 ore. Si serve una copia solo dopo aver riletto la pagina di
@@ -103,6 +117,7 @@ const PONTE_IMM_FRASI = {
   vuota: "Il visualizzatore non ha dato un'immagine da copiare (resta vuota): guardala sul PC",
   cambiato: "Il visualizzatore ha cambiato studio: immagine non mandata",
   chi: "Non so quale studio ha aperto il visualizzatore: immagine non mandata",
+  pezzo: "Sul PC il visualizzatore ha disegnato solo un pezzo della lastra: niente mandato, riprova",
 };
 const ponteImmSoloStazione = () => typeof self !== "undefined" && self.PSA_SOLO_STAZIONE === true;
 // l'host del visualizzatore è fra quelli del manifest (la build della stazione non ne ha: lì «Vedi» non c'è)
@@ -198,9 +213,14 @@ async function ponteImmFerma() {
 // (WebGL), e il disegno non arriverebbe mai. Lo si copia (drawImage) in un canvas
 // nostro e si guarda quello: vale per un canvas 2d e per uno WebGL che tiene il
 // disegno; uno WebGL che non lo tiene viene vuoto, e vuoto non si manda.
-// Fra i canvas visibili, dal più grande: il primo disegnato fra quelli grandi almeno
-// la metà del più grande (uno strato trasparente sopra l'immagine non la nasconde;
-// la striscia delle miniature non passa mai davanti).
+// Fra i canvas visibili grandi almeno la metà del più grande (al più 4): quello col
+// disegno più esteso (uno strato trasparente sopra l'immagine non la nasconde, un
+// pannello col solo primo pezzo non passa davanti a quello intero; la striscia delle
+// miniature non passa mai). Ogni sguardo dice anche `pezzo` (il disegno è piccolo in
+// tutte e due le direzioni: PONTE_IMM_PEZZO, passato come `o.pezzo`) e `d`, soli
+// numeri per il registro: quanti canvas, le misure dei primi 3 (canvas e schermo),
+// quale scelto (1, 2…), quanta parte ne copre il disegno (% in larghezza e altezza).
+// La copia (`prendi`) è ritagliata al riquadro del disegno, con un margine del 2%.
 async function ponteImmLeggi(o) {
   const no = (e) => ({ errore: e && e.name === "SecurityError" ? "sporca" : "illeggibile" });
   try {
@@ -213,10 +233,12 @@ async function ponteImmLeggi(o) {
       const r = el.getBoundingClientRect(), st = getComputedStyle(el);
       if (r.width < 1 || r.height < 1 || st.display === "none" || st.visibility === "hidden" || Number(st.opacity) === 0) continue;
       if (el.width < 64 || el.height < 64) continue;   // (non una miniatura)
-      vis.push({ el, area: r.width * r.height });
+      vis.push({ el, area: r.width * r.height, rw: r.width, rh: r.height });
     }
     if (!vis.length) return { niente: true };
     vis.sort((a, b) => b.area - a.area);
+    const n0 = (x) => Math.max(0, Math.min(99999, Math.round(Number(x) || 0)));
+    const d = { n: vis.length, m: vis.slice(0, 3).map((v) => [n0(v.el.width), n0(v.el.height), n0(v.rw), n0(v.rh)]), s: 0, cx: 0, cy: 0 };
     // uno sguardo: la copia (al più 512 px di lato) e la sua impronta; ~40 000 punti, ognuno nel suo colore a
     // grana grossa (trasparente: uno solo) — vuoto o uniforme se un colore ne ha più del 99%
     const guarda = (el) => {
@@ -228,38 +250,58 @@ async function ponteImmLeggi(o) {
       tg.drawImage(el, 0, 0, w, hh);
       const px = tg.getImageData(0, 0, w, hh).data;
       const passo = Math.max(1, Math.floor(Math.sqrt(w * hh / 40000)));
+      const nx = Math.ceil(w / passo), ny = Math.ceil(hh / passo), cls = new Int32Array(nx * ny);
       const conta = new Map();
-      let h = 2166136261, n = 0, piu = 0;
-      for (let y = 0; y < hh; y += passo) {
-        for (let x = 0; x < w; x += passo) {
+      let h = 2166136261, n = 0, piu = 0, fondo = 0;
+      for (let y = 0, j = 0; y < hh; y += passo, j++) {
+        for (let x = 0, q0 = 0; x < w; x += passo, q0++) {
           const i = (y * w + x) * 4;
           n++;
           const k0 = px[i + 3] < 8 ? -1 : ((px[i] >> 4) << 8) | ((px[i + 1] >> 4) << 4) | (px[i + 2] >> 4);
+          cls[j * nx + q0] = k0;
           const v = (conta.get(k0) || 0) + 1;
           conta.set(k0, v);
-          if (v > piu) piu = v;
+          if (v > piu) { piu = v; fondo = k0; }
           for (let q = 0; q < 4; q++) h = Math.imul(h ^ px[i + q], 16777619);
         }
       }
-      return piu > n * 0.99 ? null : `${W}x${H}:${(h >>> 0).toString(36)}`;
+      if (piu > n * 0.99) return null;
+      // il riquadro del disegno: le colonne (e le righe) dove almeno il 10% dei punti non è il fondo (il
+      // colore che ha più punti) — una scritta in un angolo non basta a farne una colonna «disegnata»
+      const col = new Int32Array(nx), riga = new Int32Array(ny);
+      for (let j = 0; j < ny; j++) for (let q = 0; q < nx; q++) if (cls[j * nx + q] !== fondo) { col[q]++; riga[j]++; }
+      const estremi = (a, lung, tot) => {
+        let i0 = -1, i1 = -1;
+        for (let i = 0; i < a.length; i++) if (a[i] >= tot * 0.1) { if (i0 < 0) i0 = i; i1 = i; }
+        return i0 < 0 ? [0, 0] : [Math.min(1, i0 * passo / lung), Math.min(1, (i1 + 1) * passo / lung)];
+      };
+      const [x0, x1] = estremi(col, w, ny), [y0, y1] = estremi(riga, hh, nx);
+      return { firma: `${W}x${H}:${(h >>> 0).toString(36)}`, bx: [x0, y0, x1, y1], fx: x1 - x0, fy: y1 - y0 };
     };
-    let c = null, firma = "";
-    for (const v of vis) {
+    let c = null, g = null, scelto = 0;
+    for (let i = 0; i < vis.length && i < 4; i++) {
+      const v = vis[i];
       if (v.area * 2 < vis[0].area) break;
       let f;
       try { f = guarda(v.el); } catch (e) { return no(e); }
-      if (f) { c = v.el; firma = f; break; }
+      if (f && (!g || f.fx * f.fy > g.fx * g.fy)) { c = v.el; g = f; scelto = i + 1; }
     }
-    if (!c) return { vuota: true, acc: studio };
+    if (!c) return { vuota: true, acc: studio, d };
+    Object.assign(d, { s: scelto, cx: n0(g.fx * 100), cy: n0(g.fy * 100) });
+    const pezzo = g.fx < o.pezzo && g.fy < o.pezzo, firma = g.firma;
     const W = c.width, H = c.height;
-    if (!o.prendi) return { firma, acc: studio };
-    if (o.prendi !== firma) return { cambiata: true, firma };
-    const k = Math.min(1, o.lato / Math.max(W, H)), w = Math.max(1, Math.round(W * k)), hh = Math.max(1, Math.round(H * k));
+    if (!o.prendi) return { firma, acc: studio, d, ...(pezzo ? { pezzo: true } : {}) };
+    if (o.prendi !== firma) return { cambiata: true, firma, d };
+    if (pezzo) return { pezzo: true, firma, d };
+    // ritagliata al disegno (via i bordi neri), con un margine del 2%; il lato lungo al più o.lato
+    const sx = Math.max(0, Math.floor((g.bx[0] - 0.02) * W)), sy = Math.max(0, Math.floor((g.bx[1] - 0.02) * H));
+    const sw = Math.max(1, Math.min(W, Math.ceil((g.bx[2] + 0.02) * W)) - sx), sh = Math.max(1, Math.min(H, Math.ceil((g.bx[3] + 0.02) * H)) - sy);
+    const k = Math.min(1, o.lato / Math.max(sw, sh)), w = Math.max(1, Math.round(sw * k)), hh = Math.max(1, Math.round(sh * k));
     const t = document.createElement("canvas");
     t.width = w; t.height = hh;
     const tg = t.getContext("2d");
     tg.fillStyle = "#000"; tg.fillRect(0, 0, w, hh);
-    tg.drawImage(c, 0, 0, w, hh);
+    tg.drawImage(c, sx, sy, sw, sh, 0, 0, w, hh);
     let blob;
     try { blob = await new Promise((ok, ko) => { try { t.toBlob(ok, "image/jpeg", o.qualita); } catch (e) { ko(e); } }); } catch (e) { return no(e); }
     if (!blob) return no(null);
@@ -267,13 +309,13 @@ async function ponteImmLeggi(o) {
     const u = new Uint8Array(await blob.arrayBuffer());
     let s = "";
     for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
-    return { jpeg: btoa(s), w, h: hh, firma };
+    return { jpeg: btoa(s), w, h: hh, firma, d };
   } catch (e) { return no(e); }
 }
 async function ponteImmInietta(tab, opz) {
   try {
     const r = await chrome.scripting.executeScript({ target: { tabId: tab }, func: ponteImmLeggi,
-      args: [{ host: PONTE_IMM_HOST, pagina: PONTE_IMM_PAGINA, acc: (ponteImmLavoro && ponteImmLavoro.vAcc) || "", lato: PONTE_IMM_LATO, qualita: PONTE_IMM_QUALITA, byte: PONTE_IMM_BYTE, prendi: "", ...opz }] });
+      args: [{ host: PONTE_IMM_HOST, pagina: PONTE_IMM_PAGINA, acc: (ponteImmLavoro && ponteImmLavoro.vAcc) || "", pezzo: PONTE_IMM_PEZZO, lato: PONTE_IMM_LATO, qualita: PONTE_IMM_QUALITA, byte: PONTE_IMM_BYTE, prendi: "", ...opz }] });
     return r && r[0] && r[0].result && typeof r[0].result === "object" ? r[0].result : null;
   } catch { return null; }
 }
@@ -298,37 +340,59 @@ async function ponteImmArrivo(l, tab) {
     await ponteImmOnda(tab, PONTE_IMM_TEMPI.onda);
   }
 }
-// Sulla pagina: si guarda finché il disegno c'è ed è fermo; niente dopo 8 secondi → la finestra davanti, una volta.
+// La riga di soli numeri per il registro (e per segnaErrore quando va male): quanti canvas, le misure dei
+// primi 3 (canvas/schermo), quale scelto, quanto ne copre il disegno, se la finestra è tornata davanti,
+// quanti sguardi, quanti millisecondi. Mai nome, studio o indirizzo: solo numeri, rifatti qui.
+function ponteImmMisure(x) {
+  const n = (v) => Math.max(0, Math.min(99999, Math.round(Number(v) || 0)));
+  const d = x.d && typeof x.d === "object" ? x.d : {};
+  const m = (Array.isArray(d.m) ? d.m : []).slice(0, 3).map((a) => (Array.isArray(a) ? `${n(a[0])}×${n(a[1])}/${n(a[2])}×${n(a[3])}` : "?"));
+  return { testo: `canvas ${n(d.n)}${m.length ? ` (${m.join(", ")})` : ""} · scelto ${n(d.s)} · disegno ${n(d.cx)}%×${n(d.cy)}% · davanti ${n(x.davanti)} · sguardi ${n(x.sguardi)} · ${n(x.ms)} ms`,
+    dati: { canvas: n(d.n), misure: m, scelto: n(d.s), largo: n(d.cx), alto: n(d.cy), davanti: n(x.davanti), sguardi: n(x.sguardi), ms: n(x.ms) } };
+}
+// Sulla pagina: si guarda finché il disegno c'è, è fermo ed è intero. A pezzo e fermo: la finestra davanti
+// (una volta) e si guarda ancora; niente dopo 8 secondi: davanti, una volta. Allo scadere a pezzo: niente.
 async function ponteImmGuarda(l, tab) {
-  const dal = ponteOra();
-  let prima = "", davanti = false, visto = false, vuoti = 0;
+  const dal = ponteOra(), conti = { d: null, davanti: 0, sguardi: 0 };
+  const fine = (x) => {
+    const mi = ponteImmMisure({ ...conti, ms: ponteOra() - dal });
+    ponteNota(`iPhone · immagine, misure: ${mi.testo}`);
+    if (!x.ok && typeof segnaErrore === "function") segnaErrore("immagine copia", { errore: corto(x.errore, 120), ...mi.dati });
+    return x;
+  };
+  const avanti = async () => { conti.davanti++; await chrome.windows.update(l.win, { focused: true }).catch(() => {}); };
+  let prima = "", tardi = false, visto = false, vuoti = 0, pezzo = false, rifatto = false;
   for (;;) {
     if (l.fermo) return { ok: false, errore: PONTE_IMM_FRASI.fine };
-    // al tetto: un canvas c'era, e dopo la finestra davanti era ancora vuoto a ogni sguardo — non è «coperta»
-    if (ponteOra() - l.inizio >= PONTE_IMM_TEMPI.max) return { ok: false, errore: vuoti >= 3 ? PONTE_IMM_FRASI.vuota : PONTE_IMM_FRASI.disegno };
-    if (!davanti && !visto && ponteOra() - dal >= PONTE_IMM_TEMPI.davanti) {
-      davanti = true;
-      await chrome.windows.update(l.win, { focused: true }).catch(() => {});
-    }
+    // al tetto: ancora a pezzo — non è la lastra; un canvas vuoto a ogni sguardo — non è «coperta»
+    if (ponteOra() - l.inizio >= PONTE_IMM_TEMPI.max) return fine({ ok: false, errore: pezzo ? PONTE_IMM_FRASI.pezzo : vuoti >= 3 ? PONTE_IMM_FRASI.vuota : PONTE_IMM_FRASI.disegno });
+    if (!tardi && !visto && ponteOra() - dal >= PONTE_IMM_TEMPI.davanti) { tardi = true; await avanti(); }
     const r = await ponteImmInietta(tab, {});
-    if (!r) return { ok: false, errore: (await chrome.tabs.get(tab).catch(() => null)) ? PONTE_IMM_FRASI.aperto : PONTE_IMM_FRASI.chiusa };
-    if (r.via) return { ok: false, errore: PONTE_IMM_FRASI.aperto };
-    if (r.altro) return { ok: false, errore: PONTE_IMM_FRASI.cambiato };
-    if (r.errore) return { ok: false, errore: PONTE_IMM_FRASI.letta };
+    conti.sguardi++;
+    if (r && r.d) conti.d = r.d;
+    if (!r) return fine({ ok: false, errore: (await chrome.tabs.get(tab).catch(() => null)) ? PONTE_IMM_FRASI.aperto : PONTE_IMM_FRASI.chiusa });
+    if (r.via) return fine({ ok: false, errore: PONTE_IMM_FRASI.aperto });
+    if (r.altro) return fine({ ok: false, errore: PONTE_IMM_FRASI.cambiato });
+    if (r.errore) return fine({ ok: false, errore: PONTE_IMM_FRASI.letta });
     if (!l.vAcc && r.acc) l.vAcc = r.acc;   // (arrivato senza numero, e ora c'è: da qui non deve cambiare)
-    vuoti = r.vuota ? vuoti + (davanti ? 1 : 0) : 0;
+    vuoti = r.vuota ? vuoti + 1 : 0;
     if (r.firma) {
       visto = true;
-      if (r.firma === prima) {
+      pezzo = !!r.pezzo;
+      // fermo ma a pezzo: il visualizzatore si è fermato (una finestra che Chrome crede nascosta?) — davanti, e ancora
+      if (r.firma === prima && pezzo && !rifatto) { rifatto = true; await avanti(); }
+      else if (r.firma === prima && !pezzo) {
         const c = await ponteImmInietta(tab, { prendi: r.firma });
-        if (c && c.jpeg) return { ok: true, b: c.jpeg, w: c.w, h: c.h };
-        if (c && c.grande) return { ok: false, errore: PONTE_IMM_FRASI.grande };
-        if (!c || c.via) return { ok: false, errore: PONTE_IMM_FRASI.aperto };
-        if (c.altro) return { ok: false, errore: PONTE_IMM_FRASI.cambiato };
-        if (c.errore) return { ok: false, errore: PONTE_IMM_FRASI.letta };
+        if (c && c.d) conti.d = c.d;
+        if (c && c.jpeg) return fine({ ok: true, b: c.jpeg, w: c.w, h: c.h });
+        if (c && c.pezzo) pezzo = true;
+        if (c && c.grande) return fine({ ok: false, errore: PONTE_IMM_FRASI.grande });
+        if (!c || c.via) return fine({ ok: false, errore: PONTE_IMM_FRASI.aperto });
+        if (c.altro) return fine({ ok: false, errore: PONTE_IMM_FRASI.cambiato });
+        if (c.errore) return fine({ ok: false, errore: PONTE_IMM_FRASI.letta });
       }
       prima = r.firma;
-    } else prima = "";
+    } else { prima = ""; pezzo = false; }
     await attendi(PONTE_IMM_TEMPI.guarda);
   }
 }
@@ -337,7 +401,7 @@ async function ponteImmCopia(l, url, studio) {
   await ponteImmAvvio;
   l.acc = String(studio || "");
   let w;
-  try { w = await chrome.windows.create({ url, type: "popup", focused: false, ...PONTE_IMM_FINESTRA_MISURE }); }
+  try { w = await chrome.windows.create({ url, type: "popup", focused: true, ...PONTE_IMM_FINESTRA_MISURE }); }
   catch { return { ok: false, errore: PONTE_IMM_FRASI.aperto }; }
   l.win = w && Number.isSafeInteger(w.id) ? w.id : null;
   try {
