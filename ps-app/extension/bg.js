@@ -1929,7 +1929,7 @@ async function ordStampaFogli(id) {
         const r = passo.stazione ? (typeof stazioneStampa === "function" ? await stazioneStampa(passo.tipo, pdf.pdf, va.length, passo.rq, passo.sta, passo.stampante)
           : { ok: false, esito: "fallito", stampante: passo.stampante, why: `${passo.stampante} non risponde`, nonRisponde: true, copie: 1 })
           : await stampaPdf(passo.tipo, pdf.pdf, passo.stampante, passo.ruota, va.length, passo.alta);
-        // (l'etichetta del paziente non provata qui non è un guasto: va al dialogo, e lo dice — niente nel registro degli errori)
+        // (l'etichetta del paziente che la Prova ha dato storta non è un guasto: va al dialogo, e lo dice — niente nel registro degli errori)
         if (r.esito !== "stampato" && r.esito !== "mandato" && !altaNo(r.why)) segnaErrore("stampa", { ordine: id, foglio: passo.i, tipo: passo.tipo, esito: r.esito, motivo: r.why || "",
           ...(passo.bracciale ? { bracciale: true } : {}), ...(va.length > 1 ? { copie: va.length } : {}) });
         await inFilaOrd(async () => {
@@ -1974,7 +1974,7 @@ async function ordStampaFogli(id) {
 async function ordStampoFine(l, rec) {
   rec.agg = Date.now();
   delete rec.inVolo;
-  // (l'etichetta del paziente non provata su questa etichettatrice: al dialogo, con che cosa fare)
+  // (l'etichetta del paziente che la Prova su questa etichettatrice ha dato storta: al dialogo, col perché)
   let rotti = rec.stampa.jobs.map((j, i) => ({ ...j, motivo: altaNo(rec.fogli[i].why) ? ALTA_DIALOGO : rec.fogli[i].why })).filter((_, i) => rec.fogli[i].stato === "fallito");
   // (le copie dell'etichetta anagrafica: al dialogo una volta, con quante erano)
   if (soloBracciale(rec) && rotti.length > 1) rotti = [{ ...rotti[0], name: "Etichetta anagrafica", motivo: `${rotti[0].motivo}; ${rotti.length} copie` }];
@@ -2577,15 +2577,19 @@ stampaMigra().catch(() => {});
 // loro di partenza no. Si cambia nelle impostazioni.
 const ruotaDi = (s, nome = s.etichette) => (s.ruota === "no" || s.ruota === "auto" ? s.ruota : /zebra|zdesigner|tsc|citizen/i.test(nome || "") ? "no" : "auto");
 // L'etichetta più alta che larga (quella del paziente, 37×50 mm): SumatraPDF
-// non la gira mai da sé, e con le opzioni delle etichette larghe esce tagliata.
-// Va girata («alta: gira», host.ps1) solo sull'etichettatrice la cui prova è
-// stata vista uscire intera (`stampa.provata`, legata al suo nome: un'altra
-// etichettatrice è da provare). Se no non parte: «fallito», e il motivo.
-const altaDi = (s, nome = s && s.etichette) => (s && s.provata && s.provata.nome === nome && s.provata.alta === "gira" ? "gira" : "");
-const ALTA_NO = "etichetta più alta che larga: su questa stampante non è ancora stata provata";
-const altaNo = (why) => String(why || "").startsWith(ALTA_NO);
-// (al dialogo, sul PC del medico: perché, e che cosa fare)
-const ALTA_DIALOGO = "L'etichetta del paziente qui esce col dialogo: per farla uscire da sola, Impostazioni → Stampa automatica → Prova";
+// non la gira mai da sé. La «Prova» su un'etichettatrice (`stampa.provata`,
+// legata al suo nome: un'altra etichettatrice non è provata) è un di più, non un
+// cancello: «Sì, a posto» → girata («alta: gira», host.ps1); «la seconda no»
+// («alta: no») → non parte da sola (sul PC del medico al dialogo, alla stazione e
+// dal telefono «NON stampata», col perché); prova non fatta → le opzioni di
+// sempre, come prima della 3.92.
+const altaDi = (s, nome = s && s.etichette) => (s && s.provata && s.provata.nome === nome && (s.provata.alta === "gira" || s.provata.alta === "no") ? s.provata.alta : "");
+const ALTA_NO = "etichetta più alta che larga: la Prova su questa stampante l'ha data storta o tagliata";
+// (le parole del no di un aiutante 3.92–3.94.1, che senza «gira» non stampava l'etichetta alta: prima di SumatraPDF)
+const ALTA_NO_VECCHIO = "etichetta più alta che larga: su questa stampante non è ancora stata provata";
+const altaNo = (why) => String(why || "").startsWith(ALTA_NO) || String(why || "").startsWith(ALTA_NO_VECCHIO);
+// (al dialogo, sul PC del medico: perché — la risposta data alla Prova)
+const ALTA_DIALOGO = "L'etichetta del paziente qui esce col dialogo: la Prova su questa etichettatrice l'ha data storta o tagliata";
 // La misura della prima pagina, letta come la legge l'aiutante (host.ps1,
 // Misura): la prima /MediaBox nei primi 256 KB, in punti, arrotondata come
 // [math]::Round (al pari). Non letta: null — e il foglio va come sempre.
@@ -2605,8 +2609,12 @@ const piuAlta = (p) => Array.isArray(p) && p[1] > p[0];
 // (un'etichetta più larga che alta, o di misura ignota, va come sempre).
 async function stampaPdf(tipo, pdf, stampante, ruota = "auto", copie = 1, alta = "") {
   const girata = tipo === "etichette" && piuAlta(paginaDi(pdf));
-  if (girata && alta !== "gira") return { ok: false, esito: "fallito", stampante: corto(stampante, 80), ts: Date.now(), why: ALTA_NO, copie: 1 };
-  const r = await ospite({ t: "stampa", tipo, stampante, ruota, ...(copie > 1 ? { copie } : {}), ...(girata ? { alta: "gira" } : {}), pdf }, STAMPA_ATTESA);
+  if (girata && alta === "no") return { ok: false, esito: "fallito", stampante: corto(stampante, 80), ts: Date.now(), why: ALTA_NO, copie: 1 };
+  const manda = (a) => ospite({ t: "stampa", tipo, stampante, ruota, ...(copie > 1 ? { copie } : {}), ...(a ? { alta: a } : {}), pdf }, STAMPA_ATTESA);
+  let r = await manda(girata && alta === "gira" ? "gira" : "");
+  // (un aiutante 3.92–3.94.1 ancora installato dice di no all'etichetta alta senza «gira», PRIMA di scrivere il
+  // file e di avviare SumatraPDF: non è uscito niente. Una volta sola, girata — la prova non ha detto «no»)
+  if (girata && alta !== "gira" && !r.ok && r.esito === "fallito" && String(r.why || "").startsWith(ALTA_NO_VECCHIO)) r = await manda("gira");
   const esito = r.ok ? (r.esito === "stampato" ? "stampato" : "mandato")
     : r.esito === "fallito" || r.esito === "sconosciuto" ? r.esito : r.ignoto ? "sconosciuto" : "fallito";
   const e = { ok: !!r.ok, esito, stampante: corto(r.stampante || stampante, 80), ts: Date.now(),

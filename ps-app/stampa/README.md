@@ -56,9 +56,10 @@ funzionare col dialogo di stampa.
    **Etichettatrice** (se no sceglila), e l'**A4** è la stampante predefinita di Windows
    (cambiala se serve). Premi **Prova** per tutt'e due. La prova delle etichette sono **due
    etichette**, sempre le stesse (vedi sotto, «Le etichette alte e quelle larghe»), e poi una
-   domanda: **«Hanno la cornice intera sui quattro lati e la freccia in su?»** Finché non
-   rispondi «Sì, a posto», lo stato dice **«Stampa automatica: da provare»** (in ambra): le
-   etichette degli esami escono lo stesso, quella del paziente passa dal dialogo di stampa.
+   domanda: **«Hanno la cornice intera sui quattro lati e la freccia in su?»** La Prova è
+   **facoltativa**: scelte le due stampanti lo stato è **«Stampa automatica: attiva»**, e senza la
+   Prova tutte le etichette, anche quella del paziente, escono da sole con le opzioni di sempre
+   (come prima della 3.92); sotto, piano, «Facoltativo: «Prova» …».
 4. **Prima di usarla sui pazienti: un'etichetta vera.** Su un paziente con una richiesta già
    confermata, nella sezione **Stampa** del pannello, ristampa le sue etichette. Controlla che
    l'etichetta sia dritta e intera, e **leggi il codice a barre col lettore del laboratorio**.
@@ -87,12 +88,16 @@ Che cosa fa l'aiutante, per ogni etichetta, guardando la misura della prima pagi
 - **più larga che alta, o di misura che non legge**: come sempre. `noscale,disable-auto-rotation`
   per le etichettatrici che si chiamano Zebra, ZDesigner, TSC o Citizen, `noscale` per le altre
   (per esempio Dymo), che SumatraPDF può girare;
-- **più alta che larga**: `noscale,landscape,disable-auto-rotation`, ma **solo** se la prova su
-  quella etichettatrice è stata confermata. Se no non stampa niente e dice «etichetta più alta che
-  larga: su questa stampante non è ancora stata provata»: sul PC del medico l'etichetta passa dal
-  dialogo di stampa («L'etichetta del paziente qui esce col dialogo: per farla uscire da sola,
-  Impostazioni → Stampa automatica → Prova»); alla stazione e dal telefono è «NON stampata», col
-  perché.
+- **più alta che larga**, secondo la risposta alla prova su **quella** etichettatrice (`alta`):
+  - **«Sì, a posto»** (`alta: gira`): `noscale,landscape,disable-auto-rotation`, girata;
+  - **«la seconda no»** (`alta: no`): non stampa niente e dice «etichetta più alta che larga: la Prova
+    su questa stampante l'ha data storta o tagliata»: sul PC del medico l'etichetta passa dal dialogo di
+    stampa («L'etichetta del paziente qui esce col dialogo: la Prova su questa etichettatrice l'ha data
+    storta o tagliata»); alla stazione e dal telefono è «NON stampata», col perché;
+  - **prova non fatta** (o fatta su un'altra etichettatrice; `alta` assente): le opzioni di sempre,
+    come un'etichetta larga — com'era prima della 3.92. Un aiutante 3.92–3.94.1 ancora installato
+    rifiuta, senza `gira`, prima di avviare SumatraPDF («…non è ancora stata provata»): PS Assist
+    allora la rimanda **una volta** con `alta: gira`, finché quel PC non rilancia `installa.cmd`.
 
 **La prova** delle etichette stampa sempre le stesse due, mai la misura dell'ultima etichetta
 vera: **PROVA 1/2 - etichetta esami** (50×37 mm, come le etichette degli esami) e **PROVA 2/2 -
@@ -100,7 +105,7 @@ etichetta paziente** (37×50 mm, girata). Ognuna ha una cornice a 1 mm dal bordo
 lati, una freccia verso l'alto con «ALTO», il nome della stampante e l'ora. Poi la domanda:
 
 - **«Sì, a posto»**: la prova vale per **quella** etichettatrice (col suo nome: scegliendone
-  un'altra è di nuovo da provare). Da qui l'etichetta del paziente esce da sola, girata;
+  un'altra non è provata, e va con le opzioni di sempre). Da qui l'etichetta del paziente esce da sola, girata;
 - **«No»** → «Quale è uscita storta o tagliata?»: **la prima** (o **tutt'e due**) → le etichette
   larghe si girano al contrario (`noscale` ↔ `noscale,disable-auto-rotation`) e la prova si rifà
   da sola; **la seconda** sola → su questa stampante l'etichetta del paziente esce col dialogo di
