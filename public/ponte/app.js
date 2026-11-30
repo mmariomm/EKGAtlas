@@ -9,7 +9,7 @@
  *
  * Cosa resta sul telefono: la chiave dell'associazione (dal QR, una volta
  * per turno; non estraibile, in IndexedDB) e il numero di questo telefono (il
- * PC accetta solo il primo telefono che entra). E, dalla 3.95 (decisione del
+ * PC accetta solo il primo telefono che entra). E, dalla 3.94.3 (decisione del
  * medico), l'ultima copia di quello che il PC ha mandato — l'elenco, il
  * triage, la mappa, le copie degli esiti dei pazienti aperti, mai PDF né
  * immagini —, di un PC, per al più 12 ore, cifrata in IndexedDB con una chiave
@@ -156,7 +156,7 @@
   // «nuovo» da spegnere, niente lettura da sé.
   const copiaDaMostrare = (c) => ({ ...c.e, referti: (c.e.referti || []).map((r) => { const { pdf, ...x } = r; return { ...x, nuovo: false }; }),
     immagini: [], leggi: "", valoriNuovi: 0, nuovo: false, dopoOrdine: false, copia: 0, controllato: 0 });
-  // ------------------------------------------------ la copia su disco (decisione del medico, 3.95)
+  // ------------------------------------------------ la copia su disco (decisione del medico, 3.94.3)
   // All'apertura dell'app, e mentre il PC non risponde, si vede l'ultima copia di quello che il PC ha mandato, invece
   // di «Mi collego al PC…»: l'elenco (pazienti, aree, posti, triage, Da fare: la risposta «pazienti»), il triage, la
   // mappa se c'era, le copie degli esiti dei pazienti aperti (senza PDF né immagini: i loro numeri valevano per la

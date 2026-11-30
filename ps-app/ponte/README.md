@@ -216,7 +216,7 @@ la chiude. Ogni comando del telefono finisce nel **Registro** del pannello («iP
 esami per ROSSI MARIO…»), e la pagina ⋯ → iPhone ha il registro del ponte (sessioni aperte e
 chiuse, comandi, un altro telefono rifiutato).
 
-**La copia sul telefono (3.95, decisione del medico).** Aprendo l'app non c'è più «Mi collego al PC…»: si vede
+**La copia sul telefono (3.94.3, decisione del medico).** Aprendo l'app non c'è più «Mi collego al PC…»: si vede
 subito l'ultima copia di quello che il PC ha mandato — l'elenco (pazienti, aree, posti, triage, Da fare), la mappa
 se c'era, le copie degli esiti dei pazienti aperti (mai PDF né immagini) e il paziente dov'eri —, e intanto ci si
 collega. In testa un'icona dice il collegamento, con tre forme: un anello che gira (mi collego), un punto pieno
@@ -240,7 +240,7 @@ con la revoca, se l'estensione o il browser si riavviano (il service worker che 
 sessione continua), o se **una scheda del gestionale torna
 alla pagina d'accesso** (senza il gestionale il ponte non fa niente). Il telefono lo dice («Sessione
 chiusa», «Il gestionale sul PC è tornato alla pagina d'accesso») e cancella dallo schermo tutto quello
-che sapeva dei pazienti, avvisi compresi — tranne per i 3 minuti e l'estensione riavviata (3.95): lì quello che
+che sapeva dei pazienti, avvisi compresi — tranne per i 3 minuti e l'estensione riavviata (3.94.3): lì quello che
 si vedeva resta come copia, l'icona dice «non collegato», e al primo tocco o tornando sull'app ci si ricollega; **Riapri** ne apre un'altra
 con un tocco, senza QR. Chiusa per i 3 minuti, tornando sull'app (o se lo era già in sottofondo) se ne
 apre un'altra da sola, senza passare da «Sessione chiusa»: ricollegarsi è questione di un attimo. L'estensione
@@ -897,7 +897,7 @@ suo aiutante non l'ha stampato (e il suo file temporaneo, come per ogni foglio).
   l'iPhone** dal PC (la chiave di quel telefono non apre più niente, e i pin «Da rivedere» passano a una
   chiave che lui non ha — [i pin](#i-pin-da-rivedere): senza ripetitore in quel momento, appena si può):
   se il telefono si perde sbloccato, la prima cosa è **Revoca** sul PC (su ogni PC a cui era associato).
-  Dalla 3.95 sul telefono resta anche la copia dell'ultimo elenco (al più 12 ore, cifrata con una chiave
+  Dalla 3.94.3 sul telefono resta anche la copia dell'ultimo elenco (al più 12 ore, cifrata con una chiave
   non estraibile, ma leggibile da chi apre l'app sul telefono sbloccato): la Revoca la cancella solo quando
   il telefono riprova a collegarsi (4403); prima, **⋯ → Cancella i dati salvati** sul telefono.
 - **Il QR sullo schermo** vale quanto la chiave, ma per poco e per uno: si rivede solo nei primi due
