@@ -11,9 +11,9 @@
  * per turno; non estraibile, in IndexedDB) e il numero di questo telefono (il
  * PC accetta solo il primo telefono che entra). E, dalla 3.94.3 (decisione del
  * medico), l'ultima copia di quello che il PC ha mandato — l'elenco, il
- * triage, la mappa, le copie degli esiti dei pazienti aperti, mai PDF né
- * immagini —, di un PC, per al più 12 ore, cifrata in IndexedDB con una chiave
- * non estraibile: si vede all'apertura, mentre ci si collega (la copia su
+ * triage, la mappa, le copie degli esiti dei pazienti aperti, e dalla 3.95 i
+ * PDF e le radiografie che il medico ha aperto —, di un PC, per al più 12 ore,
+ * cifrata in IndexedDB con una chiave non estraibile: si vede all'apertura, mentre ci si collega (la copia su
  * disco, più sotto). Mai in localStorage o nelle cache.
  */
 (function () {
@@ -88,7 +88,7 @@
     scarto: 0,           // l'orologio del PC meno quello del telefono, misurato al saluto (in memoria)
     coda: new Map(),     // oid → un ordine toccato senza collegamento: { ep, oid, quando, paziente, n, sel, stato: "coda" | "scaduta" }
     fase: "avvio", perche: "", testoFine: "", scaduta: 0,
-    pazienti: null, triage: null, aggiornato: 0, erroreLista: "", rinfresca: false, catalogo: null, esiti: new Map(), esitiTs: new Map(), copie: new Map(), controllo: new Map(), azzerato: new Map(), daCopia: 0, copiaMappa: null, nonSalvare: false, ristampe: new Map(), ristApri: null, ordini: new Map(), nascosti: new Set(),
+    pazienti: null, triage: null, aggiornato: 0, erroreLista: "", rinfresca: false, catalogo: null, esiti: new Map(), esitiTs: new Map(), copie: new Map(), controllo: new Map(), azzerato: new Map(), daCopia: 0, copiaMappa: null, nonSalvare: false, fileIdx: {}, ristampe: new Map(), ristApri: null, ordini: new Map(), nascosti: new Set(),
     legge: new Map(),    // ep → { modo, dal }: una lettura dei valori sul PC che sta andando («↻ Rileggi», o da sé)
     nonLetti: new Map(), // ep → perché la lettura partita da sé non è riuscita (una riga piccola)
     vista: { nome: "lista", ep: "" }, scheda: "esiti", dfFoglio: false, precAperti: false,
@@ -144,6 +144,7 @@
   // chi non è più nell'elenco del PC: la sua copia va
   function potaCopie() {
     if (!Array.isArray(S.pazienti)) return;
+    if (!S.daCopia && S.coppia) fileFuori(S.coppia.id, S.pazienti);   // (3.95: i file di chi non è più nell'elenco del PC)
     for (const ep of [...S.copie.keys()]) if (!S.pazienti.some((p) => p && p.ep === ep)) S.copie.delete(ep);
   }
   function copiaDi(ep) {
@@ -154,19 +155,27 @@
   }
   // Una copia si guarda e basta: niente PDF né immagini (i loro numeri valevano per la sessione di prima), niente
   // «nuovo» da spegnere, niente lettura da sé.
-  const copiaDaMostrare = (c) => ({ ...c.e, referti: (c.e.referti || []).map((r) => { const { pdf, ...x } = r; return { ...x, nuovo: false }; }),
-    immagini: [], leggi: "", valoriNuovi: 0, nuovo: false, dopoOrdine: false, copia: 0, controllato: 0 });
+  // (3.95) …tranne quello che il medico ha aperto sul telefono e che sta nella copia (fileHa): il PDF di un referto
+  // (`pdf` = la sua misura, il tasto «PDF» lo apre da lì) e la radiografia di «Vedi» (`copia`: senza gettone, `cid`)
+  const copiaDaMostrare = (c, ep = c.e && c.e.ep) => {
+    const pc = S.coppia && S.coppia.id, ha = (t, id) => !!pc && !!ep && fileHa(pc, ep, t, id);
+    return { ...c.e, referti: (c.e.referti || []).map((r) => { const { pdf, ...x } = r; const m = ha("p", r.id) ? S.fileIdx[fileId(pc, ep, "p", r.id)] : null; return { ...x, nuovo: false, ...(m ? { pdf: m.size } : {}) }; }),
+      immagini: (Array.isArray(c.e.immagini) ? c.e.immagini : []).map((y) => ({ ...y, tok: "", cid: y.cid || cidImm(y) })).filter((y) => ha("i", y.cid)).map((y) => ({ ...y, copia: true })),
+      leggi: "", valoriNuovi: 0, nuovo: false, dopoOrdine: false, copia: 0, controllato: 0 };
+  };
   // ------------------------------------------------ la copia su disco (decisione del medico, 3.94.3)
   // All'apertura dell'app, e mentre il PC non risponde, si vede l'ultima copia di quello che il PC ha mandato, invece
   // di «Mi collego al PC…»: l'elenco (pazienti, aree, posti, triage, Da fare: la risposta «pazienti»), il triage, la
-  // mappa se c'era, le copie degli esiti dei pazienti aperti (senza PDF né immagini: i loro numeri valevano per la
-  // sessione di allora) e dov'eri. Di UN PC (`pc`, il suo id), con l'ora della risposta del PC (`ts`): vale DISCO_MS,
+  // mappa se c'era, le copie degli esiti dei pazienti aperti (senza i gettoni di PDF e immagini: valevano per la
+  // sessione di allora; i file aperti stanno a parte, più sotto) e dov'eri. Di UN PC (`pc`, il suo id), con l'ora della risposta del PC (`ts`): vale DISCO_MS,
   // poi si cancella da sé. Niente di nuovo chiesto al PC per riempirla. Sola lettura: quello che vuole il PC prova a
   // collegarsi (chiedi). I dati freschi la sostituiscono (mai fusi). Funzioni pure: test/nodo/copia-disco.mjs.
   const DISCO_MS = 12 * 3600e3;
   const DISCO_AVANTI = 5 * 60e3;   // (un'ora un po' avanti: l'orologio; oltre, non è una copia di questo telefono)
   const senzaFile = (e) => ({ ...e, referti: (Array.isArray(e && e.referti) ? e.referti : []).map((r) => { const { pdf, ...x } = r || {}; return x; }),
-    immagini: [], leggi: "", valoriNuovi: 0, nuovo: false, dopoOrdine: false });
+    immagini: (Array.isArray(e && e.immagini) ? e.immagini : []).filter((y) => y && typeof y === "object").slice(0, 12)
+      .map((y) => ({ cid: y.cid || cidImm(y), titolo: String(y.titolo || "").slice(0, 80), quando: String(y.quando || "").slice(0, 20), ...(y.ref ? { ref: String(y.ref).slice(0, 80) } : {}), ...(y.attesa ? { attesa: 1 } : {}) })),
+    leggi: "", valoriNuovi: 0, nuovo: false, dopoOrdine: false });
   function copiaFoto(St, pc) {
     if (!pc || !Array.isArray(St.pazienti) || !St.aggiornato) return null;
     const qui = new Set(St.pazienti.map((p) => p && p.ep)), esiti = [];
@@ -226,16 +235,96 @@
     try { return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: x.iv, additionalData: new TextEncoder().encode(discoId(pc)) }, k, x.ct))); }
     catch { return null; }
   }
-  const discoTogli = (pc) => (pc ? cassaTogli(discoId(pc)) : Promise.resolve());
+  const discoTogli = (pc) => (pc ? Promise.all([cassaTogli(discoId(pc)), fileTogli((k) => k.startsWith(`copia.file:${pc}:`))]) : Promise.resolve());
   async function discoTogliTutte() {
     discoChiaveP = null;
     try {
       const chiavi = await cassaFai("readonly", (st) => st.getAllKeys());
-      for (const k of chiavi || []) if (typeof k === "string" && (k === DISCO_K || k.startsWith("copia:"))) await cassaTogli(k);
+      for (const k of chiavi || []) if (typeof k === "string" && (k.startsWith("copia.") || k.startsWith("copia:"))) await cassaTogli(k);
     } catch { /* la cassa non risponde: niente da togliere qui */ }
+    S.fileIdx = {};
+  }
+  // ---- i file che il medico ha aperto (3.95, decisione del medico): il PDF di un referto aperto con «PDF», la
+  // radiografia vista con «Vedi» — i byte come sono arrivati dal PC, MAI scaricati da sé per riempire la copia. Una
+  // riga per file nella cassa, «copia.file:<PC>:<episodio>:<p|i>:<id>» (id: il referto; per una radiografia `cid`, chi
+  // è — referto, titolo, ora — mai il gettone, che valeva per la sessione), cifrata con la chiave della copia e con la
+  // riga stessa nei dati autenticati: sotto un altro PC o episodio non si apre. L'indice («copia.indice»: riga → ora
+  // d'arrivo, misura, ora della radiografia) è in chiaro, senza contenuto, per i tetti senza rileggere i file: 12 ore
+  // dall'arrivo, al più FILE_MAX_N file e FILE_MAX_B byte in tutto (oltre, via i più vecchi). Una cassa che rifiuta
+  // (piena): niente detto, quella copia semplicemente non c'è.
+  const FILE_MAX_N = 40, FILE_MAX_B = 150 * 1024 * 1024, FILE_IDX = "copia.indice";
+  const fileId = (pc, ep, tipo, id) => `copia.file:${pc}:${ep}:${tipo}:${id}`;
+  // chi è una radiografia, senza il gettone: un'impronta corta (FNV-1a) del referto, del titolo e dell'ora della richiesta
+  function cidImm(y) {
+    const t = `${(y && y.ref) || ""}|${(y && y.titolo) || ""}|${(y && y.quando) || ""}`;
+    let a = 0x811c9dc5, b = 0x01000193;
+    for (let i = 0; i < t.length; i++) { a = Math.imul(a ^ t.charCodeAt(i), 16777619) >>> 0; b = Math.imul(b ^ t.charCodeAt(i), 2246822519) >>> 0; }
+    return a.toString(36) + b.toString(36);
+  }
+  const fileVale = (m, ora = Date.now()) => !!m && Number.isFinite(m.ts) && m.ts <= ora + DISCO_AVANTI && ora - m.ts < DISCO_MS;
+  const fileHa = (pc, ep, tipo, id) => !!(S.fileIdx && fileVale(S.fileIdx[fileId(pc, ep, tipo, id)]));
+  let fileFila = Promise.resolve();
+  const fileInFila = (fn) => { const p = fileFila.then(fn, fn); fileFila = p.catch(() => {}); return p; };
+  const fileIndice = async () => { const x = await cassaLeggi(FILE_IDX).catch(() => null); return x && typeof x === "object" && !Array.isArray(x) ? { ...x } : {}; };
+  const aadFile = (k) => new TextEncoder().encode(k);
+  function fileScrivi(pc, ep, tipo, id, bytes, meta = {}) {
+    if (senzaCassa || !pc || !ep || !id || !bytes || !bytes.byteLength || bytes.byteLength > FILE_MAX_B || S.nonSalvare) return Promise.resolve(false);
+    return fileInFila(async () => {
+      const k = fileId(pc, ep, tipo, id), chiave = await discoChiave(), iv = crypto.getRandomValues(new Uint8Array(12));
+      const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: aadFile(k) }, chiave, bytes);
+      const idx = await fileIndice();
+      idx[k] = { ts: Date.now(), size: bytes.byteLength, ...(Number.isFinite(meta.q) ? { q: meta.q } : {}) };
+      // i tetti: via i più vecchi (e gli scaduti)
+      const tutti = Object.entries(idx).sort((x, y) => (x[1].ts || 0) - (y[1].ts || 0));
+      let n = tutti.length, b = tutti.reduce((s2, [, m]) => s2 + (m.size || 0), 0);
+      for (const [kk, m] of tutti) {
+        if (kk === k) continue;
+        if (fileVale(m) && n <= FILE_MAX_N && b <= FILE_MAX_B) continue;
+        await cassaTogli(kk); delete idx[kk]; n--; b -= m.size || 0;
+      }
+      try { await cassaScrivi(k, { iv, ct }); } catch { delete idx[k]; }   // (piena: questa copia non c'è)
+      await cassaScrivi(FILE_IDX, idx).catch(() => {});
+      S.fileIdx = idx;
+      return !!idx[k];
+    }).catch(() => false);
+  }
+  // { bytes, ts, q } o null: scaduto (e via), mai salvato, di un'altra riga (non si apre)
+  async function fileLeggi(pc, ep, tipo, id) {
+    if (senzaCassa || !pc || !ep || !id) return null;
+    const k = fileId(pc, ep, tipo, id), idx = await fileIndice(), m = idx[k];
+    if (!m) return null;
+    if (!fileVale(m)) { await fileTogli((x) => x === k); return null; }
+    const x = await cassaLeggi(k).catch(() => null), chiave = await cassaLeggi(DISCO_K).catch(() => null);
+    if (!x || !x.iv || !x.ct || !chiave) return null;
+    try { return { bytes: new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: x.iv, additionalData: aadFile(k) }, chiave, x.ct)), ts: m.ts, q: m.q || 0 }; }
+    catch { return null; }
+  }
+  // via i file per cui `via(riga)` dice sì (un PC scollegato, chi non è più nell'elenco, gli scaduti)
+  function fileTogli(via) {
+    if (senzaCassa) return Promise.resolve();
+    return fileInFila(async () => {
+      const idx = await fileIndice();
+      for (const k of Object.keys(idx)) if (via(k, idx[k])) { await cassaTogli(k); delete idx[k]; }
+      await cassaScrivi(FILE_IDX, idx).catch(() => {});
+      S.fileIdx = idx;
+    }).catch(() => {});
+  }
+  // all'apertura: l'indice, senza gli scaduti
+  async function fileCarica() {
+    if (senzaCassa) { S.fileIdx = {}; return; }
+    S.fileIdx = await fileIndice();
+    if (Object.values(S.fileIdx).some((m) => !fileVale(m))) await fileTogli((k, m) => !fileVale(m));
+  }
+  // l'elenco fresco del PC: chi non c'è più, i suoi file via
+  function fileFuori(pc, pazienti) {
+    if (!pc || !Array.isArray(pazienti) || !S.fileIdx) return Promise.resolve();
+    const qui = new Set(pazienti.map((p) => p && p.ep)), pre = `copia.file:${pc}:`;
+    if (!Object.keys(S.fileIdx).some((k) => k.startsWith(pre) && !qui.has(k.slice(pre.length).split(":")[0]))) return Promise.resolve();
+    return fileTogli((k) => k.startsWith(pre) && !qui.has(k.slice(pre.length).split(":")[0]));
   }
   // All'apertura (o passando a un altro PC): la copia di QUEL PC, se vale; se no via
   async function caricaCopia(pc) {
+    await fileCarica().catch(() => {});
     const c = await discoLeggi(pc).catch(() => null);
     if (!c) return false;
     if (!copiaValida(c, pc, Date.now())) { discoTogli(pc); return false; }
@@ -1651,8 +1740,9 @@
   }
   // Un referto PDF salvato sul PC: arriva a pezzi dalla stessa sessione
   // cifrata, si ricompone e si controlla; poi il visore del telefono lo apre
-  // da un blob: in memoria. Mai su disco, mai da un indirizzo di rete: il
-  // blob si revoca quando la finestra si chiude, a ogni nuovo PDF, uscendo.
+  // da un blob. Mai da un indirizzo di rete: il blob si revoca quando la
+  // finestra si chiude, a ogni nuovo PDF, uscendo. Aperto, resta nella copia
+  // (3.95, decisione del medico: fileScrivi, cifrato, 12 ore) e la volta dopo si apre da lì.
   const PDF_MAX = 15e6;
   const PEZZO_B64 = 4 * 130000;      // caratteri base64 in un pezzo, nei due versi (sotto il tetto del ripetitore)
   // Un pezzo di un PDF che viaggia: se la rete cade, si riprende da questo
@@ -1683,6 +1773,17 @@
     if (!w) { avviso("Consenti i popup per aprire il PDF", "err"); return; }
     S.occupato.add("pdf" + id); render();
     try {
+      // (3.95) aperto prima, sta nella copia: da lì, subito — con o senza PC (un PDF di un referto non cambia)
+      const pc = S.coppia && S.coppia.id, c = pc ? await fileLeggi(pc, ep, "p", id) : null;
+      if (c && String.fromCharCode(...c.bytes.subarray(0, 4)) === "%PDF") {
+        chiudiPdf();
+        const url = URL.createObjectURL(new Blob([c.bytes], { type: "application/pdf" }));
+        pdfAperto = { url, w, t: setInterval(() => { if (w.closed) chiudiPdf(); }, 1500) };
+        w.location.href = url;
+        avviso(`PDF: copia delle ${hhmm(c.ts)}, sul telefono`);
+        S.occupato.delete("pdf" + id); render();
+        return;
+      }
       const parti = [];
       let n = 1, size = 0, tot = 0;
       const entro = Date.now() + 120e3 + perRete(misura * 4 / 3);
@@ -1700,6 +1801,8 @@
       const url = URL.createObjectURL(new Blob(parti, { type: "application/pdf" }));
       pdfAperto = { url, w, t: setInterval(() => { if (w.closed) chiudiPdf(); }, 1500) };
       w.location.href = url;
+      // (3.95) aperto: nella copia (i byte come sono arrivati)
+      if (pc) { const tutto = new Uint8Array(tot); let o = 0; for (const u of parti) { tutto.set(u, o); o += u.length; } fileScrivi(pc, ep, "p", id, tutto); }
     } catch (e) {
       try { w.close(); } catch { /* ignore */ }
       errore(e);
@@ -1710,15 +1813,19 @@
   // «Vedi» (Esiti): la prima immagine di uno studio, copiata dallo schermo del PC — il PC apre il suo
   // visualizzatore col link della pagina, copia quello che disegna e chiude la finestra. Il telefono non sa
   // l'indirizzo né il numero dello studio: manda il gettone che il PC ha dato con gli esiti (`immagini`).
-  // L'immagine arriva a pezzi come un referto PDF e sta SOLO in memoria (un blob: in questo foglio): via
-  // quando il foglio si chiude o non si vede più, a sessione finita, mai su disco (il service worker
-  // dell'app tiene solo il guscio). Una richiesta alla volta: un doppio tocco è un tocco.
+  // L'immagine arriva a pezzi come un referto PDF (un blob: in questo foglio, via quando il foglio si chiude o
+  // non si vede più); vista, resta nella copia (3.95: fileScrivi, cifrata, 12 ore — mai il gettone) e la volta
+  // dopo si apre da lì, anche senza PC; «Ricopia» la rifà. Una richiesta alla volta: un doppio tocco è un tocco.
   const IMM_MAX = 3 * 1024 * 1024;   // come il PC (immagine-sw.js, PONTE_IMM_BYTE)
   const IMM_ATTESA = 100e3;          // il PC: la pagina del paziente (25 s), il visualizzatore (al più 40 s), e la rete
   const IMM_VECCHIO = "Il PC non sa ancora mandare le immagini al telefono: aggiorna PS Assist sul PC";
   const IMM_PASSI = { apro: "Apro il visualizzatore sul PC…", aspetto: "Aspetto l'immagine…", scarico: "La mando al telefono…" };
-  const immDi = (ep) => { const e = S.esiti.get(ep); return e && Array.isArray(e.immagini) ? e.immagini.filter((x) => x && typeof x.tok === "string" && /^[\w-]{16}$/.test(x.tok)) : []; };
-  const vediHtml = (x, cls = "btnmini", testo = "Vedi") => `<button type="button" class="${cls}" data-a="vedi" data-tok="${esc(x.tok)}"${S.occupato.has("imm") ? " disabled" : ""}>${esc(testo)}</button>`;
+  // (3.95: senza la risposta del PC, quelle della copia che il telefono ha già visto — `copia`, con `cid`, senza gettone)
+  const immDi = (ep) => {
+    const e = S.esiti.get(ep) || (() => { const c = copiaDi(ep); return c ? copiaDaMostrare(c, ep) : null; })();
+    return e && Array.isArray(e.immagini) ? e.immagini.filter((x) => x && ((typeof x.tok === "string" && /^[\w-]{16}$/.test(x.tok)) || (x.copia === true && typeof x.cid === "string" && x.cid))) : [];
+  };
+  const vediHtml = (x, cls = "btnmini", testo = "Vedi") => `<button type="button" class="${cls}" data-a="vedi" data-tok="${esc(x.tok || "")}" data-cid="${esc(x.cid || cidImm(x))}"${S.occupato.has("imm") ? " disabled" : ""}>${esc(testo)}</button>`;
   function immChiudi(ridisegna = true) {
     const x = S.imm;
     S.imm = null;
@@ -1726,13 +1833,13 @@
     if (x) x.url = "";
     if (ridisegna) render();
   }
-  function vediApri(ep, tok) {
+  function vediApri(ep, tok, cid = "") {
     if (S.occupato.has("imm")) return;   // (un doppio tocco, o un'altra in corso: una sola)
-    const x = immDi(ep).find((y) => y.tok === tok);
+    const x = immDi(ep).find((y) => (tok ? y.tok === tok : !!cid && (y.cid || cidImm(y)) === cid));
     if (!x) return;
     immChiudi(false);
     // (l'ora della richiesta e se è refertata: sotto il titolo, sempre — una radiografia non refertata lo dice)
-    S.imm = { ep, tok, titolo: x.titolo || "Immagini", esame: typeof x.quando === "string" ? x.quando : "", attesa: !!x.attesa,
+    S.imm = { ep, tok: x.tok || "", cid: x.cid || cidImm(x), copia: 0, titolo: x.titolo || "Immagini", esame: typeof x.quando === "string" ? x.quando : "", attesa: !!x.attesa,
       stato: "apro", errore: "", url: "", z: { s: 1, x: 0, y: 0 } };
     immCarica(S.imm);
   }
@@ -1740,9 +1847,21 @@
   async function immCarica(x, nuova = false) {
     if (S.occupato.has("imm") || S.imm !== x) return;
     if (x.url) { try { URL.revokeObjectURL(x.url); } catch { /* già via */ } x.url = ""; }
-    S.occupato.add("imm"); x.stato = "apro"; x.errore = ""; x.quando = 0; render();
+    S.occupato.add("imm"); x.stato = "apro"; x.errore = ""; x.quando = 0; x.copia = 0; render();
     const qui = () => S.imm === x;   // (chiuso intanto: quello che arriva si butta)
+    const pc = S.coppia && S.coppia.id;
     try {
+      // (3.95) già vista, sta nella copia: da lì, subito, con o senza PC — «Ricopia» la rifà dal PC
+      if (!nuova && pc) {
+        const c = await fileLeggi(pc, x.ep, "i", x.cid);
+        if (!qui()) return;
+        if (c && c.bytes[0] === 0xff && c.bytes[1] === 0xd8 && c.bytes[2] === 0xff) {
+          x.url = URL.createObjectURL(new Blob([c.bytes], { type: "image/jpeg" }));
+          x.quando = c.q || c.ts; x.copia = c.ts; x.stato = "pronta";
+          return;
+        }
+      }
+      if (!x.tok) throw new Error("Questa radiografia non è nella copia del telefono: riapri gli esiti col PC collegato");
       const quando = Date.now();
       const d = await chiedi("immagine", { ep: x.ep, tok: x.tok, nato: Math.round(quando + S.scarto), ...(nuova ? { nuova: true } : {}) }, IMM_ATTESA, false, { rq: nuovoRq(), scade: quando + CODA_MAX });
       if (!qui()) return;
@@ -1765,6 +1884,8 @@
       // quando il PC l'ha copiata (l'ora del PC, riportata a quella del telefono); un PC che non lo dice: adesso
       x.quando = Number.isFinite(d.quando) && d.quando > 0 ? d.quando - (S.scarto || 0) : Date.now();
       x.stato = "pronta";
+      // (3.95) vista: nella copia (il JPEG come è arrivato)
+      if (pc) { const tutto = new Uint8Array(tot); let o = 0; for (const u of parti) { tutto.set(u, o); o += u.length; } fileScrivi(pc, x.ep, "i", x.cid, tutto, { q: x.quando }); }
     } catch (e) {
       if (qui()) {
         x.stato = "errore";
@@ -1781,7 +1902,8 @@
     const x = S.imm, z = x.z;
     const corpo = x.stato === "pronta" && x.url
       ? `<div class="immvista"><img src="${esc(x.url)}" alt="${esc(x.titolo)}" draggable="false" style="transform: translate(${z.x}px, ${z.y}px) scale(${z.s})"></div>
-        <p class="immnota">Copiata dal PC ${esc(alle(x.quando || Date.now()))} · <button type="button" class="btnmini" data-a="immricopia"${S.occupato.has("imm") ? " disabled" : ""}>Ricopia</button></p>
+        ${x.copia ? `<p class="immnota copiat" role="status"><b>Copia delle ${esc(hhmm(x.copia))}</b>, sul telefono</p>` : ""}
+        <p class="immnota">Copiata dal PC ${esc(alle(x.quando || Date.now()))}${x.tok ? ` · <button type="button" class="btnmini" data-a="immricopia"${S.occupato.has("imm") ? " disabled" : ""}>Ricopia</button>` : ""}</p>
         <p class="immnota">Copia dallo schermo del PC: la prima immagine dello studio. Non per la diagnosi.</p>`
       : x.stato === "errore"
         ? `<p class="etierr" role="alert">${esc(x.errore)}</p><button type="button" class="grande immriprova" data-a="immriprova">Riprova</button>`
@@ -3654,7 +3776,9 @@
       const copia = S.fase !== "pronta";
       for (const el of $app.querySelectorAll("button[data-a]")) {
         const a = el.dataset.a;
-        const serve = SERVE_PC.has(a) && !(a === "aggiornaLista" && el.closest(".piena")) || (a === "paz" && !S.esiti.has(el.dataset.ep) && !S.copie.has(el.dataset.ep));
+        // («PDF» e «Vedi» di quello che il telefono ha nella copia: si aprono da lì, senza PC — 3.95)
+        const pcC = S.coppia && S.coppia.id, inCopia = !!pcC && ((a === "pdf" && fileHa(pcC, S.vista.ep, "p", el.dataset.id)) || (a === "vedi" && fileHa(pcC, S.vista.ep, "i", el.dataset.cid)));
+        const serve = !inCopia && (SERVE_PC.has(a) && !(a === "aggiornaLista" && el.closest(".piena")) || (a === "paz" && !S.esiti.has(el.dataset.ep) && !S.copie.has(el.dataset.ep)));
         if (serve) { if (!copia) el.setAttribute("aria-disabled", "true"); el.classList.add("nopc"); }
       }
     }
@@ -3911,7 +4035,7 @@
     else if (a === "anagapri") { if (Date.now() - (S.ristampaTocco || 0) > 700) { S.anag = { ep, n: 1, errore: "" }; render(); } }
     else if (a === "anagn") { const v = Number(b.dataset.n); if (S.anag && Number.isInteger(v) && v >= 1 && v <= ANAG_MAX) { S.anag.n = v; S.anag.errore = ""; } render(); }
     else if (a === "anagchiudi") { S.anag = null; render(); }
-    else if (a === "vedi") vediApri(ep, b.dataset.tok);
+    else if (a === "vedi") vediApri(ep, b.dataset.tok, b.dataset.cid);
     else if (a === "immchiudi") immChiudi();
     else if (a === "immriprova") { if (S.imm && S.imm.ep === ep) immCarica(S.imm); }
     else if (a === "esitiRiprova") caricaEsiti(ep);

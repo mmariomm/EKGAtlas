@@ -26,11 +26,12 @@ const H = 3600e3, ORA = Date.UTC(2026, 10, 30, 10, 0, 0);
 function telefono() {
   const cassa = new Map(), tolte = [];
   const S = { pazienti: null, triage: null, mappa: null, aggiornato: 0, esiti: new Map(), esitiTs: new Map(), copie: new Map(), azzerato: new Map(),
-    vista: { nome: "lista", ep: "" }, scheda: "esiti", daCopia: 0, copiaMappa: null, riprendi: null };
+    vista: { nome: "lista", ep: "" }, scheda: "esiti", daCopia: 0, copiaMappa: null, riprendi: null, fileIdx: {}, nonSalvare: false };
   const D = class extends Date { static now() { return ORA + D.piu; } };
   D.piu = 0;
   const f = new Function("S", "Date", "crypto", "cassaLeggi", "cassaScrivi", "cassaTogli", "cassaFai", "senzaCassa", "TextEncoder", "TextDecoder",
-    `${sorgente}\nreturn { copiaFoto, copiaValida, copiaMetti, copiaSostituita, discoScrivi, discoLeggi, discoTogli, discoTogliTutte, caricaCopia, DISCO_MS };`);
+    `${sorgente}\nreturn { copiaFoto, copiaValida, copiaMetti, copiaSostituita, discoScrivi, discoLeggi, discoTogli, discoTogliTutte, caricaCopia, DISCO_MS,
+      fileScrivi, fileLeggi, fileTogli, fileCarica, fileFuori, fileHa, fileId, cidImm, FILE_MAX_N };`);
   const F = f(S, D, webcrypto, async (k) => cassa.get(k) ?? null, async (k, v) => { cassa.set(k, v); }, async (k) => { tolte.push(k); cassa.delete(k); },
     async (modo, fn) => fn({ getAllKeys: () => ({ result: [...cassa.keys()] }) }).result, false, TextEncoder, TextDecoder);
   return { S, F, D, cassa, tolte };
@@ -48,7 +49,8 @@ console.log("\nla foto: quello che il PC ha mandato, senza PDF né immagini");
   const c = F.copiaFoto(S, "pcA");
   check(c.pc === "pcA" && c.ts === ORA - H && c.pazienti === PAZ && c.mappa && c.triage, "di quel PC, con l'ora della risposta del PC (non di adesso)");
   const e = c.esiti.find((x) => x[0] === "E1")[1].e;
-  check(!("pdf" in e.referti[0]) && !e.immagini.length && !e.leggi && !e.valoriNuovi && e.tabella.x === 1, "gli esiti senza PDF, senza immagini, senza «leggi»: la tabella e i testi sì");
+  check(!("pdf" in e.referti[0]) && e.immagini.length === 1 && !("tok" in e.immagini[0]) && /^[0-9a-z]+$/.test(e.immagini[0].cid) && !e.leggi && !e.valoriNuovi && e.tabella.x === 1 && e.referti[0].testo === "Non focolai.",
+    "gli esiti: i testi dei referti sì; senza il «PDF» del PC, senza gettoni delle immagini (di quella: chi è, `cid`), senza «leggi»");
   check(!c.esiti.some((x) => x[0] === "E9") && c.vista.ep === "E1", "solo chi è nell'elenco; e dov'eri (il paziente)");
 }
 
@@ -109,6 +111,66 @@ console.log("\ni dati freschi del PC prendono il posto della copia");
   check(S.mappa === nuova, "…la mappa arrivata dal PC resta");
 }
 
+console.log("\ni file aperti sul telefono (3.95): il PDF di un referto, la radiografia di «Vedi»");
+{
+  const { S, F, D, cassa } = telefono();
+  const pdf = new Uint8Array(Buffer.from("%PDF-1.4 ROSSI MARIO referto inventato %%EOF"));
+  check(await F.fileScrivi("pcA", "E1", "p", "r1", pdf), "un PDF aperto: nella cassa");
+  const k = F.fileId("pcA", "E1", "p", "r1"), rec = cassa.get(k);
+  check(!!rec && Object.keys(rec).sort().join() === "ct,iv" && !Buffer.from(rec.ct).toString("latin1").includes("ROSSI") && !Buffer.from(rec.ct).toString("latin1").includes("%PDF"),
+    `«${k}»: solo { iv, ct }, cifrato (né «%PDF» né il nome in chiaro)`);
+  const idx = cassa.get("copia.indice");
+  check(idx && idx[k] && idx[k].size === pdf.length && !JSON.stringify(idx).includes("ROSSI"), "l'indice: l'ora e la misura, niente del contenuto");
+  const l = await F.fileLeggi("pcA", "E1", "p", "r1");
+  check(l && Buffer.from(l.bytes).equals(Buffer.from(pdf)) && l.ts === ORA, "riletto: gli stessi byte, con l'ora d'arrivo («copia delle HH:MM»)");
+  check(F.fileHa("pcA", "E1", "p", "r1") && !F.fileHa("pcA", "E2", "p", "r1") && !F.fileHa("pcB", "E1", "p", "r1"), "si ritrova per PC + episodio + id del referto");
+  // spostato sotto un altro episodio o un altro PC: non si apre (la riga è nei dati autenticati)
+  for (const altra of [F.fileId("pcA", "E2", "p", "r1"), F.fileId("pcB", "E1", "p", "r1")]) { cassa.set(altra, rec); idx[altra] = { ...idx[k] }; }
+  check(await F.fileLeggi("pcA", "E2", "p", "r1") === null && await F.fileLeggi("pcB", "E1", "p", "r1") === null, "copiato sotto un altro episodio o un altro PC: non si apre");
+  await F.fileTogli((x) => x !== k);
+  // una radiografia: con chi è (cid), mai il gettone
+  const rx = { tok: "AAAAAAAAAAAAAAAA", titolo: "RX TORACE", quando: "29/11 10:00" }, rx2 = { tok: "BBBBBBBBBBBBBBBB", titolo: "RX TORACE", quando: "29/11 10:00" };
+  check(F.cidImm(rx) === F.cidImm(rx2) && F.cidImm(rx) !== F.cidImm({ ...rx, quando: "29/11 11:00" }), "la radiografia si riconosce da chi è (referto, titolo, ora), non dal gettone della sessione");
+  const jpg = new Uint8Array([0xff, 0xd8, 0xff, 1, 2, 3]);
+  await F.fileScrivi("pcA", "E1", "i", F.cidImm(rx), jpg, { q: ORA - 60e3 });
+  const li = await F.fileLeggi("pcA", "E1", "i", F.cidImm(rx2));
+  check(li && li.bytes[0] === 0xff && li.q === ORA - 60e3 && ![...cassa.keys()].some((x) => x.includes("AAAA") || x.includes("BBBB")), "vista con «Vedi»: il JPEG, con l'ora della copia sul PC; nessun gettone nella cassa");
+  // 12 ore dall'arrivo
+  D.piu = 12 * H;
+  check(await F.fileLeggi("pcA", "E1", "p", "r1") === null && !cassa.has(k), "passate le 12 ore: non si apre, e si cancella");
+  D.piu = 0;
+}
+{
+  // il tetto: al più FILE_MAX_N file (e 150 MB): via i più vecchi
+  const { F, D, cassa } = telefono();
+  for (let i = 0; i <= F.FILE_MAX_N; i++) { D.piu = i * 1000; await F.fileScrivi("pcA", "E1", "p", "r" + i, new Uint8Array([37, 80, 68, 70, i])); }
+  const file = [...cassa.keys()].filter((x) => x.startsWith("copia.file:"));
+  check(file.length === F.FILE_MAX_N && !cassa.has(F.fileId("pcA", "E1", "p", "r0")) && cassa.has(F.fileId("pcA", "E1", "p", "r" + F.FILE_MAX_N)), `oltre ${F.FILE_MAX_N} file: via il più vecchio (${file.length})`);
+  check(/FILE_MAX_B = 150 \* 1024 \* 1024/.test(APP) && /bytes\.byteLength > FILE_MAX_B/.test(APP), "e al più 150 MB in tutto (un file più grosso non si tiene)");
+}
+{
+  // cassa piena: niente detto, la copia di quello non c'è
+  const t = telefono();
+  const F2 = new Function("S", "Date", "crypto", "cassaLeggi", "cassaScrivi", "cassaTogli", "cassaFai", "senzaCassa", "TextEncoder", "TextDecoder",
+    `${sorgente}\nreturn { fileScrivi, fileLeggi };`)(t.S, Date, webcrypto, async (k) => t.cassa.get(k) ?? null,
+    async (k, v) => { if (String(k).startsWith("copia.file:")) throw new Error("QuotaExceededError"); t.cassa.set(k, v); }, async (k) => { t.cassa.delete(k); },
+    async (m, fn) => fn({ getAllKeys: () => ({ result: [...t.cassa.keys()] }) }).result, false, TextEncoder, TextDecoder);
+  check(await F2.fileScrivi("pcA", "E1", "p", "r1", new Uint8Array([37, 80, 68, 70])) === false && await F2.fileLeggi("pcA", "E1", "p", "r1") === null, "la cassa piena: nessun errore, e quel PDF non è nella copia");
+}
+{
+  // le cancellazioni: chi non è più nell'elenco del PC, scollegato quel PC, «Cancella i dati salvati»
+  const { F, cassa } = telefono();
+  await F.fileScrivi("pcA", "E1", "p", "r1", new Uint8Array([37]));
+  await F.fileScrivi("pcA", "E2", "p", "r2", new Uint8Array([37]));
+  await F.fileScrivi("pcB", "E1", "p", "r3", new Uint8Array([37]));
+  await F.fileFuori("pcA", [{ ep: "E1" }]);
+  check(cassa.has(F.fileId("pcA", "E1", "p", "r1")) && !cassa.has(F.fileId("pcA", "E2", "p", "r2")) && cassa.has(F.fileId("pcB", "E1", "p", "r3")), "l'elenco fresco del PC senza E2: via i suoi file (di quel PC)");
+  await F.discoTogli("pcA");
+  check(!cassa.has(F.fileId("pcA", "E1", "p", "r1")) && cassa.has(F.fileId("pcB", "E1", "p", "r3")), "scollegato pcA: via i suoi file, gli altri restano");
+  await F.discoTogliTutte();
+  check(![...cassa.keys()].some((x) => x.startsWith("copia")), "«Cancella i dati salvati»: via tutto, anche l'indice e la chiave");
+}
+
 console.log("\nnel codice vero, intorno");
 const tutto = APP;
 check(/cassaTogli\(id\); discoTogli\(id\);/.test(tutto) && /cassaTogli\(S\.coppia\.id\); discoTogli\(S\.coppia\.id\);/.test(tutto) && /discoTogliTutte\(\);   \/\/ \(nessun PC/.test(tutto),
@@ -130,5 +192,10 @@ check(/if \(!auto\) S\.riprendi = null;/.test(tutto) && /S\.riprendi = null; ren
 check((tutto.match(/new Error\("Sessione chiusa"\)/g) || []).length === 1 && (tutto.match(/erroreChiusa\(\)/g) || []).length >= 4
   && /catch \(e\) \{ if \(!\(e && e\.chiusa\)\) S\.erroreLista = e\.message; \}/.test(tutto) && /if \(S\.daCopia && !e\.chiusa\) S\.erroreLista = e\.message;/.test(tutto),
   "«Sessione chiusa» delle domande in volo non va in S.erroreLista (carica, aggiornaLista): l'icona non lo ripete a sessione nuova");
+// (3.95) a schermo: «PDF» e «Vedi» dalla copia, con o senza PC; scaricati, nella copia
+check(/c = pc \? await fileLeggi\(pc, ep, "p", id\) : null;/.test(tutto) && /PDF: copia delle \$\{hhmm\(c\.ts\)\}/.test(tutto) && /fileScrivi\(pc, ep, "p", id, tutto\)/.test(tutto),
+  "«PDF»: prima la copia del telefono (senza chiederlo al PC), «copia delle HH:MM»; scaricato, nella copia");
+check(/if \(!nuova && pc\) \{\n\s*const c = await fileLeggi\(pc, x\.ep, "i", x\.cid\);/.test(tutto) && /fileScrivi\(pc, x\.ep, "i", x\.cid, tutto, \{ q: x\.quando \}\)/.test(tutto) && /<b>Copia delle \$\{esc\(hhmm\(x\.copia\)\)\}<\/b>, sul telefono/.test(tutto),
+  "«Vedi»: prima la copia del telefono («Copia delle HH:MM»), «Ricopia» la rifà dal PC; vista, nella copia");
 console.log(`\ncopia-disco: ${ok} ✓, ${ko} ✗`);
 process.exit(ko ? 1 : 0);
