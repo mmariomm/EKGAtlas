@@ -1092,11 +1092,13 @@
     const foto = tieni && S.coppia ? (S.daCopia ? null : copiaFoto(S, S.coppia.id)) : null;
     const gia = tieni && S.daCopia ? { pazienti: S.pazienti, triage: S.triage, mappa: S.mappa, ts: S.daCopia } : null;   // (era già la copia: resta lei)
     if (foto && !S.nonSalvare) discoScrivi(foto).catch(() => {});
+    // (i referti che stavi leggendo restano aperti: lo schermo resta la copia, non si richiude sotto gli occhi)
+    const aperti = tieni && rip ? [...S.aperti] : [];
     svuota(tieni);
     S.riprendi = rip;
     if (foto) copiaMetti(S, { ...foto, esiti: [] });   // (gli esiti: tieniCopie li ha già tenuti in S.copie)
     else if (gia) copiaMetti(S, { v: 1, pc: "", esiti: [], ...gia });
-    if (rip && (foto || gia)) { S.vista = { nome: "paziente", ep: rip.ep }; S.scheda = rip.scheda; }
+    if (rip && (foto || gia)) { S.vista = { nome: "paziente", ep: rip.ep }; S.scheda = rip.scheda; for (const id of aperti) S.aperti.add(id); }
     S.perche = perche || "";
     S.testoFine = testo || PERCHE[perche] || "La sessione è finita";
     if (FINITE.has(perche)) return dimentica("finita");   // la chiave non vale più
