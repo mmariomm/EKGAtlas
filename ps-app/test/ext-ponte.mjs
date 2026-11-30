@@ -1477,6 +1477,13 @@ sezione("un referto PDF salvato sul PC, sul telefono");
     await pop2.close();
     await rileggiTel(tel);   // (tornati sull'app: la sessione si riapre da sola)
     await finche(async () => await tel.locator(".stpc.ok").count() === 1, 20000);
+    // Riaperta sul paziente e sui suoi Esiti, il telefono li richiede da sé e, se il PC ha valori nuovi, il PC li legge da
+    // sé (leggiDaSolo, «nuovi»: la regola del ritorno dopo i 3 minuti). Si aspetta che quella lettura finisca: il «↻ Rileggi»
+    // qui sotto, toccato mentre va, non ne parte un'altra (una per paziente), e risponderebbe lei — partita prima che la
+    // prova togliesse dal PC la copia della TC e il testo della radiografia.
+    await sospendi(1500);
+    await finche(() => sw.evaluate(() => ponteValoriLetture.size === 0 && pt.valori.size === 0), 120000);
+    await finche(async () => await tel.locator('[data-a="valori"]:not([disabled])').count() === 1, 120000);
   }
   await sw.evaluate((k) => chrome.storage.local.remove(k), "ref:" + idRef);
   await autoTc(false);
@@ -1491,8 +1498,11 @@ const schedaValori = await nasceValori;
 check(!!schedaValori, "«Aggiorna i valori»: sul PC si apre una scheda di sottofondo");
 await finche(async () => await tel.locator('[data-a="valori"]:not([disabled])').count() === 1, 200000);   // (la risposta, non gli esiti di prima)
 const es1 = await aspettaTel(tel, /Letti sul PC alle/, 90000);
-check(await tel.locator('.refw:has(.ref:has-text("TC ENCEFALO")) .pdf').count() === 1 && /Non focolai/.test(es1) && (!schedaValori || schedaValori.isClosed()),
-  "«↻ Rileggi» carica anche i referti non ancora caricati, e il telefono li ha con la stessa risposta: la TC col suo PDF, il testo della radiografia; la scheda dei valori è già chiusa");
+{
+  const nPdf = await tel.locator('.refw:has(.ref:has-text("TC ENCEFALO")) .pdf').count(), testoRx = /Non focolai/.test(es1), chiusaV = !schedaValori || schedaValori.isClosed();
+  check(nPdf === 1 && testoRx && chiusaV,
+    `«↻ Rileggi» carica anche i referti non ancora caricati, e il telefono li ha con la stessa risposta: la TC col suo PDF, il testo della radiografia; la scheda dei valori è già chiusa (PDF della TC: ${nPdf} · testo della radiografia: ${testoRx} · scheda chiusa: ${chiusaV})`);
+}
 check(/Hb/.test(es1) && /80↓/.test(es1), `la tabella arriva sul telefono: Hb 80↓ (got: ${(es1.match(/Hb[^\n]*/) || [""])[0]})`);
 check(/Letti sul PC alle \d\d:\d\d(?! · (?!parziale))/.test(es1) && await tel.locator(".letti.amb").count() === 0, "con l'ora in cui il PC li ha letti: «Letti sul PC alle …»");
 // (un laboratorio a metà lo dice accanto all'ora: «Letti sul PC alle 14:32 · parziale»)
