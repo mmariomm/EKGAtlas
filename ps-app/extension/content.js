@@ -69,7 +69,7 @@
 
   // ================================================================ CONFIG
   const APP = "PS Assist";
-  const VERSION = "3.93.0";
+  const VERSION = "3.94.0";
   const NS = "psassist:"; // storage namespace
   // La build «mini» (PS Assist · Lettura e stampa): sola lettura. La bandiera
   // la mette sola-lettura.js, caricato prima di content.js (vedi manifest). Qui
@@ -2165,18 +2165,19 @@
   const AUTO_CARICA = "autoCarica.v1";
   // …e quello che, caricato da solo, non è riuscito: per episodio, chi (un
   // referto, o «lab» per i valori), quando, quante volte. Da solo lo si
-  // riprova al più due volte, dopo 2 e dopo 10 minuti (i valori anche quando
-  // la pagina del laboratorio è cambiata); un tocco o un bottone ci prova
-  // sempre. Un PDF che si è rivelato di un altro paziente da solo non si
-  // riprende più.
+  // riprova UNA volta, dopo 2 minuti (i valori anche quando la pagina del
+  // laboratorio è cambiata: si riconta da uno); poi solo a richiesta — un
+  // tocco o ↻ ci provano sempre. Un PDF che si è rivelato di un altro paziente
+  // da solo non si riprende più.
   const FALLITI = "autoFalliti.v1";
-  const RIPROVA_MS = [2 * 60e3, 10 * 60e3];
+  const RIPROVA_MS = 2 * 60e3;
   const fallito = (ep, id) => ((store.get(FALLITI, {}) || {})[ep] || {})[id] || null;
   function segnaFallito(ep, id, extra = {}) {
     if (!ep || !id) return;
     const t = store.get(FALLITI, {}) || {};
     for (const k of Object.keys(t)) if (!Object.values(t[k] || {}).some((r) => Date.now() - ((r && r.ts) || 0) < 24 * 3600e3)) delete t[k];
-    const r = (t[ep] || {})[id];
+    // (la pagina del laboratorio cambiata: è un'altra lettura, si riconta da uno)
+    const r0 = (t[ep] || {})[id], r = r0 && extra.firma !== undefined && r0.firma !== extra.firma ? null : r0;
     t[ep] = { ...(t[ep] || {}), [id]: { ...(r || {}), ts: Date.now(), n: ((r && r.n) || 0) + 1, ...extra } };
     store.set(FALLITI, t);
   }
@@ -2187,12 +2188,12 @@
     if (!Object.keys(t[ep]).length) delete t[ep];
     store.set(FALLITI, t);
   }
-  function riprovaDaSolo(ep, id, firma) {
+  function riprovaDaSolo(ep, id, firma, ora = Date.now()) {
     const r = fallito(ep, id);
     if (!r) return true;
     if (r.altro) return false;
     if (firma !== undefined && r.firma !== firma) return true;
-    return r.n <= RIPROVA_MS.length && Date.now() - (r.ts || 0) >= RIPROVA_MS[r.n - 1];
+    return r.n === 1 && ora - (r.ts || 0) >= RIPROVA_MS;
   }
   // un PDF scelto che si rivela di un altro paziente: un errore del pannello
   const GRAVE_ALTRO = "Errore grave: questo PDF è di un altro paziente — non mostrato";
@@ -2204,7 +2205,7 @@
     try { pagina = new URL(location.href).searchParams.get("MVPG") || ""; } catch { /* niente */ }
     ask({ t: "errore", tipo, dati, pagina }).catch(() => {});
   }
-  const PARZ_MS = 10 * 60e3;
+  const PARZ_MS = 30 * 60e3;
   // Una lettura dei valori riuscita (da qualunque parte: l'apertura, ↻ Rileggi, il telefono): la firma
   // del laboratorio della pagina com'era quando la lettura è partita. Così nessuno la rilegge da solo, e
   // «Nuovi risultati nella pagina» si spegne.
@@ -2218,12 +2219,16 @@
   // non è quella dell'ultima lettura (mai letto, o cambiata). La copia mostrata NON è aggiornata, e lo si
   // dice — mai una tabella vecchia che sembra completa. (Un laboratorio a metà con la stessa firma non conta:
   // lì la pagina non dice niente di nuovo, lo dice «parziale».)
-  // Da sé, i valori si rileggono solo così: la firma della pagina non è quella dell'ultima lettura riuscita,
-  // o il laboratorio è a metà e non si ricontrolla da PARZ_MS. (La stessa regola di autoCarica e degli esiti
-  // per il telefono.)
+  // LA REGOLA, una sola, per tutti (l'apertura sul PC e gli Esiti, il telefono, la scheda dietro, il ⟳ del
+  // tabellone): da sé i valori si leggono dal gestionale solo se la pagina ha del laboratorio e
+  //   - non li si è mai letti, o la firma del laboratorio della pagina non è quella dell'ultima lettura
+  //     riuscita (un risultato o una richiesta nuova), o
+  //   - il laboratorio è a metà e l'ultima lettura ha più di PARZ_MS (30 minuti);
+  // e una lettura da sé non riuscita si riprova una volta sola (riprovaDaSolo). Mai per altro: non uscendo e
+  // rientrando, non per una scheda ricaricata, non per un PDF che manca. ↻ Rileggi li legge sempre.
   function serveLab(ep, firma, labInPagina, aMeta, ora = Date.now()) {
     const prima = (store.get(AUTO_CARICA, {}) || {})[ep] || {};
-    return !!labInPagina && (firma !== prima.lab || (!!aMeta && ora - (prima.parz || 0) >= PARZ_MS));
+    return !!labInPagina && (firma !== prima.lab || (!!aMeta && ora - (prima.parz || 0) >= PARZ_MS)) && riprovaDaSolo(ep, "lab", firma, ora);
   }
   const labNuovoInPagina = (labInPagina, firma, prima) => !!labInPagina && typeof firma === "string" && (!prima || prima.lab !== firma);
   // Che cosa la pagina dice del laboratorio, in una riga: cambia quando cambia
@@ -5909,6 +5914,15 @@
     : l.forma === "barella" ? { w: PIANTA.rw, h: PIANTA.rh } : { w: PIANTA.lw, h: PIANTA.lh });
   // due rettangoli di celle si sovrappongono (con g > 0: stanno a meno di g celle)
   const troppoVicini = (a, b, g = 0) => a.c < b.c + b.w + g && b.c < a.c + a.w + g && a.r < b.r + b.h + g && b.r < a.r + a.h + g;
+  // Il pezzo della pianta che si vede fuori da Modifica: solo le celle dove c'è
+  // qualcosa, senza margine (l'aria intorno la dà la mappa, in pixel). Le celle
+  // vuote FRA gli oggetti restano: dividono una stanza dall'altra. Niente
+  // disegnato: la pianta intera.
+  const pezzoPianta = (rett) => {
+    if (!rett.length) return { c0: 0, r0: 0, cols: PIANTA.cols, rows: PIANTA.rows };
+    const c0 = Math.min(...rett.map((q) => q.c)), r0 = Math.min(...rett.map((q) => q.r));
+    return { c0, r0, cols: Math.max(...rett.map((q) => q.c + q.w)) - c0, rows: Math.max(...rett.map((q) => q.r + q.h)) - r0 };
+  };
   // La stanza di partenza, dallo schizzo del PS: OBI, OSS e la sala
   // d'attesa, da sinistra a destra, con due celle vuote fra l'una e l'altra;
   // la seconda sala d'attesa sotto l'OBI. Si vede finché non c'è una stanza
@@ -6047,6 +6061,8 @@
     .strazione { border: 1px solid #C4D0DC; background: #fff; color: var(--azione); border-radius: 999px; padding: 6px 11px;
                  font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; box-shadow: 0 4px 14px rgba(9,42,74,.18); }
     .strazione:hover { background: #F4F8FB; }
+    /* la seconda, più quieta («Riprova in Infermeria» accanto a «Stampa qui») */
+    .strazione.quieta, .gchip .gaz.quieta { border-color: transparent; box-shadow: none; font-weight: 600; color: var(--neutro); }
     /* gli avvisi di prima, piegati: «!1» accanto alla striscia dell'ordine che gira */
     .pieg { flex: none; border: 0; border-radius: 999px; min-width: 26px; height: 26px; padding: 0 7px; cursor: pointer; font: inherit;
             font-size: 12px; font-weight: 800; background: var(--att); color: #fff; box-shadow: 0 4px 14px rgba(9,42,74,.22); }
@@ -6112,6 +6128,8 @@
     .stauto.ko { color: var(--err); background: var(--err-f); }
     .stauto.no, .stauto.sta { display: inline-flex; align-items: center; gap: 4px; width: auto; padding: 0 8px; font-size: 11px; font-weight: 700; white-space: nowrap; }
     .stauto.sta:not(.ko) { color: var(--azione); background: #E8F0FA; }
+    /* l'intestazione non ci sta (45-panel-viste.js, «stretta»): la stampantina è la sola icona, ⋯ e — restano liberi */
+    .hd.stretta .stauto.sta, .hd.stretta .stauto.no { width: 36px; max-width: 36px; padding: 0; gap: 0; font-size: 0; justify-content: center; flex: none; }
     .stauto.tolta { color: #7A4B00; background: #FFF1D6; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
     .menuw { position: relative; }
     .menu { position: absolute; right: 0; top: 40px; z-index: 20; min-width: 200px; background: #fff; border: 1px solid #E3E8EF;
@@ -6818,11 +6836,35 @@
     .tdcard.solo .tdchi { display: none; }
     /* stretta, ridotto: un bottone in fondo alla barra del tabellone, che non prende altezza */
     @container tdsec (max-width: 1179.98px) {
-      .tdcard.chiusa { display: none; }
+      .tdcard.chiusa, .tdriga:not(.tdtutto) > .tdcard.chiusa { display: none; }
       .tdtogb { display: inline-flex; margin-left: auto; }
+    }
+    /* UNA FILA SOLA DI COMANDI: Alta | Bassa | Entrambe · Mappa | Lista | Da fare · 🔍, e sulla
+       stessa riga il campo del Da fare generale, che prende il resto. Le voci del Da fare (se ce
+       ne sono) sotto, tutte larghe; poi la mappa. Stretta, il campo scende sotto la barra. */
+    .tdriga:not(.tdtutto) { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto auto minmax(0, 1fr); }
+    .tdriga:not(.tdtutto) > .tbbar { grid-row: 1; grid-column: 1; padding-right: 6px; }
+    .tdriga:not(.tdtutto) > .tdcard { display: contents; }
+    .tdriga:not(.tdtutto) > .tdcard > .tdhd { grid-row: 1; grid-column: 2; min-width: 0; padding: 6px 14px 6px 4px; border-bottom: 1px solid #E8EDF2; }
+    .tdriga:not(.tdtutto) > .tdcard > .tdcorpo { grid-row: 2; grid-column: 1 / -1; max-height: calc(4.5 * 28px + 6px); border-bottom: 1px solid #E8EDF2; background: #FBFCFD; }
+    .tdriga:not(.tdtutto) > .tdcard > .tdcorpo:not(:has(.tdi)) { display: none; }
+    .tdriga:not(.tdtutto) > .pzunita { grid-row: 4; grid-column: 1 / -1; }
+    .tdriga:not(.tdtutto):has(> .tdcard.chiusa) > .tbbar { grid-column: 1 / -1; }
+    @container tdsec (max-width: 759.98px) {
+      .tdriga:not(.tdtutto) > .tbbar { grid-column: 1 / -1; border-bottom: 0; }
+      .tdriga:not(.tdtutto) > .tdcard > .tdhd { grid-row: 2; grid-column: 1 / -1; padding: 0 14px 6px; }
+      .tdriga:not(.tdtutto) > .tdcard > .tdcorpo { grid-row: 3; }
+      .tdriga:not(.tdtutto):has(> .tdcard.chiusa) > .tbbar { border-bottom: 1px solid #E8EDF2; }
     }
     @container tdsec (min-width: 1180px) {
       .tdriga { flex-direction: row; }
+      .tdriga:not(.tdtutto) { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr); }
+      .tdriga:not(.tdtutto) > .tbbar { grid-column: 1; padding-right: 14px; }
+      .tdriga:not(.tdtutto) > .pzunita { grid-row: 2; grid-column: 1; }
+      .tdriga:not(.tdtutto) > .tdcard { display: flex; grid-row: 1 / -1; grid-column: 2; }
+      .tdriga:not(.tdtutto) > .tdcard > .tdhd { padding: 5px 10px 5px 8px; }
+      .tdriga:not(.tdtutto) > .tdcard > .tdcorpo { max-height: none; border-bottom: 0; background: none; }
+      .tdriga:not(.tdtutto) > .tdcard > .tdcorpo:not(:has(.tdi)) { display: block; }
       .tdcard { order: 0; width: 300px; max-height: none; border-bottom: 0; border-left: 1px solid #E8EDF2; }
       .tdcorpo { max-height: none; }
       .tdcard.chiusa { width: 42px; }
@@ -6933,6 +6975,137 @@
     /* il segno di provenienza: piccolo, in alto, mai confondibile con un valore */
     .sttab .prov { font-style: normal; font-size: 11px; vertical-align: super; color: var(--azione);
                    font-weight: 800; margin-left: 1px; cursor: help; }
+    /* ==== VISTA COMPATTA dei valori (48b-esiti-compatta.js) — tutto qui, fino a «fine vista compatta» ====
+       Una barra sola in cima; le sezioni in colonne di giornale; lo stesso prelievo nella stessa colonna
+       in ogni sezione. Rosso pieno con freccia per ogni fuori range; l'ultimo prelievo si riconosce dalla
+       colonna (fondo, testa, corpo più grande), mai spegnendo un valore alterato. */
+    .wu.ctvon .wulab { border-left: 0; border-radius: 0; padding: 0; background: transparent; }
+    .ctbar { display: flex; align-items: center; gap: 10px; min-height: 36px; margin: 0 0 8px; }
+    .ctchips { flex: 1 1 auto; min-width: 0; display: flex; align-items: baseline; gap: 16px; overflow: hidden; white-space: nowrap;
+               font-size: 13px; color: var(--testo); font-variant-numeric: tabular-nums; }
+    .ctc { flex: none; }
+    .ctc[hidden], .ctpiu[hidden] { display: none; }
+    .ctc b { font-weight: 600; color: #35506B; }
+    .ctc sup { font-size: 8.5px; font-weight: 700; letter-spacing: .04em; color: var(--neutro); margin-left: 1px; }
+    .ctcv { color: var(--err); font-weight: 700; }
+    .ctcd { margin-left: 5px; font-size: 11.5px; color: var(--neutro); }
+    .ctpiu { flex: none; align-self: center; padding: 1px 8px; border-radius: 999px; background: #EEF2F6; font-size: 11.5px; font-weight: 600; color: var(--neutro); cursor: help; }
+    .ctok { font-size: 12.5px; color: var(--neutro); }
+    .ctbar > * { flex: none; }
+    .ctbar > .ctchips { flex: 1 1 auto; }
+    .ctbar .wunuovi { margin: 0; }
+    .ctbar .wuletti, .ctbar .wuauto, .ctbar .infochip { float: none; margin: 0; }
+    .ctbar .mini { float: none; }
+    .ctf { height: 26px; border: 1px solid #D5DEE8; border-radius: 6px; background: #fff; color: var(--azione); font: inherit;
+           font-size: 12px; font-weight: 600; padding: 0 9px; cursor: pointer; white-space: nowrap; }
+    .ctf:hover { border-color: #9DBFDE; }
+    .ctf.on { background: var(--info-f); border-color: #9DBFDE; }
+    .ctfn { font-weight: 700; font-variant-numeric: tabular-nums; }
+    /* «Classica | Compatta»: nelle due viste, accanto a ↻ */
+    .ctsw { position: relative; flex: none; display: inline-flex; height: 26px; border: 1px solid #D5DEE8; border-radius: 6px; background: #fff; }
+    .ctsw button { border: 0; background: transparent; font: inherit; font-size: 12px; font-weight: 600; color: var(--neutro); padding: 0 9px; cursor: pointer; }
+    .ctsw button:first-child { border-radius: 5px 0 0 5px; }
+    .ctsw button:last-of-type { border-radius: 0 5px 5px 0; border-left: 1px solid #D5DEE8; }
+    .ctsw button[aria-pressed="true"] { background: var(--info-f); color: var(--azione); cursor: default; }
+    .ctsw button:focus-visible, .ctf:focus-visible { outline: 2px solid var(--azione); outline-offset: 1px; }
+    .ctavvr { display: flex; justify-content: flex-end; margin: -2px 0 8px; }
+    .ctavv { position: relative; display: flex; align-items: center; gap: 8px; white-space: nowrap; margin-right: 200px;
+             padding: 4px 6px 4px 10px; border-radius: 6px; background: #16232E; color: #fff; font-size: 12px; font-weight: 600; }
+    .ctavv::before { content: ""; position: absolute; top: -5px; right: 24px; border: 5px solid transparent; border-top: 0; border-bottom-color: #16232E; }
+    .ctavv button { border: 0; background: transparent; color: #fff; font-size: 15px; line-height: 1; padding: 0 3px; cursor: pointer; border-radius: 0; }
+    .wutools .ctsw { margin-right: 2px; }
+    /* le sezioni: colonne di giornale larghe almeno --ctw; se il pannello è più stretto, scorre di lato */
+    .sttab.ctv { display: block; width: auto; font-size: 12px; columns: var(--ctw) auto; column-gap: 12px; overflow-x: auto; overscroll-behavior-x: contain; }
+    .ctv .ctb { width: 100%; min-width: var(--ctw); table-layout: fixed; border-collapse: separate; border-spacing: 0; break-inside: avoid;
+                margin: 0 0 12px; background: #fff; border: 1px solid #E3E8EF; border-radius: 8px; overflow: clip; }
+    .ctv col.ccu { width: 78px; } .ctv col.ccp { width: 58px; } .ctv col.ccv { width: 52px; }
+    .sttab.ctv th, .sttab.ctv td { height: 22px; padding: 0 3px 0 6px; line-height: 21px; border-bottom: 1px solid #F0F3F7; white-space: nowrap; }
+    .sttab.ctv tbody tr:last-child > * { border-bottom: 0; }
+    .sttab.ctv thead th { position: static; height: 26px; background: #fff; border-bottom: 1px solid #E3E8EF; text-align: right; overflow: hidden;
+                          font-size: 11px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--azione); }
+    .sttab.ctv thead th:not(.cts) { padding-right: 8px; }
+    .sttab.ctv thead th.cts { padding-left: 10px; text-align: left; text-overflow: ellipsis; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #35506B; }
+    .sttab.ctv thead th small { margin-left: 4px; font-size: 9.5px; font-weight: 600; color: #7FA6CB; }
+    .sttab.ctv th.ctn { position: sticky; left: 0; z-index: 1; padding-left: 10px; background: #fff; text-align: left; overflow: hidden; text-overflow: ellipsis;
+                        max-width: none; font-size: 12px; font-weight: 600; color: var(--testo); }
+    .sttab.ctv th.ctn.grezza .ctnm { text-decoration: underline dotted #C08A2E; text-underline-offset: 2px; }
+    .ctv .ctum { margin-left: 5px; font-size: 11px; font-weight: 400; color: var(--neutro); }
+    .sttab.ctv td { text-align: right; font-variant-numeric: tabular-nums; font-size: 12px; font-weight: 400; color: #6B7B8A; }
+    .sttab.ctv td.cu { font-size: 13px; font-weight: 600; color: var(--testo); }
+    .sttab.ctv td.cv { font-size: 11.5px; color: #7F8D9A; }
+    .sttab.ctv td.fuori { color: var(--err); font-weight: 700; }
+    .sttab.ctv .cu { position: sticky; left: var(--ctn); background: #F4F8FC; }
+    .sttab.ctv thead th.cu { position: sticky; left: var(--ctn); z-index: 1; background: #F4F8FC; }
+    .sttab.ctv thead th.cts { position: sticky; left: 0; z-index: 1; }
+    .sttab.ctv tbody tr:hover > * { background: #F4F9FD; }
+    .sttab.ctv tbody tr:hover > .cu { background: #EAF2FA; }
+    .sttab.ctv td.nuovo, .sttab.ctv td.agg { background: #DCEAF9; box-shadow: inset 0 -2px 0 var(--azione); }
+    .sttab.ctv td .val { position: relative; }
+    .sttab.ctv td.parz .val { font-style: italic; }
+    .ctv .fr { display: inline-block; width: 15px; margin-left: 1px; text-align: left; font-style: normal; white-space: nowrap; }
+    .ctv .pct { font-size: 10.5px; font-weight: 400; }
+    .ctv .ap .pz::after { content: "p"; }
+    /* il fumetto della legenda, sul valore segnato (legaSpiega) */
+    .ctspiega { position: absolute; z-index: 30; max-width: 320px; padding: 5px 9px; border-radius: 6px; background: #16232E; color: #fff;
+                font-size: 12px; line-height: 1.4; pointer-events: none; box-shadow: 0 4px 14px rgba(22,35,46,.18); }
+    .ctspiega > div:first-child { font-weight: 600; }
+    .ctspiega > div + div { color: #C9D4DE; }
+    .ctc[data-spiega], .sttab.ctv td[data-spiega] { cursor: default; }
+    .sttab.ctv td[data-spiega][data-cella] { cursor: pointer; }
+    .ctv .ap .prov { vertical-align: baseline; font-size: inherit; font-weight: 700; font-style: normal; margin-left: 1px; }
+    .ctv .ap { vertical-align: 3px; margin-left: 1px; line-height: 0; font-size: 9.5px; font-weight: 600; font-style: italic; color: inherit; cursor: help; }
+    .ctv .ap b + b { margin-left: 1px; }
+    /* I referti nella vista compatta (.ctref): una lista calma che riempie la larghezza. I gruppi sono una
+       didascalia col numero, niente pannelli colorati né cornici attorno alle righe; una riga = una linea
+       (pallino, data, titolo, l'inizio della conclusione, PDF in fondo). Il pallino: blu nuovo, rosso non
+       letto, niente se letto (ambra mentre legge, tratteggiato in fila: com'era). Le azioni restano tutte. */
+    .wu.ctref .wucol { display: block; columns: 380px auto; column-gap: 28px; }
+    .wu.ctref .wucol > .wusec, .wu.ctref > .reflab { break-inside: avoid; }
+    .wu.ctref .wusec:not(.wulab), .wu.ctref > .reflab { border: 0; border-radius: 0; padding: 0; margin: 0 0 14px; background: transparent; }
+    .wu.ctref .wusec:not(.wulab) > .wuh, .wu.ctref > .reflab > summary { display: block; margin: 0 0 2px; padding: 0 0 4px; border-bottom: 1px solid #E3E8EF;
+      font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #35506B; }
+    .wu.ctref .wusec:not(.wulab) > .wuh .wut { color: inherit; font-weight: inherit; }
+    .wu.ctref .wusec:not(.wulab) > .wuh .wucnt { font-weight: 600; color: var(--neutro); }
+    /* un gruppo vuoto è una riga sola: «ECG —» */
+    .wu.ctref .wusec:not(.wulab):has(> .wuvuoto) { display: flex; align-items: baseline; gap: 8px; }
+    .wu.ctref .wusec:not(.wulab):has(> .wuvuoto) > .wuh { border: 0; padding: 0; margin: 0; }
+    .wu.ctref .wusec:not(.wulab) > .wuvuoto { color: var(--neutro); }
+    .wu.ctref .rlist { gap: 0; }
+    .wu.ctref .wuline { gap: 0; align-items: center; border-bottom: 1px solid #F0F3F7; }
+    .wu.ctref .rrow { gap: 8px; min-height: 30px; padding: 4px 4px 4px 2px; border: 0; border-radius: 6px; background: transparent; }
+    .wu.ctref .rrow:hover { background: #F4F8FC; }
+    .wu.ctref .rrow:focus-visible { outline: 2px solid var(--azione); outline-offset: -2px; }
+    .wu.ctref .wuitem.aperto .rrow { background: #F4F8FC; }
+    .wu.ctref .rdot { flex: 0 0 7px; border: 0; background: transparent; }
+    .wu.ctref .rrow:has(.wunew) .rdot { background: var(--azione); }
+    .wu.ctref .rdot.err { background: var(--err); }
+    .wu.ctref .rdot.busy { background: #E5A83B; }
+    .wu.ctref .rdot.coda { border: 1.5px dashed #8397A8; }
+    .wu.ctref .rwhen { font-family: inherit; font-size: 11.5px; color: var(--neutro); font-variant-numeric: tabular-nums; }
+    .wu.ctref .rmain { flex-direction: row; align-items: baseline; gap: 10px; }
+    .wu.ctref .rlab { flex: 0 1 auto; font-size: 13px; font-weight: 600; color: var(--testo); }
+    .wu.ctref .wuex { flex: 1 1 0; min-width: 0; font-size: 12px; }
+    .wu.ctref .wuex.grave { white-space: normal; }
+    /* «nuovo» lo dice il pallino blu; la parola resta per chi legge con la voce */
+    .wu.ctref .wunew { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; padding: 0; }
+    .wu.ctref .rgo { display: none; }
+    .wu.ctref .wust { max-width: 45%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .wu.ctref .rrow.err .wust { color: var(--err); }
+    .wu.ctref .wupdf { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 28px; padding: 0;
+      border: 0; border-radius: 6px; background: transparent; color: var(--neutro); }
+    .wu.ctref .wupdf svg { margin: 0 !important; }
+    .wu.ctref .wupdf:hover { background: #EEF3F8; color: var(--azione); }
+    /* il referto aperto: il testo a misura di lettura, Copia e PDF in alto a destra, i segni di sicurezza in vista */
+    .wu.ctref .wutxt { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; align-items: start;
+      margin: 2px 0 10px 17px; padding: 4px 0 6px 12px; border-left: 2px solid #D5DEE8; border-radius: 0; background: transparent; }
+    .wu.ctref .wutxt > * { grid-column: 1 / -1; }
+    .wu.ctref .wutxt > .wuver { grid-column: 1; justify-self: start; margin-top: 3px; }
+    .wu.ctref .wutxt > .wuact { grid-column: 2; grid-row: 1; margin: 0; gap: 2px; }
+    .wu.ctref .wuact .mini { border-color: transparent; background: transparent; color: var(--neutro); }
+    .wu.ctref .wuact .mini:hover { background: #EEF3F8; color: var(--azione); }
+    .wu.ctref .reftxt { max-width: 75ch; font-size: 13px; line-height: 1.55; }
+    .wu.ctref .wuver { margin-right: 6px; }
+    /* ==== fine vista compatta ==== */
     .reftxt { font-size: 12.5px; line-height: 1.5; color: var(--testo); }
     .reftxt .rt { padding: 1px 0; }
     .reftxt .rt:empty { display: none; }
@@ -7035,7 +7208,7 @@
     .pzunita { position: relative; flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0;
                user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
     .pzunita input { user-select: text; -webkit-user-select: text; }
-    .pzcoda { flex: 0 1 auto; max-height: 45%; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+    .pzcoda { flex: 0 1 auto; max-height: 30%; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
               padding: 2px max(14px, calc(100% - 1054px)) 6px 14px; border-top: 1px solid #E8EDF2; container: pzlista / inline-size; transition: background-color .12s;
               /* LE COLONNE, uguali per tutte le righe: nome ed età, il posto, da quanto
                  è in PS, il cuore, Lab, ECG, RX, «Da fare», ▾, ✕. Una colonna che
@@ -7044,6 +7217,8 @@
               grid-template-columns: [tri] auto [nm] minmax(0, max-content) [posto] auto [inps] auto [cuore] auto [lab] auto [ecg] auto [img] auto [df] auto
                                      [post] minmax(0, 1fr) [metti] auto [x] auto; }
     .pzcoda > .pzvuoto { grid-column: 1 / -1; }
+    /* tutti al loro posto: sotto la mappa la lista vuota non prende spazio (accanto sì, vedi sotto) */
+    .pzcoda.vuota:not(.nessuno) { display: none; }
     /* le aree: un filo e il titolo; un tocco apre la sua lista */
     .pzcoda > .pzsez { grid-column: 1 / -1; padding: 8px 0 2px; border-top: 1px solid #D9E2EC; }
     .pzcoda > .pzfnone + .pzsez { border-top: 0; }
@@ -7165,8 +7340,30 @@
     .pzunita.dastanza .pzrimetti { visibility: visible; opacity: 1; }
     /* senza lista la striscia starebbe sopra i letti in cima: la stanza tiene sempre
        libera quella fascia, così mentre si trascina niente si sposta e niente si copre */
-    .pzunita:not(.edit):not(:has(> .pzcoda)) > .stmappe > .stmappei { bottom: 50px; }
+    .pzunita:not(.edit):not(:has(> .pzcoda:not(.vuota))) > .stmappe > .stmappei { bottom: 50px; }
     .pzrimetti.over { border: 1.5px solid var(--azione); background: #E2EEFA; }
+    /* PANNELLO LARGO: la lista di chi non ha un posto diventa una colonna accanto alla mappa,
+       così la mappa ha tutta l'altezza. La colonna c'è anche vuota: è lì che si lascia chi perde
+       il posto (portando un paziente dalla stanza la copre «Togli dal posto», accanto ai letti).
+       Da 1180px c'è già la colonna del Da fare (300px): con tutt'e due la mappa resterebbe troppo
+       stretta per la pianta del PS (40 celle da 20px: la Sala attesa finiva nascosta a destra, e
+       chi c'era non si poteva prendere), quindi lì la lista torna sotto, finché il pannello non
+       ha posto per tutt'e due le colonne (1480px). */
+    @container tdsec ((min-width: 900px) and (max-width: 1179.98px)) or (min-width: 1480px) {
+      /* la colonna: 288px, meno (fino a 232) nel pannello di 1000-1250px, così la pianta del PS
+         (40 celle da 20px) ci sta ancora intera accanto: niente nascosto sotto la colonna */
+      .pzunita:not(.lista):not(.edit) { --rail: clamp(232px, 23cqw, 288px); display: grid; grid-template-columns: minmax(0, 1fr) var(--rail); grid-template-rows: auto minmax(0, 1fr) auto; }
+      .pzunita:not(.lista):not(.edit) > .stmappe { grid-column: 1; grid-row: 1 / -1; min-height: 0; }
+      .pzunita:not(.lista):not(.edit) > .stmappe > .stmappei { bottom: 0; }
+      .pzunita:not(.lista):not(.edit) > :is(.pzfiltro, .pzcoda, .pzpiede) { grid-column: 2; min-width: 0; box-shadow: inset 1px 0 #E8EDF2; }
+      .pzunita:not(.lista):not(.edit) > .pzfiltro { grid-row: 1; margin: 0; height: 44px; border-radius: 0; border-width: 0 0 1px; border-color: #E8EDF2; background: #fff; padding-left: 12px; }
+      .pzunita:not(.lista):not(.edit) > .pzcoda { grid-row: 2; max-height: none; border-top: 0; padding: 0 6px 6px 8px; }
+      .pzunita:not(.lista):not(.edit) > .pzcoda.vuota { display: grid; }
+      .pzunita:not(.lista):not(.edit) > .pzcoda > .pzvuoto:not(.pzfnone) { padding: 16px 8px; }
+      .pzunita:not(.lista):not(.edit) > .pzpiede { grid-row: 3; max-height: 40vh; background: #fff; border-top: 1px solid #E8EDF2; }
+      .pzunita:not(.lista):not(.edit) > .pzrimetti { left: auto; right: 8px; top: 8px; bottom: 8px; width: calc(var(--rail) - 16px); height: auto; flex-direction: column; text-align: center; box-shadow: none; }
+      .pzunita:not(.lista):not(.edit) > .pzrimetti svg { transform: rotate(90deg); }
+    }
     /* in fondo, chiusi: gli archiviati e «Svuota l'elenco», sul grigio della stanza */
     .pzpiede { flex: 0 1 auto; max-height: 40%; overflow-y: auto; padding: 0 14px 4px; background: #F7F9FB; scrollbar-width: thin; }
     .pzarchhd { display: inline-flex; align-items: center; gap: 6px; padding: 6px 4px; border: 0; background: none; cursor: pointer;
@@ -7198,32 +7395,44 @@
     .stmappe { position: relative; flex: 1 1 0; min-height: 120px; container: stmappe / size; }
     .stmappei { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: minmax(0, 1fr); }
     .stmappei.due > .stmap + .stmap { border-top: 1px solid #E8EDF2; }
+    /* Entrambe: le due mappe si dividono lo spazio in proporzione alle loro celle (una sopra
+       l'altra, le righe; affiancate, le colonne): le celle vengono simili nelle due */
+    .stmappei.due { display: flex; flex-direction: column; }
+    .stmappei.due > .stmap { flex: var(--fr-r, 1) 1 0; }
     @container stmappe (min-aspect-ratio: 9 / 5) {
-      .stmappei.due { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+      .stmappei.due { flex-direction: row; }
+      .stmappei.due > .stmap { flex: var(--fr-c, 1) 1 0; }
       .stmappei.due > .stmap + .stmap { border-top: 0; border-left: 1px solid #E8EDF2; }
     }
     .stmap { position: relative; min-height: 0; min-width: 0; display: flex; flex-direction: column; background: #F7F9FB; }
-    /* La pianta: celle tutte uguali (--u), le più grandi che ci stanno, fra 20 e
-       44px. Tutto si misura in celle: allargando o stringendo la finestra la
-       stanza cresce o cala tutta insieme e niente si sovrappone; se non ci sta
-       nemmeno a 20px (un nome non si leggerebbe più), scorre. In alto, subito
-       sotto la lista: accorciandosi la lista, la stanza sale. */
-    .stcanvas { position: relative; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: hidden; container-type: size;
-                display: grid; place-items: start center; }
-    .stcanvas.dx { --sf: linear-gradient(to left, transparent, #000 40px); }
-    .stcanvas.sx { --sf: linear-gradient(to right, transparent, #000 40px); }
-    .stcanvas.sx.dx { --sf: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent); }
-    .stcanvas.sx, .stcanvas.dx { -webkit-mask-image: var(--sf); mask-image: var(--sf); }
-    .stplan { position: relative; --u: min(44px, 100cqw / var(--cols), 100cqh / var(--rows));
-              width: calc(var(--cols) * var(--u)); height: calc(var(--rows) * var(--u)); }
+    /* La pianta riempie la mappa, in larghezza E in altezza. Tutto si misura in
+       celle: allargando o stringendo la finestra la stanza cresce o cala tutta
+       insieme e niente si sovrappone. La cella di base (--u) è la più grande che
+       ci sta, fra 22 e 60px (in larghezza almeno 20: la pianta del PS, 40 celle,
+       ci sta ancora accanto alla lista a 1366). Più piccola un nome non si
+       leggerebbe più: piuttosto la mappa scorre (stretta, anche di lato).
+       Avanzando spazio da un lato, la cella si allunga un poco da quel lato
+       (fino a 1,4 volte): la stanza resta riconoscibile e non restano margini
+       morti. In Modifica, celle quadrate e la pianta intera. */
+    .stcanvas { position: relative; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: auto; container-type: size;
+                display: grid; padding: 10px 8px; scrollbar-width: thin; }
+    .stplan { position: relative; margin: auto;
+              --u: max(22px, min(60px, 100cqw / var(--cols), 100cqh / var(--rows)));
+              --ux: max(20px, min(100cqw / var(--cols), var(--u) * 1.4, 72px)); --uy: min(max(22px, 100cqh / var(--rows)), var(--u) * 1.4, 60px);
+              width: calc(var(--cols) * var(--ux)); height: calc(var(--rows) * var(--uy)); }
+    /* Entrambe: due piante nello spazio di una. Qui nessun minimo: stanno sempre intere tutte e
+       due, senza scorrere (per leggere da vicino c'è l'area da sola, Alta o Bassa) */
+    .stmappei.due .stplan { --u: min(60px, 100cqw / var(--cols), 100cqh / var(--rows));
+                            --ux: min(100cqw / var(--cols), var(--u) * 1.4, 72px); --uy: min(100cqh / var(--rows), var(--u) * 1.4, 60px); }
+    .stmap.edit .stplan { --u: min(44px, 100cqw / var(--cols), 100cqh / var(--rows)); --ux: var(--u); --uy: var(--u); }
     /* in Modifica la pianta intera, coi puntini agli angoli delle celle (e un
        margine per la × degli oggetti sul bordo) */
     .stmap.edit .stcanvas { padding: 12px; }
     .stmap.edit .stplan { background-image: radial-gradient(circle, #C4D0DC 1px, transparent 1.5px);
-                          background-size: var(--u) var(--u); background-position: calc(var(--u) / -2) calc(var(--u) / -2); }
+                          background-size: var(--ux) var(--uy); background-position: calc(var(--ux) / -2) calc(var(--uy) / -2); }
     /* ogni oggetto sulle sue celle, con un filo d'aria: due letti vicini non si toccano */
-    .stbed, .starea { position: absolute; left: calc(var(--c) * var(--u) + 3px); top: calc(var(--r) * var(--u) + 3px);
-                      width: calc(var(--w) * var(--u) - 6px); height: calc(var(--h) * var(--u) - 6px); }
+    .stbed, .starea { position: absolute; left: calc(var(--c) * var(--ux) + 3px); top: calc(var(--r) * var(--uy) + 3px);
+                      width: calc(var(--w) * var(--ux) - 6px); height: calc(var(--h) * var(--uy) - 6px); }
     .sthd { display: flex; align-items: baseline; min-width: 0; }
     .stname { min-width: 0; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
     .stmap.edit .stname { cursor: text; border-radius: 4px; }
@@ -7257,10 +7466,17 @@
        cuore e il pallino in alto a destra, sulla riga del letto; il resto nel
        passaggio del mouse. Nel letto piccolo sparisce prima il nome del letto
        (e con lui i segni), mai quello del paziente. Vuoto, è più quieto. */
-    .stbed { z-index: 1; container: stbed / size; border: 1px solid #E3E8EF; border-radius: 10px; background: transparent; transition: border-color .12s; }
-    .stbed.occ { border-color: #C4D0DC; background: #fff; }
+    /* libero: un tratteggio sottile e il suo nome al centro, in grigio; occupato: la scheda bianca */
+    .stbed { z-index: 1; container: stbed / size; border: 1px dashed #C4D0DC; border-radius: 10px; background: transparent; transition: border-color .12s, background-color .12s; }
+    .stbed.occ { border: 1px solid #D3DCE6; background: #fff; }
     .stbed.qui { border-color: var(--azione); box-shadow: 0 0 0 1px var(--azione); }
-    .stbed.over { z-index: 4; outline: 2px dashed var(--azione); outline-offset: 3px; }
+    .stbed.over { z-index: 4; outline: 2px solid var(--azione); outline-offset: 2px; }
+    /* portando un paziente: i posti liberi si colorano appena (niente si muove, niente cambia misura) */
+    .pzunita.trascino .stmap:not(.edit) .stbed:not(.occ) { border-color: #8FB4DA; background: #EAF2FB; }
+    .pzunita.trascino .stmap:not(.edit) .stbed:not(.occ) .stname { color: #35506B; }
+    .stmap:not(.edit) .stbed:not(.occ) .stbedin { align-items: center; justify-content: center; text-align: center; }
+    .stmap:not(.edit) .stbed:not(.occ) .stname { color: #7D8FA1; }
+    .stmap:not(.edit) .stbed:not(.occ) .stglifo { display: none; }
     .stmap:not(.edit) .stbed.occ { cursor: grab; touch-action: none; }
     .stbedin { position: absolute; inset: 6px 8px 6px 14px; display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow: hidden; }
     .stbed .stname { flex: none; font-size: 12px; font-weight: 400; line-height: 16px; color: var(--neutro); }
@@ -7269,15 +7485,34 @@
     /* il nome del letto va a capo fra le parole (due righe al massimo) e non finisce mai in «O…»: o ci sta, o sparisce */
     .stbed .stname { white-space: normal; overflow-wrap: normal; text-overflow: clip; max-height: 32px; }
     @container stbed (max-width: 110px) { .stbed.occ:not(.barella) .stname { font-size: 11px; line-height: 14px; } }
-    @container stbed (max-width: 92px) { .stbed .stpn { font-size: 11px; } }
-    @container stbed (max-width: 92px) { .stmap:not(.edit) .stbed.occ:not(.barella):has(.stsegni :is(.cuore, .stseg)) .stname { display: none; } }
+    @container stbed (max-width: 132px) { .stbed .stp1 .stpn { font-size: 13px; } }
+    @container stbed (max-width: 112px) { .stbed .stp1 .stpn { font-size: 12px; } }
+    @container stbed (max-width: 98px) { .stbed .stp1 .stpn { font-size: 11px; letter-spacing: -.01em; } }
+    @container stbed (max-width: 80px) { .stbed .stp1 .stpn { font-size: 10px; } }
+    @container stbed (max-width: 92px) {
+      .stmap:not(.edit) .stbed.occ:has(.stsegni :is(.cuore, .stseg)) .stname { display: none; }
+      .stmap:not(.edit) .stbed.occ:has(.stsegni :is(.cuore, .stseg)) .stp1::before { content: ""; float: right; width: 24px; height: 14px; }
+    }
+    /* il posto per il cuore e il pallino, sulla riga del nome (senza il nome del letto): solo il pallino, poco */
+    .stmap:not(.edit) .stbed.occ:has(.stsegni .stseg):not(:has(.stsegni .cuore)) .stp1::before { width: 12px !important; }
     @container stbed (max-width: 60px) { .stmap:not(.edit) .stbed:not(.occ):not(.sedia) .stname { display: none; } }
     .stbed.occ .stbedhd { padding-right: 34px; }   /* il posto del cuore e del pallino */
     .stglifo { flex: none; margin: auto; }
     .stbed .stp { position: static; flex: 1 1 auto; min-height: 0; gap: 0; padding: 0; border: 0; border-radius: 0; background: none; }
-    /* due righe al massimo, tagliate e basta: mai i puntini (l'età, se non ci sta, resta nel passaggio del mouse) */
-    .stbed .stp1 { display: block; max-height: 36px; overflow: hidden; line-height: 18px; overflow-wrap: normal; }
-    .stbed .stpn { display: inline; overflow: visible; white-space: normal; font-size: 13px; }
+    /* il cognome intero e l'iniziale, tre righe al più: stretto, l'iniziale va a capo, poi il
+       carattere cala (fino a 10px); una parola mai spezzata a metà: se nemmeno così ci sta,
+       finisce in «…» (ogni parola è un pezzo, .stw; intera nel passaggio del mouse) */
+    .stbed .stp1 { display: block; max-height: 54px; overflow: hidden; line-height: 18px; overflow-wrap: normal; word-break: normal; }
+    .stbed .stw { display: inline-block; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; vertical-align: top; }
+    /* sotto il nome, se l'altezza lo permette: Lab · ECG · RX e quante cose da fare, come nella
+       lista; quelli che non ci stanno in larghezza vanno a capo, cioè fuori vista */
+    .stbed .stmarchi { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: auto; max-height: 20px; overflow: hidden; }
+    .stbed .stmarchi .esm { height: 20px; padding: 0 6px; font-size: 11.5px; }
+    .stbed .stmarchi .dfslot { display: inline-flex; }
+    .stbed .stmarchi:not(:has(.esm, .dfic:not(.vuota))) { display: none; }
+    @container stbed (max-height: 95px) { .stbed .stmarchi { display: none; } }
+    .stbed .stpn { display: inline; overflow: visible; white-space: normal; font-size: 14px; }
+    .stbed.barella .stp1 { max-height: 54px; line-height: 16px; }
     .stbed .steta { font-size: 12px; font-weight: 400; color: var(--neutro); white-space: nowrap; font-variant-numeric: tabular-nums; }
     .stbed .stsegni { position: absolute; top: 0; right: 0; height: 16px; display: flex; align-items: center; gap: 6px; }
     .stbed .stsegni .cuore { font-size: 13px; }
@@ -7297,25 +7532,37 @@
     }
     /* la sedia: un letto più piccolo, il suo glifo ci sta sempre */
     .stbed.sedia { border-radius: 8px; }
-    .stbed.sedia .stbedin { inset: 5px 6px 5px 12px; }
-    /* il box: il letto nella sua stanza — la cornice è il muro, il letto dentro */
-    .stbed.box { border: 2px solid #C4D0DC; border-radius: 4px; }
-    .stbed.box::after { content: ""; position: absolute; inset: 30px 12px 12px; border: 1px solid #E3E8EF; border-radius: 10px; pointer-events: none; }
-    .stbed.box.occ::after { border-color: #C4D0DC; }
-    .stbed.box .stbedin { inset: 6px 10px 12px 14px; }
-    .stbed.box.occ .stbedin > .stp { padding: 14px 4px 0 6px; }
+    .stbed.sedia .stbedin { inset: 5px 4px 5px 12px; }
+    /* il box (e la Rossa): il letto nella sua stanza. La stanza è un fondo appena tinto col nome
+       in maiuscoletto; la striscia del triage e il bordo li porta solo la scheda del paziente */
+    .stbed.box, .stbed.box.occ { border: 0; border-radius: 12px; background: #EEF2F6; }
+    .stbed.box.tri::before { content: none; }
+    .stbed.box.qui { box-shadow: none; }
+    .stbed.box:not(.occ)::after { content: ""; position: absolute; inset: 30px 10px 10px; border: 1px dashed #C4D0DC; border-radius: 8px; pointer-events: none; }
+    .stbed.box .stbedin { inset: 8px 10px 10px; gap: 6px; }
+    .stbed.box .stname { font-size: 11px; font-weight: 600; line-height: 14px; letter-spacing: .06em; text-transform: uppercase; color: #5D7185; }
+    .stbed.box .stbedhd { padding-right: 0; }
+    .stmap:not(.edit) .stbed.box:not(.occ) .stbedin { justify-content: flex-start; align-items: flex-start; }
+    .stbed.box .stbedin > .stp { position: relative; flex: 1 1 auto; padding: 8px 10px 8px 16px; border: 1px solid #D3DCE6; border-radius: 8px; background: #fff; }
+    .stbed.box.tri .stbedin > .stp::before { content: ""; position: absolute; left: 5px; top: 8px; bottom: 8px; width: 4px; border-radius: 2px; background: var(--tr); }
+    .stbed.box.qui .stbedin > .stp { border-color: var(--azione); box-shadow: 0 0 0 1px var(--azione); }
+    .stbed.box .stbedin > .stp .stsegni { top: 8px; right: 8px; }
+    .stbed.box .stbedin > .stp:has(.stsegni :is(.cuore, .stseg)) .stp1 { padding-right: 26px; }
+    .stbed.box .stp1 { max-height: 54px; }
+    .pzunita.trascino .stmap:not(.edit) .stbed.box:not(.occ) { background: #E2ECF7; }
+    .stmap.edit .stbed.box, .stmap.edit .stbed.box.occ { background: #EEF2F6; }
     /* la barella dell'attesa: stretta, in piedi; il nome va a capo */
     .stbed.barella { border-radius: 8px; }
-    .stbed.barella .stbedin { inset: 5px 5px 5px 10px; }
+    .stbed.barella .stbedin { inset: 5px 3px 5px 11px; }
     .stbed.barella .stname { white-space: normal; overflow-wrap: normal; line-height: 14px; font-size: 11px; }
     .stfuori { position: absolute; left: 50%; bottom: -12px; z-index: 3; transform: translateX(-50%); padding: 2px 9px; border-radius: 999px;
                background: var(--testo); color: #fff; font-size: 12px; font-weight: 600; white-space: nowrap; pointer-events: none; }
     /* le aree: senza letto, dentro quanti pazienti servono */
-    .starea { display: flex; flex-direction: column; border: 1.5px dashed #C4D0DC; border-radius: 12px; background: rgba(255,255,255,.6);
-              transition: border-color .12s, background-color .12s; }
+    .starea { display: flex; flex-direction: column; border-radius: 12px; background: #EEF2F6; transition: background-color .12s; }
+    .pzunita.trascino .stmap:not(.edit) .starea { background: #E2ECF7; }
     .starea > .sthd { flex: none; padding: 8px 10px 6px; }
-    .starea .stname { white-space: normal; overflow-wrap: normal; text-overflow: clip; line-height: 13px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--neutro); }
-    .starea.over { border-color: var(--azione); background: var(--info-f); }
+    .starea .stname { white-space: normal; overflow-wrap: normal; text-overflow: clip; line-height: 13px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #5D7185; }
+    .starea.over { z-index: 4; outline: 2px solid var(--azione); outline-offset: 2px; }
     .starbody { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 6px; padding: 0 8px 8px; }
     .starbody .stp { max-width: 240px; }
     /* anche nell'area il nome va a capo invece di perdere le lettere (colonna stretta) */
@@ -7864,7 +8111,7 @@
       else if (!VISTE_MENU[v]) this._daVista = null;
       this.view = v; this.viewId = id || null; this.persistUi(); this.render();
       if (v === "esiti") this.caricaStorico();   // letto sul portale intanto? e l'identità è cambiata?
-      if (v === "esiti" && !LAVORO && !PONTE_VALORI) this.autoCarica({ esiti: true }).catch(() => {});   // un laboratorio a metà: si ricontrolla qui
+      if (v === "esiti" && !LAVORO && !PONTE_VALORI) this.autoCarica().catch(() => {});   // (gli Esiti aperti: la stessa regola, serveLab — a metà, dopo 30 minuti)
     }
     // Una schermata del menu ⋯ (Registrazioni, Consegne…) al posto delle schede
     // dice dov'è: «‹ [icona] Nome». Solo dove la sua schermata si mostra davvero.
@@ -8044,28 +8291,27 @@
     // La stazione di stampa (le stampanti dell'infermeria, su un altro PC; fino
     // a quattro): collegata, e scelta — «Stampa su: PC · Infermeria» —, i fogli
     // degli ordini e l'etichetta anagrafica vanno lì. `nomeStazione`: il suo
-    // nome («Infermeria»; due uguali: «Infermeria 482»). Le stazioni, e chi
-    // risponde adesso: `stazioni()` (stazione-sw.js, nella sessione: `tutte`).
-    stazioni() {
-      const a = this.stampaAuto, x = a && a.sta;
-      if (!x) return [];
-      return Array.isArray(x.tutte) ? x.tutte : [{ id: "", nome: x.nome, etichetta: x.nome, presente: !!x.presente }];
-    }
-    // la scelta del medico (`stampa.dove`, `stampa.doveSta`), o null: questo PC (come PsaArchivio.staScelta)
+    // nome («Infermeria»; due uguali: «Infermeria 482»).
+    // DOVE lo decide il service worker, una volta per tutti (PsaArchivio.staDecidi,
+    // archivio.js), e lo pubblica in `stampa.scelta` (storage.session): la scelta,
+    // il suo nome, chi risponde, se questo PC stampa da solo, l'avviso, le stazioni.
+    // Qui si mostra, e si rimanda la scelta del medico (staScegli): niente di più.
+    // Prima che arrivi (il service worker che parte): questo PC, senza stazioni.
+    scelta() { const a = this.stampaAuto; return (a && a.scelta) || { dest: "qui", sta: "", nome: "", tutte: [] }; }
+    stazioni() { const l = this.scelta().tutte; return Array.isArray(l) ? l : []; }
+    // la stazione scelta, o null: questo PC
     staScelta() {
-      const a = this.stampaAuto, s = (a && a.s) || {}, l = this.stazioni();
-      if (s.dove !== "stazione") return null;
-      if (typeof s.doveSta === "string" && s.doveSta) return l.find((x) => x.id === s.doveSta) || null;
-      return l.length === 1 ? l[0] : null;
+      const c = this.scelta();
+      return c.dest === "stazione" ? this.stazioni().find((x) => x.id === c.sta) || { id: c.sta, nome: c.nome, etichetta: c.nome, presente: !!c.presente } : null;
     }
-    stampaDove() { return this.staScelta() ? "stazione" : "qui"; }
-    nomeStazione() { const c = this.staScelta() || this.stazioni()[0]; return (c && (c.etichetta || c.nome)) || "Infermeria"; }
+    stampaDove() { return this.scelta().dest === "stazione" ? "stazione" : "qui"; }
+    nomeStazione() { return this.scelta().nome || "Infermeria"; }
     // senza il dialogo: la stampa automatica di qui, o la stazione
     senzaDialogo() { return this.stampaDove() === "stazione" || this.stampaPronta(); }
     // La stampa automatica: le due stampanti scelte (niente interruttore: col dialogo solo senza)…
     stampaPronta() {
-      const s = this.stampaAuto && this.stampaAuto.s;
-      return !!(s && s.etichette && s.a4);
+      const c = this.stampaAuto && this.stampaAuto.scelta, s = this.stampaAuto && this.stampaAuto.s;
+      return c ? !!c.pronta : !!(s && s.etichette && s.a4);
     }
     // …e, in intestazione, la stampantina che dice SEMPRE dove vanno i fogli: «Questo PC · locale», o la
     // stazione scelta («Infermeria OBI»). Rossa se l'ultimo foglio non è uscito (o non si sa) o se la stazione
@@ -8105,29 +8351,30 @@
       const voce = (k, nome, stato, on) => `<button role="menuitemradio" aria-checked="${on}" data-stsc="${esc(k)}"${on ? ' class="on"' : ""}><b>${on ? "✓ " : ""}${esc(nome)}</b>${stato ? `<small>${esc(stato)}</small>` : ""}</button>`;
       const stato = (x) => `${x.presente ? "risponde" : "non risponde"}${Number.isFinite(x.fino) ? ` · si toglie alle ${hh(x.fino)}` : ""}`;
       return `<div class="stapop" role="menu" aria-label="Dove stampano gli ordini">${voce("qui", "Questo PC · locale", this.stampaPronta() ? "stampa da solo" : "col dialogo di stampa", !sc)}${
-        l.map((x) => voce(x.id || "uno", x.etichetta || x.nome, stato(x), !!sc && sc === x)).join("")}${
+        l.map((x) => voce(x.id || "uno", x.etichetta || x.nome, stato(x), !!sc && sc.id === x.id)).join("")}${
         a.avviso ? `<p class="stanota">${esc(a.avviso)}</p>` : ""}${
         l.length ? "" : `<p class="stanota">Per aggiungere una stazione: sul suo PC apri «Stazione di stampa», e sull'iPhone ⋯ → Scansiona il QR.</p>`}<button class="stimp" data-stimp="1">Stampanti e stazioni…</button></div>`;
     }
-    // un tocco su una voce: la scelta, ricordata com'era (`stampa.dove`, e quale stazione: `stampa.doveSta`)
+    // un tocco su una voce: la scelta, ricordata com'era (`stampa.dove`, e quale stazione: `stampa.doveSta`).
+    // Che cosa vuol dire lo dice il service worker, che la ripubblica (`stampa.scelta`): il chip lo segue da lì.
     staScegli(k) {
       const l = this.stazioni(), x = k === "qui" ? null : l.find((y) => (y.id || "uno") === k);
       if (k !== "qui" && !x) return;
       const scelta = { dove: x ? "stazione" : "qui", ...(x && x.id ? { doveSta: x.id } : {}) };
       const senza = ({ doveSta, ...y }) => y;
-      this.stampaAuto = { ...this.stampaAuto, s: { ...senza((this.stampaAuto && this.stampaAuto.s) || {}), ...scelta } };
       return chrome.storage.local.get("stampa").then((o) => chrome.storage.local.set({ stampa: { ...senza(o.stampa || {}), ...scelta } })).catch(() => {});
     }
     // Le scelte stanno nella memoria dell'estensione: si leggono e si seguono
     // (cambiano dalle impostazioni, dal menu ⋯, e a ogni stampa automatica).
     // Cambia solo la stampantina, al suo posto: niente ridisegno sopra chi scrive.
     seguiStampa() {
-      const leggi = () => Promise.all([chrome.storage.local.get(["stampa", "stampaEsito", "stazione.avviso"]), chrome.storage.session.get("stazione").catch(() => ({}))]).then(([o, x]) => {
+      const leggi = () => Promise.all([chrome.storage.local.get(["stampa", "stampaEsito"]), chrome.storage.session.get("stampa.scelta").catch(() => ({}))]).then(([o, x]) => {
         const prima = this.stampaDove() + "|" + this.nomeStazione() + "|" + this.stazioni().length;
-        // (`avviso`: la stazione scelta si è tolta da sola — il menu lo dice, mezza giornata)
-        const av = o["stazione.avviso"];
+        const scelta = x["stampa.scelta"] && typeof x["stampa.scelta"] === "object" ? x["stampa.scelta"] : null;
+        // (`avviso`: la stazione scelta si è tolta da sola — il menu lo dice, fino a quando il service worker dice)
+        const av = scelta && scelta.avviso;
         if (av && av.ts !== this.staAvvisoTs) { this.staAvvisoTs = av.ts; this.staAvvisoVisto = false; }   // (un avviso nuovo si vede di nuovo)
-        this.stampaAuto = { s: o.stampa || null, esito: o.stampaEsito || null, sta: x.stazione || null, avviso: av && Date.now() - (av.ts || 0) < 12 * 3600e3 ? av.testo : "" };
+        this.stampaAuto = { s: o.stampa || null, esito: o.stampaEsito || null, scelta, avviso: av && Date.now() < av.fino ? av.testo : "" };
         const w = this.root.querySelector("#stautow");
         if (w) w.innerHTML = this.chipStampa();
         // («→ Infermeria» sul bottone dell'ordine e nel menu: solo quando cambia, e mai sopra chi scrive)
@@ -8135,7 +8382,7 @@
       }).catch(() => {});
       try {
         leggi();
-        chrome.storage.onChanged.addListener((ch, area) => { if ((area === "local" && (ch.stampa || ch.stampaEsito || ch["stazione.avviso"])) || (area === "session" && ch.stazione)) leggi(); });
+        chrome.storage.onChanged.addListener((ch, area) => { if ((area === "local" && (ch.stampa || ch.stampaEsito)) || (area === "session" && ch["stampa.scelta"])) leggi(); });
         this.seguiDoppioClic();   // (le icone di stampa del gestionale: doppio clic = stampa)
         // l'aiutante c'è ancora? (al più ogni mezz'ora lo chiede il service worker)
         ask({ t: "stampaVerifica" });
@@ -8214,7 +8461,12 @@
     // scheda del pannello sceglie già dove andare.
     defaultView() {
       // una pagina «altra» del gestionale: gli Esiti del suo paziente, o il tabellone
-      if (this.pageType === "vista") return this.epDiQuesta() ? "esiti" : "home";
+      if (this.pageType === "vista") {
+        // la pagina di dimissione del gestionale («Apri Dimissione»: MVPG=PsoEpisodioConclusione…): lì serve la
+        // scheda Dimissioni (i fogli, i moduli, la ricetta), non gli Esiti
+        if (/^PsoEpisodioConclusione/.test(param(location.href, "MVPG") || "")) return "dimissioni";
+        return this.epDiQuesta() ? "esiti" : "home";
+      }
       if (this.pageType !== "patient") return "richieste";
       // senza i link per ordinare non è la scheda di un paziente ma la lista
       // del pronto soccorso: lì si mostra l'elenco dei pazienti
@@ -8510,6 +8762,7 @@
         stop ? `<button class="gstop${stop === "⏹" ? " ferma" : ""}" id="gchipstop" title="${esc(titStop)}" aria-label="${esc(titStop)}">${stop}</button>` : ""}${
         s ? this.piegatiHtml("gchippieg") : ""}${
         s ? this.segnoBtnHtml("gchipsegno") : ""}${
+        s && s.azione2 ? `<button class="gaz quieta" id="gchipaz2" title="${esc(s.azione2.titolo || "")}">${esc(s.azione2.label)}</button>` : ""}${
         s && s.azione ? `<button class="gaz" id="gchipaz" title="${esc(s.azione.titolo || "")}">${esc(s.azione.label)}</button>` : ""}${
         s && s.onTap
           ? `<button class="gcorpo" id="gchipapri" title="${esc(s.titolo || tutto)}">${segno}<span class="gt">${testo}</span></button>`
@@ -10021,7 +10274,7 @@
 
     // Il distintivo della build mini (sola lettura): niente pannello, solo una
     // riga discreta in basso a sinistra. Dice che il PC è in sola lettura e,
-    // quando il telefono è collegato, lo mostra con «Scollega» — come la spia
+    // quando il telefono è collegato, lo mostra con «Chiudi la sessione» — come la spia
     // del pannello pieno, perché chi è davanti al PC lo veda e la possa chiudere.
     renderBadge() {
       const viva = !!(PONTE_STATO && PONTE_STATO.sessione);
@@ -10036,7 +10289,7 @@
         button{border:0;background:transparent;color:inherit;font:inherit;font-weight:700;cursor:pointer;text-decoration:underline;padding:0 0 0 4px}</style>
         <div class="b${viva ? " viva" : ""}" role="status" title="PS Assist · questo PC è una porta d'ingresso in sola lettura per l'iPhone del medico">
           <span class="dot"></span><span>${viva ? "👁️ iPhone collegato · sola lettura" : "👁️ PS Assist · sola lettura"}</span>${
-          viva ? `<button id="solaoff" title="Chiude la sessione dell'iPhone">Scollega</button>` : ""}</div>`;
+          viva ? `<button id="solaoff" title="Chiude la sessione: l'iPhone resta associato">Chiudi la sessione</button>` : ""}</div>`;
       const off = this.root.getElementById("solaoff");
       if (off) off.addEventListener("click", (e) => { e.stopPropagation(); ask({ t: "ponteScollega" }); });
     }
@@ -10056,7 +10309,7 @@
     }
     render() {
       // La build mini non ha il pannello degli ordini: solo un distintivo
-      // discreto «sola lettura», che diventa «iPhone collegato · Scollega»
+      // discreto «sola lettura», che diventa «iPhone collegato · Chiudi la sessione»
       // quando una sessione del telefono è aperta (chi passa davanti al PC lo
       // sa e la può chiudere). Ogni chiamata a render() finisce qui.
       if (SOLA_LETTURA) return this.renderBadge();
@@ -10199,6 +10452,7 @@
                 </span>
               </button>
               ${this.striscia.azione ? `<button class="strazione" id="strazione" title="${esc(this.striscia.azione.titolo || "")}">${esc(this.striscia.azione.label)}</button>` : ""}
+              ${this.striscia.azione2 ? `<button class="strazione quieta" id="strazione2" title="${esc(this.striscia.azione2.titolo || "")}">${esc(this.striscia.azione2.label)}</button>` : ""}
               ${this.piegatiHtml("strpieg")}
               ${this.segnoBtnHtml("strsegno")}
               ${this.striscia.onStop ? (this.striscia.ferma
@@ -10311,6 +10565,14 @@
         const a = pin.getBoundingClientRect(), b = hd.getBoundingClientRect();
         if (a.bottom > b.top && a.top < b.bottom && a.right > b.right - 90 && a.left < b.right) hd.style.paddingRight = `${Math.round(b.right - a.left) + 8}px`;
       }
+      // …e se l'intestazione non ci sta lo stesso (schermo stretto, la pill larga, un ordine che gira, il REC: le scritte
+      // che non si accorciano spingono ⋯ e — nel margine, sotto la pill), la stampantina resta la sola icona — il colore
+      // dice ancora dove (blu la stazione, grigio questo PC, rosso se non va), il titolo e il tocco il resto
+      if (hd) {
+        const ult = hd.querySelector("#collapse") || hd.lastElementChild;
+        const b = hd.getBoundingClientRect(), pr = parseFloat(getComputedStyle(hd).paddingRight) || 0;
+        if (ult && ult.getBoundingClientRect().right > b.right - pr + 1) hd.classList.add("stretta");
+      }
       for (const [sel, top, left] of keepScroll) {
         const el = this.root.querySelector(sel);
         if (el) { el.scrollTop = top; el.scrollLeft = left; }
@@ -10366,8 +10628,9 @@
       this._tdFuoco = tin && this.root.activeElement === tin ? [tin.selectionStart, tin.selectionEnd] : null;
       // «Da fare»: la barra e, sotto, lo stesso Da fare di sempre (generale e per paziente), tutto largo
       if (daf) return `<div class="sec tdsec"><div class="tdriga tdtutto"><div class="pzunita lista">${this.tabelloneBarra()}</div>${this.tdHtml(T)}</div></div>`;
-      return `<div class="sec tdsec"><div class="tdriga"><div class="pzunita${edit ? " edit" : ""}${lista ? " lista" : ""}">
-        ${edit ? "" : this.tabelloneBarra()}
+      // la barra (Alta | Bassa · Mappa | Lista · 🔍) sta sulla stessa riga del campo del
+      // Da fare generale: una fila sola di comandi, il resto alla mappa (vedi .tdriga)
+      return `<div class="sec tdsec"><div class="tdriga${edit ? " edit" : ""}">${edit ? "" : this.tabelloneBarra()}<div class="pzunita${edit ? " edit" : ""}${lista ? " lista" : ""}">
         ${lista ? "" : `<div class="stmappe"><div class="stmappei${T.ks.length > 1 ? " due" : ""}">${T.ks.map((k) => this.conMappa(k, () => this.viewStanza(T.per.get(k)))).join("")}</div></div>`}
         ${edit ? "" : this.viewLista(T.lista, patientName)}
         ${edit ? "" : this.pazArchivio(T.lista)}
@@ -11048,6 +11311,10 @@
         </div>`;
       const righe = this.listaPerArea(lista, riga, tutti, inLista);
       if (righe) return `${filtro}<div class="pzcoda" data-drop="tray" role="group" aria-label="Pazienti: ${lista.length}"><div class="pzvuoto pzfnone" hidden></div>${righe}</div>`;
+      // in Mappa, con tutti al loro posto: la colonna accanto alla mappa resta (larga, è
+      // dove si lascia chi perde il posto); sotto la mappa, stretta, non prende spazio
+      if (!inLista) return `${filtro}<div class="pzcoda vuota${m.pazienti.length ? "" : " nessuno"}" data-drop="tray" role="group" aria-label="Pazienti senza posto: nessuno"><div class="pzvuoto">${
+        m.pazienti.length ? "Tutti hanno un posto." : "Nessun paziente."}</div></div>`;
       return filtro + (m.pazienti.length ? "" : `<div class="pzvuoto">Nessun paziente.</div>`);
     }
     // La lista per area — Alta intensità · Bassa · OBI · Codici minori, poi le
@@ -11107,12 +11374,19 @@
       // letto, il cuore (solo l'icona) e un pallino solo, se c'è qualcosa;
       // tutto il resto nel passaggio del mouse e nella riga della lista.
       if (inLetto) {
-        // DELL'ACQUA va a capo dopo l'apostrofo; l'iniziale resta attaccata al cognome («ROSSI M.» non si spezza)
-        const nome = esc(i.breve).replace(/&#39;/g, "&#39;<wbr>").replace(/ (\S\.)$/, "\u00A0$1");
+        // Una parola non si spezza mai a metà: ognuna sta in un pezzo suo. Stretto,
+        // l'iniziale scende sotto il cognome, poi il carattere cala (fino a 10px), e
+        // solo allora il cognome finisce in «…» (intero nel passaggio del mouse).
+        // DELL'ACQUA può andare a capo dopo l'apostrofo.
+        const nome = String(i.breve).split(" ").filter(Boolean)
+          .map((w) => w.split(/(?<=')/).map((x) => `<span class="stw">${esc(x)}</span>`).join("<wbr>")).join(" ");
         const segni = i.prec ? "" : `<span class="stsegni">${this.cuoreHtml(p.ep, undefined, true)}<span class="stsegslot" data-dfseg="${esc(p.ep)}">${this.segnaleHtml(p.ep, m.df)}</span></span>`;
+        // Con l'altezza per una riga in più: gli stessi segni della riga della lista
+        // (Lab · ECG · RX, quante cose da fare). Senza posto, non ci sono (vedi .stmarchi)
+        const marchi = i.prec ? "" : marchiEsami(statoEsami(statoDi(p.ep))) + this.dfSlot(p.ep, m.df, "letto");
         return `<div class="${cls}" data-stp="${esc(p.ep)}" data-cerca="${esc(normNome(i.lungo))}" role="button" tabindex="${edit ? -1 : 0}"${i.prec ? "" : ' aria-haspopup="menu"'} aria-label="${etichetta}">
         <span class="stp1">${i.omonimo ? `<b class="stom" aria-hidden="true">⚠</b>` : ""}<b class="stpn">${nome}${i.coda ? `<span class="stcoda">${esc(i.coda)}</span>` : ""}</b>${
-          Number.isInteger(p.eta) ? ` <span class="steta">${p.eta}</span>` : ""}</span>${segni}</div>`;
+          Number.isInteger(p.eta) ? ` <span class="steta">${p.eta}</span>` : ""}</span>${segni}${marchi ? `<span class="stmarchi">${marchi}</span>` : ""}</div>`;
       }
       // nell'area: sotto il nome il cuore, gli esami in breve (un pezzetto per
       // tipo, solo quello che aspetta) e il post-it, che cede per primo
@@ -11168,16 +11442,9 @@
       const ospiti = edit ? [] : this.ospitiIn(this.mappa().k, pazienti);
       const ospiteIn = (tipo, id) => ospiti.filter((o) => o.posto.tipo === tipo && o.posto.id === id);
       // In Modifica la pianta intera, coi puntini: sotto il mouse niente cambia
-      // misura. Fuori, solo il pezzo disegnato con una cella di margine: anche
-      // una stanza piccola riempie la mappa.
-      const rett = this.stanzaRettangoli(sala);
-      let c0 = 0, r0 = 0, cols = PIANTA.cols, rows = PIANTA.rows;
-      if (!edit && rett.length) {
-        c0 = Math.min(...rett.map((q) => q.c)) - 1;
-        r0 = Math.min(...rett.map((q) => q.r)) - 1;
-        cols = Math.max(...rett.map((q) => q.c + q.w)) + 1 - c0;
-        rows = Math.max(...rett.map((q) => q.r + q.h)) + 1 - r0;
-      }
+      // misura. Fuori, solo il pezzo disegnato, senza celle di margine: anche
+      // una stanza piccola riempie la mappa (pezzoPianta).
+      const { c0, r0, cols, rows } = edit ? { c0: 0, r0: 0, cols: PIANTA.cols, rows: PIANTA.rows } : pezzoPianta(this.stanzaRettangoli(sala));
       const celle = (c, r, w, h) => `--c:${c - c0};--r:${r - r0};--w:${w};--h:${h}`;
       // la sedia è un letto più piccolo: stesse regole, un paziente
       const letto = (l) => {
@@ -11209,7 +11476,7 @@
       };
       // chi non ha un posto sta nella lista, sopra (viewLista)
       return `
-        <div class="stmap${edit ? " edit" : ""}" data-mappa="${esc(this.mappa().k)}" role="region" aria-label="Mappa ${esc(NOME_VISTA[this.mappa().vista] || "")}">
+        <div class="stmap${edit ? " edit" : ""}" data-mappa="${esc(this.mappa().k)}" style="--fr-c:${cols};--fr-r:${rows}" role="region" aria-label="Mappa ${esc(NOME_VISTA[this.mappa().vista] || "")}">
           <div class="stcanvas">
             <div class="stplan" style="--cols:${cols};--rows:${rows}">${sala.letti.map(letto).join("")}${sala.aree.map(area).join("")}</div>
             ${sala.letti.length + sala.aree.length ? "" : edit
@@ -11720,23 +11987,30 @@
         this._pinAscolto = true;
         chrome.storage.onChanged.addListener((c, area) => {
           if (area !== "local" || !c["appunti.copia"]) return;
-          this.pins = c["appunti.copia"].newValue?.pin || {};
-          this._pinSenza = false;
-          if (this._stanzaMenu?.ep === "pin") { this.stanzaChiudiMenu(); this.render(); this.pinMenu(this.root.querySelector("#menubtn"), "", false); }
-          else if (!this.root.activeElement) this.render();
+          // (mai la copia così com'è: la chiede al service worker, che la dà solo all'operatore dei pin — appunti-sw.js)
+          this.pinChiedi({ azione: "copia" }, true);
         });
       }
+      this.pinChiedi({ azione: "leggi", forza });
+    }
+    // i pin dal service worker (leggi, o la copia sul PC), e il perché di un rifiuto; `sempre`: si rifà anche se
+    // non è cambiato niente
+    pinChiedi(m, sempre = false) {
       const prima = JSON.stringify(this.pins || {});   // (prima della domanda: la copia può cambiare intanto, appunti.copia)
-      ask({ t: "appunti", azione: "leggi", forza }).then((r) => {
+      ask({ t: "appunti", ...m }).then((r) => {
         if (!r || !r.pin) return;
         this.pins = r.pin;
         this._pinSenza = !!r.senza;
-        if (JSON.stringify(r.pin) === prima) return;
-        // (il riquadro «Da rivedere» aperto si rifà con i pin riletti)
-        const aperto = this._stanzaMenu?.ep === "pin";
-        if (aperto) { this.stanzaChiudiMenu(); this.render(); this.pinMenu(this.root.querySelector("#menubtn"), "", false); }
-        else if (!this.root.activeElement) this.render();
+        const no = r.rifiutato ? r.errore : "", cambiato = no !== (this._pinNo || "");
+        this._pinNo = no;
+        if (!sempre && JSON.stringify(r.pin) === prima && !cambiato) return;
+        this.pinRifai();
       }).catch(() => {});
+    }
+    // (il riquadro «Da rivedere» aperto si rifà con i pin riletti)
+    pinRifai() {
+      if (this._stanzaMenu?.ep === "pin") { this.stanzaChiudiMenu(); this.render(); this.pinMenu(this.root.querySelector("#menubtn"), "", false); }
+      else if (!this.root.activeElement) this.render();
     }
     pinDi(ep) {
       const p = knownPatients().find((x) => x.ep === ep);
@@ -11817,7 +12091,7 @@
       const riga = ([k, x]) => `<div class="pinr${k === evid ? " evid" : ""}" data-pink="${esc(k)}"><div class="pinchi">${esc(this.pinTesto(x))}</div>${
         x.nota ? `<div class="pinnota">${esc(x.nota)}</div>` : ""}<div class="pinaz"><button type="button" class="stmi" data-pinapri="${esc(k)}">Apri</button><button type="button" class="stmi" data-pintogli="${esc(k)}">Togli</button></div></div>`;
       wrap.insertAdjacentHTML("beforeend", `<div class="stmenu pinmenu" role="dialog" aria-label="Da rivedere"><div class="stmenuhd">📌 Da rivedere (${l.length})</div>${
-        l.length ? l.map(riga).join("") : `<div class="pinnota">Nessun paziente da rivedere. Tasto destro su un paziente: «Aggiungi a Da rivedere…».</div>`}${
+        l.length ? l.map(riga).join("") : this._pinNo ? `<div class="pinnota">${esc(this._pinNo)}</div>` : `<div class="pinnota">Nessun paziente da rivedere. Tasto destro su un paziente: «Aggiungi a Da rivedere…».</div>`}${
         l.length ? `<div class="stmsep" role="separator"></div><button type="button" class="stmi" data-pinvia="1" title="Toglie tutti i pazienti da rivedere, anche dall'iPhone">Elimina tutti…</button>` : ""}</div>`);
       const menu = wrap.lastElementChild, wr = wrap.getBoundingClientRect(), ar = (anchor?.isConnected ? anchor : wrap).getBoundingClientRect();
       menu.style.left = Math.max(8, Math.min(ar.left, innerWidth - menu.offsetWidth - 8)) - wr.left + "px";
@@ -12299,13 +12573,6 @@
       if (tabella || (this.conPortale() && !this.notaPortale && !fallito(this.epDiQuesta(), "lab"))) return [];
       return this.esiti.filter((e) => e.kind === "referto" && refertoTipo(e) === "lab");
     }
-    // I valori che il pannello ha di questo paziente, in una stringa: cambia
-    // quando arriva un valore nuovo (per il ricontrollo ogni 10 minuti).
-    impValori() {
-      const s = this.storico;
-      return JSON.stringify([s ? [s.date || [], s.righe || []] : null,
-        this.esiti.filter((e) => e.kind === "valori").map((e) => (tabStore.get(this.risKey(e.id), null) || {}).rows || [])]);
-    }
     // I referti che ↻ Rileggi (solo estensione) può ancora tenere: sulla
     // schermata Esiti, quelli non ancora salvati.
     refertiDaSalvare() {
@@ -12421,7 +12688,8 @@
         return !!t && t.date[0].ignota;
       });
       const ra = this._refreshAll;
-      const t = st ? this.tabellaStorico(st, nov, leggiSegni(this.chiaveNota())) : null;
+      // (la vista scelta per questo PC: «Compatta» o «Classica», 48b-esiti-compatta.js)
+      const t = st ? this.tabellaEsiti(st, nov, leggiSegni(this.chiaveNota())) : null;
       if (st) this.registraNomi(righeTabella(st.righe), st.scartate);
       const chi = st ? [st.paziente?.cognome, st.paziente?.nome].filter(Boolean).join(" ") : "";
       const sotto = this._sotto;
@@ -12479,17 +12747,24 @@
       // laboratorio qualcosa che nessuna lettura ha ancora visto (labNuovoInPagina) e non si sta leggendo, lo si
       // dice: la tabella mostrata NON è aggiornata.
       const lettiAlle = t ? Math.max(Number(this.storico?.letto) || 0, Number(this._labLetto) || 0) : 0;
+      // (a metà — una finestra Risultati aperta, o valori parziali in tabella —: lo si dice accanto all'ora; da
+      // sé si rilegge aprendo il paziente dopo 30 minuti, serveLab; ↻ Rileggi subito)
+      const parzLab = !!t && (this.esiti.some((e) => e.kind === "valori" && !e.storico) || st.righe.some((r) => (r.valori || []).some((v) => v && v.v && v.parziale)));
       const ep = this.epDiQuesta();
       const nuoviPagina = hasExt() && !!ep && this.pageType === "patient" && !legge && !(au && !au.labFatto)
         && labNuovoInPagina(this.esiti.some((e) => !e.storico && (e.kind === "valori" || refertoTipo(e) === "lab")), firmaLab(document, location.href), (store.get(AUTO_CARICA, {}) || {})[ep]);
+      // quando sono stati letti, e quanti se ne caricano ancora: nella riga «Lab», o nella barra della Compatta
+      const letti = `${
+              lettiAlle ? `<span class="wuletti${Date.now() - lettiAlle > 3600e3 ? " amb" : ""}" title="${parzLab ? "Quando il pannello ha letto questi valori. Il laboratorio non ha finito: si rilegge da sé aprendo il paziente, 30 minuti dopo; ↻ Rileggi subito" : "Quando il pannello ha letto questi valori"}">Letti alle ${hhmm(lettiAlle)}${parzLab ? " · parziale" : ""}</span>` : ""}
+            ${nAuto > 0 ? `<span class="wuauto" role="status" title="Carico da solo i valori e i referti nuovi: ne restano ${nAuto}">↓ ${nAuto}</span>` : ""}`;
+      const compatta = !!(t && t.compatta);
       const valori = `
         <section class="sec wusec wulab" aria-label="Laboratorio">
-          <div class="lbl wuh"><span class="wut"${t ? ` title="Tocca un valore per segnarlo: giallo, poi arancio, poi via"` : ""}>Lab</span>${t ? `<span class="wucnt"> (${righeTabella(st.righe).length} esami · ${t.nCol} prelievi)</span>` : ""}${
-              lettiAlle ? `<span class="wuletti${Date.now() - lettiAlle > 3600e3 ? " amb" : ""}" title="Quando il pannello ha letto questi valori">Letti alle ${hhmm(lettiAlle)}</span>` : ""}
-            ${nAuto > 0 ? `<span class="wuauto" role="status" title="Carico da solo i valori e i referti nuovi: ne restano ${nAuto}">↓ ${nAuto}</span>` : ""}
+          ${compatta ? "" : `<div class="lbl wuh"><span class="wut"${t ? ` title="Tocca un valore per segnarlo: giallo, poi arancio, poi via"` : ""}>Lab</span>${t ? `<span class="wucnt"> (${righeTabella(st.righe).length} esami · ${t.nCol} ${t.nCol === 1 ? "prelievo" : "prelievi"})</span>` : ""}${
+              letti}
             ${t ? `<button class="mini" id="storfiltro">${this.soloAlterati ? "tutti" : "solo alterati"}</button>` : ""}
             ${infoSenzaData}
-          </div>
+          </div>`}
           ${nuoviPagina && !grande ? `<div class="wunuovi" role="status" title="La pagina del paziente è cambiata dall'ultima lettura dei valori">Nuovi risultati nella pagina, non ancora letti · ${rilegge}Rileggi</div>` : ""}
           ${grande ? `<div class="carica"><button type="button" class="grande" id="risall" ${ra || sotto || salva ? `disabled ${this.dopoOrdine(etLeggi, titLeggi, true)}` : `title="${esc(titLeggi)}">${etLeggi}`}</button></div>` : ""}
           ${attesaLab.length ? `<div class="wuwaits">${attesaLab.map(rigaAttesa).join("")}</div>` : ""}
@@ -12498,7 +12773,7 @@
           ${rotti.length ? `<div class="hint" title="Il Registro dice perché">${rotti.length === 1 ? "1 prelievo non letto" : `${rotti.length} prelievi non letti`} (${
             esc(rotti.map((e) => e.when).filter(Boolean).join(", "))}): <b>Aggiorna</b> riprova.</div>` : ""}
           ${t ? `${t.nRighe ? t.html
-            : `<div class="hint">Tutti nel range.</div>`}${this.piedeStorico(st, t.legenda)}` : ""}
+            : `<div class="hint">Tutti nel range.</div>`}${compatta ? "" : this.piedeStorico(st, t.legenda)}` : ""}
           ${this.storico && (this.storico.periodo || this.storico.paziente?.idMPI) ? `<div class="hint">Storico del portale di <b>${esc(chi || "—")}</b> · identità confermata <b>${esc(this.storicoVia || "dal nome")}</b>.</div>`
             : this.storicoAltri ? `<div class="hint">Storico del portale di <b>${esc(this.storicoAltri)}</b>, non di questo paziente: non mostrato.</div>`
             : this.storicoDaConfermare ? `<div class="hint" title="Il codice fiscale sta nella finestra Risultati">Storico del portale con questo nome: serve il codice fiscale, <b>⭳ Carica i valori</b>.</div>` : ""}
@@ -12513,6 +12788,8 @@
       this._autoAperto = this.espanso === undefined
         ? (referti.find((e) => ["ecg", "rx"].includes(refertoTipo(e)) && nuovoRef(e) && this.testoDi(e)?.stato === "testo") || {}).id || null
         : null;
+      // la vista «Compatta» (48b) vale anche per i referti: una lista calma, scritta qui sotto e nello stile
+      const refC = this.vistaEsiti() === "compatta";
       const riga = (e) => {
         const coda = !!(this.refCoda && this.refCoda.has(e.id));
         const state = busy[e.id] === true ? "busy" : coda ? "coda" : typeof busy[e.id] === "string" ? "err" : cached[e.id] ? "saved" : open.has(e.id) ? "open" : "";
@@ -12525,7 +12802,7 @@
         // l'anteprima: la prima riga del testo che dice qualcosa (mai di un altro paziente)
         const anteprima = testo && testo.stato === "testo" ? anteprimaReferto(testo.righe)
           : testo && testo.stato === "altro" ? GRAVE_ALTRO : testo && testo.stato === "macchina" ? "solo il tracciato" : "";
-        const stato = state === "busy" ? "leggo…" : coda ? "in fila" : state === "err" ? "non letto" : "";
+        const stato = state === "busy" ? "leggo…" : coda ? "in fila" : state === "err" ? (refC && why ? `non letto · ${why}` : "non letto") : "";
         const corpo = !aperto ? "" : !testo ? `<div class="wutxt"><div class="wunote">${state === "busy" || coda ? "Leggo il referto…" : state === "err" ? `Non letto: ${esc(why)}` : "—"}</div></div>`
           : testo.stato === "altro" ? `<div class="wutxt"><div class="wualtro" role="alert">${esc(GRAVE_ALTRO)}</div></div>`
           : testo.stato === "macchina" ? `<div class="wutxt"><div class="wunote">Solo il tracciato della macchina: nessun referto scritto.</div>
@@ -12544,7 +12821,7 @@
               ${stato ? `<span class="wust" ${state === "busy" ? this.dopoOrdine(stato, "") : `>${esc(stato)}`}</span>` : ""}
               ${leggibile ? `<span class="rgo" aria-hidden="true">${aperto ? "▾" : "▸"}</span>` : ""}
             </button>
-            <button type="button" class="wupdf" data-pdf="${esc(e.id)}" title="${cached[e.id] ? "Apri il PDF salvato su questo computer" : "Apri il PDF dal gestionale"}">${icoIn("esterno", 13)}PDF</button>
+            <button type="button" class="wupdf" data-pdf="${esc(e.id)}" title="${cached[e.id] ? "Apri il PDF salvato su questo computer" : "Apri il PDF dal gestionale"}"${refC ? ' aria-label="PDF"' : ""}>${icoIn("esterno", 13)}${refC ? "" : "PDF"}</button>
           </div>
           ${corpo}
         </div>`;
@@ -12556,7 +12833,7 @@
         return `<section class="sec wusec ${cls}" aria-label="${esc(nome)}">
           <div class="lbl wuh"><span class="wut">${esc(nome)}</span>${righe.length ? `<span class="wucnt"> (${righe.length})</span>` : ""}</div>
           ${ws.length ? `<div class="wuwaits">${ws.map(rigaAttesa).join("")}</div>` : ""}
-          ${righe.length ? `<div class="rlist">${righe.map(riga).join("")}</div>` : ws.length ? "" : `<div class="wuvuoto">Nessuno.</div>`}
+          ${righe.length ? `<div class="rlist">${righe.map(riga).join("")}</div>` : ws.length ? "" : `<div class="wuvuoto">${refC ? "—" : "Nessuno."}</div>`}
         </section>`;
       };
       const altri = perTipo("altro"), attesaAltri = attesaTipo("altro");
@@ -12586,17 +12863,19 @@
       const rileggiQui = puoiLeggere ? !grande : this.refertiDaSalvare().length > 0;
       const strumenti = rileggiQui ? `<button type="button" class="mini" id="risall" ${ra || sotto || au || salva ? `disabled ${this.dopoOrdine(etLeggi, titLeggi, true)}` : `title="${esc(titLeggi)}">${etLeggi}`}</button>` : "";
       const sep = `<span class="wusep" aria-hidden="true">·</span>`;
-      const sommario = `<div class="wusum">
+      const nuoviBtn = nNuovi ? `<button type="button" class="wunuovi" id="letto" title="${esc([
+              nNov ? `${nNov} ${nNov === 1 ? "valore nuovo" : "valori nuovi"} dall'ultima lettura` : "",
+              nRefNuovi ? `${nRefNuovi} ${nRefNuovi === 1 ? "referto non ancora aperto" : "referti non ancora aperti"}` : ""].filter(Boolean).join(" · "))} — un tocco: visti">${nNuovi} ${nNuovi === 1 ? "nuovo" : "nuovi"}</button>` : "";
+      // la Compatta: una riga sola (i fuori range, «nuovi», «solo alterati», la vista, ↻ Rileggi)
+      const sommario = compatta ? this.barraCompatta(st, t, { nuovi: nuoviBtn, rileggi: strumenti, extra: `${letti}${infoSenzaData}` }) : `<div class="wusum">
           <div class="wusumv">${fuori.length ? fuori.slice(0, MAXV).map(chip).join(sep)
             + (fuori.length > MAXV ? `${sep}<span class="wupiu" title="${esc(fuori.slice(MAXV).map((x) => `${x.sigla} ${x.v}`).join(", "))}">+${fuori.length - MAXV}</span>` : "")
             : st ? `<span class="wuok">Valori nel range</span>` : ""}${
-            nNuovi ? `${fuori.length || st ? sep : ""}<button type="button" class="wunuovi" id="letto" title="${esc([
-              nNov ? `${nNov} ${nNov === 1 ? "valore nuovo" : "valori nuovi"} dall'ultima lettura` : "",
-              nRefNuovi ? `${nRefNuovi} ${nRefNuovi === 1 ? "referto non ancora aperto" : "referti non ancora aperti"}` : ""].filter(Boolean).join(" · "))} — un tocco: visti">${nNuovi} ${nNuovi === 1 ? "nuovo" : "nuovi"}</button>` : ""}</div>
-          ${strumenti ? `<div class="wutools">${strumenti}</div>` : ""}
+            nNuovi ? `${fuori.length || st ? sep : ""}${nuoviBtn}` : ""}</div>
+          ${strumenti || t || referti.length ? `<div class="wutools">${t || referti.length ? this.interruttoreVista(refC) : ""}${strumenti}</div>` : ""}
         </div>`;
       const nellaScheda = soloReferti && lab.length;
-      return `<div class="esiti wu">${sommario}<div class="esgrid">${nellaScheda ? valori.replace("@@LAB@@", () => docsLab) : valori}<div class="wucol">${sezione("ecg", "ECG", "wuecg")}${sezione("rx", "Imaging", "wuimg")}${docAltri}</div></div>${nellaScheda ? "" : docsLab}</div>`;
+      return `<div class="esiti wu${compatta ? " ctvon" : ""}${refC ? " ctref" : ""}">${sommario}<div class="esgrid">${nellaScheda ? valori.replace("@@LAB@@", () => docsLab) : valori}<div class="wucol">${sezione("ecg", "ECG", "wuecg")}${sezione("rx", "Imaging", "wuimg")}${docAltri}</div></div>${nellaScheda ? "" : docsLab}</div>`;
     }
 
     // The multi-day table: exams down, draws across, newest first. It is read
@@ -12789,6 +13068,260 @@
       await mettiInScheda(chiave, t);
     }
 
+    // Quale vista dei valori: per PC (store), la Compatta se nessuno ha scelto.
+    vistaEsiti() {
+      return store.get("esiti.vista.v1", "compatta") === "classica" ? "classica" : "compatta";
+    }
+    // La tabella dei valori nella vista scelta. La Compatta che inciampa non
+    // lascia il medico senza valori: si torna alla Classica, che c'è sempre.
+    tabellaEsiti(st, nov = null, segni = {}) {
+      if (this.vistaEsiti() === "compatta") {
+        try { return { ...this.tabellaCompatta(st, nov, segni), compatta: true }; } catch (e) {
+          try { this.log?.(`Vista compatta non disegnata (${e && e.message}): uso la classica`); } catch { /* niente */ }
+        }
+      }
+      return { ...this.tabellaStorico(st, nov, segni), compatta: false };
+    }
+
+    // LA VISTA COMPATTA. Le stesse righe, le stesse sezioni nello stesso
+    // ordine, le stesse celle (data-cella: i segni del medico sono quelli
+    // della Classica) — cambia solo come stanno sulla pagina:
+    //  · UNA serie di colonne per tutta la vista, il prelievo più recente a
+    //    sinistra: lo stesso prelievo sta nella stessa colonna in ogni sezione,
+    //    anche dove lì non ha valori (la cella resta bianca);
+    //  · le sezioni sono blocchi in colonne di giornale (CSS columns), così
+    //    riempiono il pannello senza buchi;
+    //  · rosso pieno, con la freccia, per ogni valore fuori range, in ogni
+    //    prelievo (deciso dal medico); i valori nel range dei prelievi vecchi
+    //    sono più piccoli e grigi. Fuori range è quello che dice il
+    //    laboratorio (v.stato): nessuna soglia nostra.
+    tabellaCompatta(st, nov = null, segni = {}) {
+      const col = st.date.map((d, i) => ({ ...d, i })).reverse();   // il più recente a sinistra
+      const tutte = righeTabella(st.righe);
+      const ambS = sigleAmbigue(tutte);
+      const inatteso = (r) => !siglaCurata(r.nome) || ambS.has(chiaveAmbigua(r));
+      const simboli = new Map();
+      const alterata = (r) => r.valori.some((v) => v && v.v && v.stato);
+      const gruppi = raggruppaStorico(tutte)
+        .map((g) => ({ ...g, righe: g.righe.filter((r) => !this.soloAlterati || alterata(r)) }))
+        .filter((g) => g.righe.length);
+      // la colonna: u = ultimo prelievo, p = il precedente, v = i più vecchi
+      const tipo = (k) => (k === 0 ? "u" : k === 1 ? "p" : "v");
+      // «x10^9/L» del laboratorio si legge ×10⁹/L (solo la scrittura: l'unità è quella)
+      const SUP = "⁰¹²³⁴⁵⁶⁷⁸⁹";
+      const unita = (u) => String(u || "").replace(/^[x×*]\s?10\s?\^\s?(\d+)/i, (_, e) => "×10" + e.replace(/\d/g, (c) => SUP[c]));
+
+      const d0 = new Date();
+      const oggi = `${String(d0.getDate()).padStart(2, "0")}/${String(d0.getMonth() + 1).padStart(2, "0")}/${d0.getFullYear()}`;
+      // in testa a ogni colonna, su UNA riga: l'ora se il prelievo è di oggi,
+      // se no la data (con l'ora solo sull'ultimo: è la colonna larga; delle
+      // altre l'ora è nel passaggio del mouse). «ultimo» accanto all'ora di oggi.
+      const testa = col.map((c, k) => {
+        const t = tipo(k), diOggi = c.data === oggi;
+        const quando = c.ignota ? "?" : diOggi ? c.ora || "oggi" : t !== "u" || !c.ora ? c.data.slice(0, 5) : `${c.data.slice(0, 5)} ${c.ora}`;
+        const tip = [k === 0 ? "ultimo prelievo" : "", c.ignota ? "Il gestionale non dà data e ora per questo prelievo" : c.label, c.titolo].filter(Boolean).join(" · ");
+        return `<th class="c${t}" title="${esc(tip)}">${esc(quando)}${k === 0 && diOggi && !c.ignota ? `<small>ultimo</small>` : ""}</th>`;
+      }).join("");
+      const colg = `<colgroup><col class="ccn">${col.map((c, k) => `<col class="cc${tipo(k)}">`).join("")}</colgroup>`;
+
+      const riga = (r) => {
+        const p = provenienze(r, simboli);
+        const um = unita(unitaChiara((r.valori.find((v) => v && v.um) || {}).um || "", r.nome));
+        const celle = col.map((c, k) => {
+          const t = tipo(k);
+          const v = r.valori[c.i] || { v: "", stato: 0 };
+          if (!v.v) return `<td class="c${t}"></td>`;
+          const sg = p.segno(v);
+          const daChi = String(v.esame || r.esame || "").trim();
+          const n = nov && nov.get(chiaveCol(c))?.get(valKey(r.nome));
+          // la stessa identità della cella che usa la Classica: i segni passano da una vista all'altra
+          const cella = chiaveCol(c) + "|" + valKey(r.nome) + (eEga(r.esame) ? "|ega" : "") + (!r.mnem && r.nome === r.esame ? "|#" + (r.pos ?? 0) : "");
+          const segno = segni[cella] === 2 ? " marca2" : segni[cella] === 1 ? " marca1" : "";
+          // La legenda della Compatta sta SUL valore segnato (deciso dal medico): passandoci sopra, subito,
+          // cosa vuol dire il segno — «parziale: …», «fatto con …» —, poi unità e range. Le altre celle
+          // tengono il title di sempre (unità, range, novità).
+          const prov = sg && daChi ? `${sg} fatto con ${daChi}${p.solita ? " — gli altri con " + p.solita : ""}` : "";
+          const spiega = v.parziale || prov ? [v.parziale ? "parziale: il laboratorio non ha ancora finito" : "", prov,
+            [v.um, v.range].filter(Boolean).join(" · "), v.pct ? v.pct + "%" : "",
+            n === "nuovo" ? "nuovo dall'ultima lettura" : n === "cambiato" ? "aggiornato dall'ultima lettura" : ""].filter(Boolean).join("\n") : "";
+          const tip = spiega ? "" : [v.um, v.range, v.pct ? v.pct + "%" : "",
+            n === "nuovo" ? "nuovo dall'ultima lettura" : n === "cambiato" ? "aggiornato dall'ultima lettura" : ""].filter(Boolean).join(" · ");
+          // il fuori range è rosso pieno con la freccia in OGNI prelievo: un valore alterato di ieri
+          // non deve sembrare normale. L'ultimo si riconosce dalla colonna (fondo, testa, corpo), non dal rosso.
+          const freccia = v.stato ? (v.stato < 0 ? "↓" : "↑") : "";
+          // attaccati al numero, nell'angolo della freccia (le cifre restano in colonna): «p» parziale, il segno di provenienza
+          // (la «p» la scrive lo stile: il testo della cella resta il valore, anche copiato)
+          const apici = `${v.parziale ? `<b class="pz" aria-label="parziale"></b>` : ""}${sg ? `<b class="prov" aria-label="${esc(prov)}">${esc(sg)}</b>` : ""}`;
+          return `<td class="c${t}${v.stato ? " fuori" : ""}${v.parziale ? " parz" : ""}${n === "nuovo" ? " nuovo" : n === "cambiato" ? " agg" : ""}${segno}" data-cella="${esc(cella)}"${
+            spiega ? ` data-spiega="${esc(spiega)}"` : tip ? ` title="${esc(tip)}"` : ""}><span class="val">${esc(v.v)}${k === 0 && v.pct ? `<span class="pct"> ${esc(v.pct)}%</span>` : ""}<i class="fr">${freccia}${
+            apici ? `<sup class="ap">${apici}</sup>` : ""}</i></span></td>`;
+        }).join("");
+        const nome = inatteso(r)
+          ? String(r.nome).replace(/\s+/g, " ").trim() + (eEga(r.esame) && ambS.has(chiaveAmbigua(r)) ? " (EGA)" : "")
+          : sigla(r.nome);
+        return `<tr><th class="ctn${inatteso(r) ? " grezza" : ""}" title="${esc(r.nome)}${r.esame && r.esame !== r.nome ? " — " + esc(r.esame) : ""}${
+          r.mnem ? " · " + esc(r.mnem) : ""}${um ? " (" + esc(um) + ")" : ""}"><span class="ctnm">${esc(nome)}</span>${um ? `<span class="ctum">${esc(um)}</span>` : ""}</th>${celle}</tr>`;
+      };
+      const blocchi = gruppi.map((g) => `<table class="ctb" aria-label="${esc(g.nome)}">${colg}<thead><tr><th class="ctn cts" title="${esc(g.nome)}">${esc(g.nome)}</th>${testa}</tr></thead><tbody>${
+        g.righe.map(riga).join("")}</tbody></table>`).join("");
+      // quanto è larga, al minimo, una colonna di giornale: il nome e i numeri
+      // (fino a tre prelievi le sezioni stanno su tre colonne; da quattro su due)
+      const n = col.length;
+      // (le larghezze delle colonne sono quelle di col.ccu/ccp/ccv nello stile; --ctn è quella del nome
+      // quando il pannello è stretto e la tabella scorre di lato: lì l'ultimo resta fermo accanto al nome)
+      const numeri = 78 + (n > 1 ? 58 : 0) + Math.max(0, n - 2) * 52;
+      const largo = Math.max(n === 1 ? 260 : 300, 132 + numeri);   // (un prelievo solo: colonne più strette, una in più)
+      const nRighe = gruppi.reduce((x, g) => x + g.righe.length, 0);
+      return {
+        html: `<div class="sttab ctv" style="--ctw:${largo}px;--ctn:${largo - numeri}px">${blocchi}</div>`,
+        legenda: [...simboli].map(([esame, segno]) => ({ segno, esame })),
+        nRighe, nCol: n, nTot: tutte.length, nAlt: tutte.filter(alterata).length,
+      };
+    }
+
+    // La barra in cima alla vista compatta: i valori fuori range (uno per
+    // analita, il più recente da qualunque fonte), poi i comandi. Una riga sola.
+    chipCompatti(st) {
+      const ORDINE = ["K", "Na", "Hb", "pH", "Lac", "Trop", "Glu", "Cr", "INR", "PLT"];
+      const righe = raggruppaStorico(righeTabella(st.righe)).flatMap((g) => g.righe);   // l'ordine della tabella
+      const per = new Map();
+      const num = (x) => { const s = String(x || "").replace(",", ".").replace(/%$/, "").trim(); return /^-?\d+(?:\.\d+)?$/.test(s) ? s : null; };
+      const dec = (s) => (s.split(".")[1] || "").length;
+      righe.forEach((r, pos) => {
+        let i = r.valori.length - 1;
+        while (i >= 0 && !(r.valori[i] && r.valori[i].v)) i--;
+        if (i < 0) return;
+        const s = siglaCurata(r.nome) ? sigla(r.nome) : String(r.nome).replace(/\s+/g, " ").trim().split(" ")[0];
+        const nuda = s.replace(/^[A-Z]·/, "");
+        const ega = eEga(r.esame);
+        const x = per.get(nuda);
+        // il più recente vince; nello stesso prelievo, il laboratorio prima dell'emogas
+        if (x && (x.i > i || (x.i === i && (!x.ega || ega)))) return;
+        let k = i - 1;
+        while (k >= 0 && !(r.valori[k] && r.valori[k].v)) k--;
+        const v = r.valori[i], prima = k >= 0 ? r.valori[k] : null;
+        let delta = "";
+        const a = num(v.v), b = prima && num(prima.v);
+        if (a != null && b != null) {
+          const d = Number(a) - Number(b), cifre = Math.max(dec(a), dec(b));
+          if (Math.abs(d) >= Math.pow(10, -cifre) / 2) delta = (d > 0 ? "+" : "−") + Math.abs(d).toFixed(cifre);
+        }
+        per.set(nuda, { sigla: s, nuda, v: v.v, stato: v.stato, ega, i, pos: x ? Math.min(x.pos, pos) : pos, delta,
+          um: unitaChiara(v.um || "", r.nome), range: v.range || "", prima: prima ? prima.v : "", d: st.date[i], dp: k >= 0 ? st.date[k] : null });
+      });
+      const ord = (x) => { const j = ORDINE.indexOf(x.nuda); return j < 0 ? 100 + x.pos : j; };
+      return [...per.values()].filter((x) => x.stato).sort((a, b) => ord(a) - ord(b));
+    }
+    barraCompatta(st, t, { nuovi = "", rileggi = "", extra = "" } = {}) {
+      const quando = (d) => (!d ? "" : d.ignota ? "ora ignota" : d.label || `${d.data || ""} ${d.ora || ""}`.trim());
+      // (passandoci sopra, subito: il valore, quando, il range, quello di prima; «EGA» dice cosa vuol dire)
+      const chips = this.chipCompatti(st).map((x) => `<span class="ctc" data-spiega="${esc([
+        `${x.sigla} ${x.v}${x.um ? " " + x.um : ""}${x.d ? " — " + quando(x.d) : ""}`,
+        x.ega ? "EGA: dall'emogasanalisi, non dal laboratorio" : "",
+        x.range ? "range " + x.range : "", x.prima ? `prima ${x.prima}${x.dp ? " — " + quando(x.dp) : ""}` : ""].filter(Boolean).join("\n"))}" data-testo="${esc(`${x.sigla} ${x.v}`)}"><b>${esc(x.sigla)}</b>${
+        x.ega ? `<sup aria-label="dall'emogasanalisi">EGA</sup>` : ""} <span class="ctcv">${esc(x.v)}${x.stato < 0 ? "↓" : "↑"}</span>${x.delta ? `<span class="ctcd">${esc(x.delta)}</span>` : ""}</span>`);
+      const conti = `${t.nTot} ${t.nTot === 1 ? "esame" : "esami"} · ${t.nCol} ${t.nCol === 1 ? "prelievo" : "prelievi"}`;
+      const filtro = `<button type="button" class="ctf${this.soloAlterati ? " on" : ""}" id="storfiltro" aria-pressed="${this.soloAlterati ? "true" : "false"}" title="${esc(
+        `${conti} (tocca un valore per segnarlo: giallo, poi arancio, poi via)${this.soloAlterati ? ` — ne mostro ${t.nAlt}, quelli con almeno un valore fuori range: un tocco, tutti` : " — un tocco: solo quelli con almeno un valore fuori range"}`)}">solo alterati${
+        this.soloAlterati ? ` <span class="ctfn">${t.nAlt}/${t.nTot}</span>` : ""}</button>`;
+      return `<div class="ctbar" role="toolbar" aria-label="Valori">
+          <div class="ctchips">${
+            chips.length ? chips.join("") : `<span class="ctok">Ultimi valori nel range</span>`}<span class="ctpiu" hidden></span></div>
+          ${nuovi}${extra}${filtro}${this.interruttoreVista(true)}${rileggi}
+        </div>${this.avvisoVista()}`;
+    }
+    // «Classica | Compatta»: allo stesso posto nelle due viste
+    interruttoreVista(compatta) {
+      return `<span class="ctsw" role="group" aria-label="Come mostrare i valori" title="Come mostrare i valori">${
+        ["classica", "compatta"].map((v) => `<button type="button" data-vista="${v}" aria-pressed="${(v === "compatta") === compatta ? "true" : "false"}">${v === "classica" ? "Classica" : "Compatta"}</button>`).join("")}</span>`;
+    }
+    // La prima volta che la Compatta si vede, sotto l'interruttore, una riga: «Torni alla vista
+    // classica da qui». Resta un minuto (o finché la si chiude, o si usa l'interruttore), poi mai più.
+    avvisoVista() {
+      const k = "esiti.vista.avviso.v1";
+      let a = store.get(k, null);
+      if (!a) { a = { ts: Date.now() }; store.set(k, a); }
+      return !a.chiuso && Date.now() - (a.ts || 0) < 60e3
+        ? `<div class="ctavvr"><span class="ctavv" role="note">Torni alla vista classica da qui<button type="button" id="vistaok" aria-label="Chiudi">×</button></span></div>` : "";
+    }
+    // La legenda della Compatta, sul segno: passandoci sopra un valore segnato (parziale, un'altra
+    // macchina) o un fuori range in cima, un fumetto subito — non il title del browser, che arriva
+    // dopo un secondo. Il testo è nel data-spiega dell'elemento (e nell'aria-label del segno).
+    legaSpiega() {
+      const chiudi = () => { clearTimeout(this._spT); this._spEl = null; this.root.querySelector(".ctspiega")?.remove(); };
+      chiudi();
+      const es = this.root.querySelector(".esiti.ctvon");
+      if (!es) return;
+      const apri = (el) => {
+        const wrap = this.root.querySelector(".wrap");
+        if (!wrap || !el.isConnected) return;
+        const box = document.createElement("div");
+        box.className = "ctspiega";
+        box.setAttribute("role", "tooltip");
+        for (const riga of String(el.getAttribute("data-spiega") || "").split("\n")) {
+          const d = document.createElement("div");
+          d.textContent = riga;
+          box.appendChild(d);
+        }
+        wrap.appendChild(box);
+        // sotto l'elemento (sopra, se sotto non c'è posto), sempre dentro la finestra
+        const wr = wrap.getBoundingClientRect(), ar = el.getBoundingClientRect(), g = 6;
+        const w = box.offsetWidth, h = box.offsetHeight;
+        const x = Math.max(g, Math.min(innerWidth - w - g, ar.left));
+        const y = ar.bottom + g + h <= innerHeight - g ? ar.bottom + g : ar.top - g - h;
+        box.style.left = x - wr.left + "px";
+        box.style.top = y - wr.top + "px";
+      };
+      es.addEventListener("pointerover", (ev) => {
+        const el = ev.target?.closest?.("[data-spiega]");
+        if (!el || el === this._spEl) return;
+        chiudi();
+        this._spEl = el;
+        this._spT = setTimeout(() => { if (this._spEl === el) apri(el); }, 60);
+      });
+      es.addEventListener("pointerout", (ev) => {
+        const el = ev.target?.closest?.("[data-spiega]");
+        if (el && el === this._spEl && !el.contains(ev.relatedTarget)) chiudi();
+      });
+      es.addEventListener("pointerdown", chiudi, true);
+    }
+    // dopo il disegno: l'interruttore, l'avviso, e quanti valori stanno nella barra
+    legaVistaEsiti() {
+      this.root.querySelectorAll("[data-vista]").forEach((b) => b.addEventListener("click", () => {
+        const v = b.getAttribute("data-vista");
+        if (v === this.vistaEsiti()) return;
+        store.set("esiti.vista.v1", v);
+        const a = store.get("esiti.vista.avviso.v1", null);
+        if (a && !a.chiuso) store.set("esiti.vista.avviso.v1", { ...a, chiuso: true });
+        this.render();
+      }));
+      this.root.querySelector("#vistaok")?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        store.set("esiti.vista.avviso.v1", { ...(store.get("esiti.vista.avviso.v1", null) || {}), chiuso: true });
+        e.currentTarget.closest(".ctavvr")?.remove();
+      });
+      this.legaSpiega();
+      const box = this.root.querySelector(".ctchips");
+      if (this._ctRO) { this._ctRO.disconnect(); this._ctRO = null; }
+      if (!box) return;
+      // quanti ne stanno in una riga; gli altri in «+N», scritti nel passaggio del mouse
+      const adatta = () => {
+        const chips = [...box.querySelectorAll(".ctc")], piu = box.querySelector(".ctpiu");
+        if (!piu) return;
+        chips.forEach((c) => { c.hidden = false; });
+        piu.hidden = true;
+        if (box.scrollWidth <= box.clientWidth + 1) return;
+        piu.hidden = false;
+        let n = chips.length;
+        while (n > 0 && box.scrollWidth > box.clientWidth + 1) {
+          chips[--n].hidden = true;
+          piu.textContent = `+${chips.length - n} altri`;
+        }
+        piu.title = chips.slice(n).map((c) => c.getAttribute("data-testo")).join(", ");
+      };
+      adatta();
+      if (typeof ResizeObserver !== "undefined") { this._ctRO = new ResizeObserver(() => adatta()); this._ctRO.observe(box); }
+    }
     // Chi è questo paziente, per la nota: il codice fiscale se i prelievi
     // ce l'hanno detto, altrimenti il nome della pagina. Cambia da nome a
     // codice fiscale appena i valori arrivano — e la nota lo segue.
@@ -13789,17 +14322,16 @@
     // (lo storico del portale, o le finestre Risultati) e poi i referti che non
     // sono di laboratorio, due alla volta con la pausa a caso, quelli già
     // salvati mai più, l'identità controllata come sempre. Solo quando c'è
-    // qualcosa di nuovo: un referto non ancora salvato (salvato non cambia
-    // più); il laboratorio quando la sua firma nella pagina è cambiata, e — a
-    // metà, dove la pagina non lo dice — aprendo gli Esiti, al più ogni 10
-    // minuti. Mai mentre un ordine si prepara, parte, si conferma o stampa (di
-    // qualunque paziente): aspetta e riprende da sé. Si ferma se il medico
-    // lascia il paziente.
+    // qualcosa di nuovo: un referto non ancora salvato (una volta, più una
+    // riprova; salvato non cambia più); i valori secondo serveLab (mai letti,
+    // la firma cambiata, a metà da più di 30 minuti). Mai mentre un ordine si
+    // prepara, parte, si conferma o stampa (di qualunque paziente): aspetta e
+    // riprende da sé. Si ferma se il medico lascia il paziente.
     // (`referti: false`: solo i valori — il ⟳ del tabellone, che rilegge dietro chi è stato aperto: lo stato e il laboratorio, niente PDF)
-    async autoCarica({ esiti = false, referti = true } = {}) {
+    async autoCarica({ referti = true } = {}) {
       const ep = this.epDiQuesta();
       if (!hasExt() || !ep || this._auto || this._salva || this._refreshAll || this._sotto) return;
-      if (this.ordineInCorso()) return this.autoDopoOrdine(esiti);
+      if (this.ordineInCorso()) return this.autoDopoOrdine();
       await Promise.all([this.refreshRefCache().catch(() => {}), this.caricaStorico().catch(() => {})]);
       if (this.epDiQuesta() !== ep || this._auto || this._salva || this._refreshAll || this._sotto) return;
       const tutti = store.get(AUTO_CARICA, {}) || {};
@@ -13809,9 +14341,8 @@
       const labInPagina = this.esiti.some((e) => !e.storico && (e.kind === "valori" || refertoTipo(e) === "lab"));
       const aMeta = this.esiti.some((e) => e.kind === "valori" && !e.storico);   // la finestra Risultati: il laboratorio non ha finito
       const cambiato = labInPagina && firma !== prima.lab;
-      const ricontrolla = esiti && aMeta && ora - (prima.parz || 0) >= PARZ_MS;
-      // (quello che non è riuscito si riprova da solo solo più tardi: riprovaDaSolo)
-      const leggiLab = (cambiato || ricontrolla) && riprovaDaSolo(ep, "lab", firma);
+      // (la regola sola — serveLab: mai letto, la firma cambiata, a metà da più di 30 minuti; una riprova sola)
+      const leggiLab = serveLab(ep, firma, labInPagina, aMeta, ora);
       const daSalvare = !referti ? [] : this.refertiMostrati().filter((e) => !(this.refCache || {})[e.id] && riprovaDaSolo(ep, e.id));
       if (!leggiLab && !daSalvare.length) return;
       for (const k of Object.keys(tutti)) if (ora - (tutti[k]?.ts || 0) > 24 * 3600e3) delete tutti[k];
@@ -13826,7 +14357,7 @@
       const aspetta = async () => { while (this.ordineInCorso() && !ferma()) await sleep(2000); };
       const via = () => { au.stop = true; };
       window.addEventListener("pagehide", via, { once: true });
-      this.log(`${now()}  apertura: carico da solo ${[leggiLab ? `i valori (${cambiato ? "la pagina è cambiata" : "a metà: gli Esiti aperti"})` : "", daSalvare.length ? `${daSalvare.length} referti` : ""].filter(Boolean).join(" e ")}`);
+      this.log(`${now()}  apertura: carico da solo ${[leggiLab ? `i valori (${!prima.lab ? "mai letti" : cambiato ? "la pagina è cambiata" : "a metà, letti più di 30 minuti fa"})` : "", daSalvare.length ? `${daSalvare.length} referti` : ""].filter(Boolean).join(" e ")}`);
       this.render();
       let letto = false;
       try {
@@ -13836,10 +14367,7 @@
           if (letto) {
             labLetto(ep, firma);
             togliFallito(ep, "lab");
-          } else if (!ferma()) {
-            if (fallito(ep, "lab")?.firma !== firma) togliFallito(ep, "lab");   // (una pagina cambiata: si riconta da uno)
-            segnaFallito(ep, "lab", { firma });
-          }
+          } else if (!ferma()) segnaFallito(ep, "lab", { firma });   // (una pagina cambiata: si riconta da uno — segnaFallito)
         }
         au.labFatto = true;
         if (!ferma() && referti) await this.caricaReferti({ ferma, aspetta, auto: true });
@@ -13857,14 +14385,12 @@
     // (un motore che manda, qui o altrove; non un ordine in coda o le etichette che aspettano)
     ordineInCorso() { return this.giroQui() || motoreOvunque() || !!tabStore.get("confirm.v1", null) || wizardOpen; }
     // …finito l'ordine, il caricamento riparte da sé
-    autoDopoOrdine(esiti) {
-      this._autoEsiti = this._autoEsiti || esiti;
+    autoDopoOrdine() {
       if (this._autoAttende) return;
       this._autoAttende = setInterval(() => {
         if (this.ordineInCorso()) return;
         clearInterval(this._autoAttende); this._autoAttende = null;
-        const e = this._autoEsiti; this._autoEsiti = false;
-        this.autoCarica({ esiti: e }).catch(() => {});
+        this.autoCarica().catch(() => {});
       }, 3000);
     }
 
@@ -15504,6 +16030,7 @@
         if (b.hasAttribute("data-pjrist")) { ask({ t: "ordineStampaQui", id: b.getAttribute("data-pjrist"), ...(b.hasAttribute("data-pjqui") ? { qui: true } : {}) }); return; }
         if (b.id === "gchipstop") { if (this.runState === "running") this.stop(); else this.striscia?.onStop?.(); }
         else if (b.id === "gchipaz") { b.blur(); this.striscia?.azione?.fn?.(); }
+        else if (b.id === "gchipaz2") { b.blur(); this.striscia?.azione2?.fn?.(); }
         else if (b.id === "gchipapri") this.striscia?.onTap?.();
         else if (b.id === "gchipsegno") this.apriSegno();
         else if (b.id === "gchippieg") this.mostraPiegati();
@@ -15516,6 +16043,7 @@
       // (il bottone non tiene il fuoco, e il pannello non glielo ridà: col fuoco
       // nel pannello certi aggiornamenti aspettano — la spia del Ponte, per esempio)
       $("#strazione")?.addEventListener("click", (e) => { this._fuocoId = null; e.currentTarget.blur(); this.striscia?.azione?.fn?.(); });
+      $("#strazione2")?.addEventListener("click", (e) => { this._fuocoId = null; e.currentTarget.blur(); this.striscia?.azione2?.fn?.(); });
       $("#collapse")?.addEventListener("click", () => this.riduci());
       $("#menubtn")?.addEventListener("click", (e) => {
         e.stopPropagation(); this.menuAperto = !this.menuAperto; if (this.resetArmato()) this._armato = null; this.render();
@@ -15603,7 +16131,7 @@
         archiviaPaziente(b.getAttribute("data-unarch"), false);
         this.render();
       }));
-      // il ponte: la pagina dell'iPhone (nel pannello, o in una scheda se lì non si apre), e «Scollega» dall'intestazione
+      // il ponte: la pagina dell'iPhone (nel pannello, o in una scheda se lì non si apre), e «Chiudi la sessione» dall'intestazione
       $("#pontemenu")?.addEventListener("click", () => { this.menuAperto = false; this._ponteNo = ""; this.setView("iphone"); });
       $("#ponteapri")?.addEventListener("click", () => this.ponteInScheda());
       $("#ponteoff")?.addEventListener("click", (e) => { e.stopPropagation(); ask({ t: "ponteScollega" }); });
@@ -15637,6 +16165,7 @@
       });
       const filtra = () => { this.soloAlterati = !this.soloAlterati; this.render(); };
       $("#storfiltro")?.addEventListener("click", filtra);
+      this.legaVistaEsiti();   // «Classica | Compatta», e quanti fuori range stanno nella barra (48b)
       this.root.querySelectorAll("[data-dcopy]").forEach((b) => b.addEventListener("click", async () => {
         const d = dimissioni()[b.getAttribute("data-dcopy")];
         if (!d) return;
@@ -17263,27 +17792,43 @@
     // conferma e l'etichetta anagrafica). Alla stazione non serve l'aiutante qui.
     const dest = opzioni.dest || (opzioni.tag === "Confermata" ? "ricordata" : "qui");
     const motivo = jobs.some((j) => j.motivo);
-    if (!motivo && (dest === "stazione" || (dest === "ricordata" && await allaStazione())) && await stampaAltrove(jobs, { ...opzioni, dest })) return;
-    // (i fogli per QUELLA stazione che il service worker non ha preso — si aggiorna, la scheda dei PDF non si
+    const rifiuto = {};   // (il no del service worker: dove andava, e perché)
+    if (!motivo && (dest === "stazione" || (dest === "ricordata" && await allaStazione())) && await stampaAltrove(jobs, { ...opzioni, dest, rifiuto })) return;
+    // (i fogli per una stazione che il service worker non ha preso — si aggiorna, la scheda dei PDF non si
     // apre, la pagina del paziente non c'è qui —: mai qui da soli, né l'aiutante né il dialogo. Regola 21.)
-    if (dest === "stazione") {
-      const { panel = null } = opzioni, nome = opzioni.destNome || "Infermeria";
-      panel?.log(`${now()}  ${jobs.map((j) => j.name).join(", ")}: non partiti per ${nome} — niente stampato qui`);
-      if (panel) {
-        panel.segnala({ tag: opzioni.tag || "Stampa", testo: `${nome} non ha ricevuto il foglio: niente stampato.`, tono: "warn", paziente: opzioni.paziente || "", ...panel.avvisoVisto() });
-        panel.render();
-      }
-      return;
-    }
+    if (dest === "stazione" || rifiuto.dest === "stazione") return nonRicevuto(jobs, opzioni, rifiuto);
     if (!motivo && await stampaAutomatica() && await stampaAltrove(jobs, { ...opzioni, dest: "qui" })) return;
     openPrintWizard(jobs, opzioni);
   }
-  // la stazione di stampa collegata, e scelta («Stampa: PC · Infermeria»)
+  // «<Stazione> non ha ricevuto il foglio: niente stampato.» Nessun ordine è nato, e niente è uscito: la via
+  // d'uscita è un tocco del medico — «Stampa qui» rifà la STESSA stampa su questo PC, come una richiesta nuova
+  // (un numero nuovo: una stampa sola, mai una seconda copia); «Riprova in <Stazione>», più quieto, quando il no
+  // era di passaggio (si aggiorna, la scheda dei PDF non si è aperta). Mentre PS Assist si aggiorna non stampa
+  // nemmeno qui: lo si dice, niente «Stampa qui». Un tocco solo per striscia (due tocchi non fanno due stampe).
+  function nonRicevuto(jobs, opzioni, r = {}) {
+    const { panel = null } = opzioni;
+    const nome = r.destNome || opzioni.destNome || "Infermeria", sta = String(r.destSta || opzioni.sta || "");
+    panel?.log(`${now()}  ${jobs.map((j) => j.name).join(", ")}: non partiti per ${nome}${r.aggiorna ? " (PS Assist si aggiorna)" : r.scheda ? " (la scheda dei PDF non si è aperta)" : r.pagina ? " (la pagina del paziente non c'è)" : ""} — niente stampato qui`);
+    if (!panel) return;
+    const { jobId, sta: _s, destNome: _n, rifiuto: _r, ...di } = opzioni;   // (la stessa stampa, ma un numero nuovo)
+    let tocco = false;
+    const una = (fn) => () => { if (tocco) return; tocco = true; panel.segnala(null); fn(); };
+    const qui = r.aggiorna ? null : { label: "Stampa qui", titolo: `${nome} non ha ricevuto niente: stampa su questo PC, una volta`,
+      fn: una(() => avviaStampa(jobs, { ...di, dest: "qui" })) };
+    const ancora = r.aggiorna || r.scheda ? { label: `Riprova in ${nome}`, titolo: `Manda di nuovo i fogli a ${nome}`, quieta: true,
+      fn: una(() => avviaStampa(jobs, { ...di, dest: "stazione", sta, destNome: nome })) } : null;
+    const testo = `${nome} non ha ricevuto il foglio: niente stampato.${r.aggiorna ? " PS Assist si sta aggiornando: nemmeno qui si stampa, riprova fra un minuto." : ""}`;
+    panel.segnala({ tag: opzioni.tag || "Stampa", testo, tono: "warn", paziente: opzioni.paziente || "",
+      ...(qui ? { azione: qui, ...(ancora ? { azione2: ancora } : {}) } : ancora ? { azione: ancora } : {}), ...panel.avvisoVisto() });
+    panel.render();
+  }
+  // la stazione di stampa collegata, e scelta («Stampa: PC · Infermeria»): com'è decisa e pubblicata dal service
+  // worker (`stampa.scelta`, PsaArchivio.staDecidi). Se non c'è ancora, decide lui: «ricordata» va a lui.
   async function allaStazione() {
     if (!hasExt()) return false;
     try {
-      const [l, x] = await Promise.all([chrome.storage.local.get("stampa"), chrome.storage.session.get("stazione")]);
-      return (l.stampa || {}).dove === "stazione" && !!x.stazione;
+      const c = (await chrome.storage.session.get("stampa.scelta"))["stampa.scelta"];
+      return c && typeof c === "object" ? c.dest === "stazione" : true;
     } catch { return false; }
   }
   // I fogli al service worker. Un no detto (spenta per lui, la scheda dei
@@ -17301,7 +17846,7 @@
       jobs: jobs.map(({ name, printer, url, diretto, breve }) => ({ name, printer, url, ...(breve ? { breve } : {}), ...(diretto ? { diretto: true } : {}) })) };
     let r = { ok: false };
     for (let k = 0; k < 3 && !r.ok && !r.no; k++) r = await ask({ t: "ordineFogli", job });
-    if (r.no) return false;
+    if (r.no) { if (opzioni.rifiuto) Object.assign(opzioni.rifiuto, r); return false; }
     // (le etichette di un ordine prese qui: i PDF li prende adesso la scheda della stampa — la coda non aspetta questa)
     if (opzioni.presi) ask({ t: "ordinePresi", id: opzioni.presi }).catch(() => {});
     panel?.log(`${now()}  ${jobs.map((j) => j.name).join(", ")}: alla stampa automatica, senza anteprima${r.ok ? "" : " — il service worker non risponde"}`);
@@ -18246,10 +18791,10 @@
     .ponteavv { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 3px 0 11px; border-radius: 999px; background: #FFF4DB; color: #5C3B00; font-weight: 600; font-size: 12px; }
     .ponteavv button { border: 0; border-radius: 999px; background: #fff; color: #16232E; height: 24px; padding: 0 10px; font: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer; }
   `;
-  // «iPhone collegato · Scollega»: finché una sessione è aperta, in ogni
+  // «iPhone collegato · Chiudi la sessione»: finché una sessione è aperta, in ogni
   // scheda, a pannello aperto o ridotto. Chi passa davanti al PC lo vede.
   const ponteSpia = () => (PONTE_STATO && PONTE_STATO.sessione ? `<div class="pontespia" role="status" title="Il medico sta usando il pannello dall'iPhone: ogni comando finisce nel Registro">
-      <span class="pdot"></span>${ICO_TEL}<span>iPhone collegato</span><button type="button" id="ponteoff" title="Chiude la sessione dell'iPhone">Scollega</button></div>` : "")
+      <span class="pdot"></span>${ICO_TEL}<span>iPhone collegato</span><button type="button" id="ponteoff" title="Chiude la sessione: l'iPhone resta associato">Chiudi la sessione</button></div>` : "")
     // la cartella di questa pagina è stata salvata dal telefono mentre qui c'era un testo scritto: la pagina è vecchia
     // (non si è ricaricata da sola per non perderlo), e il suo «Conferma» è fermo finché non la si ricarica
     + (PONTE_AGG ? `<div class="pontespia" role="status" title="Anamnesi, farmaci o allergie salvati dall'iPhone: questa pagina mostra ancora i testi di prima, e il suo «Conferma» è fermo">
@@ -18533,9 +19078,15 @@
   // La pagina di questo paziente è proprio quella di questa scheda, caricata da meno di ESITI_FRESCA: vale
   // come una rilettura (è la pagina che il gestionale ha appena dato). Se no, null: si rilegge.
   const ESITI_FRESCA = 60e3;
+  // La pagina del paziente `ep`, davvero: l'episodio nel suo indirizzo, o — un indirizzo che non lo dice —
+  // i link delle sue Richieste. Il primo link con un episodio non basta: la lista dell'area ha la stessa
+  // cornice della pagina del paziente (classify la dice «patient») e i link di tutte le righe — per chi è
+  // in cima alla lista la lista sembrava la sua pagina: niente referti, «non ci sono prelievi», niente letto.
+  const paginaDi = (doc, url, ep) => !!ep && classify(doc) === "patient" && findEpisodeId(doc, url) === ep
+    && (param(url, "EPISODIO_ID") === ep || !!doc.querySelector('a[title="Richieste Laboratorio"], a[title="Richieste Radiologia"]'));
   function paginaFresca(ep) {
     try {
-      if (classify(document) !== "patient" || findEpisodeId(document, location.href) !== ep) return null;
+      if (!paginaDi(document, location.href, ep)) return null;
       if (!(typeof performance !== "undefined" && performance.now() < ESITI_FRESCA)) return null;
       return { doc: document, url: location.href };
     } catch { return null; }
@@ -18587,6 +19138,8 @@
         const { doc, url: fin } = paginaFresca(p.ep) || await fetchDoc(url, {});
         if (classify(doc) === "login") return { ok: false, errore: "Gestionale da riaprire: sul PC la sessione è scaduta", sessione: true };
         if (findEpisodeId(doc, fin) !== p.ep) return { ok: false, errore: "La pagina del paziente sul PC è di un altro episodio: non mostro niente", via: true };
+        // (un'altra pagina — la lista, un avviso — non dice niente dei suoi esiti: mai «non ci sono prelievi»)
+        if (!paginaDi(doc, fin, p.ep)) throw new Error("il gestionale non ha dato la sua pagina");
         const es = esitiModel(doc, fin);
         referti = es.filter((e) => e.kind === "referto");
         immagini = immaginiTelefono(doc, fin, referti);
@@ -18693,17 +19246,16 @@
     // Che cosa il PC legge da sé, adesso che il medico l'ha aperto sul telefono (il suo tocco è il gesto):
     // «apri» — in questo turno il PC non l'ha ancora aperto: la sua pagina dietro, come un clic sulla lista
     // (chi è, le allergie, la cartella, i valori, i referti); «nuovi» — come aprendo gli Esiti sul PC
-    // (autoCarica): la firma del laboratorio della pagina non è quella già letta (mai letto, o cambiata),
-    // o un laboratorio a metà non si ricontrolla da 10 minuti; o un referto non è ancora salvato. Lo chiede
-    // il telefono, con «aggiornaValori»; quello che da solo non è riuscito si riprova più tardi (riprovaDaSolo).
+    // (autoCarica): i valori secondo la regola sola, serveLab (mai letti, la firma cambiata, a metà da più di
+    // 30 minuti); o un referto non ancora salvato. Lo chiede il telefono, con «aggiornaValori»; quello che da
+    // solo non è riuscito si riprova una volta (riprovaDaSolo), poi solo a richiesta. Il telefono non decide da sé.
     // (un episodio precedente si guarda e basta: niente si legge da sé)
     const riga = pontePazienti().find((x) => x.ep === p.ep) || null;   // (le allergie, lo stato: dopo una lettura sono nuovi)
     let leggi = "";
     // (la pagina dice del laboratorio qualcosa che nessuna lettura ha visto: la tabella mandata non è aggiornata, e il telefono lo dice)
     const daLeggere = !!pagina && labNuovoInPagina(pagina.lab, pagina.firma, (store.get(AUTO_CARICA, {}) || {})[p.ep]);
     if (pagina && !riga?.prec) {
-      const prima = (store.get(AUTO_CARICA, {}) || {})[p.ep] || {};
-      const lab = pagina.lab && (pagina.firma !== prima.lab || (pagina.aMeta && Date.now() - (prima.parz || 0) >= PARZ_MS)) && riprovaDaSolo(p.ep, "lab", pagina.firma);
+      const lab = serveLab(p.ep, pagina.firma, pagina.lab, pagina.aMeta);
       const ref = referti.some((e) => refertoTipo(e) !== "lab" && !salvati[e.id] && riprovaDaSolo(p.ep, e.id));
       leggi = !apertoNelTurno(p) ? "apri" : lab || ref ? "nuovi" : "";
     }
@@ -18825,6 +19377,9 @@
   async function ponteFogli(job, cosa) {
     let r = { ok: false };
     for (let k = 0; k < 3 && !r.ok && !r.no; k++) r = await ask({ t: "ordineFogli", job });
+    // (per una stazione, le parole della striscia del PC: «Infermeria non ha ricevuto il foglio: niente stampato.»; sul
+    // telefono «Stampa 🖨», lì sopra, cambia dove — mai stampato sul PC da solo)
+    if (r.no && r.dest === "stazione") return { ok: false, errore: `${r.destNome || "Infermeria"} non ha ricevuto il foglio: niente stampato.${r.aggiorna ? " PS Assist si sta aggiornando: riprova fra un minuto." : ""}` };
     if (r.no) return { ok: false, errore: r.aggiorna ? `${cosa} non partita: PS Assist si sta aggiornando, riprova fra un minuto` : `${cosa} non partita: la stampa automatica non è impostata sul PC` };
     if (!r.ok) return { ok: false, incerto: true, errore: "Non so se la stampa è andata a buon fine: il PC non ha risposto. Guarda la stampante prima di rifarla." };
     return { ok: true, id: r.id || job.id };
@@ -19155,10 +19710,9 @@
           panel.log(`${now()}  ── iPhone: ${modo === "apri" ? "aperto dal telefono" : modo === "auto" ? "i valori nuovi, da soli" : "«Aggiorna i valori»"} per ${nome} ──`);
           const firma = firmaLab(document, location.href);
           const lab = panel.esiti.some((e) => !e.storico && (e.kind === "valori" || refertoTipo(e) === "lab"));
-          // Da sé («auto», «apri») i valori si rileggono solo se servono — come all'apertura sul PC: la firma del
-          // laboratorio della pagina non è quella già letta, o un laboratorio a metà non si ricontrolla da 10
-          // minuti. Prima si rileggevano sempre, anche quando mancava solo il PDF di un referto: uscire da un
-          // paziente e tornarci rileggeva il portale. Il tocco (↻ Rileggi, modo "") li rilegge sempre.
+          // Da sé («auto», «apri») i valori si rileggono solo se servono — la regola sola, serveLab, come
+          // all'apertura sul PC: mai letti, la firma del laboratorio cambiata, o a metà da più di 30 minuti (e
+          // una riprova sola). Mai perché manca il PDF di un referto. Il tocco (↻ Rileggi, modo "") li rilegge sempre.
           if (!daSe || serveLab(ep, firma, lab, panel.esiti.some((e) => e.kind === "valori" && !e.storico))) {
             const letto = await panel.caricaValori();
             // come all'apertura sul PC: la firma del laboratorio letto, così nessuno lo rilegge da solo
@@ -19415,7 +19969,7 @@
     const btn = form.querySelector('input[type="submit"][name="Update"]');
     if (!btn) return fine({ ok: false, testo: "nella pagina non c'è «Conferma»", lettura });
     const r = await riempiTerapia(form, v, Date.now()).catch(() => ({ stop: "errore nel riempire la riga" }));
-    if (!r.ok) return fine({ ok: false, testo: r.stop || r.breve || r.tocca, perche: r.perche || "riga non scritta", lettura });
+    if (!r.ok) { segnaVoceTer(r, "telefono"); return fine({ ok: false, testo: r.stop || r.breve || r.tocca, perche: r.perche || "riga non scritta", lettura }); }
     const diverso = rilettaTer(form, nuove[0].n, v);
     if (diverso) return fine({ ok: false, testo: `riletta la riga, ${diverso} non è quella scelta`, perche: "rilettura diversa", lettura });
     if (!(await terapiaAspetta())) return fine({ ok: false, testo: ordine, lettura });
@@ -19948,22 +20502,9 @@
     const daSolo = !PONTE_VALORI;
     if (!daSolo || panel.ordineInCorso()) panel.refreshRefCache();
     panel.caricaStorico();
-    if (daSolo) panel.autoCarica({ esiti: panel.view === "esiti" }).catch(() => {});
-    // finché la pagina resta aperta, un laboratorio a metà si ricontrolla (solo
-    // mentre la si guarda, e dopo due giri a vuoto basta) — come la build piena
-    if (!PONTE_VALORI && !TABELLONE) {
-      let vuoti = 0, ultimo = Date.now();
-      const ricontrolla = async () => {
-        if (vuoti >= 2 || document.visibilityState !== "visible") return;
-        if (!panel.esiti.some((e) => e.kind === "valori" && !e.storico)) return;
-        ultimo = Date.now();
-        const prima = panel.impValori();
-        const r = await panel.autoCarica({ esiti: true }).catch(() => null);
-        if (r && r.lab) vuoti = panel.impValori() === prima ? vuoti + 1 : 0;
-      };
-      setInterval(ricontrolla, PARZ_MS + 5e3);
-      document.addEventListener("visibilitychange", () => { if (Date.now() - ultimo >= PARZ_MS) ricontrolla(); });
-    }
+    // (all'apertura, e basta: nessun orologio che ricontrolla — un laboratorio a metà si rilegge aprendo il
+    // paziente o i suoi Esiti dopo 30 minuti, serveLab; ↻ subito)
+    if (daSolo) panel.autoCarica().catch(() => {});
     if (PONTE_VALORI) { ponteValoriQui(panel); return; }
   }
 
@@ -20219,24 +20760,9 @@
       // (i salvati li chiede già il caricamento da solo, se parte subito)
       if (!daSolo || panel.ordineInCorso()) panel.refreshRefCache();
       panel.caricaStorico();
-      if (daSolo) panel.autoCarica({ esiti: panel.view === "esiti" }).catch(() => {});
-      // e finché la pagina resta aperta ogni 10 minuti il laboratorio a metà si
-      // ricontrolla (i referti no: salvati, non cambiano più) — ma solo mentre
-      // la si guarda (tornandoci, se ne sono passati 10), e dopo due
-      // ricontrolli senza niente di nuovo, basta: lo rifà aprire gli Esiti
-      if (!LAVORO && !PONTE_VALORI && !TABELLONE) {
-        let vuoti = 0, ultimo = Date.now();
-        const ricontrolla = async () => {
-          if (vuoti >= 2 || document.visibilityState !== "visible") return;
-          if (!panel.esiti.some((e) => e.kind === "valori" && !e.storico)) return;
-          ultimo = Date.now();
-          const prima = panel.impValori();
-          const r = await panel.autoCarica({ esiti: true }).catch(() => null);
-          if (r && r.lab) vuoti = panel.impValori() === prima ? vuoti + 1 : 0;
-        };
-        setInterval(ricontrolla, PARZ_MS + 5e3);
-        document.addEventListener("visibilitychange", () => { if (Date.now() - ultimo >= PARZ_MS) ricontrolla(); });
-      }
+      // (all'apertura, e basta: nessun orologio che ricontrolla — un laboratorio a metà si rilegge aprendo il
+      // paziente o i suoi Esiti dopo 30 minuti, serveLab; i referti salvati non cambiano più; ↻ subito)
+      if (daSolo) panel.autoCarica().catch(() => {});
       // (la scheda dei valori del ponte legge e basta: niente conferme né stampe da qui)
       if (PONTE_VALORI) { ponteValoriQui(panel); return; }
       if (ripresa) return;   // il giro ripreso arriva da sé a conferma e stampa
@@ -20436,9 +20962,87 @@
     for (const r of righe) {
       const x = l.find((p) => chiaveTer(p) === chiaveTer(r));
       if (x) { x.n = (x.n || 0) + 1; x.ts = Date.now(); } else l.push({ ...r, n: 1, ts: Date.now() });
+      // come il gestionale scrive QUESTO farmaco (la scelta del medico): vale per ogni sua dose
+      if (r.label) for (const p of l) {
+        if (!ugualeTer(p.descr, r.descr) || (p.codice || "") !== (r.codice || "")) continue;
+        p.label = r.label;
+        if (r.termine) p.termine = r.termine; else delete p.termine;
+      }
     }
     l.sort((a, b) => (b.n || 0) - (a.n || 0) || (b.ts || 0) - (a.ts || 0));
     store.set(TERAPIA_PREF, l.slice(0, TERAPIA_PREF_MAX));
+  }
+  // Come il gestionale scrive un farmaco, imparato dal medico. Nella tendina la
+  // voce mostra la sua scritta (item.label di jQuery UI), e scelta mette nel
+  // campo un'altra cosa (item.value) — quella che la riga salvata tiene e che
+  // il preferito impara: le due possono non essere uguali. Così, quando il
+  // medico sceglie LUI una voce nella riga nuova (il suo clic, il suo Invio o
+  // Tab), si tiene: la scritta della voce, quello che aveva scritto per
+  // trovarla, e dopo la scelta il campo e il CODICE. Alla sua Conferma il
+  // preferito li prende, se la riga è ancora quella scelta. Solo il farmaco e
+  // come si scrive: niente del paziente.
+  let TERMINE_TER = "", SCELTA_TER = null;
+  const ATTIVA_TER = ".ui-state-active, .ui-state-focus, .ui-state-hover, #ui-active-menuitem";
+  function osservaTendinaTer(form) {
+    if (osservaTendinaTer.su) return;
+    osservaTendinaTer.su = true;
+    const riga = () => {
+      const l = righeTerapia(form).filter((r) => !r.salvata), d = document.getElementById("DESCRIZIONE");
+      return l.length === 1 && l[0].descr === d ? l[0] : null;
+    };
+    const prendi = (li) => {
+      const r = riga(), label = normTer(li && li.textContent).slice(0, 200);
+      if (!r || !label) return;
+      const s = { n: r.n, label, termine: TERMINE_TER.length >= 3 ? TERMINE_TER : "" };
+      SCELTA_TER = null;
+      // (campo e CODICE li scrive il «select» della pagina, dopo questo evento)
+      const leggi = () => {
+        if (SCELTA_TER && SCELTA_TER !== s) return;
+        s.valore = normTer(r.descr.value).slice(0, 200);
+        s.codice = normTer(campoTer(form, "CODICE", r.n)?.value).slice(0, 40);
+        SCELTA_TER = s.valore ? s : null;
+      };
+      setTimeout(leggi, 0);
+      setTimeout(() => { if (SCELTA_TER === s) leggi(); }, 400);
+    };
+    // quello che scrive lui nel campo (le frecce della tendina lo cambiano senza «input»: non contano)
+    document.addEventListener("input", (e) => {
+      if (e.isTrusted && e.target && e.target.id === "DESCRIZIONE") { TERMINE_TER = normTer(e.target.value).slice(0, 60); SCELTA_TER = null; }
+    }, true);
+    document.addEventListener("click", (e) => {
+      const li = e.isTrusted && e.target && e.target.closest ? e.target.closest("ul.ui-autocomplete li.ui-menu-item") : null;
+      if (li && visibileTer(li.closest("ul.ui-autocomplete"))) prendi(li);
+    }, true);
+    document.addEventListener("keydown", (e) => {
+      if (!e.isTrusted || (e.key !== "Enter" && e.key !== "Tab") || !e.target || e.target.id !== "DESCRIZIONE") return;
+      const menu = [...document.querySelectorAll("ul.ui-autocomplete")].filter(visibileTer);
+      const att = menu.length === 1 ? [...menu[0].querySelectorAll("li.ui-menu-item")].filter((li) => li.matches(ATTIVA_TER) || li.querySelector(ATTIVA_TER)) : [];
+      if (att.length === 1) prendi(att[0]);
+    }, true);
+  }
+  // la riga confermata, con la scelta del medico se è ancora quella (stesso campo, stesso CODICE)
+  function conSceltaTer(x, n) {
+    const s = SCELTA_TER;
+    if (!s || s.n !== n || !s.valore || !ugualeTer(x.descr, s.valore) || s.codice !== (x.codice || "")) return x;
+    return { ...x, label: s.label, ...(s.termine ? { termine: s.termine } : {}) };
+  }
+  // come si scrive il farmaco da riempire: dal preferito, o da un altro preferito con lo stesso farmaco
+  // (il telefono manda farmaco e dose, non questo)
+  function comeScrittoTer(v) {
+    const p = v.label ? v : terapiaPreferiti().find((p) => p.label && ugualeTer(p.descr, v.descr) && (p.codice || "") === (v.codice || ""));
+    return { label: p ? normTer(p.label).slice(0, 200) : "", termine: p ? normTer(p.termine).slice(0, 60) : "" };
+  }
+  // la scritta di una voce è il farmaco, o comincia col farmaco e poi un separatore («… FL», «…(MARCA)»)
+  function iniziaTer(t, descr) {
+    const a = normTer(t).toUpperCase(), b = normTer(descr).toUpperCase();
+    return !!b && (a === b || (a.startsWith(b) && /^[\s\-–—(\[,;:/*.+]/.test(a.slice(b.length))));
+  }
+  // Nel registro degli errori, quando la voce non si trova o non entra: solo
+  // numeri (quante voci, quante uguali / che cominciano / che contengono, le
+  // lunghezze), mai il farmaco.
+  function segnaVoceTer(r, dove) {
+    if (!r || !r.conta || !["voce non trovata", "voci uguali", "voce non entrata"].includes(r.perche)) return;
+    segnaErrore("terapia voce", { perche: r.perche, dove, ...r.conta });
   }
   // la riga in fondo alla pagina, da sola, finché il giro è qui
   // Chi è il paziente della pagina, come nell'intestazione del pannello: COGNOME N., l'età,
@@ -20536,27 +21140,40 @@
     if (document.getElementById("DESCRIZIONE") !== d || !d.classList.contains("ui-autocomplete-input")) return { stop: "la tendina dei farmaci della pagina non è pronta" };
     if ([...form.elements].some((el) => el.name && el.name.endsWith("_" + n) && el.type !== "hidden" && cambiatoTer(el))) return { stop: "nella riga nuova c'è già scritto qualcosa: non la tocco" };
     const scrive = () => scrittura.tasto > inizio;   // il medico scrive nella pagina: si lascia a lui
-    // 1. il farmaco, dalla tendina della pagina: la voce con la stessa scritta, una sola.
-    // Le ricerche, dalla più stretta alla più larga: il nome intero; il nome fino alla
-    // prima minuscola (il gestionale porta il termine in maiuscolo: «SF 500cc» cerca
-    // «SF 500CC» e non trova la sua voce, «SF 500» sì); poi il nome accorciato parola per
-    // parola. Una ricerca più larga non cambia la regola: si sceglie SOLO la voce con la
-    // stessa scritta, e due uguali le sceglie il medico.
+    // 1. il farmaco, dalla tendina della pagina: una voce sola, e scelta deve mettere nella
+    // riga lo stesso farmaco (il campo) e lo stesso CODICE che il preferito ha imparato.
+    // Le ricerche, dalla più stretta alla più larga: quello che il medico aveva scritto per
+    // trovarla, se lo si è imparato; il nome intero; il nome fino alla prima minuscola (il
+    // gestionale porta il termine in maiuscolo: «SF 500cc» cerca «SF 500CC» e non trova la
+    // sua voce, «SF 500» sì); poi il nome accorciato parola per parola. La voce: quella con
+    // la scritta imparata dalla scelta del medico; senza (un preferito di prima), la sola
+    // che è il farmaco o comincia col farmaco e un separatore. Due: le sceglie il medico.
     const nome = normTer(v.descr), minus = nome.search(/[a-zà-ÿ]/), parole = nome.split(/[\s*]+/);
-    const cerca = [nome, minus > 0 ? nome.slice(0, minus).trim() : "", ...parole.map((_, i) => parole.slice(0, parole.length - i).join(" "))]
-      .filter((x, k, a) => x && x.length >= 3 && a.indexOf(x) === k).slice(0, 4);
+    const come = v.nuovo ? { label: "", termine: "" } : comeScrittoTer(v);
+    const cerca = [come.termine, nome, minus > 0 ? nome.slice(0, minus).trim() : "", ...parole.map((_, i) => parole.slice(0, parole.length - i).join(" "))]
+      .filter((x, k, a) => x && x.length >= 3 && a.indexOf(x) === k).slice(0, come.termine ? 5 : 4);
+    const conta = { label: !!come.label, lt: come.termine.length, ld: nome.length, ricerche: [] };
+    const giusta = (t) => come.label ? ugualeTer(t, come.label) : v.nuovo ? ugualeTer(t, nome) : iniziaTer(t, nome);
     for (const q of cerca) {
       if (!(await terapiaAspetta())) return { stop: "un ordine sta ancora lavorando in un'altra scheda: riprova fra poco" };
       if (scrive()) return { stop: "stai scrivendo nella pagina: mi fermo" };
       const voci = await tendinaTerapia(d, q);
       if (voci === null) return { stop: "la tendina dei farmaci non risponde" };
-      const uguali = voci.filter((li) => ugualeTer(li.textContent, v.descr));
-      if (uguali.length > 1) return { tocca: `nella tendina ci sono più voci «${v.descr}»: scegli tu quella giusta, completa la dose e premi Conferma`, breve: `nella tendina ci sono più voci «${v.descr}»: va scelta sul PC`, perche: "voci uguali" };
-      if (!uguali.length) continue;
-      sceltaTendina(uguali[0]);
+      const testi = voci.map((li) => normTer(li.textContent)), su = nome.toUpperCase();
+      conta.ricerche.push({ lq: q.length, voci: voci.length, uguali: testi.filter((t) => ugualeTer(t, nome)).length,
+        iniziano: testi.filter((t) => iniziaTer(t, nome)).length, contengono: testi.filter((t) => t.toUpperCase().includes(su)).length,
+        ...(come.label ? { comeLabel: testi.filter((t) => ugualeTer(t, come.label)).length } : {}) });
+      const buone = voci.filter((_, k) => giusta(testi[k]));
+      if (buone.length > 1) return { tocca: `nella tendina ci sono più voci «${v.descr}»: scegli tu quella giusta, completa la dose e premi Conferma`, breve: `nella tendina ci sono più voci «${v.descr}»: va scelta sul PC`, perche: "voci uguali", conta };
+      if (!buone.length) continue;
+      sceltaTendina(buone[0]);
       for (let k = 0; k < 20 && !ugualeTer(d.value, v.descr); k++) await sleep(50);
       if (!ugualeTer(d.value, v.descr) || (v.codice && normTer(campoTer(form, "CODICE", n)?.value) !== v.codice)) {
-        return { tocca: `la voce «${v.descr}» non è entrata nella riga: sceglila tu nella tendina, completa la dose e premi Conferma`, breve: `la voce «${v.descr}» non è entrata nella riga`, perche: "voce non entrata" };
+        // (nella riga può essere rimasta un'altra voce: lo si dice chiaro, e resta al medico — mai una seconda scelta qui)
+        const altra = !!normTer(d.value);
+        return { tocca: altra ? `nella riga è entrata una voce diversa da «${v.descr}»: controlla il farmaco, sceglilo tu nella tendina, completa la dose e premi Conferma`
+          : `la voce «${v.descr}» non è entrata nella riga: sceglila tu nella tendina, completa la dose e premi Conferma`,
+        breve: altra ? `nella riga sul PC è entrata una voce diversa da «${v.descr}»: va corretta sul PC` : `la voce «${v.descr}» non è entrata nella riga`, perche: "voce non entrata", conta };
       }
       if (v.nuovo) return { ok: true, testo: "scrivi la dose e la via, poi controlla e premi Conferma" };
       // 2. la dose, nei campi della riga (niente note, niente ora)
@@ -20572,7 +21189,8 @@
       return { ok: true, testo: "controlla e premi Conferma" };
     }
     return { tocca: v.nuovo ? `scegli il farmaco nella tendina, scrivi la dose e la via, poi premi Conferma`
-      : `«${v.descr}» non c'è uguale nella tendina: sceglilo tu, completa la dose e premi Conferma`, breve: `«${v.descr}» non c'è uguale nella tendina del gestionale`, perche: "voce non trovata" };
+      : `«${v.descr}» non l'ho ritrovato nella tendina. Sceglilo tu nella tendina, scrivi la dose e premi Conferma: da quella volta PS Assist lo ritrova da solo`,
+    breve: `«${v.descr}» non è nella tendina: sceglilo tu sul PC e premi Conferma, da quella volta PS Assist lo ritrova da solo`, perche: "voce non trovata", conta };
   }
   // La riga nuova riletta campo per campo contro il farmaco scelto (dal
   // telefono): "" se è quella, se no che cosa non torna. Quello che non si
@@ -20615,6 +21233,7 @@
     // quello che la pagina mostra, per il telefono (il service worker lo tiene solo con un iPhone associato)
     if (ep && form.querySelector('table[id^="TerapiaTable"]')?.id === "TerapiaTable" + ep
       && param(new URL(form.getAttribute("action") || "", location.href).href, "EPISODIO_ID") === ep) ask({ t: "ponteTerapieLette", ep, lettura: terapieLette(form, ep) });
+    osservaTendinaTer(form);   // la voce che il medico sceglie lui nella tendina: come si scrive quel farmaco
     // Conferma del medico: le righe nuove scritte diventano preferiti (si
     // legge e basta: l'invio è il suo, mai fermato). Chiudi chiude il giro.
     window.addEventListener("submit", (ev) => {
@@ -20622,7 +21241,7 @@
       const g = tabStore.get(TERAPIA, null);
       if (!ev.submitter || ev.submitter.name !== "Update") { if (g) tabStore.del(TERAPIA); return; }
       const righe = righeTerapia(form), nuove = righe.filter((r) => !r.salvata && normTer(r.descr.value));
-      try { imparaTerapia(nuove.map((r) => rigaTerapia(form, r.n))); } catch { /* memoria piena: nessun preferito */ }
+      try { imparaTerapia(nuove.map((r) => conSceltaTer(rigaTerapia(form, r.n), r.n))); } catch { /* memoria piena: nessun preferito */ }
       if (g && g.ep === ep) tabStore.set(TERAPIA, { ...g, fase: "attesa", ts: Date.now(),
         confermata: { descr: nuove.length ? normTer(nuove[0].descr.value) : "", salvate: righe.filter((r) => r.salvata).length } });
     });
@@ -20659,6 +21278,7 @@
     const ora = tabStore.get(TERAPIA, null);
     if (!ora || ora.id !== g.id || ora.fase !== "scrivo") return;   // (Conferma o Chiudi premuti intanto: decide la pagina dopo)
     if (r.stop) { tabStore.del(TERAPIA); return terapiaDice("warn", `fermato su ${dove}: ${r.stop}.`); }
+    segnaVoceTer(r, "pc");
     tabStore.set(TERAPIA, { ...ora, fase: "attesa", ts: Date.now() });
     terapiaDice(r.ok ? "ok" : "warn", `${terapiaChi(g.ep, g.nome)} — ${dove}: ${r.ok ? r.testo : r.tocca}.${g.voci.length - i - 1 > 0 ? " Dopo la Conferma preparo il successivo." : ""}`);
   }
