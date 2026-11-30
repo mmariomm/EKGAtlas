@@ -2900,9 +2900,16 @@ check(/Elenco non letto/.test(await aspettaTel(tel, /Elenco non letto/, 15000)) 
   "riaperta senza gestionale: «Elenco non letto» e «Riprova», non una rotella per sempre");
 await shot(tel, "tel-8-elenco-non-letto");
 const doc2 = await ctx.newPage();
-await suPagina(doc2, A.worklistUrl);
+// il gestionale aperto, ma su una pagina che non è la lista né un paziente (qui una che il gestionale finto non
+// conosce: dentro /sa4pso/, solo la pill): l'elenco c'è lo stesso — mai «Sul PC apri la lista…»
+await suPagina(doc2, A.worklistUrl.replace("MVPG=PsoLista", "MVPG=PsoAltraPagina"));
+await sospendi(1500);
 await tocca(tel, '[data-a="aggiornaLista"]');
-check(/ROSSI MARIO/.test(await aspettaTel(tel, /ROSSI MARIO/, 15000)), "aperto il gestionale, «Riprova»: l'elenco");
+const altrove = await aspettaTel(tel, /ROSSI MARIO|apri la lista del pronto soccorso/, 15000);
+check(/ROSSI MARIO/.test(altrove) && !/Elenco non letto/.test(altrove), `il gestionale aperto su una pagina che non è la lista né un paziente: «Riprova» dà l'elenco lo stesso (${altrove.replace(/\s+/g, " ").slice(0, 80)})`);
+await suPagina(doc2, A.worklistUrl);
+await rileggiTel(tel);
+check(/ROSSI MARIO/.test(await aspettaTel(tel, /ROSSI MARIO/, 15000)), "tornato sulla lista: l'elenco");
 login = true;
 await tocca(tel, '[data-a="paz"][data-ep="999002"]');
 check(/Gestionale da riaprire/.test(await aspettaTel(tel, /Gestionale da riaprire/, 15000)), "col gestionale che chiede l'accesso: «Gestionale da riaprire»");
