@@ -392,8 +392,12 @@ sezione("il telefono: il rinnovo, la cassa, il QR nuovo (rev-s2)");
   await finche(() => sp.rinnovata, 20000);
   await finche(() => sp.stanzaOra !== sp.stanza, 3000);
   await t8.goto(`${relay.url}/ponte/`);
-  const trovato = await finche(async () => /ARANCIO TEO/.test(await t8.locator("#app").innerText().catch(() => "")), 25000);
-  const st8 = await t8.evaluate(() => JSON.parse(localStorage.getItem("psassist.ponte.pcs.v1")).v[0].stanza);
+  // (3.95: riaperta, l'elenco c'è subito dalla copia — «ARANCIO TEO» non dice più che il PC è stato trovato. Si aspetta
+  // che lo trovi davvero: la stanza della coppia passata a quella nuova, e l'icona «collegato»)
+  const stanzaTel = () => t8.evaluate(() => JSON.parse(localStorage.getItem("psassist.ponte.pcs.v1")).v[0].stanza).catch(() => "");
+  const trovato = await finche(async () => /ARANCIO TEO/.test(await t8.locator("#app").innerText().catch(() => "")) && await t8.locator(".stpc.ok").count() === 1
+    && (await stanzaTel()) === sp.stanzaOra, 25000);
+  const st8 = await stanzaTel();
   check(sp.rinnovata && sp.stanzaOra !== sp.stanza && !!trovato && st8 === sp.stanzaOra, "P2-1. il PC passato alla stanza della chiave nuova: il telefono, riaperto, lo cerca anche lì, lo trova, e da allora è quella la sua stanza");
   await c8.close();
 }

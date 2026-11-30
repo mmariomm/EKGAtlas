@@ -125,5 +125,10 @@ check(/if \(vistaOra\(\) !== vistaSalvata\) subito = true;/.test(tutto), "cambia
 // il medico che si muove nella copia, prima che il PC risponda: il paziente di prima non gli si riapre addosso, e «‹» non è un «niente fatto»
 check(/if \(!auto\) S\.riprendi = null;/.test(tutto) && /S\.riprendi = null; render\(\); if \(S\.canale\) aggiornaLista\(\);/.test(tutto),
   "un tocco su un paziente o su «‹» dalla copia: «dov'eri» non vale più; «‹» senza sessione non rilegge (niente «PC non raggiungibile: niente fatto»)");
+// (giro 18) le domande lasciate senza risposta da una sessione finita non diventano il perché dell'elenco: con la copia
+// a schermo l'icona avrebbe detto «Sessione chiusa» anche dopo, a sessione nuova aperta («riparti», l'estensione riavviata)
+check((tutto.match(/new Error\("Sessione chiusa"\)/g) || []).length === 1 && (tutto.match(/erroreChiusa\(\)/g) || []).length >= 4
+  && /catch \(e\) \{ if \(!\(e && e\.chiusa\)\) S\.erroreLista = e\.message; \}/.test(tutto) && /if \(S\.daCopia && !e\.chiusa\) S\.erroreLista = e\.message;/.test(tutto),
+  "«Sessione chiusa» delle domande in volo non va in S.erroreLista (carica, aggiornaLista): l'icona non lo ripete a sessione nuova");
 console.log(`\ncopia-disco: ${ok} ✓, ${ko} ✗`);
 process.exit(ko ? 1 : 0);

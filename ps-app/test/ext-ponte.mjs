@@ -2893,6 +2893,8 @@ const guardaChiusa = () => tel.evaluate(() => {
 const sessioniNuove = async () => ((await registroPonte()).match(/iPhone ricollegato: sessione nuova|iPhone collegato/g) || []).length;
 const s0 = await sessioniNuove();
 await tel.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));   // tornati sull'app
+// (3.95: ROSSI c'è subito, dalla copia: che si sia riaperta da sola lo dicono la sessione sul PC e l'icona «collegato»)
+await finche(async () => !!(await statoPonte())?.sessione && await tel.locator(".stpc.ok").count() === 1, 15000);
 const riaperta0 = await aspettaTel(tel, /ROSSI MARIO/, 15000);
 check(/ROSSI MARIO/.test(riaperta0) && !!(await statoPonte())?.sessione, `tornati sull'app dopo la chiusura: si riapre da sola, senza QR e senza un tocco (${s0} → ${await sessioniNuove()}; ${riaperta0.replace(/\s+/g, " ").slice(0, 100)})`);
 check(await finche(async () => await tel.locator(".top button.tit").count() === 1 && await tel.locator('.seg [data-s="esiti"].on').count() === 1, 10000)
