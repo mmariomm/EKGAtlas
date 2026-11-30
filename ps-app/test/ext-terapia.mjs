@@ -872,10 +872,17 @@ try {
   await tel.reload();
   const lista25 = await aspettaTel(/ROSSI MARIO/, 40000);
   if (!lista25) console.log(`    (25: il telefono dopo il ricaricamento: ${(await testoTel()).replace(/\s+/g, " ").slice(0, 200)})`);
-  // (3.95: la copia la rimette dov'era — sul paziente: si torna all'elenco dalla copia, e si aspetta il PC collegato)
-  if (await tel.locator('.top [data-a="indietro"]').count()) await tel.locator('.top [data-a="indietro"]').first().click();
-  await finche(async () => await tel.locator(".stpc.ok").count() === 1, 20000);
-  await tel.locator('.paz[data-ep="700001"]').first().click({ timeout: 10000 });
+  // (3.95: la copia la rimette dov'era — qui su ROSSI —, e collegato il PC ci si riapre da sé, coi suoi esiti: si aspetta il PC
+  // collegato e che lo schermo stia fermo (la riapertura ridisegna più volte), poi si va su ROSSI dall'elenco se non ci si è già)
+  await finche(async () => await tel.locator(".stpc.ok").count() === 1, 30000);
+  await tel.evaluate(() => new Promise((ok) => {
+    let t = setTimeout(fine, 800);
+    const o = new MutationObserver(() => { clearTimeout(t); t = setTimeout(fine, 800); });
+    const tutto = setTimeout(fine, 15000);
+    function fine() { o.disconnect(); clearTimeout(tutto); ok(); }
+    o.observe(document.getElementById("app"), { childList: true, subtree: true });
+  }));
+  if (!/ROSSI/.test(await tel.locator(".top").innerText().catch(() => ""))) await tel.locator('.paz[data-ep="700001"]').first().click({ timeout: 10000 });
   await tel.locator('[data-a="scheda"][data-s="terapia"]').click();
   await aspettaTel(/Letto sul PC alle \d\d:\d\d/, 60000);
   await sospendi(1500);

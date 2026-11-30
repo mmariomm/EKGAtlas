@@ -896,6 +896,9 @@
   // collegarsi — al più COLLEGA_MS, con l'icona che gira — e, se ci riesce, il comando parte come sempre; se no
   // «PC non raggiungibile: niente fatto». Mai messo in coda per dopo, mai un «fatto» finto. Le letture che partono
   // aprendo un paziente o una scheda (LETTURE_VISTA) restano zitte: si vede la copia.
+  // Le domande che la sessione finita lascia senza risposta: «Sessione chiusa» per chi aspettava, ma non è il perché
+  // dell'elenco (S.erroreLista: l'icona lo direbbe in testa, «Sessione chiusa», anche dopo che la sessione nuova è aperta)
+  const erroreChiusa = () => Object.assign(new Error("Sessione chiusa"), { chiusa: true });
   const COLLEGA_MS = 8000;
   const LETTURE_VISTA = new Set(["esiti", "cartella", "ristampe", "richieste", "terapie", "dispositivo"]);
   let collegando = null;
@@ -927,7 +930,7 @@
   }
   function chiediUna(cmd, args = {}, tempo = TEMPO, auto = false, o = {}) {
     return new Promise((si, no) => {
-      if (!S.canale) { no(new Error("Sessione chiusa")); return; }
+      if (!S.canale) { no(erroreChiusa()); return; }
       if (!o.rq && !pronto()) {
         S.rinfresca = true;
         no(Object.assign(new Error(inLinea() ? "PC non raggiungibile" : "Senza rete"), { offline: true }));
@@ -989,7 +992,7 @@
   // tocco o tornando sull'app; per ogni altra fine niente dati dei pazienti restano a schermo.
   function chiusa(perche, testo) {
     S.canale = null; S.saluto = null; S.nSessione = "";
-    for (const a of S.attese.values()) { clearTimeout(a.t); a.no(new Error("Sessione chiusa")); }
+    for (const a of S.attese.values()) { clearTimeout(a.t); a.no(erroreChiusa()); }
     S.attese.clear();
     // i 3 minuti senza comandi, o l'estensione del PC riavviata: del paziente dov'eri resta solo quale era e su che
     // scheda (in memoria); lo si riapre quando il PC risponde, se è ancora nel suo elenco — dei suoi dati resta solo la
@@ -1062,7 +1065,7 @@
   // Aperto su un altro telefono, o in un'altra scheda: questo si ferma, e
   // riprende solo se il medico lo chiede.
   function altrove() {
-    for (const a of S.attese.values()) { clearTimeout(a.t); a.no(new Error("Sessione chiusa")); }
+    for (const a of S.attese.values()) { clearTimeout(a.t); a.no(erroreChiusa()); }
     S.attese.clear();
     S.canale = null; S.saluto = null; S.nSessione = "";
     clearTimeout(S.tRiprova);
@@ -1072,7 +1075,7 @@
   }
   // Il ponte ha chiuso con 4403: questo telefono non è (più) riconosciuto. Ci si ferma, senza tentativi.
   function scollegato() {
-    for (const a of S.attese.values()) { clearTimeout(a.t); a.no(new Error("Sessione chiusa")); }
+    for (const a of S.attese.values()) { clearTimeout(a.t); a.no(erroreChiusa()); }
     S.attese.clear();
     S.canale = null; S.saluto = null; S.nSessione = "";
     clearTimeout(S.tRiprova);
@@ -1126,7 +1129,7 @@
       const [pazienti, catalogo, ordini, triage] = await Promise.all([chiedi("pazienti", {}, TEMPO, true), chiedi("richieste", {}, TEMPO, true), chiedi("ordini", {}, TEMPO, true), chiediTriage(true, true), chiediMappa(), chiediTerapia()]);
       S.pazienti = pazienti; S.triage = triage; S.catalogo = catalogo; S.aggiornato = Date.now(); S.erroreLista = ""; copiaSostituita(S); potaCopie();
       for (const o of ordini || []) if (!S.ordini.has(o.id) || !S.ordini.get(o.id).fine || S.ordini.get(o.id).locale) ordineVisto(o);
-    } catch (e) { S.erroreLista = e.message; }
+    } catch (e) { if (!(e && e.chiusa)) S.erroreLista = e.message; }
     S.occupato.delete("lista"); render();
     // (chiusa per i 3 minuti: il PC ha risposto — se il paziente c'è ancora e non si è già andati altrove, ci si riapre;
     // con la copia a schermo si è ancora lì: lo stesso, si richiede da sé)
@@ -1142,7 +1145,7 @@
     if (!S.catalogo) return carica();
     S.occupato.add("lista"); render();
     try { [S.pazienti, S.triage] = await Promise.all([chiedi("pazienti", {}, TEMPO, auto), chiediTriage(auto, rileggi), chiediMappa(auto), chiediTerapia()]); S.aggiornato = Date.now(); S.erroreLista = ""; copiaSostituita(S); potaCopie(); }
-    catch (e) { if (S.pazienti) { if (!auto) errore(e); if (S.daCopia) S.erroreLista = e.message; } else S.erroreLista = e.message; }
+    catch (e) { if (S.pazienti) { if (!auto) errore(e); if (S.daCopia && !e.chiusa) S.erroreLista = e.message; } else S.erroreLista = e.message; }
     S.occupato.delete("lista"); render();
   }
   async function aggiornaOrdini() {
