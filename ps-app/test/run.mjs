@@ -5828,7 +5828,7 @@ async function scenarioDaFareInCima(browser) {
   await $panel(page, ".tdcard.solo").waitFor({ timeout: 5000 }).catch(() => {});
   const blocco = () => page.evaluate(() => {
     const r = document.getElementById("psassist-host").shadowRoot, c = r.querySelector(".tdcard.solo");
-    const tabs = r.querySelector('.seg[role="tablist"]'), all = r.querySelector(".hd .hdavs");
+    const tabs = r.querySelector('.seg[role="tablist"]'), all = r.querySelector(".hdavs");
     return c ? { voci: [...c.querySelectorAll(".tdi .tdtx")].map((x) => x.textContent), n: c.querySelector(".tdn")?.textContent || "",
       chi: [...c.querySelectorAll(".tdchi")].filter((x) => x.offsetParent).length, segnaposto: c.querySelector("#tdin")?.placeholder || "",
       sopraSchede: !!tabs && !!(c.compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING),
@@ -5939,7 +5939,10 @@ async function scenarioPromemoria(browser) {
   // la nota separata non c'è più: nell'intestazione, accanto agli identificativi, l'icona
   check(scen, (await $panel(page, "#nota").count()) === 0 && (await $panel(page, ".notaw").count()) === 0, "il campo della nota non c'è più");
   const vicino = await page.evaluate(() => {
-    const r = document.getElementById("psassist-host").shadowRoot, s = r.querySelector(".hd .sub")?.getBoundingClientRect(), i = r.querySelector(".hd .dfic")?.getBoundingClientRect();
+    // (dall'ultimo degli identificativi: l'episodio, o l'ultima chip Allergie/Attenzione quando stanno nella riga del nome)
+    const r = document.getElementById("psassist-host").shadowRoot, i = r.querySelector(".hd .dfic")?.getBoundingClientRect();
+    const s = [r.querySelector(".hd .sub"), ...r.querySelectorAll(".hd .hdav")].filter(Boolean).map((x) => x.getBoundingClientRect())
+      .sort((x, y) => y.right - x.right)[0];
     return !!s && !!i && i.left >= s.right - 1 && i.left - s.right < 40 && Math.abs((i.top + i.bottom) / 2 - (s.top + s.bottom) / 2) < 8;
   });
   check(scen, vicino && (await testoIcona(".hd")) === "" && (await $panel(page, ".hd .dfic.vuota").count()) === 1,
@@ -7729,23 +7732,25 @@ async function scenarioStatoEsami(browser) {
   // 5 · intestazione: nome, età e sesso, episodio; accanto, nella stessa riga, Allergie e Attenzione parola per parola
   const sub = await testoPanel(page, ".hd .sub");
   check(scen, sub === "68 M · ep. 999001", `intestazione: «68 M · ep. 999001» accanto al nome (got: ${sub})`);
-  const all = await testoPanel(page, ".hd .hdav.idall");
-  check(scen, all === "Allergie: amoxicillina (orticaria)" && (await $panel(page, ".hd .hdav.idall.ros").count()) === 1,
+  const all = await testoPanel(page, ".hdav.idall");
+  check(scen, all === "Allergie: amoxicillina (orticaria)" && (await $panel(page, ".hdav.idall.ros").count()) === 1,
     `le allergie del gestionale, parola per parola e in rosso (got: ${all})`);
-  const att = await testoPanel(page, ".hd .hdav.idatt");
+  const att = await testoPanel(page, ".hdav.idatt");
   check(scen, att === "Attenzione: Paziente in terapia anticoagulante · Rischio cadute", `il riquadro Attenzione, com'è (got: ${att})`);
-  // nella riga del nome, anche quando il testo è lungo: i puntini, e il testo intero nel passaggio del mouse
-  // (l'intestazione resta alta quanto prima: niente riga in più)
+  // nella riga del nome se c'è posto, se no nella riga sotto (una riga sola); anche quando il testo è
+  // lungo: i puntini, e il testo intero nel passaggio del mouse. L'intestazione non cresce, «—» resta dentro.
   const riga1 = await page.evaluate(() => {
-    const r = document.getElementById("psassist-host").shadowRoot, g = r.querySelector("#draghd"), a = r.querySelector(".hd .hdav.idatt");
+    const r = document.getElementById("psassist-host").shadowRoot, g = r.querySelector("#draghd"), a = r.querySelector(".hdav.idatt");
     a.textContent = "Attenzione: " + "Paziente in terapia anticoagulante · Rischio cadute · ".repeat(6);
+    const box = r.querySelector(".hdavs"), sotto = box.classList.contains("sotto");
     const alta = Math.round(g.getBoundingClientRect().height), riga = parseFloat(getComputedStyle(g).minHeight) || 52;
-    return { alta, riga, taglia: getComputedStyle(a).textOverflow, tit: r.querySelector(".hd .hdav.idall").getAttribute("title"),
-      spiega: r.querySelector(".hd .hdav.idall").getAttribute("data-spiega") || "", fuori: !r.querySelector(".hd #collapse") || r.querySelector(".hd #collapse").getBoundingClientRect().right > g.getBoundingClientRect().right };
+    return { alta, riga, sotto, altaSotto: sotto ? Math.round(box.getBoundingClientRect().height) : 0, dopoHd: !sotto || box.previousElementSibling === g,
+      taglia: getComputedStyle(a).textOverflow, tit: r.querySelector(".hdav.idall").getAttribute("title"),
+      spiega: r.querySelector(".hdav.idall").getAttribute("data-spiega") || "", fuori: !r.querySelector(".hd #collapse") || r.querySelector(".hd #collapse").getBoundingClientRect().right > g.getBoundingClientRect().right };
   });
-  check(scen, riga1.alta <= riga1.riga + 8 && riga1.taglia === "ellipsis" && riga1.tit === "Allergie: amoxicillina (orticaria)"
+  check(scen, riga1.alta <= riga1.riga + 8 && riga1.altaSotto <= 44 && riga1.dopoHd && riga1.taglia === "ellipsis" && riga1.tit === "Allergie: amoxicillina (orticaria)"
     && /^Allergie: amoxicillina \(orticaria\)/.test(riga1.spiega) && !riga1.fuori,
-    `allergie e Attenzione nella riga del nome, coi puntini; intere nel passaggio del mouse; «—» resta dentro (${riga1.alta} px · ${riga1.taglia})`);
+    `allergie e Attenzione ${riga1.sotto ? "nella riga sotto il nome" : "nella riga del nome"}, una riga, coi puntini; intere nel passaggio del mouse; «—» resta dentro (${riga1.alta} px${riga1.sotto ? ` + ${riga1.altaSotto} px` : ""} · ${riga1.taglia})`);
 
   // 2 · Dimissioni: l'episodio resta in testa, e la riga «Aperti»
   await $panel(page, '[data-seg="dimissioni"]').click();
@@ -7872,7 +7877,7 @@ async function scenarioStatoEsami(browser) {
   const a = await newPage(browser, mockNega);
   await a.page.goto(mockNega.patientUrl);
   await a.page.waitForSelector("#psassist-host .card", { timeout: 5000 });
-  const nega = await testoPanel(a.page, ".hd .hdavs");
+  const nega = await testoPanel(a.page, ".hdavs");
   check(scen, nega === "Allergie: nega", `«Nega/Non riferisce» spuntato: «Allergie: nega» (got: ${nega})`);
   await a.context.close();
   // il campo c'è ma è vuoto e «Nega» non è spuntato: «non compilate», diverso da «non lette»
@@ -7880,14 +7885,14 @@ async function scenarioStatoEsami(browser) {
   const v0 = await newPage(browser, mockVuoto);
   await v0.page.goto(mockVuoto.patientUrl);
   await v0.page.waitForSelector("#psassist-host .card", { timeout: 5000 });
-  const vuote = await testoPanel(v0.page, ".hd .hdavs");
+  const vuote = await testoPanel(v0.page, ".hdavs");
   check(scen, vuote === "Allergie: non compilate", `campo vuoto e Nega non spuntato: «Allergie: non compilate», diverso da «non lette» (got: ${vuote})`);
   await v0.context.close();
   const mockNo = createMock({ noReferti: true });
   const b = await newPage(browser, mockNo);
   await b.page.goto(mockNo.patientUrl);
   await b.page.waitForSelector("#psassist-host .card", { timeout: 5000 });
-  const nonLette = await testoPanel(b.page, ".hd .hdavs");
+  const nonLette = await testoPanel(b.page, ".hdavs");
   check(scen, nonLette === "Allergie: non lette", `campo assente: «Allergie: non lette», mai «nessuna» (got: ${nonLette})`);
   // e senza richieste lette, nessuna riga di stato inventata (niente 0/0)
   await $panel(b.page, "#back").click();
