@@ -147,8 +147,8 @@ export function finestreFinte(o = {}) {
       onRemoved: { addListener: (g) => suRem.push(g) },
     },
     scripting: {
-      executeScript: async ({ target, func, args = [] }) => {
-        chiamate.script.push({ tabId: target && target.tabId, args: JSON.parse(JSON.stringify(args)) });
+      executeScript: async ({ target, func, args = [], world, injectImmediately }) => {
+        chiamate.script.push({ tabId: target && target.tabId, args: JSON.parse(JSON.stringify(args)), func: func && func.name, world: world || "ISOLATED", ...(injectImmediately ? { subito: true } : {}) });
         const t = schede.get(target && target.tabId);
         if (!t) throw new Error(`No tab with id: ${target && target.tabId}.`);
         const g = o.pagina ? o.pagina({ ...t }) : null;
