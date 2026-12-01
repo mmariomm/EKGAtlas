@@ -525,7 +525,7 @@
       // senza ridisegnare; Esc (o ✕) lo toglie, Invio apre l'unico che torna
       const cerca = $("#pzcerca");
       if (cerca) {
-        if (this._filtroFuoco) {
+        if (this._filtroFuoco && this.fuocoLibero()) {
           const [a, z] = this._filtroSel || [cerca.value.length, cerca.value.length];
           cerca.focus({ preventScroll: true });
           cerca.setSelectionRange(a, z);
@@ -614,7 +614,7 @@
           inp.addEventListener("blur", () => { if (inp.isConnected && !this._staccando) this.stanzaChiudiNome(inp, true); });
         }
       }
-      if (this._stanzaFocus) { const f = $(this._stanzaFocus); this._stanzaFocus = null; f?.focus(); }
+      if (this._stanzaFocus) { const f = $(this._stanzaFocus); this._stanzaFocus = null; if (this.fuocoLibero()) f?.focus(); }
     }
     // Il filtro. Una lettera scritta con i Pazienti davanti — e il cursore
     // fuori da un campo, del pannello o del gestionale — lo apre con quella

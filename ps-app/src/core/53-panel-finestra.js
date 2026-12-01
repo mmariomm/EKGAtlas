@@ -513,7 +513,7 @@
       if (inNome) {
         inNome.addEventListener("input", bozza);
         inNome.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); area?.focus(); } });
-        if (!inNome.value && !this.root.activeElement) inNome.focus();   // un foglio nuovo comincia dal nome
+        if (!inNome.value && !this.root.activeElement && this.fuocoLibero()) inNome.focus();   // un foglio nuovo comincia dal nome
       }
       $("#dimnuovo")?.addEventListener("click", () => this.setView("dimtesto", DIM_NUOVO));
       $("#dimcopy")?.addEventListener("click", async () => {
@@ -735,7 +735,7 @@
           }, 200);
         });
         $("#usaq")?.addEventListener("click", () => { this._qBase = this._q; chiudi(this._q); });
-        if (this._qFocus) { qEl.focus(); qEl.setSelectionRange(qEl.value.length, qEl.value.length); }
+        if (this._qFocus && this.fuocoLibero()) { qEl.focus(); qEl.setSelectionRange(qEl.value.length, qEl.value.length); }
       }
       this.root.querySelectorAll("[data-espandi]").forEach((b) => b.addEventListener("click", () => {
         const p = b.getAttribute("data-espandi"), s = this.profiliAperti || (this.profiliAperti = new Set());
@@ -780,7 +780,7 @@
             if (first) { e.preventDefault(); this.toggle(first.getAttribute("data-res"), first.getAttribute("data-code")); }
           } else if (e.key === "Escape") { e.stopPropagation(); this.acq = ""; this.render(); }
         });
-        if (this.acFocus) { ac.focus(); ac.setSelectionRange(ac.value.length, ac.value.length); }
+        if (this.acFocus && this.fuocoLibero()) { ac.focus(); ac.setSelectionRange(ac.value.length, ac.value.length); }
       }
       $("#go")?.addEventListener("click", () => this.launch(false));
       $("#goconfirm")?.addEventListener("click", () => this.launch(true));
