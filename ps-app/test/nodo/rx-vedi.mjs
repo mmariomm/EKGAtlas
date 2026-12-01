@@ -118,13 +118,22 @@ function tela(W, H, colore, { sporca = false, stile, webgl = false, nome = "" } 
 const prova = (x, y) => ((x >> 4) + (y >> 4)) % 2 ? [220, 220, 220, 255] : [(x * 3) & 255, (y * 5) & 255, 60, 255];   // quadri e sfumature
 const jpegFinto = (n) => { const u = new Uint8Array(n); for (let i = 0; i < n; i++) u[i] = (i * 31 + 7) & 255; u.set([0xff, 0xd8, 0xff, 0xe0]); u[n - 2] = 0xff; u[n - 1] = 0xd9; return u; };
 // La pagina che la scheda ha davanti: il visualizzatore (canvas()) o il rinvio del gestionale (nessun canvas).
+// `finestre`: la window di ogni scheda (per la protesi, nel mondo della pagina): il suo rAF vero non scatta mai
+// (la finestra dietro le altre), i suoi richiami e i suoi setTimeout si contano.
 function pagine({ canvas = () => [], jpeg = 6000 } = {}) {
-  const codifiche = [];
+  const codifiche = [], finestre = new Map();
+  class Document {}
+  const finestraDi = (id) => {
+    if (!finestre.has(id)) finestre.set(id, { requestAnimationFrame: () => 0, cancelAnimationFrame() {}, setTimeout, clearTimeout,
+      addEventListener(tipo, f, cattura) { (this.ascolti = this.ascolti || []).push({ tipo, cattura }); } });
+    return finestre.get(id);
+  };
   const pagina = (t) => {
     let u;
     try { u = new URL(t.url); } catch { return null; }
     if (u.hostname !== HOST && u.origin !== GEST) return null;   // (senza permesso: Chrome non inietta)
     return {
+      window: finestraDi(t.id), Document, performance,
       location: { hostname: u.hostname, pathname: u.pathname, search: u.search, href: t.url }, btoa, URLSearchParams,
       getComputedStyle: (el) => el.stile || { display: "block", visibility: "visible", opacity: "1" },
       document: {
@@ -142,7 +151,7 @@ function pagine({ canvas = () => [], jpeg = 6000 } = {}) {
       },
     };
   };
-  return { pagina, codifiche };
+  return { pagina, codifiche, finestre };
 }
 // il rinvio del gestionale porta il visualizzatore sullo studio della fotocamera (accessionNumber = REFERTO_ID), o su `acc`
 const VA = (acc) => (url) => [{ url, status: "complete" }, { url: VISORE(acc ?? new URL(url).searchParams.get("REFERTO_ID")), status: "loading" }, { status: "complete" }];
@@ -181,7 +190,7 @@ let idc = 1;
 async function avvia(pc) {
   await pc.ev("ponteCaricato");
   await pc.ev("ponteImmAvvio");
-  pc.ev(`Object.assign(PONTE_IMM_TEMPI, { arrivo: 500, davanti: 200, max: 1100, guarda: 25, onda: 20 });
+  pc.ev(`Object.assign(PONTE_IMM_TEMPI, { arrivo: 500, max: 1100, guarda: 25, onda: 20, raf: 10 });
     globalThis.__usciti = []; pt.presa = pt.presa || { manda: () => true, ferma: async () => {} };
     pt.sessione = { canale: { cifra: async (o) => { __usciti.push(JSON.parse(JSON.stringify(o))); return new Uint8Array(1); } }, n: 0, ultimo: 0 };`);
   return pc;
@@ -248,7 +257,7 @@ console.log("\nil link aperto è quello della pagina, byte per byte; l'immagine 
   const r = await comando(pc, "immagine", { ep: "E7", tok: g.find((x) => x.attesa).tok, nato: Date.now() }, "rq-imm-ok-00001");
   const c = pc.ff.chiamate.create[0];
   check(c && c.url === LINK_ATTESA && pc.ff.chiamate.create.length === 1, `windows.create con il link della pagina, identico (${c && c.url})`);
-  check(c && c.focused === true && c.type === "popup", "una finestra sua, che nasce davanti (dietro le altre Chrome la crede nascosta e il visualizzatore può fermarsi)");
+  check(c && c.focused === false && c.type === "popup" && !pc.ff.chiamate.update.length, "una finestra sua, senza fuoco, e mai portata davanti");
   check(pc.mandati.length === 1 && pc.mandati[0].cmd === "immagine" && json(pc.mandati[0].args) === json({ ep: "E7" }), "alla scheda solo l'episodio (il gettone resta qui)");
   check(r && r.ok && r.dati.size === 6000 && r.dati.n === 1 && r.dati.w === 400 && r.dati.h === 300, `pronta: ${json(r && r.dati)}`);
   check(pg.codifiche.length === 1 && pg.codifiche[0].tipo === "image/jpeg" && pg.codifiche[0].q === 0.85, "JPEG, qualità 0,85, una codifica sola");
@@ -260,8 +269,11 @@ console.log("\nil link aperto è quello della pagina, byte per byte; l'immagine 
   const giusto = Buffer.from(jpegFinto(6000)).toString("base64");
   check(p0 && p0.ok && p0.dati.b === giusto && p0.dati.n === 1 && p0.dati.size === 6000, "il pezzo 0: il JPEG intero, in base64");
   check(/iPhone · immagine mandata al telefono/.test(registro(pc)) && registroPulito(pc), "nel registro «immagine mandata al telefono», senza nome, numero o indirizzo");
-  const sc = pc.ff.chiamate.script;
-  check(sc.length >= 3 && sc.every((x) => x.tabId === 500 && x.args[0].host === HOST && x.args[0].pagina === "/e4cure/eviewer/viewer"), `executeScript solo nella scheda della finestra (${sc.length} sguardi)`);
+  const sc = pc.ff.chiamate.script, sg = sc.filter((x) => x.func === "ponteImmLeggi"), pr = sc.filter((x) => x.func === "ponteImmProtesi");
+  check(sg.length >= 3 && sc.every((x) => x.tabId === 500) && sg.every((x) => x.world === "ISOLATED" && x.args[0].host === HOST && x.args[0].pagina === "/e4cure/eviewer/viewer"), `executeScript solo nella scheda della finestra (${sg.length} sguardi)`);
+  check(pr.length >= 1 && pr.every((x) => x.world === "MAIN" && x.subito === true) && sc.indexOf(pr[0]) < sc.indexOf(sg[0]) && sc.length === sg.length + pr.length,
+    `la protesi dei tempi: nel mondo della pagina, subito, prima del primo sguardo (${pr.length})`);
+  check(/protesi 1 · rAF da timeout \d+ · davanti 0/.test(registro(pc)), "nel registro: protesi messa, quanti richiami dal setTimeout, davanti 0");
   // lo stesso numero (rq) rimandato: una finestra sola
   const r2 = await comando(pc, "immagine", { ep: "E7", tok: g.find((x) => x.attesa).tok, nato: Date.now() }, "rq-imm-ok-00001");
   check(r2 && r2.ok && pc.ff.chiamate.create.length === 1, "lo stesso tocco rimandato (rq): la stessa risposta, nessuna seconda finestra");
@@ -284,18 +296,19 @@ console.log("\nil canvas: vuoto o uniforme no, uno che cambia si aspetta, uno sp
     const r = await comando(pc, "immagine", { ep: "E7", tok: g[0].tok, nato: Date.now() }, rq);
     return { pc, pg, r, ms: Date.now() - t0 };
   };
-  const davanti = (pc) => pc.ff.chiamate.update.filter((x) => x.focused === true).length;
+  const davanti = (pc) => pc.ff.chiamate.update.filter((x) => x.focused === true).length + pc.ff.chiamate.create.filter((x) => x.focused !== false).length;
+  const sguardi = (pc) => pc.ff.chiamate.script.filter((x) => x.func === "ponteImmLeggi").length;
   const DIS = "Il visualizzatore non ha mostrato l'immagine: il PC è bloccato o la finestra è coperta?";
   let x = await corri(() => [], "rq-imm-niente-01");
   check(x.r && !x.r.ok && x.r.errore === DIS, `niente disegnato: «${x.r && x.r.errore}»`);
-  check(davanti(x.pc) === 1 && x.pc.ff.chiamate.update[0].id === x.pc.ff.chiamate.create.length + 99, "…la finestra portata davanti UNA volta (windows.update focused)");
+  check(davanti(x.pc) === 0, "…e la finestra non va mai davanti da sola (niente più «davanti dopo 8 s»)");
   check(finestraChiusa(x.pc) && x.ms >= 1000, `…fino al tetto (scalato: ${x.ms} ms), poi la finestra chiusa`);
   check(/immagine non mandata: Il visualizzatore non ha mostrato/.test(registro(x.pc)) && registroPulito(x.pc), "…e nel registro il perché, senza nomi");
   const VUO = "Il visualizzatore non ha dato un'immagine da copiare (resta vuota): guardala sul PC";
   const vuota = tela(300, 200, () => [0, 0, 0, 0]);
   x = await corri(() => [vuota], "rq-imm-vuota-001");
   check(x.r && !x.r.ok && x.r.errore === VUO && !x.pg.codifiche.length && vuota.letture > 3, `un canvas vuoto (trasparente) non vale: guardato, mai copiato — «${x.r && x.r.errore}»`);
-  check(davanti(x.pc) === 1, "…la finestra davanti una volta, e ancora vuoto: lo dice così, non «coperta»");
+  check(davanti(x.pc) === 0, "…vuoto a ogni sguardo: lo dice così, non «coperta» — e la finestra resta dietro");
   const uniforme = tela(300, 200, () => [40, 40, 40, 255]);
   x = await corri(() => [uniforme], "rq-imm-unif-0001");
   check(x.r && !x.r.ok && x.r.errore === VUO && !x.pg.codifiche.length, "un canvas tutto di un colore (nero, grigio: non ancora disegnato) non vale");
@@ -342,17 +355,18 @@ console.log("\nil canvas: vuoto o uniforme no, uno che cambia si aspetta, uno sp
   const fermo = tela(1000, 800, rett);
   x = await corri(() => [fermo], "rq-imm-pezzo-001");
   check(x.r && !x.r.ok && x.r.errore === PEZ && !x.pg.codifiche.length && finestraChiusa(x.pc), `solo il rettangolino, fermo: niente mandato — «${x.r && x.r.errore}»`);
-  check(davanti(x.pc) >= 1 && x.pc.ff.chiamate.create[0].focused === true, "…la finestra nata davanti, e riportata davanti appena il disegno si ferma a pezzo");
+  check(davanti(x.pc) === 0, "…e la finestra mai davanti (senza `davanti` dal telefono)");
+  check(x.r && x.r.dati && x.r.dati.pezzo === true, "…e al telefono `pezzo` (per offrire «Riprova mostrando la finestra sul PC»)");
   const errC = x.pc.errori.filter((e) => e.tipo === "immagine copia");
   check(errC.length === 1 && errC[0].dati.largo === 20 && errC[0].dati.alto === 19 && errC[0].dati.canvas === 1 && json(errC[0].dati.misure) === json(["1000×800/500×400"]),
     `segnaErrore «immagine copia», soli numeri (${json(errC[0] && errC[0].dati)})`);
-  check(/iPhone · immagine, misure: canvas 1 \(1000×800\/500×400\) · scelto 1 · disegno 20%×19% · davanti [1-9] · sguardi \d+ · \d+ ms/.test(registro(x.pc)) && registroPulito(x.pc),
+  check(/iPhone · immagine, misure: canvas 1 \(1000×800\/500×400\) · scelto 1 · disegno 20%×19% · protesi 1 · rAF da timeout \d+ · davanti 0 · sguardi \d+ · \d+ ms/.test(registro(x.pc)) && registroPulito(x.pc),
     "nel registro la riga dei numeri: canvas, misure, quale, quanto copre il disegno, davanti, sguardi, ms");
   check(!x.pc.disco.session["ponte.imm.copie"], "…e nessuna copia tenuta");
   const finisce = tela(1000, 800, (px, py, n) => (n < 6 ? rett(px, py) : lastra(px, py)));
   x = await corri(() => [finisce], "rq-imm-pezzo-002");
   const rg = x.pg.codifiche[0] && x.pg.codifiche[0].disegno.ritaglio;
-  check(x.r && x.r.ok && finisce.letture >= 7 && davanti(x.pc) >= 1, `a pezzo, poi intera: aspettata e mandata (${finisce.letture} letture)`);
+  check(x.r && x.r.ok && finisce.letture >= 7 && davanti(x.pc) === 0, `a pezzo, poi intera: aspettata e mandata, la finestra sempre dietro (${finisce.letture} letture)`);
   check(rg && rg[0] >= 270 && rg[0] <= 300 && rg[2] >= 400 && rg[2] <= 460 && rg[1] === 0 && rg[3] === 800 && x.r.dati.w === rg[2] && x.r.dati.h === 800,
     `ritagliata al disegno, via i bordi neri, con un margine (${json(rg)}, ${x.r && x.r.dati.w}×${x.r && x.r.dati.h})`);
   check(/disegno (3[89]|4[0-9])%×100%/.test(registro(x.pc)) && !x.pc.errori.some((e) => e.tipo === "immagine copia"), "intera: la riga dei numeri nel registro, nessun segnaErrore");
@@ -362,8 +376,8 @@ console.log("\nil canvas: vuoto o uniforme no, uno che cambia si aspetta, uno sp
   // sporcato da un'altra origine: un errore, subito — non un giro dopo l'altro
   const sporca = tela(400, 300, prova, { sporca: true });
   x = await corri(() => [sporca], "rq-imm-sporca-01");
-  check(x.r && !x.r.ok && x.r.errore === "Il visualizzatore non lascia copiare l'immagine" && x.pc.ff.chiamate.script.length === 1 && x.ms < 400,
-    `canvas sporco: «${x.r && x.r.errore}», al primo sguardo (${x.pc.ff.chiamate.script.length}), finestra chiusa`);
+  check(x.r && !x.r.ok && x.r.errore === "Il visualizzatore non lascia copiare l'immagine" && sguardi(x.pc) === 1 && x.ms < 400,
+    `canvas sporco: «${x.r && x.r.errore}», al primo sguardo (${sguardi(x.pc)}), finestra chiusa`);
   check(finestraChiusa(x.pc), "…la finestra è chiusa");
 }
 
@@ -398,7 +412,7 @@ console.log("\nla scheda deve arrivare sul visualizzatore");
   x = await corri((u) => [{ url: u, status: "complete" }, { url: `http://${HOST}:18188/e4cure/eviewer/viewer?requestType=STUDY&account=`, status: "complete" }], "rq-imm-studio-02");
   check(x.r && x.r.ok && json(annotato(x.pc).map((e) => e.dati)) === json([{ esito: "manca", lungViewer: 0, lungReferto: 10 }]), "senza accessionNumber: l'immagine va, annotato «manca»");
   x = await corri((u) => [{ url: u, status: "complete" }, { url: `${VISORE("00000001-3")}&accessionNumber=99999999-9`, status: "complete" }], "rq-imm-studio-03");
-  check(x.r && !x.r.ok && x.r.errore === "Non so quale studio ha aperto il visualizzatore: immagine non mandata" && !x.pc.ff.chiamate.script.length && finestraChiusa(x.pc), "due accessionNumber: non si sa quale, niente");
+  check(x.r && !x.r.ok && x.r.errore === "Non so quale studio ha aperto il visualizzatore: immagine non mandata" && !x.pc.ff.chiamate.script.some((y) => y.func === "ponteImmLeggi") && finestraChiusa(x.pc), "due accessionNumber: non si sa quale, niente");
   const CAM = "Il visualizzatore ha cambiato studio: immagine non mandata";
   {
     // (un disegno che non si ferma mai, così nessuna copia parte prima dell'ultimo passo; `fermo`: dieci passi uguali, ~120 ms di sguardi)
@@ -502,7 +516,7 @@ console.log("\nil JPEG al telefono, per la strada dei PDF; troppo grande no");
     const r = await comando(pc, cmd, args, o.rq || "");
     if (!r) throw Object.assign(new Error("Il PC non ha risposto in tempo"), { tempo: true });
     if (r.ok) return r.dati;
-    throw Object.assign(new Error(r.errore || "Non riuscito sul PC"), { incerto: !!r.incerto });
+    throw Object.assign(new Error(r.errore || "Non riuscito sul PC"), { incerto: !!r.incerto, dati: r.dati });   // (come errDa)
   };
   const N = 700000;   // due pezzi (≈ 933 000 caratteri base64, 520 000 per pezzo)
   const pg = pagine({ canvas: () => [tela(400, 300, prova)], jpeg: N });
@@ -597,6 +611,104 @@ console.log("\nil JPEG al telefono, per la strada dei PDF; troppo grande no");
   check(/d\.evento === "immagine" && d\.fase === "aspetto"/.test(APP) && tel.IMM_PASSI.aspetto === "Aspetto l'immagine…", "il passo «Aspetto l'immagine…» quando il PC dice che il visualizzatore è aperto");
   const esiti = pezzo(APP, "  function vistaEsiti(", "  // Accanto al nome di un esame", "vistaEsiti");
   check(/imm\.find\(\(y\) => y\.ref === r\.id\)/.test(esiti) && /vediHtml\(vi/.test(esiti), "sul referto refertato: «Vedi» solo col gettone del suo `ref`");
+  // a pezzo allo scadere: due scelte — «Riprova» (la finestra resta dietro) e «Riprova mostrando la finestra sul PC»
+  {
+    const NERO = [0, 0, 0, 255], rett = (px, py) => (px < 200 && py < 150 ? prova(px, py) : NERO);
+    const pcP = await avvia(pcFinto({ pg: pagine({ canvas: () => [tela(1000, 800, rett)] }) }));
+    const logP = [], telP = telefono(ponte(pcP, logP));
+    telP.S.esiti.set("E7", { referti: [], immagini: await gettoni(pcP) });
+    const tokP = telP.immDi("E7").find((x) => x.attesa).tok;
+    telP.vediApri("E7", tokP);
+    await aspetta(() => telP.S.imm && telP.S.imm.stato === "errore", 4000);
+    const fP = telP.foglioImm(P7);
+    check(telP.S.imm.pezzo === true && /data-a="immriprova">Riprova</.test(fP) && /data-a="immdavanti">Riprova mostrando la finestra sul PC</.test(fP),
+      "a pezzo: «Riprova» e «Riprova mostrando la finestra sul PC»");
+    check(pcP.ff.chiamate.create.length === 1 && pcP.ff.chiamate.create[0].focused === false && !pcP.ff.chiamate.update.length, "…e fin qui la finestra sul PC non è mai andata davanti");
+    await telP.immCarica(telP.S.imm, false, true);
+    const ult = logP.filter((x) => x.cmd === "immagine").pop();
+    check(ult && ult.args.davanti === true && pcP.ff.chiamate.create.length === 2 && pcP.ff.chiamate.create[1].focused === true,
+      "«Riprova mostrando la finestra sul PC»: `davanti: true`, e solo quella volta la finestra nasce davanti");
+    check(/data-a="immdavanti"/.test(APP) && /a === "immdavanti"\) \{ if \(S\.imm && S\.imm\.ep === ep\) immCarica\(S\.imm, false, true\); \}/.test(APP) && /"immdavanti"/.test(pezzo(APP, "const SERVE_PC", "]);", "SERVE_PC")),
+      "il tocco: immCarica(…, davanti), fra le azioni che vogliono il PC");
+    const telV = telefono(async () => { throw Object.assign(new Error("Il visualizzatore non si è aperto"), { dati: {} }); });
+    telV.S.esiti.set("E7", { referti: [], immagini: [{ tok: "AAAAAAAAAAAAAAAA", titolo: "RX TORACE", attesa: 1 }] });
+    telV.vediApri("E7", "AAAAAAAAAAAAAAAA");
+    await aspetta(() => telV.S.imm && telV.S.imm.stato === "errore", 2000);
+    check(!/immdavanti/.test(telV.foglioImm(P7)), "un altro no del PC: solo «Riprova»");
+  }
+}
+console.log("\nla protesi dei tempi: nella scheda della nostra finestra soltanto; davanti solo se chiesto");
+{
+  const SW = leggi("extension/immagine-sw.js");
+  const src = pezzo(SW, "function ponteImmProtesi(", "\n// La protesi, solo nella scheda", "ponteImmProtesi");
+  // una finestra nascosta: il rAF vero non scatta mai (o scatta quando lo si dice)
+  const finto = () => {
+    const rafVeri = new Map();
+    let nr = 0;
+    class Document {}
+    const ascolti = [];
+    const window = { requestAnimationFrame: (cb) => { rafVeri.set(++nr, cb); return nr; }, cancelAnimationFrame: (i) => rafVeri.delete(i), setTimeout, clearTimeout,
+      addEventListener: (tipo, f, cattura) => ascolti.push({ tipo, f, cattura }) };
+    const ctx = vm.createContext({ window, Document, performance, Symbol });
+    const P = vm.runInContext(`(${src.slice(src.indexOf("function"))})`, ctx);
+    return { P, window, Document, rafVeri, ascolti, scatta: () => { for (const [i, cb] of [...rafVeri]) { rafVeri.delete(i); cb(123); } } };
+  };
+  const f = finto();
+  const r1 = f.P({ ms: 15 }), r2 = f.P({ ms: 15 });
+  check(r1.messa && r1.nuova && r2.messa && !r2.nuova, "una volta per documento");
+  let chiamati = 0;
+  f.window.requestAnimationFrame(() => chiamati++);
+  await new Promise((r) => setTimeout(r, 60));
+  f.scatta();   // (anche se poi il rAF vero arriva: il richiamo è già partito, non riparte)
+  await new Promise((r) => setTimeout(r, 30));
+  check(chiamati === 1 && f.P({ ms: 15 }).n === 1, `un rAF che non scatta: il richiamo parte dal setTimeout, una volta sola (${chiamati}, n = ${f.P({ ms: 15 }).n})`);
+  let v = 0;
+  f.window.requestAnimationFrame(() => v++);
+  f.scatta();
+  await new Promise((r) => setTimeout(r, 40));
+  check(v === 1 && f.P({ ms: 15 }).n === 1, "il rAF vero che scatta prima: una volta, e non conta come «dal setTimeout»");
+  let c = 0;
+  const id = f.window.requestAnimationFrame(() => c++);
+  f.window.cancelAnimationFrame(id);
+  await new Promise((r) => setTimeout(r, 40));
+  f.scatta();
+  check(c === 0, "cancelAnimationFrame: né il rAF vero né il setTimeout");
+  const d = new f.Document();
+  check(d.visibilityState === "visible" && d.hidden === false && d.hasFocus() === true, "la pagina si dice visibile e col fuoco");
+  const vc = f.ascolti.find((x) => x.tipo === "visibilitychange");
+  let fermato = false;
+  vc && vc.f({ stopImmediatePropagation: () => { fermato = true; } });
+  check(vc && vc.cattura === true && fermato, "nessun «visibilitychange» arriva alla pagina (fermato in cattura sulla finestra)");
+  check(!/fetch\(|XMLHttpRequest|WebSocket|querySelector|localStorage|document\.cookie|getImageData|location/.test(src), "la protesi non chiede niente a nessuno e non legge niente della pagina");
+
+  // solo nella scheda della NOSTRA finestra: un'altra finestra del visualizzatore (quella del medico) mai
+  const pg = pagine({ canvas: () => [tela(400, 300, prova)] });
+  const pc = await avvia(pcFinto({ pg, percorso: (u) => [{ url: u, status: "complete" }] }));
+  const suo = await pc.ff.windows.create({ url: VISORE("00000001-3"), type: "normal", focused: true });   // (aperta dal medico)
+  const mia = await pc.ff.windows.create({ url: VISORE("00000001-3"), type: "popup", focused: false });
+  await aspetta(() => pc.ff.schede.get(suo.tabs[0].id).url && pc.ff.schede.get(mia.tabs[0].id).url, 1000);
+  const T = (l, t) => pc.ev(`ponteImmProtesiMetti(${json(l)}, ${t})`);
+  const a = await T({ win: mia.id, tab: mia.tabs[0].id }, suo.tabs[0].id);
+  const b = await T({ win: suo.id, tab: mia.tabs[0].id }, suo.tabs[0].id);
+  const prima = pc.ff.chiamate.script.length;
+  const m = await T({ win: mia.id, tab: mia.tabs[0].id }, mia.tabs[0].id);
+  check(a === null && b === null && prima === 0, "la scheda di un'altra finestra (o una scheda che non è quella data da windows.create): niente iniettato");
+  check(m && m.messa && pc.ff.chiamate.script.length === 1 && pc.ff.chiamate.script[0].tabId === mia.tabs[0].id && pc.ff.chiamate.script[0].world === "MAIN",
+    "la scheda della nostra finestra: la protesi, nel mondo della pagina");
+
+  // davanti: solo con `davanti: true` (un booleano vero) dal telefono
+  const corri = async (extra, rq) => {
+    const p = await avvia(pcFinto({ pg: pagine({ canvas: () => [tela(400, 300, prova)] }) }));
+    const g = await gettoni(p);
+    const r = await comando(p, "immagine", { ep: "E7", tok: g[0].tok, nato: Date.now(), ...extra }, rq);
+    return { p, r };
+  };
+  let x = await corri({}, "rq-imm-dav-00001");
+  check(x.r && x.r.ok && x.p.ff.chiamate.create[0].focused === false && !x.p.ff.chiamate.update.length, "senza `davanti`: la finestra non prende mai il fuoco");
+  x = await corri({ davanti: "true" }, "rq-imm-dav-00002");
+  check(x.r && x.r.ok && x.p.ff.chiamate.create[0].focused === false, "`davanti: \"true\"` (non un booleano): come senza");
+  x = await corri({ davanti: true }, "rq-imm-dav-00003");
+  check(x.r && x.r.ok && x.p.ff.chiamate.create[0].focused === true && /davanti 1 · sguardi/.test(registro(x.p)), "`davanti: true`: la finestra nasce davanti, e il registro lo dice");
 }
 
 console.log("\nle copie: una radiografia vista una volta si rivede subito (2 ore, stesso episodio e studio)");
