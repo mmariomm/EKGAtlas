@@ -8117,6 +8117,8 @@
       window.addEventListener("pointerdown", this._fuori, true);
       // il fuoco sopravvive al ridisegno: dopo ogni azione resta dov'era
       this.root.addEventListener("focusin", (e) => { const id = e.target && e.target.id; if (id) this._fuocoId = id; });
+      // …ma uscito dal pannello verso un campo della pagina, il pannello non lo rivuole (fuocoLibero)
+      this.root.addEventListener("focusout", () => setTimeout(() => { if (!this.fuocoLibero()) { this._fuocoId = null; this._qFocus = false; this.acFocus = false; this._filtroFuoco = false; } }, 0));
       // I promemoria: un tocco sulla pill apre il suo elenco, la sveglia apre
       // il campo. Ogni 30 secondi le pill rifanno i conti, sul posto.
       this.root.addEventListener("click", (e) => this.promClic(e));
@@ -8188,6 +8190,13 @@
     ritorno() {
       const d = this._daVista;
       return d && !VISTE_MENU[d.v] ? d : { v: this.defaultView(), id: null };
+    }
+    // Il fuoco non si toglie MAI a un campo della pagina (il medico sta scrivendo nel gestionale: un ridisegno
+    // che lo riprende gli mangia le lettere). Il pannello lo rimette dov'era solo se adesso non è di nessuno
+    // (il ridisegno ha tolto l'elemento che l'aveva) o è già suo.
+    fuocoLibero() {
+      const a = document.activeElement;
+      return !a || a === document.body || a === document.documentElement || a === this.host;
     }
     nomeRitorno() { return NOME_SCHEDA[this.ritorno().v] || "Pazienti"; }
     tornaDaVista() { const d = this.ritorno(); this.setView(d.v, d.id); }
@@ -10643,7 +10652,7 @@
         if (el) { el.scrollTop = top; el.scrollLeft = left; }
       }
       this._bordiStanza?.();   // i bordi sfumati della mappa, sullo scorrimento appena rimesso
-      if (this._fuocoId && !this.root.activeElement) {
+      if (this._fuocoId && !this.root.activeElement && this.fuocoLibero()) {
         const f = this.root.getElementById ? this.root.getElementById(this._fuocoId) : null;
         if (f && !/^(INPUT|TEXTAREA)$/.test(f.tagName)) f.focus({ preventScroll: true });
       }
@@ -11629,7 +11638,7 @@
       // senza ridisegnare; Esc (o ✕) lo toglie, Invio apre l'unico che torna
       const cerca = $("#pzcerca");
       if (cerca) {
-        if (this._filtroFuoco) {
+        if (this._filtroFuoco && this.fuocoLibero()) {
           const [a, z] = this._filtroSel || [cerca.value.length, cerca.value.length];
           cerca.focus({ preventScroll: true });
           cerca.setSelectionRange(a, z);
@@ -11718,7 +11727,7 @@
           inp.addEventListener("blur", () => { if (inp.isConnected && !this._staccando) this.stanzaChiudiNome(inp, true); });
         }
       }
-      if (this._stanzaFocus) { const f = $(this._stanzaFocus); this._stanzaFocus = null; f?.focus(); }
+      if (this._stanzaFocus) { const f = $(this._stanzaFocus); this._stanzaFocus = null; if (this.fuocoLibero()) f?.focus(); }
     }
     // Il filtro. Una lettera scritta con i Pazienti davanti — e il cursore
     // fuori da un campo, del pannello o del gestionale — lo apre con quella
@@ -16447,7 +16456,7 @@
       if (inNome) {
         inNome.addEventListener("input", bozza);
         inNome.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); area?.focus(); } });
-        if (!inNome.value && !this.root.activeElement) inNome.focus();   // un foglio nuovo comincia dal nome
+        if (!inNome.value && !this.root.activeElement && this.fuocoLibero()) inNome.focus();   // un foglio nuovo comincia dal nome
       }
       $("#dimnuovo")?.addEventListener("click", () => this.setView("dimtesto", DIM_NUOVO));
       $("#dimcopy")?.addEventListener("click", async () => {
@@ -16669,7 +16678,7 @@
           }, 200);
         });
         $("#usaq")?.addEventListener("click", () => { this._qBase = this._q; chiudi(this._q); });
-        if (this._qFocus) { qEl.focus(); qEl.setSelectionRange(qEl.value.length, qEl.value.length); }
+        if (this._qFocus && this.fuocoLibero()) { qEl.focus(); qEl.setSelectionRange(qEl.value.length, qEl.value.length); }
       }
       this.root.querySelectorAll("[data-espandi]").forEach((b) => b.addEventListener("click", () => {
         const p = b.getAttribute("data-espandi"), s = this.profiliAperti || (this.profiliAperti = new Set());
@@ -16714,7 +16723,7 @@
             if (first) { e.preventDefault(); this.toggle(first.getAttribute("data-res"), first.getAttribute("data-code")); }
           } else if (e.key === "Escape") { e.stopPropagation(); this.acq = ""; this.render(); }
         });
-        if (this.acFocus) { ac.focus(); ac.setSelectionRange(ac.value.length, ac.value.length); }
+        if (this.acFocus && this.fuocoLibero()) { ac.focus(); ac.setSelectionRange(ac.value.length, ac.value.length); }
       }
       $("#go")?.addEventListener("click", () => this.launch(false));
       $("#goconfirm")?.addEventListener("click", () => this.launch(true));
