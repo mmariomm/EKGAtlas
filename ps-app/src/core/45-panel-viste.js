@@ -331,7 +331,7 @@
         if (el) { el.scrollTop = top; el.scrollLeft = left; }
       }
       this._bordiStanza?.();   // i bordi sfumati della mappa, sullo scorrimento appena rimesso
-      if (this._fuocoId && !this.root.activeElement) {
+      if (this._fuocoId && !this.root.activeElement && this.fuocoLibero()) {
         const f = this.root.getElementById ? this.root.getElementById(this._fuocoId) : null;
         if (f && !/^(INPUT|TEXTAREA)$/.test(f.tagName)) f.focus({ preventScroll: true });
       }

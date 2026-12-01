@@ -6822,6 +6822,41 @@ async function scenarioPatientTitle(browser) {
   await context.close();
 }
 
+// Il medico scrive in un campo del gestionale mentre il pannello si ridisegna (un ordine che avanza, una
+// lettura dietro): il pannello non si riprende il fuoco — rimetteva il suo ultimo bottone toccato, e le
+// lettere andavano a vuoto.
+async function scenarioFuocoPagina(browser) {
+  const scen = "fuoco-pagina";
+  const mock = createMock({});
+  const { context, page } = await newPage(browser, mock);
+  await page.goto(mock.patientUrl);
+  await page.waitForSelector("#psassist-host", { state: "attached" });
+  if (await $panel(page, "#expand").count()) await $panel(page, "#expand").click();
+  await $panel(page, "#back").click();   // (ai Pazienti: lì un cambiamento da fuori ridisegna)
+  await $panel(page, ".pzrow").first().waitFor({ timeout: 10000 });
+  await $panel(page, "#menubtn").click();
+  await $panel(page, "#menubtn").click();   // (aperto e richiuso: l'ultimo bottone toccato nel pannello)
+  const campo = await page.evaluate(() => {
+    const t = document.createElement("textarea");
+    t.id = "campo-del-gestionale";
+    document.body.prepend(t);
+    t.focus();
+    return document.activeElement === t;
+  });
+  await page.keyboard.type("ab");
+  const ridisegna = () => page.evaluate(() => window.dispatchEvent(new StorageEvent("storage", { key: "psassist:patients.v1", newValue: localStorage.getItem("psassist:patients.v1") })));
+  await ridisegna();
+  await page.waitForTimeout(300);
+  await page.keyboard.type("cd");
+  await ridisegna();
+  await page.waitForTimeout(300);
+  await page.keyboard.type("ef");
+  const dopo = await page.evaluate(() => ({ v: document.getElementById("campo-del-gestionale").value, qui: document.activeElement && document.activeElement.id }));
+  check(scen, campo && dopo.v === "abcdef" && dopo.qui === "campo-del-gestionale",
+    `scrivendo in un campo del gestionale mentre il pannello si ridisegna, il fuoco resta lì e non si perde una lettera (got: ${JSON.stringify(dopo)})`);
+  await context.close();
+}
+
 async function scenarioRxSingles(browser) {
   const scen = "rx-singles";
   const mock = createMock({});
@@ -8401,6 +8436,7 @@ const scenarios = [
   ["tastiera e lente: la lente apre il filtro, F2 sui Pazienti col filtro", scenarioTastieraLente],
   ["no-patient page has no exams", scenarioNoPatientPage],
   ["panel titled by patient", scenarioPatientTitle],
+  ["fuoco: scrivendo nel gestionale il pannello non lo riprende", scenarioFuocoPagina],
   ["stop button", scenarioStopButton],
   ["stato esami: riga, letto, Aperti, identificativi, allergie, già fatto", scenarioStatoEsami],
   ["stato esami: gli ordini partiti da qui", scenarioStatoOrdiniNostri],

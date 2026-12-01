@@ -181,6 +181,8 @@
       window.addEventListener("pointerdown", this._fuori, true);
       // il fuoco sopravvive al ridisegno: dopo ogni azione resta dov'era
       this.root.addEventListener("focusin", (e) => { const id = e.target && e.target.id; if (id) this._fuocoId = id; });
+      // …ma uscito dal pannello verso un campo della pagina, il pannello non lo rivuole (fuocoLibero)
+      this.root.addEventListener("focusout", () => setTimeout(() => { if (!this.fuocoLibero()) { this._fuocoId = null; this._qFocus = false; this.acFocus = false; this._filtroFuoco = false; } }, 0));
       // I promemoria: un tocco sulla pill apre il suo elenco, la sveglia apre
       // il campo. Ogni 30 secondi le pill rifanno i conti, sul posto.
       this.root.addEventListener("click", (e) => this.promClic(e));
@@ -252,6 +254,13 @@
     ritorno() {
       const d = this._daVista;
       return d && !VISTE_MENU[d.v] ? d : { v: this.defaultView(), id: null };
+    }
+    // Il fuoco non si toglie MAI a un campo della pagina (il medico sta scrivendo nel gestionale: un ridisegno
+    // che lo riprende gli mangia le lettere). Il pannello lo rimette dov'era solo se adesso non è di nessuno
+    // (il ridisegno ha tolto l'elemento che l'aveva) o è già suo.
+    fuocoLibero() {
+      const a = document.activeElement;
+      return !a || a === document.body || a === document.documentElement || a === this.host;
     }
     nomeRitorno() { return NOME_SCHEDA[this.ritorno().v] || "Pazienti"; }
     tornaDaVista() { const d = this.ritorno(); this.setView(d.v, d.id); }
