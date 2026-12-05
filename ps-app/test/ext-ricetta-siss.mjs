@@ -415,6 +415,7 @@ check(await finche(async () => (await sissStato()).vista.endsWith("/editing/prev
 await finche(async () => (await ricetta())?.stato === "anteprima", 8000);
 await sospendi(1500);
 scrive = false; await tasti;
+const ultimoTasto = Date.now();   // (l'ultimo tasto nel gestionale: per 15 s «sta scrivendo», TASTO_MS in 05-utili.js)
 check(!(await schedeSiss()).find((t) => /preview$/.test(t.url))?.active, "mentre scrivi nel gestionale la scheda del SISS non viene davanti da sola");
 const az = await $p("#gchipaz, #strazione").innerText().catch(() => "");
 check(/Ricetta.*pronta in Anteprima/.test(await rigaRic()) && az.trim() === "Apri il SISS", `la striscia: «Ricetta · pronta in Anteprima» e «Apri il SISS» (${await rigaRic()} · ${az})`);
@@ -472,6 +473,9 @@ await $p(`.ricchip[data-ricpref="${AIC}"]`).click();
 check(/Una ricetta alla volta: farmaci o visite/.test(await $p(".bdi").innerText()) && await $p(".ricv").count() === 1 && await $p('.ricv[data-ricriga="89.7"] .rictipo').count() === 1
   && await $p("#ricqta0").count() === 0, "farmaci e visite insieme no: «Una ricetta alla volta: farmaci o visite»; la visita senza quantità né «non sostituibile»");
 const visPrima = await clic();
+// il medico non scrive più nel gestionale da oltre 15 s (i tasti del passo 7: dalla 3.94.3 arrivano davvero
+// al campo, e non più al pannello) — se no la scheda del SISS, giustamente, resta dietro
+await sospendi(Math.max(0, ultimoTasto + 15e3 + 500 - Date.now()));
 await $p("#ricprepara").click();
 check(await finche(async () => /Visite inserite: aggiungi quesito e durata, poi Anteprima/.test(await statoPannello()), 30000), `con una visita si ferma prima dell'Anteprima: «${await statoPannello()}»`);
 const f9 = await sissStato(), c9 = await clic();
