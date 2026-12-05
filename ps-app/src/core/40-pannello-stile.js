@@ -683,6 +683,36 @@
     .ttot { float: right; font-size: 11px; color: var(--neutro); font-weight: 600; }
     /* CONSEGNE: una riga per paziente, il nome in grassetto */
     .consegne .mini + .mini { margin-right: 6px; }
+    /* La diagnosi ICD-10 in cima alle Dimissioni: la casella, e sotto le voci (un tocco copia il codice) */
+    .icd { margin-bottom: 16px; }
+    .icdq { width: 100%; font-size: 14px; padding: 8px 10px; border: 1px solid #9FB3C8; border-radius: 8px; background: #fff; color: var(--testo); }
+    .icdq:focus { outline: 2px solid var(--azione); outline-offset: -1px; border-color: var(--azione); }
+    .icdris { margin-top: 6px; max-height: 46vh; overflow-y: auto; }
+    .icdris:empty { display: none; }
+    .icdtit { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--neutro); margin: 2px 0 4px; }
+    .icdr { display: flex; align-items: stretch; gap: 4px; border-bottom: 1px solid #EEF2F6; }
+    .icdr.sel { background: var(--info-f); }
+    .icdc { flex: 1; min-width: 0; display: block; text-align: left; border: 0; background: transparent; color: var(--testo); font-size: 13px; line-height: 1.35;
+            padding: 5px 6px; cursor: pointer; }
+    .icdc:hover { background: var(--info-f); }
+    .icdcod { display: inline-block; min-width: 58px; margin-right: 8px; color: var(--azione); font-weight: 800; font-variant-numeric: tabular-nums; }
+    .icdr.tua .icdcod::after { content: "★"; margin-left: 3px; font-size: 10px; color: var(--att); vertical-align: 1px; }
+    .icd9 { margin-left: 8px; font-size: 11px; color: var(--neutro); white-space: nowrap; }
+    .icdinc { display: block; margin: 2px 0 0 66px; font-size: 11.5px; color: var(--neutro); }
+    .icdc mark { background: #FFE08A; color: inherit; border-radius: 2px; }
+    .icdtx, .icdvia { flex: none; align-self: center; border: 1px solid #C4D0DC; background: #fff; color: var(--azione); border-radius: 6px; font-size: 11px; padding: 2px 6px; cursor: pointer; }
+    .icdvia { border: 0; color: #8A99A8; }
+    .icdvia:hover { color: var(--err); }
+    .icdaltre { margin: 6px 0 0; }
+    .icdfonte { margin-top: 8px; font-size: 10.5px; color: var(--neutro); }
+    /* ⋯ → Diagnosi: una riga per codice, il conto a sinistra */
+    .diagnosi .lbl:not(:first-child) { margin-top: 16px; }
+    .diaglist { display: flex; flex-direction: column; }
+    .diagr { display: flex; align-items: baseline; gap: 10px; padding: 4px 2px; border-bottom: 1px solid #EEF2F6; font-size: 13px; }
+    .diagn { flex: none; min-width: 26px; text-align: right; font-weight: 700; color: var(--azione); font-variant-numeric: tabular-nums; }
+    .diagr b { flex: none; font-weight: 700; }
+    .diagd { min-width: 0; color: var(--testo); }
+    .diagvuoto { margin-top: 0; }
     /* ⋯ → ETICHETTA: il testo, l'anteprima alla misura vera, copie e dove, Stampa · Annulla */
     .eti textarea { width: 100%; box-sizing: border-box; font: 14px/1.4 ui-monospace, Consolas, monospace; padding: 6px 8px; border: 1px solid #C6D4E4; border-radius: 8px; resize: vertical; }
     .etiant { margin: 10px 0; padding: 10px; background: #EEF2F6; border-radius: 8px; display: flex; flex-direction: column; align-items: center; gap: 4px; }

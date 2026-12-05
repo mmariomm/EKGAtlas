@@ -8307,6 +8307,44 @@ async function scenarioVitali(browser) {
   await context.close();
 }
 
+// La diagnosi ICD-10 in cima alle Dimissioni (78-diagnosi.js), con un catalogo FINTO (voci inventate) servito come il
+// file dell'estensione (un'estensione finta: chrome.runtime.id e getURL): due parole → la voce giusta; un tocco → il
+// codice negli appunti; «Le tue» e il conto di oggi.
+async function scenarioDiagnosiIcd(browser) {
+  const scen = "diagnosi icd-10";
+  const { catalogo } = await import("../tools/icd10.mjs");
+  const CAT = JSON.stringify(catalogo([
+    ["K01.0", "Gomitite acuta del pollice sinistro", "901.0"],
+    ["K02.0", "Lussazione fantastica della spalla", "902.00", "Spalla che scivola via"],
+    ["K02.1", "Distorsione immaginaria della spalla destra", "902.10"],
+    ["L03.9", "Febbre inventata, non specificata", "980.9"],
+  ], { versione: "prova" }));
+  const mock = createMock({});
+  const h = mock.handle;
+  mock.handle = (req) => (req.url.includes("/__estensione/icd10/icd10-im.json")
+    ? { status: 200, headers: { "content-type": "application/json" }, body: Buffer.from(CAT) } : h(req));
+  const { context, page } = await newPage(browser, mock);
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await context.addInitScript(() => { window.chrome = { runtime: { id: "finta", getURL: (p) => `${location.origin}/__estensione/${p}`, sendMessage(_m, cb) { if (typeof cb === "function") cb({ ok: false }); } } }; });
+  await page.goto(mock.patientUrl);
+  await page.waitForSelector("#psassist-host .card", { state: "attached" });
+  await $panel(page, '[data-seg="dimissioni"]').click();
+  await $panel(page, "#icdq").fill("spalla lussazione");
+  await page.waitForSelector("#psassist-host .icdr", { timeout: 5000 });
+  check(scen, (await $panel(page, ".icdr .icdcod").allInnerTexts()).join() === "K02.0", "due parole in ordine libero: la voce giusta");
+  await $panel(page, ".icdr .icdc").first().click();
+  await page.waitForTimeout(300);
+  check(scen, (await page.evaluate(() => navigator.clipboard.readText())) === "K02.0", "un tocco: negli appunti il codice");
+  const mem = await page.evaluate(() => {
+    const d = new Date(), p = (x) => String(x).padStart(2, "0");
+    return { tue: JSON.parse(localStorage.getItem("psassist:diag.tue.v1") || "{}"), giorni: JSON.parse(localStorage.getItem("psassist:diag.giorni.v1") || "{}"),
+      oggi: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}` };
+  });
+  check(scen, mem.tue["K02.0"]?.n === 1 && mem.giorni[mem.oggi]?.["K02.0"]?.n === 1 && !/999001|ROSSI/.test(JSON.stringify(mem)),
+    `«Le tue» e il conto di oggi, senza paziente (got ${JSON.stringify(mem.tue)})`);
+  await context.close();
+}
+
 // -------------------------------------------------------------------- main
 const browser = await (async () => {
   try { return await chromium.launch(); }
@@ -8407,6 +8445,7 @@ const scenarios = [
   ["da fare: una lista per paziente, i promemoria dentro, il post-it sulla riga", scenarioPromemoria],
   ["da fare in cima alla scheda del paziente: solo i suoi, su ogni scheda", scenarioDaFareInCima],
   ["fogli di dimissione: copia, modifica, export", scenarioDimissioni],
+  ["dimissioni: la diagnosi ICD-10 — due parole, un tocco copia il codice, «Le tue»", scenarioDiagnosiIcd],
   ["EO: copia il generale, la tendina copia il caso", scenarioEo],
   ["rilancio su pagina esami: nessun doppio ordine", scenarioRilancioPaginaEsami],
   ["un nome col markup dentro non rompe il pannello", scenarioNomeConHtml],

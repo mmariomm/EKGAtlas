@@ -49,6 +49,8 @@
     aggiorna: ico('<path d="M13.2 8A5.2 5.2 0 1 1 11.7 4.3"/><path d="M12.2 1.8v2.9H9.3"/>'),
     esterno: ico('<path d="M6.5 3.2H3.6a.8.8 0 0 0-.8.8v8.4c0 .4.4.8.8.8H12c.4 0 .8-.4.8-.8V9.5"/><path d="M9.5 2.8h3.7v3.7M13.2 2.8 7.8 8.2"/>'),
     cerca: ico('<circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/>'),
+    // ⋯ → Diagnosi: tre barre, i conteggi
+    diagnosi: ico('<path d="M3.5 13.5V8.5M8 13.5V3M12.5 13.5V6.5M2 13.5h12"/>'),
   };
   // un'icona dentro una riga di testo («PDF», «Stampa»): più piccola, sulla linea del testo
   const icoIn = (k, px = 14) => ICO[k].replace('<svg width="16" height="16"', `<svg width="${px}" height="${px}" style="vertical-align:-.2em;margin-right:4px;flex:none"`);
@@ -60,7 +62,7 @@
   // in testa al posto delle schede. E il nome delle schede, per il ‹ che ci torna.
   const VISTE_MENU = { registrazioni: ["Registrazioni", "rec"],
     iphone: ["iPhone", "tel"], ricetta: ["Ricetta SISS", "ricetta"], terapia: ["Terapia", "terapia"], consegne: ["Consegne", "dafare"],
-    etichetta: ["Etichetta", "etichetta"] };
+    etichetta: ["Etichetta", "etichetta"], diagnosi: ["Diagnosi", "diagnosi"] };
   const NOME_SCHEDA = { richieste: "Richieste", esiti: "Esiti", referto: "Esiti", eo: "EO", eotesto: "EO",
     dimissioni: "Dimissioni", dimtesto: "Dimissioni", dimimport: "Dimissioni", home: "Pazienti" };
 

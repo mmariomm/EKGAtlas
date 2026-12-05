@@ -32,6 +32,7 @@
       // (un altro sfondo), così non si confondono coi consensi da firmare
       const consensi = CONSENSI.filter((c) => !c.gruppo), ritiro = CONSENSI.filter((c) => c.gruppo === "ritiro");
       return `
+        ${this.icdHtml()}
         ${this.apertiHtml()}
         ${this.ricettaPossibile() ? `
         <div class="sec">
@@ -288,6 +289,122 @@
           <div class="lbl">Pazienti (${righe.length})<button class="mini" id="conscopia" title="Le stesse righe, in testo, negli appunti">⧉ Copia</button><button class="mini" id="consstampa" title="Queste righe al dialogo di stampa">Stampa</button></div>
           <div class="conslist">${righe.map((r) => `<div class="consr">${r.parti.map((x, k) => (!x ? "" : k === r.chi ? `<b>${esc(x)}</b>` : esc(x))).filter(Boolean).join(" · ")}</div>`).join("")}</div>
         </div>`;
+    }
+
+    // In cima alle Dimissioni, la diagnosi ICD-10 (78-diagnosi.js): la casella e il suo elenco. L'elenco si rifà a
+    // ogni tasto SENZA ridisegnare il pannello (icdAggiorna); un tocco su una riga copia il codice.
+    icdHtml() {
+      return `<div class="sec icd">
+          <input id="icdq" class="icdq" type="text" autocomplete="off" spellcheck="false" value="${esc(this._icdQ || "")}"
+            placeholder="Diagnosi ICD-10… parole in qualsiasi ordine, o il codice" aria-label="Cerca una diagnosi ICD-10"
+            title="Più parole, in qualsiasi ordine (testo, inclusioni) o il codice anche senza punto. ↑↓ scorre, Invio copia il codice, Esc svuota.">
+          <div class="icdris" id="icdris">${this.icdRisHtml()}</div>
+        </div>`;
+    }
+    icdRisHtml() {
+      const q = this._icdQ || "", tue = store.get(DIAG_TUE, {}) || {};
+      const sel = this._icdSel || 0;
+      const riga = (x, i, { parole = [], inc = [], tua = false, via = false } = {}) => `
+        <div class="icdr${i === sel ? " sel" : ""}${tua ? " tua" : ""}">
+          <button type="button" class="icdc" data-icdi="${i}" title="Copia il codice ${esc(x.c)}">
+            <b class="icdcod">${esc(x.c)}</b><span class="icdt">${icdEvidenzia(x.t, parole)}</span>${x.i9 ? `<span class="icd9">ICD-9 ${esc(x.i9)}</span>` : ""}${
+            inc.length ? `<span class="icdinc">${inc.map((r) => icdEvidenzia(r, parole)).join("<br>")}</span>` : ""}
+          </button>
+          <button type="button" class="icdtx" data-icdtesto="${i}" title="Copia codice e testo">+ testo</button>${
+          via ? `<button type="button" class="icdvia" data-icdvia="${esc(x.c)}" title="Togli dalle tue" aria-label="Togli ${esc(x.c)} dalle tue">✕</button>` : ""}
+        </div>`;
+      if (!diagParole(q).length) {
+        const l = diagChip(tue);
+        this._icdRighe = l.map((v) => ({ c: v.c, t: v.d }));
+        return l.length ? `<div class="icdtit">Le tue</div>${l.map((v, i) => riga({ c: v.c, t: v.d }, i, { via: true })).join("")}` : "";
+      }
+      this._icdRighe = [];
+      if (!this._icd) {
+        if (this._icdStato !== "assente") this.icdCarica();
+        return `<div class="hint">${this._icdStato === "assente" ? "Catalogo ICD-10 non installato." : "Carico il catalogo ICD-10…"}</div>`;
+      }
+      const r = icdCerca(this._icd, q, tue);
+      this._icdRighe = r.righe.map(({ k }) => ({ c: this._icd.voci[k].c, t: this._icd.voci[k].t }));
+      if (!r.totale) return `<div class="hint">Nessuna voce con tutte queste parole.</div>`;
+      return r.righe.map(({ k, inc, tua }, i) => riga(this._icd.voci[k], i, { parole: r.parole, inc, tua })).join("")
+        + (r.totale > r.righe.length ? `<div class="hint icdaltre">altre ${r.totale - r.righe.length}: aggiungi una parola</div>` : "")
+        + `<div class="icdfonte">${esc(this._icd.citazione || [this._icd.nome, this._icd.versione].filter(Boolean).join(" "))}${this._icd.licenza ? ` · ${esc(this._icd.licenza)}` : ""}</div>`;
+    }
+    icdCarica() {
+      if (this._icdStato === "carica") return;
+      this._icdStato = "carica";
+      icd10Carica().then((p) => { this._icd = p; this._icdStato = p ? "ok" : "assente"; this.icdAggiorna(); });
+    }
+    icdAggiorna() {
+      const el = this.root.querySelector("#icdris");
+      if (!el) return;
+      el.innerHTML = this.icdRisHtml();
+      el.querySelector(".icdr.sel")?.scrollIntoView({ block: "nearest" });
+    }
+    async icdCopia(i, conTesto) {
+      const x = (this._icdRighe || [])[i];
+      if (!x) return;
+      const ok = await copiaTesto(conTesto ? `${x.c} ${x.t}` : x.c);
+      if (ok) diagCopiata(x.c, x.t);
+      else { const b = this.root.querySelector(`[data-icdi="${i}"]`); if (b) b.title = "Non copiato: riprova"; }
+      this.dopoCopia(ok);
+    }
+    legaIcd($) {
+      const q = $("#icdq");
+      if (!q) return;
+      q.addEventListener("focus", () => { this._icdFocus = true; if (!this._icd && this._icdStato !== "assente") this.icdCarica(); });
+      q.addEventListener("blur", () => { if (!this._staccando) this._icdFocus = false; });
+      q.addEventListener("input", () => { this._icdQ = q.value; this._icdSel = 0; this.icdAggiorna(); });
+      q.addEventListener("keydown", (e) => {
+        const n = (this._icdRighe || []).length;
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          if (!n) return;
+          e.preventDefault();
+          this._icdSel = ((this._icdSel || 0) + (e.key === "ArrowDown" ? 1 : n - 1)) % n;
+          this.icdAggiorna();
+        } else if (e.key === "Enter") {
+          e.preventDefault();
+          if (n) this.icdCopia(Math.min(this._icdSel || 0, n - 1), false);
+        } else if (e.key === "Escape") {
+          // piena: Esc la svuota; vuota: Esc fa quello che fa sul pannello (lo riduce alla pill)
+          e.preventDefault(); e.stopPropagation();
+          if (!q.value) { this.riduci(); return; }
+          q.value = this._icdQ = ""; this._icdSel = 0; this.icdAggiorna();
+        }
+      });
+      $("#icdris")?.addEventListener("click", (e) => {
+        const v = e.target.closest?.("[data-icdvia]"), c = e.target.closest?.("[data-icdi]"), t = e.target.closest?.("[data-icdtesto]");
+        if (v) {
+          const tue = { ...(store.get(DIAG_TUE, {}) || {}) };
+          delete tue[v.getAttribute("data-icdvia")];
+          store.set(DIAG_TUE, tue);
+          this.icdAggiorna();
+        } else if (t) this.icdCopia(Number(t.getAttribute("data-icdtesto")), true);
+        else if (c) this.icdCopia(Number(c.getAttribute("data-icdi")), false);
+      });
+      // il fuoco: alla casella se l'aveva prima del ridisegno, o quando le Dimissioni si aprono sulla pagina di
+      // dimissione del gestionale (pageType «vista»); e solo se è libero (mai tolto a un campo della pagina)
+      if ((this._icdFocus || (!this._icdVisto && this.pageType === "vista")) && this.fuocoLibero()) {
+        q.focus({ preventScroll: true });
+        q.setSelectionRange(q.value.length, q.value.length);
+      }
+      this._icdVisto = true;
+    }
+
+    // ⋯ → Diagnosi: quante volte ogni diagnosi è stata copiata dalla casella in cima alle Dimissioni
+    // (78-diagnosi.js): oggi, 7 giorni, 30 giorni. Solo codici e conteggi di questo PC, niente pazienti.
+    diagN() { return Object.keys(store.get(DIAG_GIORNI, {}) || {}).length; }
+    viewDiagnosi() {
+      const g = store.get(DIAG_GIORNI, {}) || {}, ora = Date.now();
+      const sez = DIAG_PERIODI.map(([nome, n]) => {
+        const l = diagConta(g, ora, n), tot = l.reduce((s, x) => s + x.n, 0);
+        return `<div class="lbl">${esc(nome)} (${tot})${n === 1 ? `<button class="mini" id="diagcopia" title="Oggi, 7 e 30 giorni, in testo, negli appunti">⧉ Copia</button>` : ""}</div>
+          ${l.length ? `<div class="diaglist">${l.map((x) => `<div class="diagr"><span class="diagn">${x.n}</span><b>${esc(x.c)}</b><span class="diagd">${esc(x.d)}</span></div>`).join("")}</div>`
+            : `<div class="hint diagvuoto">Nessuna.</div>`}`;
+      }).join("");
+      return `<div class="sec diagnosi">${sez}
+        <div class="hint">Conta le diagnosi copiate da qui (la casella in cima alle Dimissioni), non quelle salvate nella dimissione: una diagnosi copiata due volte conta due. Solo su questo PC, solo il codice: nessun paziente. Tenute 400 giorni.</div>
+      </div>`;
     }
 
     // ⋯ → Registrazioni (registra.js nel service worker). In testa la

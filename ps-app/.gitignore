@@ -6,3 +6,7 @@ node_modules/
 
 # istantanee e prove a mano, fuori dal repository
 test/_*.mjs
+
+# il catalogo ICD-10-IM (tools/icd10.mjs): fuori dal repository finché il medico non decide di incorporarlo
+icd10-catalogo/
+extension/icd10/icd10-im.json

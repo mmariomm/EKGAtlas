@@ -51,6 +51,7 @@ export const FRAMMENTI = [
   "70-stampa.js",
   "75-ponte.js",
   "76-ponte-gestionale.js",
+  "78-diagnosi.js",
   "80-avvio.js",
   "85-terapia.js",
   "90-portale.js",
