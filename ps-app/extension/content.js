@@ -15376,8 +15376,9 @@
     // La ricetta nel SISS parla nella stessa striscia degli ordini (e, a
     // pannello aperto, nel chip in intestazione), non solo in ⋯ → Ricetta: a
     // che punto è, e ⏹ la ferma; finita, com'è andata sulla pagina di quel
-    // paziente — pronta in Anteprima, «apri il SISS» (la scheda del SISS non
-    // viene davanti da sola mentre scrivi). Gli ordini vengono prima: la
+    // paziente — pronta in Anteprima, «apri il SISS» (la scheda del SISS viene
+    // davanti da sola; il tocco serve se non ci è arrivata, o se sei tornato
+    // qui). Gli ordini vengono prima: la
     // ricetta prende la striscia quando non ha altro da dire.
     stripRicetta() {
       if (LAVORO || TABELLONE) return;
@@ -19113,8 +19114,6 @@
       chrome.runtime.onMessage.addListener((m, _s, reply) => {
         if (!m || typeof m !== "object") return;
         if (m.t === "psassistStampa") { reply(stampaOrdine(panel, m)); return; }
-        // (la ricetta pronta: la scheda del SISS viene davanti solo se qui non scrivi)
-        if (m.t === "psassistScrive") { reply({ ok: true, scrive: !!staScrivendo(true) }); return; }
         if (!panel || !LAVORO || m.id !== LAVORO.id) return;
         if (m.t === "psassistVivo") { reply({ ok: true }); return; }
         if (m.t === "psassistFerma") reply({ ok: panel.fermaLavoro() });
