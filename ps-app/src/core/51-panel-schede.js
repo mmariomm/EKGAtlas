@@ -304,11 +304,14 @@
     icdRisHtml() {
       const q = this._icdQ || "", tue = store.get(DIAG_TUE, {}) || {};
       const sel = this._icdSel || 0;
-      const riga = (x, i, { parole = [], inc = [], tua = false, via = false } = {}) => `
+      const riga = (x, i, { parole = [], inc = [], sopra = [], tua = false, via = false, etichetta = "" } = {}) => `
         <div class="icdr${i === sel ? " sel" : ""}${tua ? " tua" : ""}">
           <button type="button" class="icdc" data-icdi="${i}" title="Copia il codice ${esc(x.c)}">
-            <b class="icdcod">${esc(x.c)}</b><span class="icdt">${icdEvidenzia(x.t, parole)}</span>${x.i9 ? `<span class="icd9">ICD-9 ${esc(x.i9)}</span>` : ""}${
-            inc.length ? `<span class="icdinc">${inc.map((r) => icdEvidenzia(r, parole)).join("<br>")}</span>` : ""}
+            <b class="icdcod">${esc(x.c)}</b><span class="icdt">${icdEvidenzia(x.t, parole)}</span>${
+            etichetta ? `<span class="icdseg${/^fino/.test(etichetta) ? " fino" : ""}">${esc(etichetta)}</span>` : ""}${
+            x.i9 ? `<span class="icd9">ICD-9 ${esc(icdNove(x.i9))}</span>` : ""}${
+            inc.length ? `<span class="icdinc">${inc.map((r) => icdEvidenzia(r, parole)).join("<br>")}</span>` : ""}${
+            sopra.length ? `<span class="icdinc"><i>dal livello sopra:</i> ${sopra.map((r) => icdEvidenzia(r, parole)).join("<br>")}</span>` : ""}
           </button>
           <button type="button" class="icdtx" data-icdtesto="${i}" title="Copia codice e testo">+ testo</button>${
           via ? `<button type="button" class="icdvia" data-icdvia="${esc(x.c)}" title="Togli dalle tue" aria-label="Togli ${esc(x.c)} dalle tue">✕</button>` : ""}
@@ -326,9 +329,11 @@
       const r = icdCerca(this._icd, q, tue);
       this._icdRighe = r.righe.map(({ k }) => ({ c: this._icd.voci[k].c, t: this._icd.voci[k].t }));
       if (!r.totale) return `<div class="hint">Nessuna voce con tutte queste parole.</div>`;
-      return r.righe.map(({ k, inc, tua }, i) => riga(this._icd.voci[k], i, { parole: r.parole, inc, tua })).join("")
+      const I = this._icd;
+      return r.righe.map(({ k, inc, sopra, tua, etichetta }, i) => riga(I.voci[k], i, { parole: r.parole, inc, sopra, tua, etichetta })).join("")
         + (r.totale > r.righe.length ? `<div class="hint icdaltre">altre ${r.totale - r.righe.length}: aggiungi una parola</div>` : "")
-        + `<div class="icdfonte">${esc(this._icd.citazione || [this._icd.nome, this._icd.versione].filter(Boolean).join(" "))}${this._icd.licenza ? ` · ${esc(this._icd.licenza)}` : ""}</div>`;
+        // la citazione breve e la licenza; il testo intero delle due citazioni nel title
+        + `<div class="icdfonte" title="${esc([...I.citazioni, I.licenzaUrl].filter(Boolean).join("\n\n"))}">${esc(`${I.nome}, versione ${I.versione}`)} · Ministero della Salute e Regione Autonoma Friuli-Venezia Giulia${I.licenza ? ` · ${esc(I.licenza)}` : ""}</div>`;
     }
     icdCarica() {
       if (this._icdStato === "carica") return;
@@ -345,8 +350,13 @@
       const x = (this._icdRighe || [])[i];
       if (!x) return;
       const ok = await copiaTesto(conTesto ? `${x.c} ${x.t}` : x.c);
-      if (ok) diagCopiata(x.c, x.t);
-      else { const b = this.root.querySelector(`[data-icdi="${i}"]`); if (b) b.title = "Non copiato: riprova"; }
+      const b = this.root.querySelector(`[data-icdi="${i}"]`);
+      if (ok) {
+        diagCopiata(x.c, x.t);
+        b?.closest(".icdr")?.classList.add("fatto");   // «✓ copiato» sulla riga, finché il pannello si riduce
+        // riaperto, la casella è vuota e mostra «Le tue»: pronta per un'altra diagnosi
+        this._icdQ = ""; this._icdSel = 0;
+      } else if (b) b.title = "Non copiato: riprova";
       this.dopoCopia(ok);
     }
     legaIcd($) {

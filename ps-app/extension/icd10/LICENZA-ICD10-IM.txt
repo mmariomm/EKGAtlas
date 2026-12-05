@@ -1,0 +1,34 @@
+Il catalogo ICD-10-IM di PS Assist (icd10-im.json) riporta, alla lettera, codici, titoli e inclusioni
+dell'Elenco sistematico e i codici ICD-9-CM della Tabella di transcodifica speciale, versione 2025 (Delta 1.0 - 1° dicembre 2026),
+senza modifiche. PS Assist li usa per cercarli e copiarne il codice; non sono in vendita.
+
+Citazioni:
+- Ministero della Salute e Regione Autonoma Friuli-Venezia Giulia, Elenco sistematico ICD-10-IM, versione 2025 (Delta 1.0 - 1° dicembre 2026). Licenza: CC BY-NC-ND 4.0
+- Ministero della Salute e Regione Autonoma Friuli-Venezia Giulia, Tabella di transcodifica speciale da ICD-10-IM verso ICD-9-CM, versione 2025 (Delta 1.0 - 1° dicembre  2026). Licenza: CC BY-NC-ND 4.0
+
+Licenza: CC BY-NC-ND 4.0 — https://creativecommons.org/licenses/by-nc-nd/4.0/
+
+Note dei file originali (riga 2):
+
+ICD-10-IM rappresenta una modifica della versione 2019, comprensiva di COVID-19, della decima revisione dell’International statistical classification of diseases and related health problems (ICD-10), la cui traduzione italiana è stata realizzata dal Centro collaboratore italiano dell'OMS per la Famiglia delle classificazioni internazionali - Direzione centrale salute, politiche sociali e disabilità, Regione Autonoma Friuli-Venezia Giulia – che, in relazione alla Licenza CC BY-NC-ND 4.0 di cui è detentore, l’ha messa a disposizione per la sua modifica.
+
+ICD-10-IM è stata realizzata, in collaborazione, dal Centro collaboratore italiano dell’OMS per la Famiglia delle classificazioni internazionali - Direzione centrale salute, politiche sociali e disabilità della Regione Autonoma Friuli-Venezia Giulia e dal Dipartimento della programmazione, dei dispositivi medici, del farmaco e delle politiche in favore del Servizio sanitario nazionale - Direzione generale della programmazione e dell'edilizia sanitaria del Ministero della Salute.
+
+Il presente documento viene rilasciato ai sensi del DM 23 ottobre 2025, in seguito ai risultati della sperimentazione effettuata. La classificazione ICD-10-IM, versione 2025 (Delta 1.0 - 1° dicembre 2026) viene ufficialmente adottata a decorrere dal 1° gennaio 2027 ed è soggetta ad aggiornamento almeno biennale nell'ambito del progetto del Ministero della Salute sui nuovi sistemi di classificazione per la codifica delle informazioni cliniche nei sistemi informativi sanitari («Progetto NSIS-CLASS»).
+
+Il contenuto del presente documento è di proprietà esclusiva del Ministero della Salute e della Regione Autonoma Friuli-Venezia Giulia, titolari del relativo diritto d'autore.
+
+Il presente documento è distribuito con licenza CC BY-NC-ND 4.0 (https://creativecommons.org/licenses/by-nc-nd/4.0/) e va citato come segue: "Ministero della Salute e Regione Autonoma Friuli-Venezia Giulia, Elenco sistematico ICD-10-IM, versione 2025 (Delta 1.0 - 1° dicembre 2026). Licenza: CC BY-NC-ND 4.0"
+
+---
+
+ICD-10-IM rappresenta una modifica della versione 2019, comprensiva di COVID-19, della decima revisione dell’International statistical classification of diseases and related health problems (ICD-10), la cui traduzione italiana è stata realizzata dal Centro collaboratore italiano dell'OMS per la Famiglia delle classificazioni internazionali - Direzione centrale salute, politiche sociali e disabilità, Regione Autonoma Friuli-Venezia Giulia – che, in relazione alla Licenza CC BY-NC-ND 4.0 di cui è detentore, l’ha messa a disposizione per la sua modifica.
+
+ICD-10-IM è stata realizzata, in collaborazione, dal Centro collaboratore italiano dell’OMS per la Famiglia delle classificazioni internazionali- Direzione centrale salute, politiche sociali e disabilità della Regione Autonoma Friuli-Venezia Giulia e dal Dipartimento della programmazione, dei dispositivi medici, del farmaco e delle politiche in favore del Servizio sanitario nazionale - Direzione generale della programmazione e dell'edilizia sanitaria del Ministero della Salute. 
+
+Il presente documento viene rilasciato ai sensi del DM 23 ottobre 2025, in seguito ai risultati della sperimentazione effettuata. La classificazione ICD-10-IM, versione 2025 (Delta 1.0 - 1° dicembre 2026) viene ufficialmente adottata a decorrere dal 1° gennaio 2027 ed è soggetta ad aggiornamento almeno biennale nell'ambito del progetto del Ministero della Salute sui nuovi sistemi di classificazione per la codifica delle informazioni cliniche nei sistemi informativi sanitari («Progetto NSIS-CLASS»). 
+
+La presente tabella di transcodifica viene fornita al fine di assicurare la compatibilità e l’interoperabilità tra ICD-10-IM e la vigente versione CMS 24 del sistema di classificazione Diagnosis Related Groups (DRG), nelle more del relativo aggiornamento, nonché al fine di garantire la continuità dell’informazione epidemiologica.
+
+Il contenuto del presente documento è di proprietà esclusiva del Ministero della Salute e della Regione Autonoma Friuli-Venezia Giulia, titolari del relativo diritto d'autore.
+Il presente documento è distribuito con licenza CC BY-NC-ND 4.0 e va citato come segue: "Ministero della Salute e Regione Autonoma Friuli-Venezia Giulia, Tabella di transcodifica speciale da ICD-10-IM verso ICD-9-CM, versione 2025 (Delta 1.0 - 1° dicembre  2026). Licenza: CC BY-NC-ND 4.0"

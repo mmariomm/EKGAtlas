@@ -8312,20 +8312,20 @@ async function scenarioVitali(browser) {
 // codice negli appunti; «Le tue» e il conto di oggi.
 async function scenarioDiagnosiIcd(browser) {
   const scen = "diagnosi icd-10";
-  const { catalogo } = await import("../tools/icd10.mjs");
-  const CAT = JSON.stringify(catalogo([
-    ["K01.0", "Gomitite acuta del pollice sinistro", "901.0"],
-    ["K02.0", "Lussazione fantastica della spalla", "902.00", "Spalla che scivola via"],
-    ["K02.1", "Distorsione immaginaria della spalla destra", "902.10"],
-    ["L03.9", "Febbre inventata, non specificata", "980.9"],
-  ], { versione: "prova" }));
+  // il catalogo finto nel formato di tools/icd10.py (v: 2), voci INVENTATE: [codice, titolo, icd9, inclusioni, padre, segno]
+  const CAT = JSON.stringify({ v: 2, nome: "ICD-10-IM", versione: "prova", passaggio: "2027-01-01", licenza: "CC BY-NC-ND 4.0",
+    citazioni: { elenco: "Citazione inventata", transcodifica: "Citazione inventata" }, padri: {}, voci: [
+      ["K01.0", "Gomitite acuta del pollice sinistro", "901.0", "", "", 0],
+      ["K02.0", "Lussazione fantastica della spalla", "902.00", "Spalla che scivola via", "", 0],
+      ["K02.1", "Distorsione immaginaria della spalla destra", "902.10", "", "", 0],
+      ["L03.9", "Febbre inventata, non specificata", "980.9", "", "", 0]] });
   const mock = createMock({});
-  const h = mock.handle;
-  mock.handle = (req) => (req.url.includes("/__estensione/icd10/icd10-im.json")
-    ? { status: 200, headers: { "content-type": "application/json" }, body: Buffer.from(CAT) } : h(req));
   const { context, page } = await newPage(browser, mock);
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-  await context.addInitScript(() => { window.chrome = { runtime: { id: "finta", getURL: (p) => `${location.origin}/__estensione/${p}`, sendMessage(_m, cb) { if (typeof cb === "function") cb({ ok: false }); } } }; });
+  // un'estensione finta: il catalogo lo dà il service worker, col messaggio «icd10» (mai un file accessibile alla pagina)
+  await context.addInitScript((cat) => {
+    window.chrome = { runtime: { id: "finta", sendMessage(m, cb) { if (typeof cb === "function") cb(m && m.t === "icd10" ? { ok: true, testo: cat } : { ok: false }); } } };
+  }, CAT);
   await page.goto(mock.patientUrl);
   await page.waitForSelector("#psassist-host .card", { state: "attached" });
   await $panel(page, '[data-seg="dimissioni"]').click();
