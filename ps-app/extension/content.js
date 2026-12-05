@@ -69,7 +69,7 @@
 
   // ================================================================ CONFIG
   const APP = "PS Assist";
-  const VERSION = "3.94.3";
+  const VERSION = "3.94.4";
   const NS = "psassist:"; // storage namespace
   // La build «mini» (PS Assist · Lettura e stampa): sola lettura. La bandiera
   // la mette sola-lettura.js, caricato prima di content.js (vedi manifest). Qui
@@ -6656,6 +6656,40 @@
     .ttot { float: right; font-size: 11px; color: var(--neutro); font-weight: 600; }
     /* CONSEGNE: una riga per paziente, il nome in grassetto */
     .consegne .mini + .mini { margin-right: 6px; }
+    /* La diagnosi ICD-10 in cima alle Dimissioni: la casella, e sotto le voci (un tocco copia il codice) */
+    .icd { margin-bottom: 16px; }
+    .icdq { width: 100%; font-size: 14px; padding: 8px 10px; border: 1px solid #9FB3C8; border-radius: 8px; background: #fff; color: var(--testo); }
+    .icdq:focus { outline: 2px solid var(--azione); outline-offset: -1px; border-color: var(--azione); }
+    .icdris { margin-top: 6px; max-height: 46vh; overflow-y: auto; }
+    .icdris:empty { display: none; }
+    .icdtit { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--neutro); margin: 2px 0 4px; }
+    .icdr { display: flex; align-items: stretch; gap: 4px; border-bottom: 1px solid #EEF2F6; }
+    .icdr.sel { background: var(--info-f); }
+    .icdc { flex: 1; min-width: 0; display: block; text-align: left; border: 0; background: transparent; color: var(--testo); font-size: 13px; line-height: 1.35;
+            padding: 5px 6px; cursor: pointer; }
+    .icdc:hover { background: var(--info-f); }
+    .icdcod { display: inline-block; min-width: 58px; margin-right: 8px; color: var(--azione); font-weight: 800; font-variant-numeric: tabular-nums; }
+    .icdr.tua .icdcod::after { content: "★"; margin-left: 3px; font-size: 10px; color: var(--att); vertical-align: 1px; }
+    .icd9 { margin-left: 8px; font-size: 11px; color: var(--neutro); white-space: nowrap; }
+    .icdinc { display: block; margin: 2px 0 0 66px; font-size: 11.5px; color: var(--neutro); }
+    .icdc mark { background: #FFE08A; color: inherit; border-radius: 2px; }
+    .icdtx, .icdvia { flex: none; align-self: center; border: 1px solid #C4D0DC; background: #fff; color: var(--azione); border-radius: 6px; font-size: 11px; padding: 2px 6px; cursor: pointer; }
+    .icdvia { border: 0; color: #8A99A8; }
+    .icdvia:hover { color: var(--err); }
+    .icdaltre { margin: 6px 0 0; }
+    .icdseg { margin-left: 8px; padding: 0 6px; border-radius: 999px; font-size: 10.5px; font-weight: 600; white-space: nowrap; background: var(--info-f); color: var(--info); }
+    .icdseg.fino { background: var(--att-f); color: var(--att); }
+    .icdinc i { font-style: normal; font-weight: 600; }
+    .icdr.fatto .icdcod::after { content: " ✓ copiato"; font-size: 11px; font-weight: 700; color: var(--ok); }
+    .icdfonte { margin-top: 8px; font-size: 10.5px; color: var(--neutro); }
+    /* ⋯ → Diagnosi: una riga per codice, il conto a sinistra */
+    .diagnosi .lbl:not(:first-child) { margin-top: 16px; }
+    .diaglist { display: flex; flex-direction: column; }
+    .diagr { display: flex; align-items: baseline; gap: 10px; padding: 4px 2px; border-bottom: 1px solid #EEF2F6; font-size: 13px; }
+    .diagn { flex: none; min-width: 26px; text-align: right; font-weight: 700; color: var(--azione); font-variant-numeric: tabular-nums; }
+    .diagr b { flex: none; font-weight: 700; }
+    .diagd { min-width: 0; color: var(--testo); }
+    .diagvuoto { margin-top: 0; }
     /* ⋯ → ETICHETTA: il testo, l'anteprima alla misura vera, copie e dove, Stampa · Annulla */
     .eti textarea { width: 100%; box-sizing: border-box; font: 14px/1.4 ui-monospace, Consolas, monospace; padding: 6px 8px; border: 1px solid #C6D4E4; border-radius: 8px; resize: vertical; }
     .etiant { margin: 10px 0; padding: 10px; background: #EEF2F6; border-radius: 8px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
@@ -7744,6 +7778,8 @@
     aggiorna: ico('<path d="M13.2 8A5.2 5.2 0 1 1 11.7 4.3"/><path d="M12.2 1.8v2.9H9.3"/>'),
     esterno: ico('<path d="M6.5 3.2H3.6a.8.8 0 0 0-.8.8v8.4c0 .4.4.8.8.8H12c.4 0 .8-.4.8-.8V9.5"/><path d="M9.5 2.8h3.7v3.7M13.2 2.8 7.8 8.2"/>'),
     cerca: ico('<circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/>'),
+    // ⋯ → Diagnosi: tre barre, i conteggi
+    diagnosi: ico('<path d="M3.5 13.5V8.5M8 13.5V3M12.5 13.5V6.5M2 13.5h12"/>'),
   };
   // un'icona dentro una riga di testo («PDF», «Stampa»): più piccola, sulla linea del testo
   const icoIn = (k, px = 14) => ICO[k].replace('<svg width="16" height="16"', `<svg width="${px}" height="${px}" style="vertical-align:-.2em;margin-right:4px;flex:none"`);
@@ -7755,7 +7791,7 @@
   // in testa al posto delle schede. E il nome delle schede, per il ‹ che ci torna.
   const VISTE_MENU = { registrazioni: ["Registrazioni", "rec"],
     iphone: ["iPhone", "tel"], ricetta: ["Ricetta SISS", "ricetta"], terapia: ["Terapia", "terapia"], consegne: ["Consegne", "dafare"],
-    etichetta: ["Etichetta", "etichetta"] };
+    etichetta: ["Etichetta", "etichetta"], diagnosi: ["Diagnosi", "diagnosi"] };
   const NOME_SCHEDA = { richieste: "Richieste", esiti: "Esiti", referto: "Esiti", eo: "EO", eotesto: "EO",
     dimissioni: "Dimissioni", dimtesto: "Dimissioni", dimimport: "Dimissioni", home: "Pazienti" };
 
@@ -8118,7 +8154,7 @@
       // il fuoco sopravvive al ridisegno: dopo ogni azione resta dov'era
       this.root.addEventListener("focusin", (e) => { const id = e.target && e.target.id; if (id) this._fuocoId = id; });
       // …ma uscito dal pannello verso un campo della pagina, il pannello non lo rivuole (fuocoLibero)
-      this.root.addEventListener("focusout", () => setTimeout(() => { if (!this.fuocoLibero()) { this._fuocoId = null; this._qFocus = false; this.acFocus = false; this._filtroFuoco = false; } }, 0));
+      this.root.addEventListener("focusout", () => setTimeout(() => { if (!this.fuocoLibero()) { this._fuocoId = null; this._qFocus = false; this.acFocus = false; this._filtroFuoco = false; this._icdFocus = false; } }, 0));
       // I promemoria: un tocco sulla pill apre il suo elenco, la sveglia apre
       // il campo. Ogni 30 secondi le pill rifanno i conti, sul posto.
       this.root.addEventListener("click", (e) => this.promClic(e));
@@ -10432,6 +10468,7 @@
       else if (this.view === "ricetta" && this.ricettaPossibile()) body = this.viewRicetta();
       else if (this.view === "terapia" && this.terapiaPossibile()) body = this.viewTerapia();
       else if (this.view === "consegne") body = this.viewConsegne();
+      else if (this.view === "diagnosi") body = this.viewDiagnosi();
       else if (this.view === "etichetta" && hasExt()) body = this.viewEtichetta();
       else if (this.view === "iphone" && hasExt()) body = this.viewIphone();
       else if (this.view === "stampa") body = this.viewStampa();
@@ -10464,7 +10501,7 @@
       // whose data is on screen must be answerable at a glance, always:
       // patient in the title, episode always next to the section name.
       const inHome = (!this.runState || resoTab) && this.view === "home";
-      const section = this.runState && !resoTab ? "" : { richieste: "Richieste", esiti: "Esiti", referto: "Referto", dimissioni: "Dimissioni", dimtesto: "Dimissioni", dimimport: "Dimissioni", eo: "EO", eotesto: "EO", registrazioni: "Registrazioni", consegne: "Consegne", etichetta: "Etichetta", iphone: "iPhone", ricetta: "Ricetta", terapia: "Terapia" }[this.view] || "";
+      const section = this.runState && !resoTab ? "" : { richieste: "Richieste", esiti: "Esiti", referto: "Referto", dimissioni: "Dimissioni", dimtesto: "Dimissioni", dimimport: "Dimissioni", eo: "EO", eotesto: "EO", registrazioni: "Registrazioni", consegne: "Consegne", diagnosi: "Diagnosi", etichetta: "Etichetta", iphone: "iPhone", ricetta: "Ricetta", terapia: "Terapia" }[this.view] || "";
       // (i fogli di dimissione sono modelli, ma chi va a casa è questo paziente:
       // l'intestazione lo dice anche lì)
       const inDim = this.view === "dimissioni" || this.view === "dimtesto" || this.view === "dimimport";
@@ -10578,6 +10615,8 @@
                       hasExt() ? `<button role="menuitem" id="etimenu" title="Poche righe scritte da te, sull'etichettatrice di questo PC o in Infermeria: prima l'anteprima, poi Stampa">${mico("etichetta")}Etichetta</button>` : "",
                       hasExt() && this.pinN() ? `<button role="menuitem" id="pinmenu" title="I pazienti da rivedere nei prossimi giorni (anche dall'iPhone)">${memo("📌")}Da rivedere (${this.pinN()})</button>` : "",
                       `<button role="menuitem" id="consmenu" title="Al cambio turno: una riga per paziente — posto, nome, età, da quanto è in PS, cosa aspetta, cosa c'è da fare — da copiare o stampare">${mico("dafare")}Consegne</button>`,
+                      // (solo quando c'è qualcosa da contare: le diagnosi ICD-10 copiate dalle Dimissioni)
+                      this.diagN() ? `<button role="menuitem" id="diagmenu" title="Le diagnosi ICD-10 copiate dalle Dimissioni: oggi, 7 e 30 giorni — solo conteggi">${mico("diagnosi")}Diagnosi</button>` : "",
                       // (quelle della stanza ci sono solo sulla mappa: in fondo, così le altre non cambiano posto)
                       inStanza && !this.stanzaEdit ? `<button role="menuitem" id="stmodmenu" title="Ritocca la stanza: aggiungi, sposta e rinomina letti, sedie e aree">${mico("matita")}Modifica la stanza</button>` : ""])}
                     ${this.menuSez("Questo PC", [
@@ -11164,7 +11203,7 @@
     }
     // la schermata dei Pazienti: quella che non è nessun'altra
     inPazienti() {
-      return !this.runState && !["esiti", "referto", "dimissioni", "dimtesto", "dimimport", "eo", "eotesto", "registrazioni", "consegne", "etichetta", "iphone", "richieste", "stampa", "ricetta", "terapia"].includes(this.view);
+      return !this.runState && !["esiti", "referto", "dimissioni", "dimtesto", "dimimport", "eo", "eotesto", "registrazioni", "consegne", "etichetta", "iphone", "richieste", "stampa", "ricetta", "terapia", "diagnosi"].includes(this.view);
     }
     // In fondo alla fila delle schede, solo in Modifica: + Letto, + Sedia,
     // + Area e Fine. Si entra in Modifica dal menu «⋯».
@@ -14765,6 +14804,7 @@
       // (un altro sfondo), così non si confondono coi consensi da firmare
       const consensi = CONSENSI.filter((c) => !c.gruppo), ritiro = CONSENSI.filter((c) => c.gruppo === "ritiro");
       return `
+        ${this.icdHtml()}
         ${this.apertiHtml()}
         ${this.ricettaPossibile() ? `
         <div class="sec">
@@ -15021,6 +15061,132 @@
           <div class="lbl">Pazienti (${righe.length})<button class="mini" id="conscopia" title="Le stesse righe, in testo, negli appunti">⧉ Copia</button><button class="mini" id="consstampa" title="Queste righe al dialogo di stampa">Stampa</button></div>
           <div class="conslist">${righe.map((r) => `<div class="consr">${r.parti.map((x, k) => (!x ? "" : k === r.chi ? `<b>${esc(x)}</b>` : esc(x))).filter(Boolean).join(" · ")}</div>`).join("")}</div>
         </div>`;
+    }
+
+    // In cima alle Dimissioni, la diagnosi ICD-10 (78-diagnosi.js): la casella e il suo elenco. L'elenco si rifà a
+    // ogni tasto SENZA ridisegnare il pannello (icdAggiorna); un tocco su una riga copia il codice.
+    icdHtml() {
+      return `<div class="sec icd">
+          <input id="icdq" class="icdq" type="text" autocomplete="off" spellcheck="false" value="${esc(this._icdQ || "")}"
+            placeholder="Diagnosi ICD-10… parole in qualsiasi ordine, o il codice" aria-label="Cerca una diagnosi ICD-10"
+            title="Più parole, in qualsiasi ordine (testo, inclusioni) o il codice anche senza punto. ↑↓ scorre, Invio copia il codice, Esc svuota.">
+          <div class="icdris" id="icdris">${this.icdRisHtml()}</div>
+        </div>`;
+    }
+    icdRisHtml() {
+      const q = this._icdQ || "", tue = store.get(DIAG_TUE, {}) || {};
+      const sel = this._icdSel || 0;
+      const riga = (x, i, { parole = [], inc = [], sopra = [], tua = false, via = false, etichetta = "" } = {}) => `
+        <div class="icdr${i === sel ? " sel" : ""}${tua ? " tua" : ""}">
+          <button type="button" class="icdc" data-icdi="${i}" title="Copia il codice ${esc(x.c)}">
+            <b class="icdcod">${esc(x.c)}</b><span class="icdt">${icdEvidenzia(x.t, parole)}</span>${
+            etichetta ? `<span class="icdseg${/^fino/.test(etichetta) ? " fino" : ""}">${esc(etichetta)}</span>` : ""}${
+            x.i9 ? `<span class="icd9">ICD-9 ${esc(icdNove(x.i9))}</span>` : ""}${
+            inc.length ? `<span class="icdinc">${inc.map((r) => icdEvidenzia(r, parole)).join("<br>")}</span>` : ""}${
+            sopra.length ? `<span class="icdinc"><i>dal livello sopra:</i> ${sopra.map((r) => icdEvidenzia(r, parole)).join("<br>")}</span>` : ""}
+          </button>
+          <button type="button" class="icdtx" data-icdtesto="${i}" title="Copia codice e testo">+ testo</button>${
+          via ? `<button type="button" class="icdvia" data-icdvia="${esc(x.c)}" title="Togli dalle tue" aria-label="Togli ${esc(x.c)} dalle tue">✕</button>` : ""}
+        </div>`;
+      if (!diagParole(q).length) {
+        const l = diagChip(tue);
+        this._icdRighe = l.map((v) => ({ c: v.c, t: v.d }));
+        return l.length ? `<div class="icdtit">Le tue</div>${l.map((v, i) => riga({ c: v.c, t: v.d }, i, { via: true })).join("")}` : "";
+      }
+      this._icdRighe = [];
+      if (!this._icd) {
+        if (this._icdStato !== "assente") this.icdCarica();
+        return `<div class="hint">${this._icdStato === "assente" ? "Catalogo ICD-10 non installato." : "Carico il catalogo ICD-10…"}</div>`;
+      }
+      const r = icdCerca(this._icd, q, tue);
+      this._icdRighe = r.righe.map(({ k }) => ({ c: this._icd.voci[k].c, t: this._icd.voci[k].t }));
+      if (!r.totale) return `<div class="hint">Nessuna voce con tutte queste parole.</div>`;
+      const I = this._icd;
+      return r.righe.map(({ k, inc, sopra, tua, etichetta }, i) => riga(I.voci[k], i, { parole: r.parole, inc, sopra, tua, etichetta })).join("")
+        + (r.totale > r.righe.length ? `<div class="hint icdaltre">altre ${r.totale - r.righe.length}: aggiungi una parola</div>` : "")
+        // la citazione breve e la licenza; il testo intero delle due citazioni nel title
+        + `<div class="icdfonte" title="${esc([...I.citazioni, I.licenzaUrl].filter(Boolean).join("\n\n"))}">${esc(`${I.nome}, versione ${I.versione}`)} · Ministero della Salute e Regione Autonoma Friuli-Venezia Giulia${I.licenza ? ` · ${esc(I.licenza)}` : ""}</div>`;
+    }
+    icdCarica() {
+      if (this._icdStato === "carica") return;
+      this._icdStato = "carica";
+      icd10Carica().then((p) => { this._icd = p; this._icdStato = p ? "ok" : "assente"; this.icdAggiorna(); });
+    }
+    icdAggiorna() {
+      const el = this.root.querySelector("#icdris");
+      if (!el) return;
+      el.innerHTML = this.icdRisHtml();
+      el.querySelector(".icdr.sel")?.scrollIntoView({ block: "nearest" });
+    }
+    async icdCopia(i, conTesto) {
+      const x = (this._icdRighe || [])[i];
+      if (!x) return;
+      const ok = await copiaTesto(conTesto ? `${x.c} ${x.t}` : x.c);
+      const b = this.root.querySelector(`[data-icdi="${i}"]`);
+      if (ok) {
+        diagCopiata(x.c, x.t);
+        b?.closest(".icdr")?.classList.add("fatto");   // «✓ copiato» sulla riga, finché il pannello si riduce
+        // riaperto, la casella è vuota e mostra «Le tue»: pronta per un'altra diagnosi
+        this._icdQ = ""; this._icdSel = 0;
+      } else if (b) b.title = "Non copiato: riprova";
+      this.dopoCopia(ok);
+    }
+    legaIcd($) {
+      const q = $("#icdq");
+      if (!q) return;
+      q.addEventListener("focus", () => { this._icdFocus = true; if (!this._icd && this._icdStato !== "assente") this.icdCarica(); });
+      q.addEventListener("blur", () => { if (!this._staccando) this._icdFocus = false; });
+      q.addEventListener("input", () => { this._icdQ = q.value; this._icdSel = 0; this.icdAggiorna(); });
+      q.addEventListener("keydown", (e) => {
+        const n = (this._icdRighe || []).length;
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          if (!n) return;
+          e.preventDefault();
+          this._icdSel = ((this._icdSel || 0) + (e.key === "ArrowDown" ? 1 : n - 1)) % n;
+          this.icdAggiorna();
+        } else if (e.key === "Enter") {
+          e.preventDefault();
+          if (n) this.icdCopia(Math.min(this._icdSel || 0, n - 1), false);
+        } else if (e.key === "Escape") {
+          // piena: Esc la svuota; vuota: Esc fa quello che fa sul pannello (lo riduce alla pill)
+          e.preventDefault(); e.stopPropagation();
+          if (!q.value) { this.riduci(); return; }
+          q.value = this._icdQ = ""; this._icdSel = 0; this.icdAggiorna();
+        }
+      });
+      $("#icdris")?.addEventListener("click", (e) => {
+        const v = e.target.closest?.("[data-icdvia]"), c = e.target.closest?.("[data-icdi]"), t = e.target.closest?.("[data-icdtesto]");
+        if (v) {
+          const tue = { ...(store.get(DIAG_TUE, {}) || {}) };
+          delete tue[v.getAttribute("data-icdvia")];
+          store.set(DIAG_TUE, tue);
+          this.icdAggiorna();
+        } else if (t) this.icdCopia(Number(t.getAttribute("data-icdtesto")), true);
+        else if (c) this.icdCopia(Number(c.getAttribute("data-icdi")), false);
+      });
+      // il fuoco: alla casella se l'aveva prima del ridisegno, o quando le Dimissioni si aprono sulla pagina di
+      // dimissione del gestionale (pageType «vista»); e solo se è libero (mai tolto a un campo della pagina)
+      if ((this._icdFocus || (!this._icdVisto && this.pageType === "vista")) && this.fuocoLibero()) {
+        q.focus({ preventScroll: true });
+        q.setSelectionRange(q.value.length, q.value.length);
+      }
+      this._icdVisto = true;
+    }
+
+    // ⋯ → Diagnosi: quante volte ogni diagnosi è stata copiata dalla casella in cima alle Dimissioni
+    // (78-diagnosi.js): oggi, 7 giorni, 30 giorni. Solo codici e conteggi di questo PC, niente pazienti.
+    diagN() { return Object.keys(store.get(DIAG_GIORNI, {}) || {}).length; }
+    viewDiagnosi() {
+      const g = store.get(DIAG_GIORNI, {}) || {}, ora = Date.now();
+      const sez = DIAG_PERIODI.map(([nome, n]) => {
+        const l = diagConta(g, ora, n), tot = l.reduce((s, x) => s + x.n, 0);
+        return `<div class="lbl">${esc(nome)} (${tot})${n === 1 ? `<button class="mini" id="diagcopia" title="Oggi, 7 e 30 giorni, in testo, negli appunti">⧉ Copia</button>` : ""}</div>
+          ${l.length ? `<div class="diaglist">${l.map((x) => `<div class="diagr"><span class="diagn">${x.n}</span><b>${esc(x.c)}</b><span class="diagd">${esc(x.d)}</span></div>`).join("")}</div>`
+            : `<div class="hint diagvuoto">Nessuna.</div>`}`;
+      }).join("");
+      return `<div class="sec diagnosi">${sez}
+        <div class="hint">Conta le diagnosi copiate da qui (la casella in cima alle Dimissioni), non quelle salvate nella dimissione: una diagnosi copiata due volte conta due. Solo su questo PC, solo il codice: nessun paziente. Tenute 400 giorni.</div>
+      </div>`;
     }
 
     // ⋯ → Registrazioni (registra.js nel service worker). In testa la
@@ -16536,7 +16702,13 @@
       if (this.view === "ricetta") this.legaRicetta($);
       $("#termenu")?.addEventListener("click", () => { this.menuAperto = false; this.setView("terapia"); });
       if (this.view === "terapia") this.legaTerapia($);
+      if (this.view === "dimissioni") this.legaIcd($); else this._icdVisto = false;
       $("#consmenu")?.addEventListener("click", () => { this.menuAperto = false; this.setView("consegne"); });
+      $("#diagmenu")?.addEventListener("click", () => { this.menuAperto = false; this.setView("diagnosi"); });
+      $("#diagcopia")?.addEventListener("click", async (e) => {
+        const b = e.currentTarget;
+        segnaCopia(b, await copiaTesto(diagTestoCopia(store.get(DIAG_GIORNI, {}) || {}, Date.now())));
+      });
       $("#etimenu")?.addEventListener("click", () => { this.menuAperto = false; this.apriEtichetta(); });
       if (this.view === "etichetta") this.legaEtichetta($);
       $("#conscopia")?.addEventListener("click", async (e) => {
@@ -20441,6 +20613,278 @@
     if (c.k && Array.isArray(t?.righe)) store.set(TRIAGE_LISTA, { ...t, righe: t.righe.filter((r) => r && r.k !== c.k && chiaveTriage(r) !== c.k) });
   }
 
+  // ======================================================= DIAGNOSI ICD-10
+  // Il medico scrive la diagnosi d'uscita nella pagina di dimissione del
+  // gestionale, come CODICE in una casella di testo (ce ne sono tre: la
+  // principale e altre due). In cima alla scheda Dimissioni c'è una casella
+  // «Diagnosi ICD-10…»: si scrivono più parole (ordine libero, senza maiuscole
+  // né accenti) e restano le voci del catalogo che le contengono tutte — nel
+  // titolo, nelle inclusioni (sue o dei livelli sopra), o in testa al codice
+  // («M75», «m751» senza punto). Un tocco su una riga COPIA il codice (lo
+  // incolla lui nel gestionale): PS Assist qui non scrive niente nel gestionale.
+  // Dopo una copia il pannello resta aperto, così se ne copiano due o tre di fila.
+  // A ogni copia si annota solo il codice e il titolo («Le tue») e +1 nel conto
+  // di oggi (⋯ → Diagnosi): mai il paziente, mai l'episodio. Non sono dati del
+  // turno: «Dimentica i dati…» non li tocca (RESET_VIA non li nomina).
+  //
+  // Il catalogo è l'ICD-10-IM del Ministero della Salute e della Regione FVG
+  // (licenza CC BY-NC-ND 4.0: i testi ALLA LETTERA, con la citazione),
+  // preparato da tools/icd10.py dai due file ufficiali. Sta nel pacchetto
+  // dell'estensione, NON accessibile alle pagine: lo dà il service worker
+  // (messaggio «icd10», solo al pannello del gestionale), una volta per pagina,
+  // alla prima ricerca. Senza (il bookmarklet): «Catalogo ICD-10 non installato».
+  //   { v: 2, nome, versione, validita, passaggio, citazioni: { elenco, transcodifica }, licenza, licenzaUrl,
+  //     padri: { codice: [inclusioni, padre] }, voci: [[codice, titolo, icd9, inclusioni, padre, segno]] }
+  //   (titoli e inclusioni com'erano nella cella: spazi, NBSP e a capo si puliscono qui, per mostrare e cercare)
+  // Il passaggio di versione: la Delta vale dal 1° gennaio 2027. Fino ad allora una voce nuova (segno 1) porta
+  // «dal 1° gen 2027» e sta dopo le altre, una che c'era e non è più terminale (segno 2) «fino al 31 dic 2026»;
+  // dal 1° gennaio 2027 (data del PC) le prime sono normali e le seconde non si mostrano più (icdSegno).
+
+  // ---------------------------------------------------- le funzioni pure
+  // (test/nodo/diagnosi-cerca.mjs le prende da qui fino a «fine delle funzioni pure»)
+  const DIAG_TUE = "diag.tue.v1";        // localStorage: { codice: { c, d, n, ts } } — del medico, non del turno
+  const DIAG_GIORNI = "diag.giorni.v1";  // localStorage: { "AAAA-MM-GG": { codice: { n, d } } } — solo conteggi
+  const DIAG_CAMPI = "diag.campi.v1";    // localStorage: l'impronta dei campi della dimissione già scritta nel Registro
+  const DIAG_TUE_MAX = 300;              // «Le tue» tenute (se ne mostrano DIAG_CHIP)
+  const DIAG_CHIP = 8;
+  const DIAG_GIORNI_MAX = 400;           // giorni di conteggi tenuti
+  const ICD_MAX = 40;                    // righe a schermo
+  const DIAG_PERIODI = [["Oggi", 1], ["Ultimi 7 giorni", 7], ["Ultimi 30 giorni", 30]];
+
+  // maiuscolo, senza accenti (una lettera resta una lettera: diagPosizioni ci conta)
+  const diagNorm = (t) => String(t ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
+  // un testo del catalogo per mostrarlo e cercarlo: NBSP, a capo e spazi doppi diventano uno spazio, i bordi via
+  const icdPulito = (t) => String(t ?? "").replace(/[\s ]+/g, " ").trim();
+  // Le parole scritte: { o: com'è scritta (maiuscola), n: normalizzata }, ≥2 caratteri, senza doppioni. Si spezza
+  // su tutto quello che non è lettera, cifra o punto (il punto dei codici); l'apostrofo spezza («dell'arto»).
+  function diagParole(q) {
+    const out = [], visti = new Set();
+    for (const t of String(q ?? "").toUpperCase().split(/[^\p{L}\p{N}.*]+/u)) {
+      const o = t.replace(/\*/g, "").replace(/^\.+|\.+$/g, "");
+      const n = diagNorm(o);
+      if (n.length < 2 || visti.has(n)) continue;
+      visti.add(n);
+      out.push({ o, n });
+    }
+    return out;
+  }
+  // il codice senza punto né asterisco, per cercarlo come lo si scrive («m751» → M75.1)
+  const icdCodiceN = (c) => diagNorm(c).replace(/[^A-Z0-9]/g, "");
+  // Dove evidenziare: gli intervalli [da, a) nel testo ORIGINALE delle parole trovate (senza accenti né maiuscole).
+  function diagPosizioni(testo, parole) {
+    const s = String(testo ?? "");
+    let n = "";
+    const da = [];   // da[k]: l'indice in s del carattere k di n
+    for (let i = 0; i < s.length; i++) { const c = diagNorm(s[i]); for (let k = 0; k < c.length; k++) { n += c[k]; da.push(i); } }
+    const out = [];
+    for (const p of parole) {
+      if (!p.n) continue;
+      for (let k = n.indexOf(p.n); k >= 0; k = n.indexOf(p.n, k + p.n.length)) out.push([da[k], da[k + p.n.length - 1] + 1]);
+    }
+    out.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const fusi = [];
+    for (const x of out) { const u = fusi[fusi.length - 1]; if (u && x[0] <= u[1]) u[1] = Math.max(u[1], x[1]); else fusi.push(x.slice()); }
+    return fusi;
+  }
+  const icdEsc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  // il testo con le parole trovate in <mark> (HTML già sicuro)
+  function icdEvidenzia(testo, parole) {
+    const s = String(testo ?? "");
+    let out = "", da = 0;
+    for (const [a, b] of diagPosizioni(s, parole)) { out += icdEsc(s.slice(da, a)) + `<mark>${icdEsc(s.slice(a, b))}</mark>`; da = b; }
+    return out + icdEsc(s.slice(da));
+  }
+  // Le righe di una cella d'inclusioni, pulite per mostrarle: una riga che finisce coi due punti («Lussazione
+  // di:») è la testa della riga dopo, e va con lei («Lussazione di: spalla»); le righe vuote via, niente doppioni.
+  function icdRigheInc(inc) {
+    const l = String(inc || "").split("\n").map(icdPulito).filter(Boolean), out = [];
+    for (let k = 0; k < l.length; k++) {
+      if (/:$/.test(l[k]) && k + 1 < l.length && !/:$/.test(l[k + 1])) { out.push(`${l[k]} ${l[k + 1]}`); k++; }
+      else out.push(l[k]);
+    }
+    return [...new Set(out)];
+  }
+
+  // La data del passaggio («2027-01-01») come istante locale; NaN se non c'è
+  const icdPassaggio = (p) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(p || "")); return m ? new Date(+m[1], +m[2] - 1, +m[3]).getTime() : NaN; };
+  // Il segno di una voce, alla data `ora`: { vedi, etichetta, dopo } (dopo: in fondo ai risultati)
+  function icdSegno(segno, ora, passaggio) {
+    const prima = !(ora >= icdPassaggio(passaggio));   // (senza una data di passaggio: ancora prima)
+    if (segno === 1) return prima ? { vedi: true, etichetta: "dal 1° gen 2027", dopo: true } : { vedi: true, etichetta: "", dopo: false };
+    if (segno === 2) return prima ? { vedi: true, etichetta: "fino al 31 dic 2026", dopo: false } : { vedi: false, etichetta: "", dopo: false };
+    return { vedi: true, etichetta: "", dopo: false };
+  }
+
+  // Il catalogo letto, controllato e preparato UNA volta: il testo normalizzato di ogni voce (codice, titolo,
+  // inclusioni sue, inclusioni dei livelli sopra), così ogni tasto è solo un giro di `includes`. null se il
+  // file non è un catalogo.
+  function icdPrepara(cat) {
+    if (!cat || typeof cat !== "object" || cat.v !== 2 || !Array.isArray(cat.voci)) return null;
+    const padri = cat.padri && typeof cat.padri === "object" ? cat.padri : {};
+    const voci = [], cod = [], txt = [], inc = [], sopra = [];
+    for (const v of cat.voci) {
+      if (!Array.isArray(v) || typeof v[0] !== "string" || typeof v[1] !== "string" || !v[0]) continue;
+      // le inclusioni dei livelli sopra (cat 3/4/5…): S72.0 «Frattura dell'anca S.A.I.» vale anche per S72.00
+      const su = [];
+      for (let p = typeof v[4] === "string" ? v[4] : "", giri = 0; p && padri[p] && giri < 8; p = padri[p][1], giri++) {
+        if (typeof padri[p][0] === "string" && padri[p][0].trim()) su.push(padri[p][0]);
+      }
+      const x = { c: v[0], t: icdPulito(v[1]), i9: typeof v[2] === "string" ? v[2] : "", inc: typeof v[3] === "string" ? v[3] : "",
+        su: su.join("\n"), segno: v[5] === 1 || v[5] === 2 ? v[5] : 0 };
+      voci.push(x);
+      cod.push(icdCodiceN(x.c));
+      txt.push(diagNorm(x.t));
+      inc.push(diagNorm(icdPulito(x.inc)));
+      sopra.push(diagNorm(icdPulito(x.su)));
+    }
+    if (!voci.length) return null;
+    const s = (x) => (typeof x === "string" ? x : "");
+    return { voci, cod, txt, inc, sopra, nome: s(cat.nome) || "ICD-10", versione: s(cat.versione), passaggio: s(cat.passaggio),
+      citazioni: [s(cat.citazioni?.elenco), s(cat.citazioni?.transcodifica)].filter(Boolean), licenza: s(cat.licenza), licenzaUrl: s(cat.licenzaUrl) };
+  }
+  // La ricerca. Ogni parola deve esserci: in testa al codice (senza punto), nel titolo o nelle inclusioni (sue o
+  // dei livelli sopra). L'ordine: prima «Le tue» (le più usate), poi le voci trovate senza le inclusioni (codice o
+  // titolo), poi le altre; prima del passaggio le voci «dal 2027» dopo tutte; dentro ogni gruppo, come nel
+  // catalogo (per codice). → { righe: [{ k, tua, etichetta, inc: [sue righe che l'hanno fatta trovare],
+  // sopra: [righe dei livelli sopra] }], totale }
+  function icdCerca(prep, q, tue, max = ICD_MAX, ora = Date.now()) {
+    const parole = diagParole(q);
+    if (!prep || !parole.length) return { righe: [], totale: 0, parole };
+    const pc = parole.map((p) => icdCodiceN(p.n));
+    const gruppi = [[], [], [], []];
+    const T = tue && typeof tue === "object" ? tue : {};
+    const segni = [0, 1, 2].map((s) => icdSegno(s, ora, prep.passaggio));
+    for (let k = 0; k < prep.voci.length; k++) {
+      const sg = segni[prep.voci[k].segno];
+      if (!sg.vedi) continue;
+      const c = prep.cod[k], t = prep.txt[k], inc = prep.inc[k], su = prep.sopra[k];
+      let senzaInc = true, ok = true;
+      for (let w = 0; w < parole.length; w++) {
+        if ((pc[w] && c.startsWith(pc[w])) || t.includes(parole[w].n)) continue;
+        if ((inc && inc.includes(parole[w].n)) || (su && su.includes(parole[w].n))) { senzaInc = false; continue; }
+        ok = false; break;
+      }
+      if (!ok) continue;
+      gruppi[T[prep.voci[k].c] ? 0 : sg.dopo ? 3 : senzaInc ? 1 : 2].push(k);
+    }
+    const n = (k) => (T[prep.voci[k].c]?.n || 0);
+    gruppi[0].sort((a, b) => n(b) - n(a) || a - b);
+    const tutte = gruppi.flat(), totale = tutte.length;
+    const righe = tutte.slice(0, max).map((k) => {
+      const x = prep.voci[k];
+      // le righe delle inclusioni con una parola che il codice e il titolo non hanno
+      const fuori = parole.filter((p, w) => !(pc[w] && prep.cod[k].startsWith(pc[w])) && !prep.txt[k].includes(p.n));
+      const scegli = (cella) => (fuori.length && cella ? icdRigheInc(cella).filter((r) => { const rn = diagNorm(r); return fuori.some((p) => rn.includes(p.n)); }).slice(0, 2) : []);
+      const inc = scegli(x.inc);
+      return { k, tua: !!T[x.c], etichetta: segni[x.segno].etichetta, inc, sopra: inc.length ? [] : scegli(x.su) };
+    });
+    return { righe, totale, parole };
+  }
+  // l'ICD-9 com'è nel file, più codici («493.00;493.10») separati per leggerli
+  const icdNove = (s) => String(s || "").split(";").map((x) => x.trim()).filter(Boolean).join(" · ");
+
+  // il giorno locale, «AAAA-MM-GG», e `n` giorni prima (col calendario: l'ora legale non sposta il giorno)
+  function diagGiorno(ms) { const d = new Date(ms), p = (x) => String(x).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; }
+  function diagGiorniPrima(ms, n) { const d = new Date(ms); d.setDate(d.getDate() - n); return d.getTime(); }
+  // Una copia: +1 nelle «Le tue» e nel conteggio di oggi. Solo codice e testo.
+  // Torna { tue, giorni } nuovi (i giorni oltre DIAG_GIORNI_MAX via), o null se non c'è un codice.
+  function diagAnnota(tue, giorni, scelta, ora) {
+    const c = String(scelta?.codice || "").trim().slice(0, 16);
+    if (!c) return null;
+    const d = String(scelta?.desc || "").replace(/\s+/g, " ").trim().slice(0, 300);
+    const t = { ...(tue && typeof tue === "object" ? tue : {}) };
+    const p = t[c] || {};
+    t[c] = { c, d: d || p.d || "", n: (p.n || 0) + 1, ts: ora };
+    const ks = Object.keys(t);
+    if (ks.length > DIAG_TUE_MAX) ks.sort((a, b) => (t[a].n || 0) - (t[b].n || 0) || (t[a].ts || 0) - (t[b].ts || 0)).slice(0, ks.length - DIAG_TUE_MAX).forEach((k) => delete t[k]);
+    const soglia = diagGiorno(diagGiorniPrima(ora, DIAG_GIORNI_MAX - 1));
+    const g = {};
+    for (const [k, v] of Object.entries(giorni && typeof giorni === "object" ? giorni : {})) if (k >= soglia && v && typeof v === "object") g[k] = v;
+    const oggi = diagGiorno(ora), gg = { ...(g[oggi] || {}) }, x = gg[c] || {};
+    gg[c] = { n: (x.n || 0) + 1, d: d || x.d || "" };
+    g[oggi] = gg;
+    return { tue: t, giorni: g };
+  }
+  // «Le tue» a casella vuota: le più usate, a parità le più recenti
+  function diagChip(tue, n = DIAG_CHIP) {
+    return Object.values(tue && typeof tue === "object" ? tue : {}).filter((v) => v && v.c)
+      .sort((a, b) => (b.n || 0) - (a.n || 0) || (b.ts || 0) - (a.ts || 0)).slice(0, n);
+  }
+  // i conteggi degli ultimi `n` giorni (oggi compreso): [{ c, d, n }], le più copiate in cima
+  function diagConta(giorni, ora, n) {
+    const da = diagGiorno(diagGiorniPrima(ora, n - 1)), a = diagGiorno(ora), m = new Map();
+    for (const [k, v] of Object.entries(giorni && typeof giorni === "object" ? giorni : {})) {
+      if (k < da || k > a || !v || typeof v !== "object") continue;
+      for (const [c, x] of Object.entries(v)) {
+        const y = m.get(c) || { c, d: "", n: 0 };
+        y.n += Number(x?.n) || 0;
+        if (x?.d) y.d = x.d;
+        m.set(c, y);
+      }
+    }
+    return [...m.values()].filter((x) => x.n > 0).sort((p, q) => q.n - p.n || p.c.localeCompare(q.c));
+  }
+  // «Copia» della vista Diagnosi: le stesse righe, in testo
+  function diagTestoCopia(giorni, ora) {
+    const righe = [`Diagnosi copiate da PS Assist · ${diagGiorno(ora)}`];
+    for (const [nome, n] of DIAG_PERIODI) {
+      const l = diagConta(giorni, ora, n);
+      righe.push("", `${nome} (${l.reduce((s, x) => s + x.n, 0)})`, ...(l.length ? l.map((x) => `${x.n}\t${x.c}\t${x.d}`) : ["—"]));
+    }
+    return righe.join("\n");
+  }
+  // I campi della pagina di dimissione, per capire dal PC vero qual è la casella della diagnosi (la fase dopo):
+  // SOLO nomi tecnici — tag, tipo, name, id — e l'etichetta se è corta e fatta da etichetta; MAI un valore.
+  //   campi: [{ tag, tipo, name, id, etichetta }]  →  «input:text name=X id=Y «Diagnosi» · select name=Z …»
+  function diagCampiRiga(campi) {
+    const pulita = (s, n) => String(s || "").replace(/[\s"«»]+/g, " ").trim().slice(0, n);
+    return campi.slice(0, 60).map((c) => [`${pulita(c.tag, 10)}${c.tipo ? ":" + pulita(c.tipo, 12) : ""}`, c.name ? `name=${pulita(c.name, 40)}` : "",
+      c.id ? `id=${pulita(c.id, 40)}` : "", c.etichetta ? `«${pulita(c.etichetta, 30)}»` : ""].filter(Boolean).join(" ")).join(" · ");
+  }
+  // ------------------------------------------- fine delle funzioni pure
+
+  // Il catalogo: una promessa per pagina (si chiede alla prima ricerca). Lo dà il service worker (bg.js, «icd10»):
+  // il file non è accessibile alle pagine, che non devono vederlo né sapere che l'estensione c'è. Risolve al
+  // catalogo preparato, o a null (non installato, o il bookmarklet). Una risposta che non arriva non resta
+  // in memoria: la ricerca dopo richiede.
+  let ICD10 = null;
+  function icd10Carica() {
+    if (ICD10) return ICD10;
+    const p = (async () => {
+      if (!hasExt()) return null;
+      const r = await ask({ t: "icd10" });
+      if (!(r && r.ok && typeof r.testo === "string")) { if (r && r.perso) ICD10 = null; return null; }
+      try { return icdPrepara(JSON.parse(r.testo)); } catch { return null; }
+    })();
+    ICD10 = p;
+    return p;
+  }
+  // Una copia del medico: «Le tue» e il conto di oggi
+  function diagCopiata(codice, testo) {
+    const n = diagAnnota(store.get(DIAG_TUE, {}), store.get(DIAG_GIORNI, {}), { codice, desc: testo }, Date.now());
+    if (n) { store.set(DIAG_TUE, n.tue); store.set(DIAG_GIORNI, n.giorni); }
+  }
+  // La pagina di dimissione del gestionale: i nomi dei suoi campi nel Registro, la prima volta che si vedono così
+  // (un'impronta in memoria: la stessa pagina non lo riscrive).
+  function campiDimissione(panel) {
+    try {
+      const campi = [];
+      for (const el of document.querySelectorAll("form input, form select, form textarea")) {
+        const tag = el.tagName.toLowerCase(), tipo = tag === "input" ? (el.getAttribute("type") || "text").toLowerCase() : "";
+        if (tag === "input" && !["text", "search", ""].includes(tipo)) continue;
+        // l'etichetta: <label for>, o la cella prima che finisce coi due punti (un'etichetta, non un dato)
+        let et = el.id ? document.querySelector(`label[for="${CSS.escape(el.id)}"]`)?.textContent || "" : "";
+        if (!et) { const td = el.closest("td")?.previousElementSibling; const t = (td?.textContent || "").replace(/\s+/g, " ").trim(); if (/:$/.test(t) && t.length <= 30) et = t; }
+        campi.push({ tag, tipo: tag === "input" ? tipo || "text" : "", name: el.getAttribute("name") || "", id: el.id || "", etichetta: et.replace(/\s+/g, " ").trim().length <= 30 ? et : "" });
+      }
+      const riga = diagCampiRiga(campi);
+      const impronta = `${campi.length}:${riga.length}:${[...riga].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7)}`;
+      if (store.get(DIAG_CAMPI, "") === impronta) return;
+      store.set(DIAG_CAMPI, impronta);
+      panel?.log(`${now()} — campi della dimissione (${campi.length}): ${riga || "nessuno"}`);
+      segnaErrore("dimissioneCampi", { campi: campi.length, riga: riga.slice(0, 1500) });
+    } catch { /* solo informativo */ }
+  }
   // ==================================================================== BOOT
   // The extension runs on two applications: SA4PSO, and the clinical portal
   // where the multi-day table lives. Everything below the storico reader is
@@ -21102,6 +21546,8 @@
     if (hasExt()) { panel.seguiStampa(); panel.seguiRec(); panel.seguiAggiorna(); panel.seguiForma(); }
     panel.restoreUi();
     panel.render();
+    // la pagina di dimissione: i nomi dei suoi campi nel Registro, la prima volta (78-diagnosi.js, campiDimissione)
+    if (/^PsoEpisodioConclusione/.test(param(location.href, "MVPG") || "")) campiDimissione(panel);
     panel.caricaStorico();
     ponteRispondiQui(panel);   // (dentro /sa4pso/: risponde al telefono questo pannello, come la lista)
   }
