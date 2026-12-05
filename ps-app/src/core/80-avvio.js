@@ -661,6 +661,8 @@
     if (hasExt()) { panel.seguiStampa(); panel.seguiRec(); panel.seguiAggiorna(); panel.seguiForma(); }
     panel.restoreUi();
     panel.render();
+    // la pagina di dimissione: i nomi dei suoi campi nel Registro, la prima volta (78-diagnosi.js, campiDimissione)
+    if (/^PsoEpisodioConclusione/.test(param(location.href, "MVPG") || "")) campiDimissione(panel);
     panel.caricaStorico();
     ponteRispondiQui(panel);   // (dentro /sa4pso/: risponde al telefono questo pannello, come la lista)
   }

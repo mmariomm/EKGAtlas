@@ -593,7 +593,13 @@
       if (this.view === "ricetta") this.legaRicetta($);
       $("#termenu")?.addEventListener("click", () => { this.menuAperto = false; this.setView("terapia"); });
       if (this.view === "terapia") this.legaTerapia($);
+      if (this.view === "dimissioni") this.legaIcd($); else this._icdVisto = false;
       $("#consmenu")?.addEventListener("click", () => { this.menuAperto = false; this.setView("consegne"); });
+      $("#diagmenu")?.addEventListener("click", () => { this.menuAperto = false; this.setView("diagnosi"); });
+      $("#diagcopia")?.addEventListener("click", async (e) => {
+        const b = e.currentTarget;
+        segnaCopia(b, await copiaTesto(diagTestoCopia(store.get(DIAG_GIORNI, {}) || {}, Date.now())));
+      });
       $("#etimenu")?.addEventListener("click", () => { this.menuAperto = false; this.apriEtichetta(); });
       if (this.view === "etichetta") this.legaEtichetta($);
       $("#conscopia")?.addEventListener("click", async (e) => {

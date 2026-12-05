@@ -1373,6 +1373,19 @@ nemmeno una richiesta in più: legge la tabella che hai già davanti.
   tornarci sopra.
 
 ### Dimissioni
+Proprio in cima, la casella **«Diagnosi ICD-10…»**: più parole in qualsiasi ordine, senza maiuscole né
+accenti, restano le voci che le contengono tutte — nel testo, nelle inclusioni (la riga che l'ha fatta
+trovare compare piccola sotto) o in testa al codice, anche senza punto («m751» → M75.1). Prima le tue,
+poi le voci trovate nel testo, poi quelle trovate solo nelle inclusioni; al più 40. **Un tocco copia il
+codice** (lo incolli tu nella casella del gestionale: PS Assist lì non scrive), «+ testo» copia codice e
+testo; ↑↓ scorrono, Invio copia, Esc svuota. Con la casella vuota, **«Le tue»**: le 8 più copiate (✕ ne
+toglie una). ⋯ → **Diagnosi** conta le copie per giorno (oggi, 7 e 30 giorni, «Copia» in testo): solo
+codici, niente pazienti, 400 giorni; «Dimentica i dati…» non le tocca. Il catalogo (ICD-10-IM del
+Ministero della Salute e della Regione FVG, CC BY-NC-ND 4.0, testi alla lettera) è un file a sé
+dell'estensione, `extension/icd10/icd10-im.json`, preparato da `tools/icd10.mjs`; senza, la casella dice
+«Catalogo ICD-10 non installato». Sulla pagina di dimissione, la prima volta, il Registro annota i soli
+nomi tecnici dei suoi campi (mai i valori), per la fase in cui si saprà qual è la casella della diagnosi.
+
 In cima, **una riga sola con quello che è ancora aperto**, solo quando c'è qualcosa:
 `Aperti: Troponina ultrasensibile (14:30) · RX torace non refertato (13:05) · Da fare: 2 · letto alle 15:10`
 — esami in attesa con l'ora della richiesta, referti non arrivati o arrivati e non visti,
@@ -2957,6 +2970,7 @@ cosa c'è dentro. Cuciti, sono byte per byte il vecchio `src/core.js`. Chi vuole
 | `42`–`53` | la classe `Panel` (si apre in 42, si chiude in 53): selezione, ordine in sottofondo, viste, tabellone, stanza, esiti, Da fare, referti, schede del menu, EO, finestra e `bind()` |
 | `60`–`70` | la Conferma (anche nativa, in cornice), PDF → testo, la stampa (wizard, automatica, stazione) |
 | `75`–`76` | il Ponte verso l'iPhone, e il suo lavoro nella scheda dietro |
+| `78` | la diagnosi ICD-10 delle Dimissioni: il catalogo (file a sé), la ricerca, «Le tue», i conteggi |
 | `80`–`90` | l'avvio (`boot`, tabellone a tutta pagina, pill su ogni pagina), la terapia, il portale clinico |
 
 Sviluppo:
