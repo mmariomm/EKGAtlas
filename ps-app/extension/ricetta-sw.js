@@ -251,15 +251,6 @@ async function ricDavanti(id) {
   const t = await chrome.tabs.update(id, { active: true }).catch(() => null);
   if (t && t.windowId != null) chrome.windows.update(t.windowId, { focused: true }).catch(() => {});
 }
-// Il medico sta scrivendo nella scheda del gestionale che ha davanti? (lo
-// dice la scheda: il cursore in un campo, un tasto da poco — nel gestionale o
-// nel pannello). Un'altra scheda davanti, o nessuna risposta: no.
-async function ricScrive() {
-  const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true }).catch(() => []);
-  if (!t || !sulGestionale(t.url)) return false;
-  const r = await allaScheda(t.id, { t: "psassistScrive" }, 1500);
-  return !!(r && r.scrive);
-}
 // (con un nome: i test lo chiamano due volte con la stessa domanda)
 function ricMessaggio(msg, sender, reply) {
   if (!msg || typeof msg !== "object" || typeof msg.t !== "string" || !msg.t.startsWith("ricetta")) return;
@@ -429,15 +420,11 @@ function ricMessaggio(msg, sender, reply) {
     const d = msg.dati && typeof msg.dati === "object" ? { cf: ricCorto(msg.dati.cf, 10), nome: ricCorto(msg.dati.nome, 10) } : {};
     if (esito !== "anteprima") segnaErrore("ricetta", { esito, passo: ricCorto(msg.passo, 40), motivo: ricCorto(msg.testo, 160), ...(msg.grave ? { grave: true, ...d } : {}) });
     // la scheda del SISS davanti al medico: tocca a lui (un errore grave lo
-    // dice il pannello, forte, dove sta lui) — ma non mentre scrive in una
-    // scheda del gestionale (su una pagina che ha un «Registra»): lì la
-    // striscia dice «pronta in Anteprima · apri il SISS», e un tocco la porta
+    // dice il pannello, forte, dove sta lui). SEMPRE, anche se intanto scrive
+    // nel gestionale: «Prepara nel SISS» l'ha toccato lui, e la ricetta la
+    // aspetta (decisione del medico, 3.94.4). Se non arriva davanti, la
+    // striscia dice «pronta in Anteprima · Apri il SISS», e un tocco la porta
     if (esito === "errore") return;
-    if (await ricScrive()) {
-      j.dietro = true;
-      await ricScrivi(j);
-      return;
-    }
     await ricDavanti(tab.id);
   });
   // (lo stato di questa scheda la chiede il service worker, ricTrova: qui niente)

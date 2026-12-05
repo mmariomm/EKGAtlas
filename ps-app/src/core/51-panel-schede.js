@@ -604,8 +604,9 @@
     // La ricetta nel SISS parla nella stessa striscia degli ordini (e, a
     // pannello aperto, nel chip in intestazione), non solo in ⋯ → Ricetta: a
     // che punto è, e ⏹ la ferma; finita, com'è andata sulla pagina di quel
-    // paziente — pronta in Anteprima, «apri il SISS» (la scheda del SISS non
-    // viene davanti da sola mentre scrivi). Gli ordini vengono prima: la
+    // paziente — pronta in Anteprima, «apri il SISS» (la scheda del SISS viene
+    // davanti da sola; il tocco serve se non ci è arrivata, o se sei tornato
+    // qui). Gli ordini vengono prima: la
     // ricetta prende la striscia quando non ha altro da dire.
     stripRicetta() {
       if (LAVORO || TABELLONE) return;

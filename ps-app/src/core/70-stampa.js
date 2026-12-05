@@ -1009,8 +1009,6 @@
       chrome.runtime.onMessage.addListener((m, _s, reply) => {
         if (!m || typeof m !== "object") return;
         if (m.t === "psassistStampa") { reply(stampaOrdine(panel, m)); return; }
-        // (la ricetta pronta: la scheda del SISS viene davanti solo se qui non scrivi)
-        if (m.t === "psassistScrive") { reply({ ok: true, scrive: !!staScrivendo(true) }); return; }
         if (!panel || !LAVORO || m.id !== LAVORO.id) return;
         if (m.t === "psassistVivo") { reply({ ok: true }); return; }
         if (m.t === "psassistFerma") reply({ ok: panel.fermaLavoro() });

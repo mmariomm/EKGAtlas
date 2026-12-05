@@ -2247,9 +2247,10 @@ campo tolto col ✕ (o svuotato nel SISS) quel farmaco non lo ricorda più.
   torna ferma tutto e il pannello dice dove («Fermato su …: completa tu nel SISS»), lasciando
   quello che è scritto.
 - **La regola**: si ferma sull'**Anteprima** («STATO: BOZZA») con la scheda del SISS davanti —
-  ma non mentre scrivi nella scheda del gestionale che hai davanti (o nel pannello): allora la
-  scheda del SISS resta dietro, e la striscia dice «Ricetta · pronta in Anteprima» con **apri il
-  SISS**. A che punto è la ricetta lo dice la stessa striscia degli ordini (e il chip a pannello
+  **sempre**, anche se intanto scrivi nel gestionale: «Prepara nel SISS» l'hai toccato tu (fino
+  alla 3.94.3, se avevi scritto negli ultimi 15 s, restava dietro). La striscia dice «Ricetta ·
+  pronta in Anteprima» con **apri il SISS**, per riportarla davanti se non ci è arrivata o se sei
+  tornato al gestionale. A che punto è la ricetta lo dice la stessa striscia degli ordini (e il chip a pannello
   aperto), non solo ⋯ → Ricetta; ⏹ la ferma.
   **Registra, Salva, Stampa, Cancella non li preme mai**: li premi tu, dopo aver controllato.
   Seconda guardia: se durante la compilazione la scheda del SISS chiedesse al server di
