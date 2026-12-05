@@ -3,7 +3,8 @@
  * La diagnosi ICD-10 nelle Dimissioni (78-diagnosi.js): le funzioni pure VERE, prese dal sorgente fino a «fine delle
  * funzioni pure», su un catalogo FINTO (voci inventate: nel repository non entra niente del catalogo vero). Parole
  * libere e senza accenti, il codice senza punto, le inclusioni, l'ordine dei risultati, «Le tue», il conteggio per
- * giorno, il catalogo assente, i nomi dei campi della dimissione; e tools/icd10.mjs che non tocca i testi.
+ * giorno, il catalogo assente, i nomi dei campi della dimissione; le inclusioni dei livelli sopra, i segni
+ * «dal 2027» / «fino al 2026» con la data, due ICD-9 in una cella, un titolo con a capo e NBSP.
  * (npm run test:nodo)
  */
 import { readFileSync } from "node:fs";
@@ -18,11 +19,16 @@ const i = SRC.indexOf("// ---------------------------------------------------- l
 const j = SRC.indexOf("// ------------------------------------------- fine delle funzioni pure");
 if (i < 0 || j < 0) throw new Error("78-diagnosi.js: i segni delle funzioni pure non ci sono");
 const NOMI = ["diagParole", "diagPosizioni", "icdEvidenzia", "icdPrepara", "icdCerca", "diagGiorno", "diagAnnota", "diagChip", "diagConta", "diagTestoCopia",
-  "diagCampiRiga", "DIAG_GIORNI_MAX", "ICD_MAX"];
+  "diagCampiRiga", "DIAG_GIORNI_MAX", "ICD_MAX", "icdSegno", "icdNove"];
 const F = new Function(`${SRC.slice(i, j)}\nreturn { ${NOMI.join(", ")} };`)();
-const { daCercacodici, catalogo } = await import(join(radice, "ps-app/tools/icd10.mjs"));
 
-// il catalogo finto: voci INVENTATE, nel formato di tools/icd10.mjs
+// un catalogo finto nel formato di tools/icd10.py (v: 2): voci INVENTATE [codice, titolo, icd9, inclusioni, padre, segno]
+const catalogo = (voci, { padri = {}, versione = "prova 0.1" } = {}) => ({
+  v: 2, nome: "ICD-10-IM", versione, validita: "01/01/2027 - 31/12/2028", passaggio: "2027-01-01",
+  citazioni: { elenco: "Citazione inventata dell'elenco ICD-10-IM", transcodifica: "Citazione inventata della transcodifica" },
+  licenza: "CC BY-NC-ND 4.0", licenzaUrl: "https://creativecommons.org/licenses/by-nc-nd/4.0/", padri,
+  voci: voci.map((v) => [v[0], v[1], v[2] ?? "", v[3] ?? "", v[4] ?? "", v[5] ?? 0]),
+});
 const CAT = catalogo([
   ["K01.0", "Gomitite acuta del pollice sinistro", "901.0"],
   ["K01.1", "Gomitite cronica del pollice", "901.1", "Gomitite recidivante\nPollice a scatto da gomitite"],
@@ -36,8 +42,9 @@ const P = F.icdPrepara(CAT);
 const cod = (q, tue = {}, max) => F.icdCerca(P, q, tue, max).righe.map((r) => P.voci[r.k].c);
 
 console.log("\ndiagnosi-cerca · il catalogo e la ricerca");
-check(P && P.voci.length === 7 && P.citazione.includes("ICD-10-IM") && P.licenza === "CC BY-NC-ND 4.0", "il catalogo si prepara (con citazione e licenza)");
-check(F.icdPrepara(null) === null && F.icdPrepara({ v: 2, voci: [] }) === null && F.icdPrepara({ v: 1, voci: [[1, 2]] }) === null, "un file che non è un catalogo: niente (non installato)");
+check(P && P.voci.length === 7 && P.citazioni.length === 2 && P.licenza === "CC BY-NC-ND 4.0", "il catalogo si prepara (con le due citazioni e la licenza)");
+check(F.icdPrepara(null) === null && F.icdPrepara({ v: 2, voci: [] }) === null && F.icdPrepara({ v: 2, voci: [[1, 2]] }) === null
+  && F.icdPrepara({ v: 1, voci: [["A00", "x", ""]] }) === null, "un file che non è un catalogo (o di un formato vecchio): niente (non installato)");
 check(F.icdCerca(null, "spalla", {}).righe.length === 0, "catalogo assente: nessuna riga, nessun errore");
 check(cod("spalla lussazione").join() === "K02.0" && cod("LUSSAZIONE spalla").join() === "K02.0", "due parole in ordine libero: la voce giusta");
 check(cod("spalla destra").join() === "K02.1", "senza accenti né maiuscole (spàlla)");
@@ -63,6 +70,35 @@ const tanti = catalogo(Array.from({ length: 100 }, (_, k) => [`Z${String(k).padS
 const rt = F.icdCerca(F.icdPrepara(tanti), "prova voce", {});
 check(rt.righe.length === F.ICD_MAX && rt.totale === 100, `al più ${F.ICD_MAX} a schermo, e quante sono in tutto`);
 check(F.icdEvidenzia("Distorsione <della> spàlla", F.diagParole("spalla")) === "Distorsione &lt;della&gt; <mark>spàlla</mark>", "l'evidenza sul testo alla lettera, sicura");
+
+console.log("\ndiagnosi-cerca · i livelli sopra, il passaggio di versione, le celle com'erano");
+// K30 (cat 3) → K30.1 (cat 4, con l'inclusione) → K30.10 / K30.11 terminali senza inclusioni
+const CS = catalogo([
+  ["K30.10", "Rottura di prova del gomito, chiusa", "930.0", "", "K30.1"],
+  ["K30.11", "Rottura di prova del gomito, aperta", "930.1", "", "K30.1"],
+  ["K31.0", "Asma di prova  misto\n con a capo ", "493.00;493.10"],
+  ["K32.00", "Infarto inventato nuovo", "410.00", "", "", 1],
+  ["K32.0", "Infarto inventato vecchio", "", "", "", 2],
+], { padri: { "K30.1": ["Frattura dell’olecrano S.A.I.\n", "K30"], K30: ["Gomito che cede", ""] } });
+const PS = F.icdPrepara(CS);
+const prima = new Date(2026, 11, 31, 23, 59).getTime(), dopo = new Date(2027, 0, 1, 0, 1).getTime();
+const cs = (q, ora = prima) => F.icdCerca(PS, q, {}, 40, ora).righe.map((r) => PS.voci[r.k].c);
+check(cs("frattura olecrano").join() === "K30.10,K30.11", "le inclusioni del livello sopra: «frattura olecrano» trova i due terminali sotto");
+check(cs("cede gomito").join() === "K30.10,K30.11", "…anche due livelli sopra");
+const rs = F.icdCerca(PS, "olecrano", {}, 40, prima).righe[0];
+check(rs.inc.length === 0 && rs.sopra.join() === "Frattura dell’olecrano S.A.I.", "…e lo dice: «dal livello sopra», non come inclusione sua");
+check(PS.voci[2].t === "Asma di prova misto con a capo" && cs("misto asma").join() === "K31.0", "un titolo con NBSP, spazi doppi e a capo: mostrato pulito, cercabile");
+check(CS.voci[2][1] === "Asma di prova  misto\n con a capo ", "(nel file resta com'era nella cella)");
+check(F.icdNove(PS.voci[2].i9) === "493.00 · 493.10" && F.icdNove("820.8") === "820.8", "due ICD-9 nella stessa cella (J45.8): tutti e due, col punto");
+check(cs("infarto inventato").join() === "K32.0,K32.00", "prima del 2027: la voce «dal 2027» dopo le altre, quella «fino al 2026» c'è");
+const et = (ora) => F.icdCerca(PS, "infarto inventato", {}, 40, ora).righe.map((r) => `${PS.voci[r.k].c}:${r.etichetta}`).join();
+check(et(prima) === "K32.0:fino al 31 dic 2026,K32.00:dal 1° gen 2027", `con le etichette (got ${et(prima)})`);
+check(cs("infarto inventato", dopo).join() === "K32.00" && et(dopo) === "K32.00:", "dal 1° gennaio 2027: «fino al 2026» sparisce, «dal 2027» è una voce normale");
+check(JSON.stringify(F.icdSegno(1, prima, "2027-01-01")) === '{"vedi":true,"etichetta":"dal 1° gen 2027","dopo":true}'
+  && JSON.stringify(F.icdSegno(2, dopo, "2027-01-01")) === '{"vedi":false,"etichetta":"","dopo":false}'
+  && F.icdSegno(2, new Date(2027, 0, 1, 0, 0).getTime(), "2027-01-01").vedi === false && F.icdSegno(0, dopo, "2027-01-01").vedi,
+  "icdSegno: la data del PC decide, mezzanotte del 1° gennaio compresa");
+check(F.icdSegno(2, dopo, "").vedi && F.icdSegno(1, dopo, "").etichetta, "senza data di passaggio nel catalogo: si resta «prima» (niente sparisce)");
 
 // veloce: 12.000 voci a ogni tasto
 const grande = catalogo(Array.from({ length: 12031 }, (_, k) => [`X${String(k).padStart(5, "0")}`, `Malattia inventata ${k} della regione ${k % 97} con complicanza ${k % 13}`, `${k}.0`,
@@ -101,16 +137,6 @@ console.log("\ndiagnosi-cerca · i campi della dimissione (solo nomi)");
 const riga = F.diagCampiRiga([{ tag: "input", tipo: "text", name: "DIAGNOSI_USCITA", id: "d1", etichetta: "Diagnosi:" }, { tag: "select", tipo: "", name: "ESITO", id: "", etichetta: "" },
   { tag: "textarea", tipo: "", name: "NOTE", id: "n\"x", etichetta: "" }]);
 check(riga === "input:text name=DIAGNOSI_USCITA id=d1 «Diagnosi:» · select name=ESITO · textarea name=NOTE id=n x", `una riga di nomi: ${riga}`);
-
-console.log("\ndiagnosi-cerca · tools/icd10.mjs");
-const dx = [["K01.0", "Testo  con  doppi spazi e (+ possibile)", "901.0"], ["K01.1", "Altro’testo", "901.1"]];
-const dxd = [[["Inclusioni", "riga uno\nriga due"], ["Codici associati", "K01.1"]], 0];
-const voci = daCercacodici(dx, dxd);
-check(JSON.stringify(voci) === JSON.stringify([["K01.0", "Testo  con  doppi spazi e (+ possibile)", "901.0", "riga uno\nriga due"], ["K01.1", "Altro’testo", "901.1"]]),
-  "i testi alla lettera (spazi, apostrofi, «(+ possibile)»), le inclusioni com'erano, niente altro");
-let rotto = false;
-try { daCercacodici([["K01.0", 3, ""]], [0]); } catch { rotto = true; }
-check(rotto, "una voce che non è [codice, testo, icd9]: si ferma");
 
 console.log(`\ndiagnosi-cerca: ${ok} ✓, ${ko} ✗`);
 process.exit(ko ? 1 : 0);

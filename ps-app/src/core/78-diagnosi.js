@@ -1,28 +1,34 @@
-//@frammento 78-diagnosi.js — La diagnosi ICD-10 nelle Dimissioni: il catalogo (file a sé dell'estensione, icd10/icd10-im.json),
-//@ la ricerca per parole, «copia il codice», «Le tue», i conteggi per giorno (⋯ → Diagnosi), i nomi dei campi della dimissione.
+//@frammento 78-diagnosi.js — La diagnosi ICD-10 nelle Dimissioni: il catalogo ICD-10-IM (extension/icd10/icd10-im.json, dal
+//@ service worker), la ricerca per parole, «copia il codice», «Le tue», i conteggi per giorno (⋯ → Diagnosi), i campi della dimissione.
   // ======================================================= DIAGNOSI ICD-10
   // Il medico scrive la diagnosi d'uscita nella pagina di dimissione del
-  // gestionale, come CODICE in una casella di testo. In cima alla scheda
-  // Dimissioni c'è una casella «Diagnosi ICD-10…»: si scrivono più parole
-  // (ordine libero, senza maiuscole né accenti) e restano le voci del catalogo
-  // che le contengono tutte — nel testo, nelle inclusioni, o in testa al codice
+  // gestionale, come CODICE in una casella di testo (ce ne sono tre: la
+  // principale e altre due). In cima alla scheda Dimissioni c'è una casella
+  // «Diagnosi ICD-10…»: si scrivono più parole (ordine libero, senza maiuscole
+  // né accenti) e restano le voci del catalogo che le contengono tutte — nel
+  // titolo, nelle inclusioni (sue o dei livelli sopra), o in testa al codice
   // («M75», «m751» senza punto). Un tocco su una riga COPIA il codice (lo
   // incolla lui nel gestionale): PS Assist qui non scrive niente nel gestionale.
-  // A ogni copia si annota solo il codice e il testo («Le tue») e +1 nel conto
+  // Dopo una copia il pannello resta aperto, così se ne copiano due o tre di fila.
+  // A ogni copia si annota solo il codice e il titolo («Le tue») e +1 nel conto
   // di oggi (⋯ → Diagnosi): mai il paziente, mai l'episodio. Non sono dati del
   // turno: «Dimentica i dati…» non li tocca (RESET_VIA non li nomina).
   //
-  // Il catalogo è l'ICD-10-IM (Ministero della Salute e Regione FVG, licenza
-  // CC BY-NC-ND 4.0: i testi vanno ALLA LETTERA, con la citazione). Sta in un
-  // file suo dell'estensione (tools/icd10.mjs lo prepara), mai in content.js:
-  // il pannello lo legge UNA volta per pagina, alla prima ricerca. Se non c'è
-  // (non incorporato, o il bookmarklet): «Catalogo ICD-10 non installato».
-  //   { v: 1, nome, versione, citazione, licenza, fonte, voci: [[codice, testo, icd9, inclusioni?]] }
-  //   (inclusioni: le righe separate da «\n», come nel catalogo)
+  // Il catalogo è l'ICD-10-IM del Ministero della Salute e della Regione FVG
+  // (licenza CC BY-NC-ND 4.0: i testi ALLA LETTERA, con la citazione),
+  // preparato da tools/icd10.py dai due file ufficiali. Sta nel pacchetto
+  // dell'estensione, NON accessibile alle pagine: lo dà il service worker
+  // (messaggio «icd10», solo al pannello del gestionale), una volta per pagina,
+  // alla prima ricerca. Senza (il bookmarklet): «Catalogo ICD-10 non installato».
+  //   { v: 2, nome, versione, validita, passaggio, citazioni: { elenco, transcodifica }, licenza, licenzaUrl,
+  //     padri: { codice: [inclusioni, padre] }, voci: [[codice, titolo, icd9, inclusioni, padre, segno]] }
+  //   (titoli e inclusioni com'erano nella cella: spazi, NBSP e a capo si puliscono qui, per mostrare e cercare)
+  // Il passaggio di versione: la Delta vale dal 1° gennaio 2027. Fino ad allora una voce nuova (segno 1) porta
+  // «dal 1° gen 2027» e sta dopo le altre, una che c'era e non è più terminale (segno 2) «fino al 31 dic 2026»;
+  // dal 1° gennaio 2027 (data del PC) le prime sono normali e le seconde non si mostrano più (icdSegno).
 
   // ---------------------------------------------------- le funzioni pure
   // (test/nodo/diagnosi-cerca.mjs le prende da qui fino a «fine delle funzioni pure»)
-  const ICD10_FILE = "icd10/icd10-im.json";
   const DIAG_TUE = "diag.tue.v1";        // localStorage: { codice: { c, d, n, ts } } — del medico, non del turno
   const DIAG_GIORNI = "diag.giorni.v1";  // localStorage: { "AAAA-MM-GG": { codice: { n, d } } } — solo conteggi
   const DIAG_CAMPI = "diag.campi.v1";    // localStorage: l'impronta dei campi della dimissione già scritta nel Registro
@@ -34,6 +40,8 @@
 
   // maiuscolo, senza accenti (una lettera resta una lettera: diagPosizioni ci conta)
   const diagNorm = (t) => String(t ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
+  // un testo del catalogo per mostrarlo e cercarlo: NBSP, a capo e spazi doppi diventano uno spazio, i bordi via
+  const icdPulito = (t) => String(t ?? "").replace(/[\s ]+/g, " ").trim();
   // Le parole scritte: { o: com'è scritta (maiuscola), n: normalizzata }, ≥2 caratteri, senza doppioni. Si spezza
   // su tutto quello che non è lettera, cifra o punto (il punto dei codici); l'apostrofo spezza («dell'arto»).
   function diagParole(q) {
@@ -73,68 +81,94 @@
     for (const [a, b] of diagPosizioni(s, parole)) { out += icdEsc(s.slice(da, a)) + `<mark>${icdEsc(s.slice(a, b))}</mark>`; da = b; }
     return out + icdEsc(s.slice(da));
   }
+  // Le righe di una cella d'inclusioni, pulite per mostrarle: una riga che finisce coi due punti («Lussazione
+  // di:») è la testa della riga dopo, e va con lei («Lussazione di: spalla»); le righe vuote via, niente doppioni.
+  function icdRigheInc(inc) {
+    const l = String(inc || "").split("\n").map(icdPulito).filter(Boolean), out = [];
+    for (let k = 0; k < l.length; k++) {
+      if (/:$/.test(l[k]) && k + 1 < l.length && !/:$/.test(l[k + 1])) { out.push(`${l[k]} ${l[k + 1]}`); k++; }
+      else out.push(l[k]);
+    }
+    return [...new Set(out)];
+  }
 
-  // Il catalogo letto, controllato e preparato UNA volta: il testo normalizzato di ogni voce (codice, testo,
-  // inclusioni), così ogni tasto è solo un giro di `includes`. null se il file non è un catalogo.
+  // La data del passaggio («2027-01-01») come istante locale; NaN se non c'è
+  const icdPassaggio = (p) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(p || "")); return m ? new Date(+m[1], +m[2] - 1, +m[3]).getTime() : NaN; };
+  // Il segno di una voce, alla data `ora`: { vedi, etichetta, dopo } (dopo: in fondo ai risultati)
+  function icdSegno(segno, ora, passaggio) {
+    const prima = !(ora >= icdPassaggio(passaggio));   // (senza una data di passaggio: ancora prima)
+    if (segno === 1) return prima ? { vedi: true, etichetta: "dal 1° gen 2027", dopo: true } : { vedi: true, etichetta: "", dopo: false };
+    if (segno === 2) return prima ? { vedi: true, etichetta: "fino al 31 dic 2026", dopo: false } : { vedi: false, etichetta: "", dopo: false };
+    return { vedi: true, etichetta: "", dopo: false };
+  }
+
+  // Il catalogo letto, controllato e preparato UNA volta: il testo normalizzato di ogni voce (codice, titolo,
+  // inclusioni sue, inclusioni dei livelli sopra), così ogni tasto è solo un giro di `includes`. null se il
+  // file non è un catalogo.
   function icdPrepara(cat) {
-    if (!cat || typeof cat !== "object" || cat.v !== 1 || !Array.isArray(cat.voci)) return null;
-    const voci = [], cod = [], txt = [], inc = [];
+    if (!cat || typeof cat !== "object" || cat.v !== 2 || !Array.isArray(cat.voci)) return null;
+    const padri = cat.padri && typeof cat.padri === "object" ? cat.padri : {};
+    const voci = [], cod = [], txt = [], inc = [], sopra = [];
     for (const v of cat.voci) {
       if (!Array.isArray(v) || typeof v[0] !== "string" || typeof v[1] !== "string" || !v[0]) continue;
-      const x = { c: v[0], t: v[1], i9: typeof v[2] === "string" ? v[2] : "", inc: typeof v[3] === "string" ? v[3] : "" };
+      // le inclusioni dei livelli sopra (cat 3/4/5…): S72.0 «Frattura dell'anca S.A.I.» vale anche per S72.00
+      const su = [];
+      for (let p = typeof v[4] === "string" ? v[4] : "", giri = 0; p && padri[p] && giri < 8; p = padri[p][1], giri++) {
+        if (typeof padri[p][0] === "string" && padri[p][0].trim()) su.push(padri[p][0]);
+      }
+      const x = { c: v[0], t: icdPulito(v[1]), i9: typeof v[2] === "string" ? v[2] : "", inc: typeof v[3] === "string" ? v[3] : "",
+        su: su.join("\n"), segno: v[5] === 1 || v[5] === 2 ? v[5] : 0 };
       voci.push(x);
       cod.push(icdCodiceN(x.c));
       txt.push(diagNorm(x.t));
-      inc.push(diagNorm(x.inc));
+      inc.push(diagNorm(icdPulito(x.inc)));
+      sopra.push(diagNorm(icdPulito(x.su)));
     }
     if (!voci.length) return null;
-    const per = new Map(voci.map((x, k) => [x.c, k]));
-    return { voci, cod, txt, inc, per, nome: String(cat.nome || "ICD-10"), versione: String(cat.versione || ""), citazione: String(cat.citazione || ""), licenza: String(cat.licenza || "") };
+    const s = (x) => (typeof x === "string" ? x : "");
+    return { voci, cod, txt, inc, sopra, nome: s(cat.nome) || "ICD-10", versione: s(cat.versione), passaggio: s(cat.passaggio),
+      citazioni: [s(cat.citazioni?.elenco), s(cat.citazioni?.transcodifica)].filter(Boolean), licenza: s(cat.licenza), licenzaUrl: s(cat.licenzaUrl) };
   }
-  // Le righe delle inclusioni da mostrare: una riga che finisce coi due punti («Lussazione di:») è la testa
-  // della riga dopo, e va con lei («Lussazione di: spalla»); il testo resta quello del catalogo.
-  function icdRigheInc(inc) {
-    const l = String(inc || "").split("\n"), out = [];
-    for (let k = 0; k < l.length; k++) {
-      if (/:\s*$/.test(l[k]) && k + 1 < l.length && !/:\s*$/.test(l[k + 1])) { out.push(`${l[k].trimEnd()} ${l[k + 1]}`); k++; }
-      else if (l[k].trim()) out.push(l[k]);
-    }
-    return out;
-  }
-  // La ricerca. Ogni parola deve esserci: in testa al codice (senza punto), nel testo o nelle inclusioni.
-  // L'ordine: prima «Le tue» (le più usate), poi le voci trovate senza le inclusioni (codice o testo), poi le
-  // altre; dentro ogni gruppo, come nel catalogo (per codice). → { righe: [{ k, tua, inc: [righe che hanno
-  // fatto trovare la voce] }], totale }
-  function icdCerca(prep, q, tue, max = ICD_MAX) {
+  // La ricerca. Ogni parola deve esserci: in testa al codice (senza punto), nel titolo o nelle inclusioni (sue o
+  // dei livelli sopra). L'ordine: prima «Le tue» (le più usate), poi le voci trovate senza le inclusioni (codice o
+  // titolo), poi le altre; prima del passaggio le voci «dal 2027» dopo tutte; dentro ogni gruppo, come nel
+  // catalogo (per codice). → { righe: [{ k, tua, etichetta, inc: [sue righe che l'hanno fatta trovare],
+  // sopra: [righe dei livelli sopra] }], totale }
+  function icdCerca(prep, q, tue, max = ICD_MAX, ora = Date.now()) {
     const parole = diagParole(q);
     if (!prep || !parole.length) return { righe: [], totale: 0, parole };
     const pc = parole.map((p) => icdCodiceN(p.n));
-    const gruppi = [[], [], []];
+    const gruppi = [[], [], [], []];
     const T = tue && typeof tue === "object" ? tue : {};
-    const tueK = new Set(Object.keys(T));
+    const segni = [0, 1, 2].map((s) => icdSegno(s, ora, prep.passaggio));
     for (let k = 0; k < prep.voci.length; k++) {
-      const c = prep.cod[k], t = prep.txt[k], inc = prep.inc[k];
+      const sg = segni[prep.voci[k].segno];
+      if (!sg.vedi) continue;
+      const c = prep.cod[k], t = prep.txt[k], inc = prep.inc[k], su = prep.sopra[k];
       let senzaInc = true, ok = true;
       for (let w = 0; w < parole.length; w++) {
         if ((pc[w] && c.startsWith(pc[w])) || t.includes(parole[w].n)) continue;
-        if (inc && inc.includes(parole[w].n)) { senzaInc = false; continue; }
+        if ((inc && inc.includes(parole[w].n)) || (su && su.includes(parole[w].n))) { senzaInc = false; continue; }
         ok = false; break;
       }
       if (!ok) continue;
-      gruppi[tueK.has(prep.voci[k].c) ? 0 : senzaInc ? 1 : 2].push(k);
+      gruppi[T[prep.voci[k].c] ? 0 : sg.dopo ? 3 : senzaInc ? 1 : 2].push(k);
     }
     const n = (k) => (T[prep.voci[k].c]?.n || 0);
     gruppi[0].sort((a, b) => n(b) - n(a) || a - b);
     const tutte = gruppi.flat(), totale = tutte.length;
     const righe = tutte.slice(0, max).map((k) => {
       const x = prep.voci[k];
-      // le righe delle inclusioni con una parola che il testo e il codice non hanno
+      // le righe delle inclusioni con una parola che il codice e il titolo non hanno
       const fuori = parole.filter((p, w) => !(pc[w] && prep.cod[k].startsWith(pc[w])) && !prep.txt[k].includes(p.n));
-      const inc = fuori.length && x.inc ? [...new Set(icdRigheInc(x.inc))].filter((r) => { const rn = diagNorm(r); return fuori.some((p) => rn.includes(p.n)); }).slice(0, 2) : [];
-      return { k, tua: tueK.has(x.c), inc };
+      const scegli = (cella) => (fuori.length && cella ? icdRigheInc(cella).filter((r) => { const rn = diagNorm(r); return fuori.some((p) => rn.includes(p.n)); }).slice(0, 2) : []);
+      const inc = scegli(x.inc);
+      return { k, tua: !!T[x.c], etichetta: segni[x.segno].etichetta, inc, sopra: inc.length ? [] : scegli(x.su) };
     });
     return { righe, totale, parole };
   }
+  // l'ICD-9 com'è nel file, più codici («493.00;493.10») separati per leggerli
+  const icdNove = (s) => String(s || "").split(";").map((x) => x.trim()).filter(Boolean).join(" · ");
 
   // il giorno locale, «AAAA-MM-GG», e `n` giorni prima (col calendario: l'ora legale non sposta il giorno)
   function diagGiorno(ms) { const d = new Date(ms), p = (x) => String(x).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; }
@@ -196,20 +230,21 @@
   }
   // ------------------------------------------- fine delle funzioni pure
 
-  // Il catalogo: una promessa per pagina (si legge alla prima ricerca). Risolve al catalogo preparato, o a null
-  // (non installato, o il bookmarklet: nessun file dell'estensione).
+  // Il catalogo: una promessa per pagina (si chiede alla prima ricerca). Lo dà il service worker (bg.js, «icd10»):
+  // il file non è accessibile alle pagine, che non devono vederlo né sapere che l'estensione c'è. Risolve al
+  // catalogo preparato, o a null (non installato, o il bookmarklet). Una risposta che non arriva non resta
+  // in memoria: la ricerca dopo richiede.
   let ICD10 = null;
   function icd10Carica() {
     if (ICD10) return ICD10;
-    ICD10 = (async () => {
+    const p = (async () => {
       if (!hasExt()) return null;
-      try {
-        const r = await fetch(chrome.runtime.getURL(ICD10_FILE));
-        if (!r.ok) return null;
-        return icdPrepara(await r.json());
-      } catch { return null; }
+      const r = await ask({ t: "icd10" });
+      if (!(r && r.ok && typeof r.testo === "string")) { if (r && r.perso) ICD10 = null; return null; }
+      try { return icdPrepara(JSON.parse(r.testo)); } catch { return null; }
     })();
-    return ICD10;
+    ICD10 = p;
+    return p;
   }
   // Una copia del medico: «Le tue» e il conto di oggi
   function diagCopiata(codice, testo) {

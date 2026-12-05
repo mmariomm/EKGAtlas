@@ -413,7 +413,7 @@ chrome.tabs.onRemoved.addListener((id) => {
 const BG_TIPI = new Set(["errore", "pdfjs", "anonimo", "cacheRef", "getRef", "delRef", "chiRef", "listRef", "apreStorico", "chiAprivo", "schedaNostra",
   "apriNelGestionale", "tabelloneApriPagina", "tabellone", "smartSotto", "smartChi", "smartAvanti", "smartFine", "apriStoricoSotto", "apriRefertoSotto",
   "refertoSotto", "refertoSottoDiag", "esitoSotto", "sottoLogin", "putStorico", "getStorico", "portale", "apriImpostazioni", "togliPortale",
-  "aggiungiPortale", "clearRef", "resetPazienti"]);
+  "aggiungiPortale", "clearRef", "resetPazienti", "icd10"]);
 const BG_SOLO_ESTENSIONE = new Set(["aggiungiPortale", "togliPortale"]);
 const bgDaEstensione = (s) => !!s && s.id === chrome.runtime.id && String(s.url || "").startsWith(chrome.runtime.getURL(""));
 // true: sì; false: no; null: forse il portale aggiunto dal medico (si guarda in storage)
@@ -439,8 +439,27 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   }).catch(no);
   return true;
 });
+let BG_ICD10 = null;
+function bgIcd10() {
+  if (!BG_ICD10) {
+    BG_ICD10 = fetch(chrome.runtime.getURL("icd10/icd10-im.json")).then((r) => (r.ok ? r.text() : "")).catch(() => "");
+    BG_ICD10.then((t) => { if (!t) BG_ICD10 = null; });
+  }
+  return BG_ICD10;
+}
 const bgComandi = (msg, _sender, reply) => {
   if (!msg || typeof msg !== "object") return;
+  // Il catalogo ICD-10-IM (icd10/icd10-im.json, nel pacchetto; NON accessibile alle pagine): al pannello del
+  // gestionale (78-diagnosi.js, la casella «Diagnosi ICD-10…» delle Dimissioni) e alle pagine dell'estensione,
+  // a nessun altro — nemmeno ai portali che bgMittente ammette. Il testo del file, letto una volta finché il
+  // service worker vive; il pannello lo legge da sé.
+  if (msg.t === "icd10") {
+    let da = "";
+    try { da = new URL(String(_sender && _sender.url || "")).origin; } catch { /* no */ }
+    if (!bgDaEstensione(_sender) && da !== "https://smarthealth.multimedica.it") return reply({ ok: false, why: "non da qui" }), true;
+    bgIcd10().then((testo) => reply(testo ? { ok: true, testo } : { ok: false, why: "catalogo non installato" }));
+    return true;
+  }
   // un errore dal pannello: nel registro degli errori
   if (msg.t === "errore") { segnaErrore(msg.tipo, msg.dati, msg.pagina).then(() => reply({ ok: true })); return true; }
 

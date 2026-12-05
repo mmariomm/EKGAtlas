@@ -119,14 +119,6 @@
     },
     {
       "resources": [
-        "icd10/icd10-im.json"
-      ],
-      "matches": [
-        "https://smarthealth.multimedica.it/*"
-      ]
-    },
-    {
-      "resources": [
         "ponte.html"
       ],
       "matches": [

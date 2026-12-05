@@ -704,6 +704,10 @@
     .icdvia { border: 0; color: #8A99A8; }
     .icdvia:hover { color: var(--err); }
     .icdaltre { margin: 6px 0 0; }
+    .icdseg { margin-left: 8px; padding: 0 6px; border-radius: 999px; font-size: 10.5px; font-weight: 600; white-space: nowrap; background: var(--info-f); color: var(--info); }
+    .icdseg.fino { background: var(--att-f); color: var(--att); }
+    .icdinc i { font-style: normal; font-weight: 600; }
+    .icdr.fatto .icdcod::after { content: " ✓ copiato"; font-size: 11px; font-weight: 700; color: var(--ok); }
     .icdfonte { margin-top: 8px; font-size: 10.5px; color: var(--neutro); }
     /* ⋯ → Diagnosi: una riga per codice, il conto a sinistra */
     .diagnosi .lbl:not(:first-child) { margin-top: 16px; }
