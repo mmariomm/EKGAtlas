@@ -711,6 +711,7 @@
           <input id="ricquesito" class="ricquesito" maxlength="256" autocomplete="off" value="${esc(this.ricQuesito())}" placeholder="(facoltativo)" aria-label="Quesito diagnostico">
           <button class="btn primary" id="ricprepara"${puo ? "" : " disabled"}>Prepara nel SISS</button>
           ${j && j.vista ? `<div class="ricstato ${esc(tono)}" id="ricstato" role="status">${esc(j.vista.testo)}${attiva ? ` <button class="ricbtn" id="ricferma">Ferma</button>` : ""}</div>` : ""}
+          ${j && !attiva && j.fine ? `<button class="ricbtn" id="riccopia" title="La traccia di questo giro, passo per passo, negli appunti: senza dati del paziente (anche in ⋯ → Registrazioni)">⧉ Copia il resoconto</button>` : ""}
           <div class="ricnota">${visite ? "Con una visita si ferma prima dell'Anteprima: quesito, durata e Anteprima li fai tu nel SISS."
             : "Si ferma sull'Anteprima del SISS: Registra (e la stampa) li premi tu."}</div>
         </div>`;
@@ -793,6 +794,14 @@
       }));
       $("#ricprepara")?.addEventListener("click", () => this.ricPrepara());
       $("#ricferma")?.addEventListener("click", () => { const j = this.ricQui(); if (j) ask({ t: "ricettaFerma", id: j.id }); });
+      $("#riccopia")?.addEventListener("click", (e) => this.copiaResoconto("ricetta", e.currentTarget));
+    }
+    // ⧉ Copia il resoconto: la traccia del giro (traccia-sw.js), già senza il paziente, negli appunti
+    async copiaResoconto(tipo, btn) {
+      const r = await ask({ t: "tracciaTesto", tipo });
+      const ok = !!(r && r.ok && r.testo) && await copiaTesto(r.testo);
+      if (btn) btn.textContent = ok ? `⧉ Copiato${r.aperta ? " (il giro è ancora aperto: manca la fine)" : ""}` : "⧉ Il resoconto non c'è";
+      return ok;
     }
     ricNuovoId() { return "ric-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8); }
     async ricChiedi(msg) {
@@ -865,6 +874,7 @@
           <div class="ricvoci">${voci || `<span class="ricnota">Scegli un preferito, o cerca un farmaco.</span>`}</div>
           <button class="btn primary" id="terprepara" style="margin-top:10px"${link && t.voci.length && !this.giroQui() ? "" : " disabled"}>Prepara nel gestionale</button>
           <div class="ricnota">Apro la pagina Terapia del gestionale e scrivo un farmaco nella riga nuova: lo controlli e premi tu Conferma; dopo la Conferma preparo il successivo. Conferma non la premo mai.</div>
+          <button class="ricbtn" id="tercopia" style="margin-top:8px" title="La traccia dell'ultimo giro, passo per passo, negli appunti: senza dati del paziente (anche in ⋯ → Registrazioni)">⧉ Copia il resoconto dell'ultimo giro</button>
         </div>`;
     }
     legaTerapia($) {
@@ -884,6 +894,7 @@
       }));
       this.root.querySelectorAll("[data-tervia]").forEach((b) => b.addEventListener("click", () => { t.voci.splice(Number(b.getAttribute("data-tervia")), 1); this.terRidisegna(); }));
       $("#terprepara")?.addEventListener("click", () => this.terPrepara());
+      $("#tercopia")?.addEventListener("click", (e) => this.copiaResoconto("terapia", e.currentTarget));
     }
     // apre la pagina Terapia col suo pulsante; il resto lo fa terapiaQui, là
     async terPrepara() {
@@ -900,9 +911,11 @@
         if (this.terapiaLink() !== a || this.epDiQuesta() !== ep) return;
         const intanto = staScrivendo();   // (intanto hai cominciato a scrivere nella pagina?)
         if (intanto) { this.message = `Prima finisci nella pagina (${intanto}), poi «Prepara nel gestionale».`; return this.render(); }
-        tabStore.set(TERAPIA, { id: "ter-" + Date.now().toString(36), ep, nome, voci: t.voci.map((v) => ({ ...v })), i: 0, fase: "apro", ts: Date.now() });
+        const giro = { id: "ter-" + Date.now().toString(36), ep, nome, voci: t.voci.map((v) => ({ ...v })), i: 0, fase: "apro", ts: Date.now() };
+        tabStore.set(TERAPIA, giro);
         this.message = { ok: "Apro la pagina Terapia del gestionale…" };
         this.render();
+        terapiaIniziaT(giro, a);   // (la traccia del giro comincia qui: il messaggio parte prima del clic, senza aspettarlo)
         a.click();
       } finally { this._terVia = false; }
     }

@@ -301,7 +301,11 @@
     if (document.getElementById("psassist-host")) return;
     // la scheda aperta dal service worker solo per dare i PDF di una stampa: niente pannello
     if (chi && chi.fogli) return;
-    if (!eTerapie()) tabStore.del(TERAPIA);   // il giro della terapia vive solo di pagina delle terapie in pagina delle terapie
+    if (!eTerapie()) {   // il giro della terapia vive solo di pagina delle terapie in pagina delle terapie
+      const g = tabStore.get(TERAPIA, null);
+      if (g) terapiaFineT(g, "lasciata", "la scheda è andata su un'altra pagina del gestionale: il giro finisce qui");
+      tabStore.del(TERAPIA);
+    }
     LAVORO = chi && chi.lavoro ? chi.lavoro : null;
     if (LAVORO) annotaDurataConferma();   // (la prima pagina dopo il clic su Conferma: quanto ci ha messo)
     potaStampe();   // (i fogli letti dopo un ordine, scaduti: via, anche se nessuno scrive più)

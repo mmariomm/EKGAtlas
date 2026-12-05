@@ -177,7 +177,10 @@ function regPotaPoi() {
 async function regPota() {
   // (con un incidente che aspetta il suo minuto, si tengono i 3 minuti prima dell'incidente)
   const inc = (await chrome.storage.session.get(REG_INC).catch(() => ({})))[REG_INC];
-  const limite = Math.min(Date.now() - REG_FINESTRA, inc && inc.ts ? inc.ts - REG_FINESTRA : Infinity);
+  // (…e, con una traccia aperta — un giro della ricetta o della terapia —, le pagine da quando è cominciato, al più 15 minuti: traccia-sw.js)
+  const tr = typeof tracceAperte === "function" ? await tracceAperte().catch(() => []) : [];
+  const daTraccia = tr.length ? Math.max(Math.min(...tr.map((t) => (t.t0 || Date.now()) - 30e3)), Date.now() - TRACCIA_PAGINE) : Infinity;
+  const limite = Math.min(Date.now() - REG_FINESTRA, inc && inc.ts ? Math.min(inc.ts - REG_FINESTRA, Number(inc.da) || Infinity) : Infinity, daTraccia);
   const resta = await regTx(REG_SC, "readwrite", (s) => {
     const ix = s.index("ts");
     const c = ix.openKeyCursor(IDBKeyRange.upperBound(limite, true));
@@ -206,7 +209,8 @@ const regRilettura = new Set();        // indirizzi che il registratore sta rile
 const regPdfVisti = new Set();         // indirizzi di cui ha già i byte
 let regPdfN = 0, regPagineN = 0;
 // (`registro` e `diagnosi`: dal pannello, le righe del suo Registro e la diagnosi di un documento che non si è lasciato leggere)
-const regBufNuovo = () => ({ flusso: [], note: [], schede: [], clic: [], registro: [], diagnosi: [] });
+// (`tracce`: il testo della traccia di un giro della ricetta o della terapia, traccia-sw.js)
+const regBufNuovo = () => ({ flusso: [], note: [], schede: [], clic: [], registro: [], diagnosi: [], tracce: [] });
 let regBuf = regBufNuovo();
 let regBufT = null;
 function regAccoda(tipo, x) {
@@ -426,14 +430,14 @@ async function regNomiNoti() {
   for (const x of Array.isArray(s.ordini) ? s.ordini : []) if (x && typeof x.paziente === "string") nomi.add(x.paziente);
   return [...nomi].map((n) => n.replace(/\s+/g, " ").trim().slice(0, 60)).filter((n) => n.length >= 4).slice(0, 400);
 }
-async function regSalvaOra({ fonte, st, motivo, errore = "", quando, da = 0 }) {
+async function regSalvaOra({ fonte, st, motivo, errore = "", quando, da = 0, testi = [] }) {
   // il registro degli errori: dall'ultima registrazione a mano salvata (le voci restano: si sposta solo il segno);
   // in uno zip automatico, quelli dei suoi minuti
   const reg = await chrome.storage.local.get(["errori.v1", "errori.esportati"]);
   const tutti = (Array.isArray(reg["errori.v1"]) ? reg["errori.v1"] : []).filter(Boolean);
   const errori = fonte === REG_ST ? tutti.filter((x) => x.ts > (reg["errori.esportati"] || 0)) : tutti.filter((x) => x.ts >= da);
   const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-  const r = await regFuori({ t: "regFuoriEsporta", fonte, st, errori, da, nomi: await regNomiNoti(), opz: REG_PROVA || {},
+  const r = await regFuori({ t: "regFuoriEsporta", fonte, st, errori, da, nomi: await regNomiNoti(), opz: REG_PROVA || {}, testi: Array.isArray(testi) ? testi : [],
     meta: { id, base: regNomeZip(quando || st.inizio, motivo === "auto"), motivo, errore, quando: quando || st.inizio } });
   if (!r || !r.ok) throw new Error((r && r.why) || "lo zip non è stato salvato");
   if (fonte === REG_ST && errori.length) await chrome.storage.local.set({ "errori.esportati": Math.max(...errori.map((x) => x.ts)) });
@@ -585,6 +589,12 @@ async function regIncidenteSalva() {
   const inc = await regInFilaInc(async () => {
     const o = (await chrome.storage.session.get(REG_INC))[REG_INC];
     if (!o || Date.now() - o.ts < REG_DOPO - 1000) return null;
+    // una traccia ancora aperta (un giro della ricetta o della terapia, o i suoi minuti dopo): lo zip la
+    // aspetta — al più 6 minuti in più —, così l'incidente e la sua traccia sono uno zip solo
+    if (typeof tracceAperte === "function" && Date.now() - o.ts < REG_DOPO + 6 * 60e3 && (await tracceAperte().catch(() => [])).length) {
+      chrome.alarms?.create(REG_AL_INC, { when: Date.now() + 30e3 });
+      return null;
+    }
     await chrome.storage.session.remove(REG_INC);
     return o;
   });
@@ -594,8 +604,8 @@ async function regIncidenteSalva() {
   if (!regAuto || regAttiva()) return null;
   await regScarica().catch(() => {});
   // dai 3 minuti prima dell'incidente a adesso (il minuto dopo, per vedere com'è finita)
-  const fine = Date.now(), da = inc.ts - REG_FINESTRA, motivi = inc.motivi.join(" · ");
-  return regInFila(() => regSalvaOra({ fonte: REG_SC, da, motivo: "auto", errore: motivi, quando: inc.ts,
+  const fine = Date.now(), da = Math.min(inc.ts - REG_FINESTRA, Number(inc.da) || Infinity), motivi = inc.motivi.join(" · ");
+  return regInFila(() => regSalvaOra({ fonte: REG_SC, da, motivo: "auto", errore: motivi, quando: inc.ts, testi: Array.isArray(inc.tracce) ? inc.tracce : [],
     st: { versione: chrome.runtime.getManifest().version, inizio: da, fine, comeFinita: `automatica: dai ${REG_FINESTRA / 60e3} minuti prima di «${motivi}» a ${Math.max(1, Math.round((fine - inc.ts) / 60e3))} dopo`, origini: regOrigini() } })
     .catch((e) => { segnaErrore("registra", { motivo: corto(e && e.message || e, 140), auto: true }); return null; }));
 }

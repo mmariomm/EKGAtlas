@@ -365,6 +365,13 @@ try {
   await sospendi(1200);
   check(await val("DESCRIZIONE_5") === "" && srv.termini.length === t1 && await giro() === null, "e poi più niente: la riga nuova resta vuota, il giro è finito");
   check((await preferiti()).find((p) => p.descr === "PARACETAMOLO 1000 MG CPR")?.n === 2, "il farmaco confermato di nuovo sale nei preferiti (2 volte)");
+  // la traccia del giro (⋯ → Registrazioni, «⧉ Copia il resoconto»): i passi chiave — che cosa ha letto, che
+  // cosa offriva la tendina e che cosa ha scelto, i campi riletti, l'esito, la Conferma del medico — e niente del paziente
+  const trTer = await sw.evaluate(() => Promise.all([tracceLeggi(), chrome.storage.session.get("tracce.ultime")])
+    .then(([o, u]) => (o.terapia ? PsaTraccia.testo(o.terapia) : ((u["tracce.ultime"] || {}).terapia || {}).testo || "")));
+  const fasiTer = ["tocco", "pagina", "forma", "lettura", "riga", "tendina", "scelta", "riletto", "scrivo", "esito", "medico"].filter((f) => !new RegExp(`\\+\\d+\\.\\d{3}s\\s+${f}\\s`).test(trTer));
+  check(!fasiTer.length && /PARACETAMOLO 1000 MG CPR/.test(trTer) && /KETOROLAC 30 MG\/ML FL/.test(trTer) && /invia il modulo con «Conferma»/.test(trTer) && !/ROSSI|MARIO|RSSMRA50A01Z999X|700001/.test(trTer),
+    `la traccia del giro: i passi chiave${fasiTer.length ? ` (mancano: ${fasiTer.join(", ")})` : ""}, niente nome, codice fiscale o episodio (${trTer.split("\n").length} righe)`);
 
   // ---- 4. ricaricata senza Conferma: non si riscrive
   await apriTerapiaPannello();

@@ -43,10 +43,19 @@ function ricScaduta(j) {
   const lim = j.stato === "login" || j.stato === "attesa" ? 10 * 60e3 : j.stato === "pronto" ? 20 * 60e3 : 3 * 60e3;
   return Date.now() - (j.agg || 0) > lim;
 }
+// La traccia del giro (traccia-sw.js): un passo del service worker. Mai il paziente: codici,
+// numeri, stati, le frasi del nostro codice. Se la traccia non c'è o non si scrive, niente.
+function ricT(j, fase, testo, dati = null) {
+  try { if (j && j.id && typeof tracciaSw === "function") tracciaSw("ricetta", j.id, fase, testo, dati); } catch { /* la ricetta va avanti */ }
+}
+// una voce come si scrive nella traccia: codice, descrizione, quantità, «non sostituibile», i campi imparati (solo i nomi)
+const ricVoceT = (v) => `${v.codice} ${v.descr || ""}${v.tipo === "farmaco" ? ` · qtà ${v.qta}${v.ns ? " · non sost." : ""}${v.campi ? ` · campi ${Object.keys(v.campi).join("+")}` : ""}` : " · visita/esame"}`;
 // L'ultima parola: il paziente se ne va dalla memoria, resta l'esito per il pannello.
 function ricChiudi(j, stato, testo, tono = "warn") {
   j.stato = stato; j.vista = { testo: ricCorto(testo, 240), tono }; j.agg = j.fine = Date.now();
   delete j.cf; delete j.nome;
+  // la traccia: l'esito, la frase per il medico, e il «dopo» sulla scheda del SISS (se c'è)
+  try { if (typeof tracciaFine === "function") tracciaFine("ricetta", j.id, { esito: stato, frase: j.vista.testo, scheda: j.worker ?? null }); } catch { /* niente */ }
 }
 // Le voci che il pannello manda: farmaci (codice AIC, 9 cifre) o visite ed
 // esami (il codice della prestazione, come lo scrive la tendina del SISS).
@@ -89,9 +98,10 @@ function ricCampi(o) {
 // medico ci sta scrivendo? La prima libera vince.
 async function ricTrova() {
   const tabs = await chrome.tabs.query({ url: RIC_PR_URL }).catch(() => []);
-  const r = { tab: null, occupata: null, scrive: null };
+  const r = { tab: null, occupata: null, scrive: null, viste: [] };
   for (const t of tabs) {
     const s = await allaScheda(t.id, { t: "ricettaStato" }, 3000);
+    r.viste.push(s ? `${ricCorto(s.vista, 20)}${s.dentro ? " dentro" : " fuori"}${s.occupata ? " occupata" : ""}${s.scrive ? " scrive" : ""}` : "non risponde");
     if (!s || !s.dentro) continue;
     if (s.occupata) { r.occupata = r.occupata || t; continue; }
     if (s.scrive) { r.scrive = r.scrive || t; continue; }
@@ -107,6 +117,7 @@ async function ricMenuDavanti(j) {
   if (t && t.windowId != null) chrome.windows.update(t.windowId, { focused: true }).catch(() => {});
   j.menu = t ? t.id : null;
   j.menuVoce = 0;
+  ricT(j, "menu", m ? "il menu del SISS era già aperto: lo porto davanti" : "apro il menu del SISS in una scheda nuova", { aperto: !!t });
   if (t && m) setTimeout(() => ricMenuPremi(t.id), 0);   // (già aperto: forse già entrato)
 }
 // «Prescrittivo Regionale» nel menu del SISS, premuto da sé: solo per la
@@ -146,6 +157,7 @@ function ricMenuPremi(tabId) {
     if ((await chrome.tabs.query({ url: RIC_PR_URL }).catch(() => [])).length) return;
     const [r] = await chrome.scripting.executeScript({ target: { tabId }, func: ricMenuVoce, args: [false] }).catch(() => []);
     const x = r && r.result;
+    ricT(j, "menu", "cerco la voce «Prescrittivo Regionale» nel menu (a, button, [role=button], [role=menuitem])", x ? { menu: !!x.menu, trovata: !!x.trovata, doppie: !!x.doppie, link: x.href ? "al Prescrittivo" : "nessuno" } : { risposta: "nessuna" });
     if (!x || !x.menu) return;   // ancora l'accesso: si riprova al prossimo caricamento
     if (!x.trovata) {
       j.menuVoce = -1; j.agg = Date.now();
@@ -167,7 +179,9 @@ chrome.tabs.onUpdated.addListener((id, info, tab) => {
 // aspetta (riprovo da solo: una scheda del Prescrittivo che entra lo dice).
 async function ricAvvia(j) {
   const r = await ricTrova();
+  ricT(j, "scheda", "cerco una scheda del Prescrittivo già entrata (chrome.tabs.query + «ricettaStato»)", { schede: r.viste.length, stati: r.viste, libera: !!r.tab });
   if (r.tab) {
+    try { if (typeof tracciaAggiungi === "function") tracciaAggiungi("ricetta", j.id, [PsaTraccia.passo("scheda", "consegno la ricetta a questa scheda del SISS")], r.tab.id); } catch { /* niente */ }
     j.worker = r.tab.id; j.stato = "identifico"; j.agg = Date.now();
     j.vista = { testo: "Apro una ricetta nuova nel SISS…", tono: "run" };
     await ricScrivi(j);
@@ -267,6 +281,7 @@ function ricMessaggio(msg, sender, reply) {
   if (msg.t === "ricettaApri") return fai(async () => {
     const j = await ricLeggi();
     if (!j || j.id !== msg.id || j.worker == null) return reply({ ok: false });
+    ricT(j, "tocco", "il medico tocca «Apri il SISS» sulla striscia");
     await ricDavanti(j.worker);
     reply({ ok: true });
   });
@@ -285,6 +300,13 @@ function ricMessaggio(msg, sender, reply) {
     const j = { id, ep: ricCorto(x.ep, 20), opener: tab.id, cf, nome, quesito: ricCorto(x.quesito, 256), voci,
       cerca: x.cerca ? { q: ricCorto(x.cerca, 40), n: 1 } : null, stato: "attesa", ts: Date.now(), agg: Date.now(),
       vista: { testo: "Cerco il SISS…", tono: "run" } };
+    // la traccia comincia qui: il tocco del medico (mai il paziente: codice fiscale e nome no, il quesito solo lungo)
+    try {
+      if (typeof tracciaInizia === "function") {
+        tracciaInizia("ricetta", id, tab.id, [PsaTraccia.passo("tocco", voci ? "il medico tocca «Prepara nel SISS»" : "il medico tocca «Cerca nel SISS» (la ricetta parte dalla ricerca)",
+          { voci: voci ? voci.map(ricVoceT) : "nessuna, per ora", cerca: j.cerca ? j.cerca.q : "—", quesito: PsaTraccia.lunghezza(j.quesito), versione: chrome.runtime.getManifest().version })]);
+      }
+    } catch { /* la ricetta va avanti */ }
     await ricScrivi(j);
     reply({ ok: true, ricetta: j });
     await ricAvvia(j);
@@ -301,6 +323,7 @@ function ricMessaggio(msg, sender, reply) {
     if (!j || j.voci) return reply({ ok: false });
     j.cerca = { q: ricCorto(msg.q, 40), n: ((j.cerca && j.cerca.n) || 0) + 1 };
     j.risultati = null;
+    ricT(j, "pannello", "il medico cerca nel SISS dal pannello", { q: j.cerca.q, n: j.cerca.n, stato: j.stato });
     await ricScrivi(j);
     reply({ ok: true });
     if (j.stato === "pronto" && j.worker != null) allaScheda(j.worker, { t: "ricettaComando", id: j.id });
@@ -314,6 +337,7 @@ function ricMessaggio(msg, sender, reply) {
     if (!voci || !voci.length) return reply({ ok: false, why: "nessun farmaco scelto" });
     if (voci.misto) return reply({ ok: false, why: RIC_MISTO });
     j.voci = voci; j.quesito = ricCorto(msg.quesito, 256); j.agg = Date.now();
+    ricT(j, "tocco", "il medico tocca «Prepara nel SISS» (paziente già identificato)", { voci: voci.map(ricVoceT), quesito: PsaTraccia.lunghezza(j.quesito), stato: j.stato });
     await ricScrivi(j);
     reply({ ok: true });
     if (j.stato === "pronto" && j.worker != null) allaScheda(j.worker, { t: "ricettaComando", id: j.id });
@@ -322,6 +346,7 @@ function ricMessaggio(msg, sender, reply) {
     const j = await attiva();
     if (!j) return reply({ ok: false });
     const w = j.worker;
+    ricT(j, "tocco", "il medico tocca ⏹ (ferma la ricetta)", { stato: j.stato });
     ricChiudi(j, "fermo", "Fermata da te: quello che è già scritto resta nel SISS.");
     await ricScrivi(j);
     reply({ ok: true });
@@ -334,9 +359,10 @@ function ricMessaggio(msg, sender, reply) {
   if (msg.t === "ricettaQui") return fai(async () => {
     reply({ ok: true });
     const j = await ricLeggi();
-    if (j && j.stato === "login" && msg.dentro && !ricScaduta(j)) await ricAvvia(j);
+    if (j && j.stato === "login" && msg.dentro && !ricScaduta(j)) { ricT(j, "login", "una scheda del Prescrittivo è entrata: riparto da lì", { vista: ricCorto(msg.vista, 20) }); await ricAvvia(j); }
     // la scheda che aveva la ricetta è ripartita da capo (ricaricata): non riparte, lo si dice
     else if (j && j.worker === tab.id && j.consegnata && Number(msg.nata) > j.consegnata && RIC_ATTIVI.has(j.stato)) {
+      ricT(j, "consegna", "la scheda del SISS è ripartita da capo (ricaricata) durante il giro", { vista: ricCorto(msg.vista, 20) });
       ricChiudi(j, "fermo", "La pagina del SISS si è ricaricata a metà: controlla nel SISS e, se serve, rifai «Prepara nel SISS».");
       await ricScrivi(j);
       segnaErrore("ricetta", { passo: "consegna", motivo: "scheda del SISS ricaricata a metà" });
@@ -348,12 +374,14 @@ function ricMessaggio(msg, sender, reply) {
     const j = await ricLeggi();
     if (!j || j.worker !== tab.id || !RIC_ATTIVI.has(j.stato)) return reply({ ok: true });
     if (j.consegnata) {
+      ricT(j, "consegna", "la scheda chiede di nuovo la ricetta: si è ricaricata a metà");
       ricChiudi(j, "fermo", "La pagina del SISS si è ricaricata a metà: controlla nel SISS e, se serve, rifai «Prepara nel SISS».");
       await ricScrivi(j);
       segnaErrore("ricetta", { passo: "consegna", motivo: "scheda del SISS ricaricata a metà" });
       return reply({ ok: true });
     }
     j.consegnata = Date.now(); j.agg = Date.now();
+    ricT(j, "consegna", "la scheda del SISS riceve la ricetta (una volta sola)");
     await ricScrivi(j);
     reply({ ok: true, lavoro: { id: j.id, cf: j.cf, nome: j.nome } });
   });
@@ -366,7 +394,7 @@ function ricMessaggio(msg, sender, reply) {
     const j = await suo();
     if (!j) return reply({ ok: false, fermo: true });
     j.agg = Date.now();
-    if (msg.testo) j.vista = { testo: ricCorto(msg.testo, 200), tono: "run" };
+    if (msg.testo) { j.vista = { testo: ricCorto(msg.testo, 200), tono: "run" }; ricT(j, "mostrato", `il pannello dice: «${j.vista.testo}»`); }
     if (msg.anteprima && j.stato === "compilo") j.anteprima = Date.now();   // (la scheda sta per premere Anteprima: vedi la seconda guardia)
     await ricScrivi(j);
     reply({ ok: true });
@@ -376,6 +404,7 @@ function ricMessaggio(msg, sender, reply) {
     const j = await suo();
     if (!j) return reply({ ok: false, fermo: true });
     j.agg = Date.now();
+    ricT(j, "pronto", "il SISS ha identificato il paziente", { voci: j.voci ? j.voci.length : 0, compilato: !!j.compilato, cerca: j.cerca ? j.cerca.q : "—" });
     if (j.voci && !j.compilato) {
       j.compilato = Date.now(); j.stato = "compilo";
       j.vista = { testo: "Compilo la ricetta nel SISS…", tono: "run" };
@@ -396,6 +425,7 @@ function ricMessaggio(msg, sender, reply) {
       .map((v) => ({ codice: ricCorto(v && v.codice, 16), descr: ricCorto(v && v.descr, 90) })).filter((v) => ricCodiceBuono(v.codice))
       .map((v) => ({ ...v, tipo: ricTipo(v.codice) }));
     j.risultati = { q: ricCorto(msg.q, 40), n: Number(msg.n) || 0, voci, altri: Math.max(0, Math.min(999, Number(msg.altri) || 0)), why: ricCorto(msg.why, 120) };
+    ricT(j, "ricerca", "i risultati della ricerca vanno al pannello", { q: j.risultati.q, voci: voci.length, scartate: (Array.isArray(msg.voci) ? msg.voci.length : 0) - voci.length, perche: j.risultati.why || "—" });
     j.agg = Date.now();
     j.vista = { testo: "Paziente identificato nel SISS: scegli i farmaci", tono: "ok" };
     await ricScrivi(j);
@@ -412,6 +442,7 @@ function ricMessaggio(msg, sender, reply) {
       : esito === "inserite" ? "Visite inserite: aggiungi quesito e durata, poi Anteprima"
       : ricCorto(msg.testo, 240) || "Fermato: completa tu nel SISS";
     const visite = esito === "inserite" ? (j.voci || []).filter((v) => v.tipo === "visita") : [];
+    ricT(j, "fine", "la scheda del SISS dà l'ultima parola", { esito: msg.esito, passo: ricCorto(msg.passo, 40) || "—", grave: !!msg.grave });
     ricChiudi(j, esito, testo, esito === "anteprima" || esito === "inserite" ? "ok" : esito === "errore" ? "err" : "warn");
     if (msg.grave) j.grave = true;
     await ricScrivi(j);
@@ -448,6 +479,7 @@ try {
       // (solo mentre la scheda lavora per noi: identifica o compila. Una ricetta
       // che aspetta le tue scelte nel pannello e tu che fai da te nel SISS: è tua)
       if (!j || j.worker !== d.tabId || !j.consegnata || !["identifico", "compilo"].includes(j.stato) || j.anteprima) return;
+      ricT(j, "guardia", "la scheda del SISS chiede di registrare mentre compiliamo", { indirizzo: String(d.url || "").split("?")[0].replace(/^https:\/\/[^/]+/, "").slice(0, 120) });
       ricChiudi(j, "errore", "Attenzione: il SISS sta registrando la ricetta, e non l'ho chiesto io. Controlla subito nel SISS.", "err");
       j.grave = true;
       await ricScrivi(j);
@@ -459,5 +491,5 @@ try {
 // la scheda del SISS chiusa a metà: la ricetta finisce lì, e lo si dice
 chrome.tabs.onRemoved.addListener((id) => ricInFila(async () => {
   const j = await ricLeggi();
-  if (j && j.worker === id && RIC_ATTIVI.has(j.stato)) { ricChiudi(j, "fermo", "La scheda del SISS si è chiusa prima dell'Anteprima: niente è stato registrato."); await ricScrivi(j); }
+  if (j && j.worker === id && RIC_ATTIVI.has(j.stato)) { ricT(j, "scheda", "la scheda del SISS si è chiusa durante il giro"); ricChiudi(j, "fermo", "La scheda del SISS si è chiusa prima dell'Anteprima: niente è stato registrato."); await ricScrivi(j); }
 }).catch(() => {}));
