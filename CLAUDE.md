@@ -1,32 +1,34 @@
 # Come si lavora in questo repository
 
-## Orchestratore + esecutori (regola di default)
+## Fable pensa, Opus 5.5 fa (regola di default)
 
-Il pattern standard qui è **orchestratore-esecutore**, per tenere basso il costo senza
-perdere la qualità del modello di punta:
+Deciso dal medico il 5 dicembre 2026, e vale da allora: **Fable solo dove serve davvero,
+Opus 5.5 per tutto il resto.** Non è per risparmiare token: è per usare il modello di punta
+solo sul lavoro che lo richiede.
 
-1. **Lead / orchestratore — Fable 5.** Pianifica, spezza il lavoro, valuta il contesto,
-   verifica il risultato finale. La pianificazione produce pochi token (2–5 k), quindi il
-   modello di punta lì costa poco.
-2. **Esecuzione — sub-agent Sonnet 5** (effort high o medium), oppure **Opus 5** quando il
-   sotto-compito riesce davvero meglio con Opus. Il sub-agent riceve un compito **delimitato
-   e strutturato** (boilerplate, edit localizzati, esecuzione dei test) e genera il grosso
-   dei token (20 k+) alla tariffa più bassa.
-3. **Verifica — di nuovo il lead.** Il controllo torna all'orchestratore, che rilegge il
-   lavoro, cerca i casi limite e integra il risultato.
+1. **Lead / orchestratore — Fable** (il modello della sessione). Tiene per sé soltanto:
+   capire la richiesta, pianificare e spezzare il lavoro, le decisioni di architettura, la
+   diagnosi dei problemi difficili, il giudizio su quello che torna dai sub-agent, e parlare
+   col medico.
+2. **Tutto il resto — sub-agent Opus 5.5.** Scrivere e modificare il codice, le prove, le
+   schermate, leggere i sorgenti e i registri in lungo, le ricerche nel repository, i giri
+   di build, il lavoro meccanico di un rilascio. Ogni sub-agent si lancia con lo strumento
+   `Agent` e **`model: "opus"`**, sempre: niente Sonnet, niente Fable per i sub-agent. Riceve
+   un compito delimitato, con i file e le regole che gli servono.
+3. **Verifica — di nuovo il lead.** Rilegge il risultato (il diff, i numeri, le immagini),
+   cerca i casi limite, decide se va o se torna indietro.
 
-Si delega con lo strumento `Agent`, passando `model: "sonnet"` (o `"opus"`) al sub-agent.
 Più sotto-compiti indipendenti si lanciano **nello stesso messaggio**, così girano in
 parallelo.
 
-**Quando NON delegare.** Se il compito è breve e passare la consegna costerebbe quanto
-farlo — leggere un file, una `sed`, far girare la suite, una domanda a cui so già
-rispondere — si fa e basta. Il briefing di un sub-agent è a sua volta token: delegare una
-cosa da 2 minuti la fa costare di più, non di meno. Usare la testa.
+**Cosa il lead fa ancora da sé.** Solo quello che è parte del decidere o del verificare e
+costa due comandi: guardare un diff, un `git merge` di un lavoro già riletto, leggere
+l'esito di un giro. Se diventa più di così — una modifica al codice anche piccola, una
+caccia in un registro, una prova da adeguare — va a un sub-agent Opus 5.5.
 
-Nota pratica: il modello **della sessione** si cambia con `/model` (o scegliendolo quando
-la si apre) — non posso cambiarlo da solo a metà lavoro. Quello che posso fare, e che
-faccio, è **delegare a Sonnet i sotto-compiti** e tenermi pianificazione e verifica.
+Nota pratica: il modello **della sessione** lo sceglie il medico con `/model` (o aprendo la
+sessione): io non posso cambiarlo. Se la sessione gira su Opus 5.5, la regola per i
+sub-agent non cambia: `model: "opus"`.
 
 ## Il progetto
 
