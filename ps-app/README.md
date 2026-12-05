@@ -2176,6 +2176,36 @@ bottone lo dice, e la copia anche — rileggila prima di mandarla.
   indirizzo (contenuto, misura, cache), canvas, miniature, riquadri, WebSocket, e che richieste fa
   ogni tocco su una miniatura — per decidere come mostrare le radiografie sul telefono.
 
+### La traccia di ogni giro della ricetta e della terapia (3.94.5)
+
+Per capire **dove** si rompe un giro senza vedere il sistema vero: ogni «Prepara nel SISS» e ogni
+«Prepara nel gestionale» (⋯ → Terapia) lascia una **traccia**, una riga per passo con l'ora al
+millesimo — dal tocco del medico all'esito, e poi, per **5 minuti** (o finché la scheda si chiude),
+quello che il medico fa **a mano** su quella scheda.
+
+- **Che cosa c'è**: lo stato e la fase; che cosa PS Assist ha cercato e con quale selettore,
+  quanti elementi ha trovato; le voci che la tendina offriva (farmaci: codice e descrizione) e quale
+  ha scelto e perché (il codice uguale, la scritta uguale o che comincia col farmaco, quante andavano
+  bene); il valore riletto di ogni campo scritto (quantità, unità, via, frequenza, durata, posologia);
+  ogni attesa scaduta, ogni «non trovato»; l'esito e la frase mostrata. Per la Terapia anche **che cosa
+  ha letto** dalla pagina: ogni riga (le ultime 12 confermate e la nuova) come l'ha capita — farmaco,
+  codice, dose, unità, via, diluizione, frequenza, durata — e il suo testo grezzo (le celle, senza i
+  campi). Una volta per giro la **forma della pagina**: i campi e i bottoni (tag, type, name, id,
+  etichetta), senza valori. Dopo: ogni clic, voce scelta, campo cambiato, Conferma/Registra premuti.
+- **Che cosa non c'è mai**: nome, cognome, codice fiscale, data di nascita, episodio (nei nomi dei
+  campi i numeri lunghi diventano `#`), email; il quesito, le note, il codice fiscale scritto nel SISS,
+  l'ora della prescrizione e ogni testo libero: **solo la lunghezza** («23 car.»). Le parole del nome
+  del paziente le toglie chi scrive il passo (le conosce) e ogni passo si ripulisce di nuovo nel
+  service worker; al più 500 righe e 120 KB (si toglie il mezzo: l'inizio e la fine restano). Una
+  traccia che non si scrive non ferma mai il giro: si osserva e basta, nessuna richiesta in più.
+- **Dove finisce**: chiusa la traccia, in **⋯ → Registrazioni** come registrazione **automatica**
+  «Ricetta: …» / «Terapia: …» (dentro: `testi/traccia-ricetta.txt` o `testi/traccia-terapia.txt`, e
+  le pagine tenute intanto, anonimizzate e controllate come ogni zip) — si scarica anche
+  dall'iPhone, come le altre. Se un incidente aspetta il suo zip, la traccia va lì (uno zip solo);
+  mentre registri a mano, va nella tua registrazione. Con la registrazione automatica spenta, niente
+  zip. **⧉ Copia il resoconto** (nella Ricetta SISS del pannello, a giro finito; in ⋯ → Terapia; e sulla
+  striscia della Terapia a fine giro) mette il testo negli appunti, già senza il paziente.
+
 ### Registra sul SISS (Prescrittivo Regionale)
 
 Per vedere com'è fatta davvero una ricetta: identificazione del paziente, compilazione, Anteprima /
@@ -2950,6 +2980,8 @@ ps-app/
 ├── stampa/              ← la stampa automatica per Windows: installa.cmd, l'aiutante host.ps1 e SumatraPDF.exe (ufficiale 3.6.1, GPLv3, nello zip: installa.cmd non scarica più niente); ripristina.cmd
 ├── extension/ricetta-*  ← Dimissioni → Ricetta SISS: ricetta-sw.js (service worker: la ricetta, la scheda, i preferiti),
 │                          ricetta-siss.js (nella scheda del Prescrittivo: compila e si ferma sull'Anteprima)
+├── extension/traccia*   ← la traccia di ogni giro della ricetta e della terapia: traccia.js (le funzioni pure: righe, pulizia,
+│                          tetti — anche nelle pagine), traccia-sw.js (service worker: tiene la traccia, il «dopo», la salva)
 ├── extension/aggiorna*  ← l'aggiornamento da sé: aggiorna.js (service worker: VERSION.txt, lo zip, l'aiutante, la ricarica),
 │                          aggiornata.js (la pillola «Ricarica la pagina» nelle schede rimaste col pannello vecchio)
 ├── tools/verifica-build.mjs ← al rilascio: la build, lo zip e la versione committati sono quelli di adesso

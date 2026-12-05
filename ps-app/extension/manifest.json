@@ -28,6 +28,7 @@
       ],
       "js": [
         "sola-lettura.js",
+        "traccia.js",
         "content.js"
       ],
       "run_at": "document_idle",
@@ -77,6 +78,7 @@
         "https://operatorisiss.servizirl.it/prescrittivoRegionale/*"
       ],
       "js": [
+        "traccia.js",
         "ricetta-siss.js"
       ],
       "run_at": "document_idle",

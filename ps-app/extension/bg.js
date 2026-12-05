@@ -2874,4 +2874,8 @@ catch (e) { console.error("PS Assist: l'etichetta libera non parte", e); try { s
 if (self.PSA_SOLA_LETTURA !== true) {
   try { importScripts("ricetta-sw.js"); }
   catch (e) { console.error("PS Assist: la ricetta SISS non parte", e); try { segnaErrore("avvio", { modulo: "ricetta-sw.js", perche: String(e && e.message || e).slice(0, 200) }); } catch { /* niente */ } }
+  // La traccia di ogni giro della ricetta e della terapia (traccia.js, traccia-sw.js): osserva e
+  // basta. Un errore lì non tocca né la ricetta né la terapia.
+  try { importScripts("traccia.js", "traccia-sw.js"); }
+  catch (e) { console.error("PS Assist: la traccia dei giri non parte", e); try { segnaErrore("avvio", { modulo: "traccia.js, traccia-sw.js", perche: String(e && e.message || e).slice(0, 200) }); } catch { /* niente */ } }
 }

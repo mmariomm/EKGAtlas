@@ -356,6 +356,13 @@ check(c1.registra === 0 && c1.salva === 0 && c1.stampa === 0 && c1.cancella === 
 check(c1.nuova === 1 && c1.cercaPaziente === 1 && c1.anteprima === 1 && srvStato.identificazioni === 1, "una «Nuova Prescrizione», un'identificazione, un'Anteprima");
 const job1 = await ricetta();
 check(job1 && job1.stato === "anteprima" && !job1.cf && !job1.nome, "finita la ricetta, il codice fiscale e il nome del paziente non restano nella memoria dell'estensione");
+// la traccia del giro (⋯ → Registrazioni, «⧉ Copia il resoconto»): dal tocco all'Anteprima, passo per passo — e niente del paziente
+const trRic = () => sw.evaluate(() => tracceLeggi().then((o) => (o.ricetta ? PsaTraccia.testo(o.ricetta) : "")));
+await finche(async () => /\besito\s+anteprima/.test(await trRic()), 5000);
+const tr1 = await trRic();
+const fasiRic = ["tocco", "scheda", "consegna", "identifica", "forma", "tendina", "scelta", "riga", "scrivo", "controllo", "anteprima", "esito", "dopo"].filter((f) => !new RegExp(`\\+\\d+\\.\\d{3}s\\s+${f}\\s`).test(tr1));
+check(!fasiRic.length && tr1.includes(`${AIC} - ${DESCR}`) && /la voce col codice 039785098: trovata/.test(tr1) && !tr1.includes(PZ.cf) && !/ROSSI|MARIO|faringotonsillite/.test(tr1),
+  `la traccia del giro: i passi chiave${fasiRic.length ? ` (mancano: ${fasiRic.join(", ")})` : ""}, le voci della tendina e la scelta; niente nome, codice fiscale né quesito (${tr1.split("\n").length} righe)`);
 if (FOTO) { await siss.bringToFront(); await siss.screenshot({ path: join(FOTO, "ricetta-siss-anteprima.png") }); }
 if (FOTO) { await doc.bringToFront(); await $p(".card").screenshot({ path: join(FOTO, "ricetta-pannello-anteprima.png") }); }
 

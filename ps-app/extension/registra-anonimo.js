@@ -1603,7 +1603,11 @@
     const URL_IN_TESTO = /https?:\/\/[^\s"'<>)]*[^\s"'<>).,;:]/g;
     const MAIUSCOLE_RE = /(?<![A-Za-zÀ-ÿ'’])[A-ZÀ-Ù][A-ZÀ-Ù'’]+(?:[ \t]+[A-ZÀ-Ù][A-ZÀ-Ù'’]+){1,3}(?![A-Za-zÀ-ÿ'’])/g;
     const MARKUP_RE = /<!--[\s\S]*?-->|<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>|<[!?/]?[A-Za-z][^<>]*>/gi;
-    const diagnosi = (x) => /^diagnosi/i.test(String(x.nome || ""));
+    const diagnosi = (x) => /^(?:diagnosi|traccia-)/i.test(String(x.nome || ""));
+    // La traccia di un giro (traccia-sw.js) nasce già senza il paziente; i suoi numeri lunghi sono i codici
+    // dei farmaci (AIC) e delle prestazioni, non identificativi: restano. Come la diagnosi, niente COGNOME NOME
+    // indovinati dal maiuscolo (sono farmaci); i nomi veri visti altrove si tolgono lo stesso, come ovunque.
+    const traccia = (x) => /^traccia-/i.test(String(x.nome || ""));
     // fn sul testo fuori dal markup; il markup resta com'è, byte per byte (o passa da fnM)
     const fuoriDalMarkup = (s, fn, fnM = (m) => m) => { let out = "", i = 0; for (const m of s.matchAll(MARKUP_RE)) { out += fn(s.slice(i, m.index)) + fnM(m[0]); i = m.index + m[0].length; } return out + fn(s.slice(i)); };
     const PARTICELLE = new Set(["DEL", "DELLA", "DELLE", "DELLO", "DEI", "DEGLI", "DAL", "DALLA", "DALLE", "DALLO", "VAN", "VON", "SAN", "SANTA", "SANTO", "MAC"]);
@@ -1637,7 +1641,7 @@
         for (const u of r.match(URL_IN_TESTO) || []) idDaUrl(u);
         const libera = r.replace(URL_IN_TESTO, " ");
         const senzaValori = /\bvalori: /.test(libera) ? libera.replace(VALORI_RE, " ") : diagnosi(x) ? libera : libera.replace(VALORE_RE, " ");
-        for (const m of senzaValori.matchAll(ID_TESTO_RE)) if (!numeriVoc.has(m[0])) registraId(m[0]);
+        if (!traccia(x)) for (const m of senzaValori.matchAll(ID_TESTO_RE)) if (!numeriVoc.has(m[0])) registraId(m[0]);
       }
       nomiLocali = nomiTesti;
       try {

@@ -16,14 +16,15 @@
   // Il grezzo di una fonte («grezzi»: la registrazione a mano; «scorre»: gli
   // ultimi 3 minuti), da `da` in poi, già anonimizzato e chiuso in uno zip.
   // `nomi`: i pazienti che l'estensione conosce (registra.js), sostituiti come quelli delle pagine.
-  async function esporta({ fonte = "grezzi", st, errori = [], da = 0, nomi = [], opz = {} }) {
-    const pagine = [], flusso = [], note = [], schede = [], clic = [], grezzi = [], registro = [], diagnosi = [];
+  // `testi`: testi già pronti che lo zip porta (la traccia di un giro: testi/traccia-<tipo>.txt)
+  async function esporta({ fonte = "grezzi", st, errori = [], da = 0, nomi = [], opz = {}, testi: pronti = [] }) {
+    const pagine = [], flusso = [], note = [], schede = [], clic = [], grezzi = [], registro = [], diagnosi = [], tracce = [];
     for (const v of await RegistraDb.tx(fonte, "readonly", (s) => s.getAll())) {
       if (da && !((v.ts || 0) >= da)) continue;
       if (v.tipo === "pagina") pagine.push(v);
       else if (v.tipo === "flusso") {
         flusso.push(...(v.flusso || [])); note.push(...(v.note || [])); schede.push(...(v.schede || [])); clic.push(...(v.clic || []));
-        registro.push(...(v.registro || [])); diagnosi.push(...(v.diagnosi || []));
+        registro.push(...(v.registro || [])); diagnosi.push(...(v.diagnosi || [])); tracce.push(...(v.tracce || []));
       } else if (v.tipo === "pdf") grezzi.push(v);
     }
     // Il Registro dei pannelli di quei minuti (le righe di ogni scheda, in
@@ -38,6 +39,10 @@
     const testi = [];
     if (perScheda.size) testi.push({ nome: "registro.txt", testo: [...perScheda.values()].map((l, i) => `── scheda ${i + 1} ──\n${l.join("\n")}`).join("\n\n") });
     diagnosi.sort((a, b) => a.ts - b.ts).forEach((d, i) => testi.push({ nome: `diagnosi-${i + 1}.txt`, testo: String(d.testo || "") }));
+    // le tracce dei giri della ricetta e della terapia (traccia-sw.js): una per giro, già senza il paziente
+    for (const x of [...tracce.sort((a, b) => a.ts - b.ts), ...(Array.isArray(pronti) ? pronti : [])].slice(0, 20)) {
+      if (x && typeof x.testo === "string" && /^traccia-[a-z]+\.txt$/.test(String(x.nome || ""))) testi.push({ nome: String(x.nome), testo: x.testo.slice(0, 400e3) });
+    }
     // le richieste del pannello (content.js): stesso indirizzo e metodo, un
     // attimo dopo che il pannello l'ha chiesta
     note.sort((a, b) => a.ts - b.ts);
