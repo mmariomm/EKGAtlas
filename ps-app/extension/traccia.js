@@ -131,7 +131,8 @@
     ];
     t.passi.forEach((p, i) => {
       if (i === (t.taglio ?? TESTA) && t.tolte) righe.push(`… ${t.tolte} passi nel mezzo tolti (la traccia ha un tetto) …`);
-      righe.push(`${ora(p.ts)} ${("+" + ((p.ts - t0) / 1000).toFixed(3) + "s").padStart(10)}  ${String(p.fase).padEnd(10)} ${p.testo}${p.dati ? `  · ${p.dati}` : ""}`);
+      const dt = (p.ts - t0) / 1000;
+      righe.push(`${ora(p.ts)} ${((dt < 0 ? "-" : "+") + Math.abs(dt).toFixed(3) + "s").padStart(10)}  ${String(p.fase).padEnd(10)} ${p.testo}${p.dati ? `  · ${p.dati}` : ""}`);
     });
     return righe.join("\n") + "\n";
   }

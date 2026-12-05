@@ -94,6 +94,12 @@ console.log("\nLa traccia nel service worker: il giro, il «dopo», le Registraz
   await sw.ev(`tracciaInizia("ricetta", "ric-a", 3, [PsaTraccia.passo("tocco", "il medico tocca «Prepara nel SISS»")])`);
   await sw.ev(`tracciaSw("ricetta", "ric-a", "scheda", "cerco una scheda", { schede: 1 })`);
   await aspetta();
+  // un giro che comincia da una pagina: il tocco è di un attimo prima che arrivi al service worker (+0.000s, non «+-0.012s»)
+  await manda({ t: "tracciaInizia", tipo: "terapia", id: "ter-0", passi: [P.passo("tocco", "il medico tocca «Prepara nel gestionale»", null, [], Date.now() - 40)] }, GEST, 5);
+  await aspetta();
+  check(/\+0\.000s\s+tocco\s/.test(await sw.ev(`tracceLeggi().then((o) => PsaTraccia.testo(o.terapia))`)), "il tocco arrivato dalla pagina è l'inizio del giro (+0.000s)");
+  await sw.ev(`tracciaChiudi("terapia", "prova")`);
+  await aspetta();
   // dalla scheda del SISS: passi già puliti là (con il nome che quella scheda conosce)
   await manda({ t: "tracciaPassi", tipo: "ricetta", id: "ric-a", passi: [P.passo("identifica", `intestazione di ${NOME} (${CF})`, { cf: "uguale" }, nomi)] }, SISS, 7);
   // un altro giro, e un mittente che non è il SISS: non entrano

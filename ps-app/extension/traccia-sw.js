@@ -53,7 +53,8 @@ function tracciaInizia(tipo, id, scheda, passi = []) {
     const o = await tracceLeggi();
     if (o[tipo] && o[tipo].id === PsaTraccia.ident(id).slice(0, 40)) return;   // (la stessa domanda due volte)
     if (o[tipo]) await tracciaChiudiDentro(o, tipo, "un giro nuovo");
-    const t = PsaTraccia.nuova(tipo, id);
+    // (l'inizio è il passo più vecchio: il tocco nella pagina viene un attimo prima che arrivi qui)
+    const t = PsaTraccia.nuova(tipo, id, Math.min(Date.now(), ...passi.map((p) => Number(p && p.ts) || Infinity)));
     t.scheda = scheda ?? null;
     PsaTraccia.aggiungi(t, passi);
     o[tipo] = t;
