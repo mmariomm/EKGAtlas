@@ -91,6 +91,58 @@ async function telNode(k, dev, { cambio = false } = {}) {
   if (r && r.n) { const c = P.canaleTel(await P.chiaviSessione(k, nTel, P.daB64u(r.n))); ws.send(await c.cifra({ id: 1, cmd: "ciao" })); await sospendi(400); }
   return { ws, risposta: r };
 }
+// Il telefono del medico che torna con la chiave del QR (entrato, il rinnovo mai fatto): entra nella stanza, saluta,
+// «ciao», «rinnova» (ECDH nella sessione, K' fatta qui), e saluta con K' sulla stessa presa. `fuori`: la stanza non
+// l'ha voluto (4403); `rinnovata`: il PC ha risposto al saluto con K'.
+async function telRinnova(k, dev, stanzaQr) {
+  const ch = await P.chiaviCoppia(k), entra = (await P.chiaviEntra(k)).tel;
+  const ws = new WebSocket(`${WS}/ponte/ws?r=${ch.stanza}&ruolo=tel`);
+  ws.binaryType = "arraybuffer";
+  const coda = [];
+  let pari = false, chiusa = 0, entrato = false;
+  ws.onmessage = async (e) => {
+    if (typeof e.data === "string") {
+      const m = JSON.parse(e.data);
+      if (m.sfida) ws.send(JSON.stringify({ prova: [await P.provaEntra(entra, m.sfida)] }));
+      if (typeof m.entrato === "number") entrato = true;
+      if (typeof m.pari === "boolean") pari = m.pari;
+      return;
+    }
+    coda.push(new Uint8Array(e.data));
+  };
+  ws.onclose = (e) => { chiusa = e.code || 1; };
+  await new Promise((ok) => { ws.onopen = ok; ws.onerror = ok; });
+  await finche(() => (pari && entrato) || chiusa, 8000);
+  if (!pari || !entrato) return { ws, fuori: chiusa || true };
+  const saluto = async (kk) => {
+    const c = await P.chiaviCoppia(kk), n = P.casuale(16);
+    ws.send(await P.sigilla(c.salutoTel, P.TIPO.SALUTO_TEL, 0, { v: 1, n: P.b64u(n), dev, entra: 1 }));
+    const r = await finche(async () => {
+      for (const f of coda.splice(0)) { try { const m = (await P.apri(c.salutoPc, f, P.TIPO.SALUTO_PC)).dati; if (m.eco === P.b64u(n)) return m; } catch { /* altro */ } }
+      return null;
+    }, 4000);
+    return r && r.n ? { canale: P.canaleTel(await P.chiaviSessione(kk, n, P.daB64u(r.n))), nTel: P.b64u(n), nPc: r.n } : null;
+  };
+  const s = await saluto(k);
+  if (!s) return { ws, entrato, risposta: null };
+  let id = 0;
+  const chiedi = async (cmd, args = {}) => {
+    const mio = ++id;
+    ws.send(await s.canale.cifra({ id: mio, cmd, ...args }));
+    return finche(async () => {
+      for (const f of coda.splice(0)) { try { const r = await s.canale.decifra(f); if (r.re === mio) return r; } catch { /* altro */ } }
+      return null;
+    }, 6000);
+  };
+  await chiedi("ciao");
+  const e = await P.coppiaEcdh();
+  const r = await chiedi("rinnova", { pub: P.b64u(e.pub), rq: P.b64u(P.casuale(12)) });
+  if (!r || !r.ok) return { ws, entrato, risposta: true, rinnova: r };
+  const pubPc = P.daB64u(r.dati.pub);
+  const k2 = await P.rinnova(k, e.privata, pubPc, e.pub, pubPc, P.legame(s.nTel, s.nPc, stanzaQr));
+  const s2 = await saluto(k2);
+  return { ws, entrato, risposta: true, rinnova: r, rinnovata: !!s2, k2 };
+}
 
 // ============================================================ 1. l'estensione
 sezione("le chiavi a riposo, sul PC (ponte-chiave)");
@@ -146,13 +198,32 @@ const cassa = await sw.evaluate(async () => {
 check(cassa.tipo === "HKDF" && cassa.estraibile === false && !cassa.esportata && !cassa.raw,
   "la chiave sta nella cassa (IndexedDB del service worker): una CryptoKey HKDF non estraibile (exportKey fallisce), e i byte del QR non ci sono più (il telefono è entrato)");
 check(cassa.priv === false && !cassa.esportataPriv, "la chiave privata dell'offerta della stazione: nella cassa, non estraibile");
-// con la sola chiave del QR, finita la sua finestra (qui: un'ora dopo), nessuno prende il posto
+// con la sola chiave del QR, finita la sua finestra (qui: un'ora dopo), nessuno prende il posto. (Il telefono del
+// medico è entrato e non ha rinnovato — qui sopra si è chiuso subito: come l'iPhone in sottofondo appena dopo il QR —:
+// la stanza tiene la chiave del QR per lui fino a 24 ore dal QR, e chi l'ha fotografato può entrare nella stanza; ma il
+// PC gli dice di no — il suo `dev` non è quello dell'associazione.)
 await sw.evaluate(async () => { const c = (await chrome.storage.local.get("ponte.coppia"))["ponte.coppia"]; await chrome.storage.local.set({ "ponte.coppia": { ...c, creata: Date.now() - 3600e3 } }); await ponteAvvia(); });
 await sospendi(500);
 const ladro = await telNode(kQr, P.b64u(P.casuale(16)), { cambio: true });
 const dev2 = (await sw.evaluate(() => chrome.storage.local.get("ponte.coppia").then((o) => o["ponte.coppia"].dev)));
 check((!ladro.risposta || !!ladro.risposta.no) && dev2 === devA, `la chiave del QR, un'ora dopo, con «Usa questo telefono»: ${ladro.fuori ? "non entra nella stanza" : ladro.risposta ? "«no»" : "nessuna risposta"} — il telefono resta quello del medico`);
 ladro.ws.close();
+// Il telefono in sottofondo subito dopo la scansione (entrato, il rinnovo mai partito), riaperto dopo la finestra: entra
+// nella stanza (prima: 4403, «Scollegato · Serve un QR nuovo»), saluta, rinnova, e il saluto con K' la fa sua.
+await sw.evaluate(() => ponteControlla());
+const tieneQr = await finche(() => sw.evaluate(() => pt.registro.some((r) => /il QR resta valido oltre la finestra/.test(r.testo))), 20000);
+check(!!tieneQr, "nel registro del PC: il QR resta valido oltre la finestra, solo per l'iPhone entrato");
+const torna = await telRinnova(kQr, devA, coppia.stanza);
+check(!torna.fuori && torna.entrato && !!torna.risposta, `il telefono del medico, riaperto un'ora dopo il QR: entra nella stanza («entrato») e il PC risponde al suo saluto${torna.fuori ? ` — NO: fuori (${torna.fuori})` : ""}`);
+check(!!torna.rinnova && torna.rinnova.ok && torna.rinnovata, `…«rinnova» fuori dalla finestra si fa, e il saluto con la chiave nuova ha risposta${torna.rinnova && !torna.rinnova.ok ? ` — NO: ${torna.rinnova.errore}` : ""}`);
+torna.ws.close();
+const dopoRinnovo = await finche(() => sw.evaluate(() => (pt.coppia && pt.coppia.suQr === false ? { reg: pt.registro.map((r) => r.testo), url: String(pt.presa.url || "") } : null)), 8000);
+check(!!dopoRinnovo && dopoRinnovo.reg.some((x) => /rinnovata in ritardo/.test(x)), "sul PC la chiave è quella nuova, e il registro dice «Chiave dell'associazione rinnovata in ritardo…»");
+await sospendi(800);
+const ladro2 = await telNode(kQr, P.b64u(P.casuale(16)));
+// (rinnovata fuori dalla finestra, il PC è passato alla stanza che nasce da K' — P2-1: in quella del QR non c'è più nessuno)
+check(!!ladro2.fuori || !ladro2.risposta, `rinnovata la chiave, chi ha solo il QR: ${ladro2.fuori ? "non arriva al PC" : "nessuna risposta"}`);
+ladro2.ws.close();
 await ctx.close();
 
 // ============================================================ 2. il telefono
