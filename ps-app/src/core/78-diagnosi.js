@@ -260,6 +260,30 @@
     const p = String(prima || "").trim();
     return `${codice} → ${casella.etichetta}${p && p !== codice ? ` al posto di ${p}` : ""} · salva tu la pagina`;
   }
+
+  // ---- la ricerca DENTRO la pagina di dimissione (79-diagnosi-pagina.js): un campo nostro su ogni riga di diagnosi
+  // Una riga si monta solo se ha la casella del codice, la sua _DESCR, e tutte e due nella stessa cella.
+  //   → "" (sì) o il motivo del no, per il Registro
+  function diagPagMontabile({ casella, descr, stessaCella }) {
+    if (!casella) return "nessuna casella del codice";
+    if (!descr) return "nessuna casella della descrizione";
+    if (!stessaCella) return "codice e descrizione non nella stessa cella";
+    return "";
+  }
+  // I tasti nel campo: ↑/↓ scorrono le voci (in giro), Invio sceglie quella evidenziata, Esc chiude (o svuota).
+  //   → { sel, azione: "" | "scegli" | "chiudi" | "svuota" }
+  function diagPagTasto(tasto, n, sel, vuoto) {
+    if (tasto === "ArrowDown") return { sel: n ? (sel + 1) % n : 0, azione: "" };
+    if (tasto === "ArrowUp") return { sel: n ? (sel + n - 1) % n : 0, azione: "" };
+    if (tasto === "Enter") return { sel, azione: n ? "scegli" : "" };
+    if (tasto === "Escape") return { sel: 0, azione: vuoto ? "chiudi" : "svuota" };
+    return { sel, azione: "" };
+  }
+  // la riga che resta accanto al campo dopo la scelta (il _DESCR del gestionale arriva solo al salvataggio)
+  function diagPagNota(codice, titolo, ok) {
+    if (!ok) return "non scritto: incollalo tu, è copiato";
+    return `${codice}${titolo ? ` · ${titolo}` : ""} — salva tu la pagina`;
+  }
   // ------------------------------------------- fine delle funzioni pure
 
   // Il catalogo: una promessa per pagina (si chiede alla prima ricerca). Lo dà il service worker (bg.js, «icd10»):

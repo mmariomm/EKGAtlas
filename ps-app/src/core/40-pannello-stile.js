@@ -183,7 +183,8 @@
     /* in fondo la versione */
     .menu .mpiede { border-top: 1px solid #EEF2F6; padding-top: 2px; }
     /* in cima al menu, grande: l'interruttore della Tabella esami nel gestionale (54) */
-    .menu .mtabw { padding: 6px 0 6px; border-bottom: 1px solid #EEF2F6; }
+    .menu .mtabw { display: flex; flex-direction: column; gap: 4px; padding: 4px 0 6px; border-bottom: 1px solid #EEF2F6; }
+    .menu .mtabh { padding: 3px 10px 1px; font-size: 11px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--neutro); }
     .menu button.mtab { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 7px 12px; border: 1px solid #E3E8EF;
                         border-radius: 9px; background: #F8FAFC; }
     .menu button.mtab.on { background: #16232E; border-color: #16232E; color: #fff; }
