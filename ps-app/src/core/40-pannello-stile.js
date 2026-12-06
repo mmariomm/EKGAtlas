@@ -702,6 +702,9 @@
     .icdc mark { background: #FFE08A; color: inherit; border-radius: 2px; }
     .icdtx, .icdvia { flex: none; align-self: center; border: 1px solid #C4D0DC; background: #fff; color: var(--azione); border-radius: 6px; font-size: 11px; padding: 2px 6px; cursor: pointer; }
     .icdvia { border: 0; color: #8A99A8; }
+    .icdcas { flex: none; align-self: center; border: 1px solid var(--azione); background: var(--info-f); color: var(--azione); border-radius: 6px;
+              font-size: 11px; font-weight: 700; padding: 2px 6px; cursor: pointer; }
+    .icdcas:hover { background: var(--azione); color: #fff; }
     .icdvia:hover { color: var(--err); }
     .icdaltre { margin: 6px 0 0; }
     .icdseg { margin-left: 8px; padding: 0 6px; border-radius: 999px; font-size: 10.5px; font-weight: 600; white-space: nowrap; background: var(--info-f); color: var(--info); }

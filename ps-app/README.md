@@ -1377,9 +1377,10 @@ Proprio in cima, la casella **«Diagnosi ICD-10…»**: più parole in qualsiasi
 accenti, restano le voci che le contengono tutte — nel titolo, nelle inclusioni sue o dei livelli sopra
 («frattura anca» trova S72.00 e S72.01 per l'inclusione di S72.0; la riga che l'ha fatta trovare compare
 piccola sotto) o in testa al codice, anche senza punto («m751» → M75.1). Prima le tue, poi le voci trovate
-nel titolo, poi quelle trovate solo nelle inclusioni; al più 40. **Un tocco copia il codice** (lo incolli tu
-nella casella del gestionale: PS Assist lì non scrive) e il pannello si riduce; riaperto, la casella è vuota
-per un'altra diagnosi. «+ testo» copia codice e titolo; ↑↓ scorrono, Invio copia, Esc svuota. Con la casella
+nel titolo, poi quelle trovate solo nelle inclusioni; al più 40. **Un tocco copia il codice** e il pannello si
+riduce; riaperto, la casella è vuota per un'altra diagnosi. **Sulla pagina di dimissione il tocco lo scrive anche
+nella prima casella vuota** (Diagnosi principale, poi secondaria; «1ª»/«2ª» sulla riga scrivono lì, sostituendo):
+la pill dice «I21.000 → Diagnosi principale · salva tu la pagina». Salva sempre il medico: niente invii, niente richieste. «+ testo» copia codice e titolo; ↑↓ scorrono, Invio copia, Esc svuota. Con la casella
 vuota, **«Le tue»**: le 8 più copiate (✕ ne toglie una). ⋯ → **Diagnosi** conta le copie per giorno (oggi,
 7 e 30 giorni, «Copia» in testo): solo codici, niente pazienti, 400 giorni; «Dimentica i dati…» non le tocca.
 
