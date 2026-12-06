@@ -68,10 +68,23 @@
     return Math.round(Math.min(t, Math.max(TAB_MIN_PX, naturale || 0, ricordata || 0)));
   }
 
+  // La prima apertura di un episodio in questa scheda: al montaggio non c'era niente in memoria, e il
+  // pannello sta per leggere da sé (autoCarica). Allora il riquadro cresce UNA volta, quando quella prima
+  // lettura automatica finisce; da lì l'altezza resta ferma come sempre. Se al montaggio i dati c'erano,
+  // niente. `s`: { attesa, visto } — attesa: la crescita è ancora da fare; visto: la lettura è partita.
+  // `auto`: il pannello sta leggendo da sé adesso. → { s, cresci }
+  function crescitaPrima(s, auto) {
+    if (!s || !s.attesa) return { s, cresci: false };
+    if (auto) return { s: { ...s, visto: true }, cresci: false };
+    if (s.visto) return { s: { attesa: false, visto: true }, cresci: true };
+    return { s, cresci: false };
+  }
+
   // dove il riquadro può esserci: la pagina di un paziente (che ordina: non la
   // lista di un'area), la scheda del medico — non quella di un ordine o del ponte
   function tabellaPossibile(panel) {
-    return !!panel && !SOLA_LETTURA && !TABELLONE && !LAVORO && !PONTE_VALORI && panel.pageType === "patient"
+    // (solo nell'estensione del medico: nel bookmarklet no)
+    return !!panel && hasExt() && !SOLA_LETTURA && !TABELLONE && !LAVORO && !PONTE_VALORI && panel.pageType === "patient"
       && !!panel.entry && !!(panel.entry.labUrl || panel.entry.radioUrl) && !!panel.epDiQuesta();
   }
   const tabellaAccesa = () => store.get(TAB_ON, false) === true;
@@ -244,13 +257,19 @@
 
   function tabellaTetto() { return Math.min(TAB_TETTO_PX, Math.round(innerHeight * TAB_TETTO_VH)); }
 
-  function tabellaDisegna(panel, { misura = false } = {}) {
+  function tabellaDisegna(panel, { misura: misura0 = false } = {}) {
+    let misura = misura0;
     const aperta = tabellaAperta();
     const m = tabellaModello(panel);
+    // la prima apertura senza dati: una crescita, alla fine della prima lettura automatica (crescitaPrima)
+    if (!TB.prima) TB.prima = { attesa: !m.st, visto: false };
+    const cp = crescitaPrima(TB.prima, !!panel._auto);
+    TB.prima = cp.s;
+    if (cp.cresci) { misura = true; panel.log(`${now()}  Tabella esami: finita la prima lettura, il riquadro prende l'altezza dei dati`); }
     const barra = tabellaBarra(panel, m, aperta);
     if (barra !== TB.barra) { TB.bar.innerHTML = barra; TB.barra = barra; }
     TB.box.classList.toggle("aperta", aperta);
-    if (!aperta) { TB.corpo.hidden = true; return; }
+    if (!aperta) { TB.corpo.hidden = true; if (misura) TB.h = 0; return; }   // (chiuso: si misura riaprendo)
     TB.corpo.hidden = false;
     const html = tabellaCorpo(panel, m);
     const nuovo = html !== TB.html;
