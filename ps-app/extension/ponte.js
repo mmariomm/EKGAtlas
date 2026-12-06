@@ -71,7 +71,7 @@ async function aggiorna() {
   // «Nuovo QR» butta fuori l'iPhone di prima: quieto e a due tocchi, come «Scollega l'iPhone»
   const nuovo = s.accoppiato && !r.qr;
   $("associa").className = nuovo ? "quiet" : "";
-  $("associa").textContent = !s.accoppiato ? "Associa l'iPhone" : r.qr ? "Mostra il QR" : armata === "nuovo" ? "Butto fuori l'iPhone? Tocca di nuovo" : "Nuovo QR";
+  $("associa").textContent = !s.accoppiato ? "Associa l'iPhone" : r.qr ? "Mostra il QR" : armata === "nuovo" ? "Il QR nuovo prende il posto dell'iPhone associato adesso, anche se è lo stesso telefono. Tocca di nuovo" : "Nuovo QR";
   $("scollega").hidden = !s.sessione;
   $("revoca").hidden = !s.accoppiato;
   $("revoca").textContent = armata === "revoca" ? "Scollego l'iPhone da questo PC? Servirà un nuovo QR." : "Scollega l'iPhone";

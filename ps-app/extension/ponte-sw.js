@@ -63,7 +63,7 @@
 /* global PonteCripto, PONTE_HOST_FISSO, ordLeggi, sulGestionale, leggibileOrd, corto, KEY, REF_TTL, stampaScelte, staDecidiOra, stampaDalTel, stampaTelVista, regElenco, regPezzo, regZipVia, stazioneCollega, Presa, fuoriRipiego, staCambio, cassaLeggi, cassaScrivi, cassaTogli, stazioneChiesta, stazioneDelTelefono, stazioneConferma, stazioneRinomina */
 
 const PONTE_HOST_PROVA = "ponte.host";      // storage.local: solo per le prove, e solo verso questo PC
-// storage.local, niente di segreto: { id, gen, stanza, creata, usata, dev, nTel, cambiata?, cambi?, rinnovata?, telProva?, suQr? (la chiave di adesso è ancora quella del QR), migrata? (dalla 3.86), rinnovaOk? (il rinnovo si può fare: P2-3), operatore?, pausa? }
+// storage.local, niente di segreto: { id, gen, stanza, creata, usata, dev, nTel, cambiata?, cambi?, rinnovata?, telProva?, suQr? (la chiave di adesso è ancora quella del QR), migrata? (dalla 3.86), rinnovaOk? (il rinnovo si può fare: P2-3), qrLungo? (l'ora in cui la chiave del QR è rimasta aperta oltre la finestra per il telefono entrato: ponteQrLungo), operatore?, pausa? }
 // (fino alla 3.86 c'era anche `k`: al primo avvio va nella cassa, e da qui se ne va)
 const PONTE_COPPIA = "ponte.coppia";
 // la cassa (cassa.js): { id, k (la chiave di adesso), qr? (quella del QR, finché vale la sua finestra), qrRaw? (i suoi
@@ -89,6 +89,8 @@ const PONTE_LAVORO_MAX = 5 * 60e3;          // un comando del telefono che lavor
 const PONTE_SEQ_SALTO = 1000;               // ripresa la sessione, i numeri d'ordine verso il telefono ripartono un po' più avanti (uno mandato e non annotato non si ripete)
 const PONTE_QR_MAX = 2 * 60e3;              // il QR si rivede solo per poco
 const PONTE_QR_PRIMO = 5 * 60e3;            // e il suo link vale per il primo scambio solo per poco (e una volta sola)
+const PONTE_QR_LUNGO = 24 * 3600e3;         // la chiave del QR, per il solo telefono entrato che non ha finito il rinnovo: al più tanto dal QR
+const PONTE_RIENTRA_MS = 12e3;              // il PC rientra nella stanza (le chiavi d'entrata nuove) passato il tempo del saluto del telefono
 const PONTE_SALUTO_MAX = 2 * 60e3;          // un saluto senza seguito si dimentica
 const PONTE_VALORI_MAX = 150e3;             // «Aggiorna i valori» non aspetta di più
 const PONTE_TABELLONE_MAX = 60e3;           // …e una pagina riletta col ⟳ del tabellone (dietro, il telefono può aspettare)
@@ -219,6 +221,16 @@ const ponteQr = () => (pt.host && pt.coppia && !pt.coppia.usata && pt.qrRaw && p
   ? `${pt.host}/ponte/#${PonteCripto.frammento(pt.qrRaw, pt.coppia.creata + PONTE_QR_PRIMO)}` : "");
 // La finestra del QR: il suo link vale per il primo scambio (e per «Usa questo telefono») fin qui
 const ponteFinestra = () => !!pt.coppia && ponteOra() - pt.coppia.creata < PONTE_QR_PRIMO + 60e3;
+// Il QR che non scade a metà del rinnovo, e solo per chi è già entrato: un telefono è entrato davvero con il QR (il
+// PC ha accettato il suo saluto nella finestra e aperto la sua sessione: `usata`, `dev`), la chiave è ancora quella
+// del QR (`suQr`) e il rinnovo non è fatto (`rinnovaOk`). Allora la chiave del QR resta valida oltre la finestra — per
+// la stanza (ponteUrlPresa) e per «rinnova» (ponteRinnova) —, al più PONTE_QR_LUNGO dal QR. Un saluto con un altro
+// `dev` resta «altro telefono» (ponteSaluto); se nessuno è entrato nella finestra, il QR scade come sempre; rinnovata
+// la chiave (`suQr` e `rinnovaOk` via), niente di questo vale più.
+const ponteQrLungo = () => {
+  const c = pt.coppia;
+  return !!c && !!c.usata && !!c.dev && !!c.suQr && !!c.rinnovaOk && ponteOra() - (c.creata || 0) < PONTE_QR_LUNGO;
+};
 
 // ------------------------------------------------------------- la cassa
 // La coppia su disco (niente di segreto) e le sue chiavi nella cassa (cassa.js). Una coppia della 3.86
@@ -435,9 +447,15 @@ function ponteUrlPresa() {
   // (P2-8) le chiavi del telefono che vengono dal QR (o dal telefono sostituito nella sua finestra) valgono, per
   // la stanza, fino alla fine della finestra: la scadenza la tiene lei (`chiave~ms`), non un timer di qui. Finita
   // la finestra, una chiave che è ancora quella del QR (il telefono non l'ha rinnovata) non si dà più.
+  // (il QR che non scade a metà del rinnovo: ponteQrLungo — per il telefono entrato, fino al rinnovo o al più 24 ore dal
+  // QR; e la chiave rinnovata che aspetta il primo saluto, `prossima`: il telefono che l'ha salvata entra con lei. Nella
+  // finestra, l'una e l'altra solo passato il tempo del saluto del telefono (ponteRientra): prima l'indirizzo resta quello
+  // di sempre — una pagina che chiede lo stato non fa rifare la presa mentre il telefono sta rinnovando)
   const fino = pt.coppia ? pt.coppia.creata + PONTE_QR_PRIMO + 60e3 : 0, finestra = ponteFinestra();
-  const suQr = !!(pt.coppia && pt.coppia.suQr);
-  const tutte = [suQr ? (finestra ? `${pt.entra.tel}~${fino}` : "") : pt.entra.tel,
+  const suQr = !!(pt.coppia && pt.coppia.suQr), lungo = ponteQrLungo() && (!finestra || !!pt.coppia.qrLungo);
+  const prossima = pt.prossima && pt.prossima.entra.tel !== pt.entra.tel && !(ponteOra() - (pt.prossimaDa || 0) < PONTE_RIENTRA_MS);
+  const tutte = [suQr ? (lungo ? `${pt.entra.tel}~${pt.coppia.creata + PONTE_QR_LUNGO}` : finestra ? `${pt.entra.tel}~${fino}` : "") : pt.entra.tel,
+    prossima ? pt.prossima.entra.tel : "",
     finestra && pt.qr ? `${pt.qr.entra.tel}~${fino}` : "", finestra && pt.scartata ? `${pt.scartata.entra.tel}~${fino}` : ""].filter(Boolean);
   // `a`: quando si sa che il telefono sa provare; se no `q`, che la presa dà alla stanza solo dopo il taglio (P1)
   const tel = pt.coppia && pt.coppia.telProva ? tutte : [];
@@ -496,6 +514,8 @@ async function ponteControlla() {
   if (fuoriRipiego() && pt.host && pt.coppia) await ponteAssicura();
   // finita la finestra del QR: la sua chiave non vale più (anche come chiave d'entrata per la stanza)
   else if (pt.coppia && (pt.qr || pt.qrRaw) && !ponteFinestra()) await ponteAvvia();
+  // (le chiavi d'entrata nuove del rinnovo a metà, se il rientro in programma si è perso col service worker)
+  else if (!ponteTRientra && ponteRientraServe()) await ponteRientra();
 }
 
 // ------------------------------------------------------- i messaggi in arrivo
@@ -589,7 +609,8 @@ async function ponteRinnovataOra() {
   pt.codice = await PonteCripto.codice(pt.k);
   if (qr && !pt.qr) pt.qr = prima;
   pt.prossima = null; pt.vecchia = vecchia; pt.chiaviDi = `${pt.coppia.id}.${gen}`;
-  ponteNota(`Chiave dell'associazione rinnovata alle ${hhmmPonte(ora)}: la chiave del QR non apre più niente`);
+  ponteNota(qr || pt.coppia.migrata ? `Chiave dell'associazione rinnovata alle ${hhmmPonte(ora)}: la chiave del QR non apre più niente`
+    : `Chiave dell'associazione rinnovata in ritardo, alle ${hhmmPonte(ora)} (dopo la finestra del QR): la chiave del QR non apre più niente`);
   await ponteScriviStato();
 }
 // Nella finestra del QR, un saluto con la chiave del QR (il telefono ha solo lei: «Usa questo telefono» dall'app
@@ -685,6 +706,8 @@ async function ponteDati(b) {
       ponteNota(nuova ? "iPhone collegato" : "iPhone ricollegato: sessione nuova");
       await ponteScriviStato();
       if (primo) ponteAvvia(false).catch(() => {});   // (i byte del QR, via dalla cassa: il QR non si rivede più)
+      // (entrato col QR: se il rinnovo non si chiude nel tempo del saluto, la stanza tiene la chiave del QR per lui)
+      if (ponteQrLungo()) ponteRientraPoi();
       if (annotata) ponteComando(pt.sessione, d);   // (come sopra: non annotato, non si fa)
       return;
     } catch { /* né l'una né l'altra */ }
@@ -888,7 +911,9 @@ async function ponteRinnova(d) {
   // (P2-3) Solo nella sessione che segue il QR (nella sua finestra: `rinnovaOk`, che il rinnovo fatto toglie), o
   // in una coppia migrata dalla 3.86 finché non si è rinnovata; e legata a QUESTA sessione (i suoi due numeri) e
   // alla stanza del QR.
-  if (!pt.coppia || !pt.coppia.rinnovaOk || (!pt.coppia.migrata && !ponteFinestra())) return { ok: false, errore: "Rinnovo non previsto" };
+  // Fuori dalla finestra, solo per il telefono entrato col QR che non ha finito (ponteQrLungo): la sessione è la sua —
+  // un saluto con un altro `dev` non ne apre una (ponteSaluto, «altro telefono»).
+  if (!pt.coppia || !pt.coppia.rinnovaOk || (!pt.coppia.migrata && !ponteFinestra() && !ponteQrLungo())) return { ok: false, errore: "Rinnovo non previsto" };
   const s = pt.sessione;
   let legame;
   try { legame = PonteCripto.legameDi(s.nTel, s.nPc, pt.coppia.stanza); } catch { return { ok: false, errore: "Sessione non valida" }; }
@@ -898,9 +923,42 @@ async function ponteRinnova(d) {
     const e = await PonteCripto.coppiaEcdh();
     const k2 = await PonteCripto.rinnova(pt.k, e.privata, pubTel, pubTel, e.pub, legame);
     await ponteCassaScrivi({ ...x, prossima: k2 });
-    pt.prossima = await ponteDa(k2);
+    pt.prossima = await ponteDa(k2); pt.prossimaDa = ponteOra();
+    // (la stanza saprà anche la chiave d'entrata di K': un telefono che l'ha salvata e non ha salutato in tempo entra con lei)
+    ponteRientraPoi();
     return { ok: true, dati: { pub: PonteCripto.b64u(e.pub) } };
   });
+}
+// Il rinnovo a metà, e il QR che non scade per il telefono entrato: la stanza tiene le chiavi d'entrata che il PC le dà
+// quando entra (ponteUrlPresa) — una nuova la sa solo se il PC rientra. Non subito: il telefono sta salutando in questa
+// presa (con K', nella stessa sessione), e il saluto si perderebbe; passato il tempo del suo saluto (9 s), se il rinnovo
+// non si è chiuso. Chiuso, ponteSaluto ha già rifatto la presa (ponteRinnovata), e qui non c'è niente da fare.
+let ponteTRientra = 0;
+function ponteRientraPoi() {
+  clearTimeout(ponteTRientra);
+  ponteTRientra = setTimeout(() => { ponteTRientra = 0; ponteCaricato.then(ponteRientra).catch(() => {}); }, PONTE_RIENTRA_MS);
+}
+// C'è da fare: la riga del registro per il QR che resta aperto (una volta per associazione: `qrLungo`), o la presa
+// di adesso (se il PC è sul ponte) non ha ancora le chiavi d'entrata che servono — quella del QR per il telefono
+// entrato, K' che aspetta il primo saluto.
+function ponteRientraServe() {
+  const c = pt.coppia;
+  if (!c || !pt.entra || !c.suQr || !c.rinnovaOk) return false;
+  const lungo = ponteQrLungo();
+  if (lungo && !c.qrLungo) return true;
+  const u = String(pt.presa.url || "");
+  return !!u && ((lungo && !u.includes(`${pt.entra.tel}~${c.creata + PONTE_QR_LUNGO}`)) || (!!pt.prossima && !u.includes(pt.prossima.entra.tel)));
+}
+async function ponteRientra() {
+  if (!ponteRientraServe()) return;
+  // (una riga, una volta per associazione: il QR resta aperto oltre la finestra, e per chi — niente del paziente)
+  if (ponteQrLungo() && !pt.coppia.qrLungo) {
+    await ponteScriviCoppia({ ...pt.coppia, qrLungo: ponteOra() });
+    ponteNota(`iPhone entrato col QR, chiave non ancora rinnovata: solo per lui il QR resta valido oltre la finestra, fino al rinnovo (al più fino a domani alle ${hhmmPonte(pt.coppia.creata + PONTE_QR_LUNGO)})`);
+    await ponteScriviStato();
+  }
+  // (sul ponte: la presa si rifà con le chiavi nuove; se no, le porta quando ci torna)
+  if (pt.presa.url) await ponteAvvia();
 }
 // La build mini (PS Assist · Lettura e stampa) è di SOLA LETTURA: il ponte
 // risponde solo ai comandi di lettura e alla ristampa (legge la pagina aperta e
