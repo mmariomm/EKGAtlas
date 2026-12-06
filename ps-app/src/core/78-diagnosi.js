@@ -228,6 +228,38 @@
     return campi.slice(0, 60).map((c) => [`${pulita(c.tag, 10)}${c.tipo ? ":" + pulita(c.tipo, 12) : ""}`, c.name ? `name=${pulita(c.name, 40)}` : "",
       c.id ? `id=${pulita(c.id, 40)}` : "", c.etichetta ? `«${pulita(c.etichetta, 30)}»` : ""].filter(Boolean).join(" ")).join(" · ");
   }
+
+  // Le caselle del CODICE di diagnosi nella pagina di dimissione (DIAGNOSI_1 «Diagnosi Principale», DIAGNOSI_2
+  // «Diagnosi Secondaria»…), riconosciute dalla forma, non dal nome della pagina. Mai DIAGNOSI_1_DESCR (la
+  // descrizione la mette il server al salvataggio), mai DIAGNOSI_ID_n, mai il testo libero DIAGNOSI.
+  const DIAG_CASELLA = /^DIAGNOSI_(\d+)$/;
+  // l'etichetta della riga («Diagnosi Principale * » → «Diagnosi principale»), o «1ª diagnosi»
+  function diagEtichetta(didascalia, n) {
+    const t = String(didascalia || "").replace(/\*/g, "").replace(/[\s ]+/g, " ").trim();
+    return t && t.length <= 40 ? t.charAt(0).toUpperCase() + t.slice(1).toLowerCase() : `${n}ª diagnosi`;
+  }
+  //   campi: [{ name, valore, didascalia }]  →  [{ name, n, valore, etichetta }] per numero (il primo di ogni nome)
+  function diagCaselle(campi) {
+    const visti = new Set();
+    return campi.map((c) => {
+      const m = DIAG_CASELLA.exec(String(c?.name || ""));
+      if (!m || visti.has(c.name)) return null;
+      visti.add(c.name);
+      return { name: c.name, n: +m[1], valore: String(c.valore ?? ""), etichetta: diagEtichetta(c.didascalia, +m[1]) };
+    }).filter(Boolean).sort((a, b) => a.n - b.n);
+  }
+  // dove va un tocco: la casella scelta col suo bottone («1ª», «2ª»: anche se è piena), se no la prima vuota; -1 nessuna
+  function diagDove(caselle, scelta = -1) {
+    if (scelta >= 0) return scelta < caselle.length ? scelta : -1;
+    return caselle.findIndex((c) => !c.valore.trim());
+  }
+  // quello che il medico legge dopo il tocco (mai dati del paziente: il codice di prima sì, è quello che ha sostituito)
+  function diagDetto(codice, casella, { prima = "", ok = true, piene = false } = {}) {
+    if (piene || !casella) return "caselle già piene: codice copiato";
+    if (!ok) return "non scritto: incollalo tu, è copiato";
+    const p = String(prima || "").trim();
+    return `${codice} → ${casella.etichetta}${p && p !== codice ? ` al posto di ${p}` : ""} · salva tu la pagina`;
+  }
   // ------------------------------------------- fine delle funzioni pure
 
   // Il catalogo: una promessa per pagina (si chiede alla prima ricerca). Lo dà il service worker (bg.js, «icd10»):
@@ -247,6 +279,34 @@
     return p;
   }
   // Una copia del medico: «Le tue» e il conto di oggi
+  // Le caselle del codice in QUESTA pagina (solo dentro /sa4pso/): visibili, scrivibili, coi loro elementi.
+  function diagCaselleDom(doc = document) {
+    if (!IN_PSO) return [];
+    const campi = [];
+    for (const el of doc.querySelectorAll('input[name^="DIAGNOSI_"]')) {
+      if (!DIAG_CASELLA.test(el.name)) continue;
+      const tipo = (el.getAttribute("type") || "text").toLowerCase();
+      if (!["text", "search", ""].includes(tipo) || el.readOnly || el.disabled || !el.getClientRects().length) continue;
+      const tr = el.closest("tr"), td = el.closest("td");
+      const cap = tr ? tr.querySelector(".AFCFieldCaptionTD") || (tr.cells[0] && tr.cells[0] !== td ? tr.cells[0] : null) : null;
+      campi.push({ el, name: el.name, valore: el.value, didascalia: cap ? cap.textContent : "" });
+    }
+    return diagCaselle(campi).map((c) => ({ ...c, el: campi.find((x) => x.name === c.name).el }));
+  }
+  // Scrivere un codice in una casella come se l'avesse digitato il medico: il fuoco, il valore col setter nativo,
+  // «input» e «change», poi via il fuoco. Nient'altro: niente invio del modulo, niente bottoni, niente richieste.
+  // Torna { prima, ok } — ok: la pagina, riletta, ha davvero quel codice.
+  function diagScriviCasella(el, codice) {
+    const prima = el.value;
+    try {
+      el.focus({ preventScroll: true });
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, codice);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+      el.blur();
+    } catch { /* la rilettura sotto lo dice */ }
+    return { prima, ok: el.value === codice };
+  }
   function diagCopiata(codice, testo) {
     const n = diagAnnota(store.get(DIAG_TUE, {}), store.get(DIAG_GIORNI, {}), { codice, desc: testo }, Date.now());
     if (n) { store.set(DIAG_TUE, n.tue); store.set(DIAG_GIORNI, n.giorni); }

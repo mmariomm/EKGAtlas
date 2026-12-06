@@ -162,15 +162,18 @@
     }
     // Copiato un testo da incollare nel gestionale (EO, dimissioni, referto):
     // la finestra si toglie di mezzo da sola, la pill dice che è pronto.
-    dopoCopia(ok) {
+    // (`avviso`: un'altra parola sulla pill, al posto di «✓ Copiato»; `fuoco: false`: ridotta, il fuoco non resta
+    // sulla pill — la diagnosi scritta nella sua casella: il medico continua a scrivere nella pagina)
+    dopoCopia(ok, { avviso = "", fuoco = true, ms = 5000 } = {}) {
       if (!ok || this.collapsed || this.runState || TABELLONE) return;
       setTimeout(() => {
         if (this.collapsed || this.runState) return;
         // di chi è quello che stai per incollare: «✓ Copiato · ROSSI M.»
         const chi = this.idPaz().breve;
-        this.avvisoPill = chi ? `✓ Copiato · ${chi}` : "✓ Copiato · incolla";
+        this.avvisoPill = avviso || (chi ? `✓ Copiato · ${chi}` : "✓ Copiato · incolla");
         this.riduci();
-        setTimeout(() => { if (this.avvisoPill) { this.avvisoPill = ""; if (this.collapsed) this.render(); } }, 5000);
+        if (!fuoco) this.root.activeElement?.blur();
+        setTimeout(() => { if (this.avvisoPill) { this.avvisoPill = ""; if (this.collapsed) this.render(); } }, ms);
       }, 650);
     }
 

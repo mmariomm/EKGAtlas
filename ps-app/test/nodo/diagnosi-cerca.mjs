@@ -19,7 +19,7 @@ const i = SRC.indexOf("// ---------------------------------------------------- l
 const j = SRC.indexOf("// ------------------------------------------- fine delle funzioni pure");
 if (i < 0 || j < 0) throw new Error("78-diagnosi.js: i segni delle funzioni pure non ci sono");
 const NOMI = ["diagParole", "diagPosizioni", "icdEvidenzia", "icdPrepara", "icdCerca", "diagGiorno", "diagAnnota", "diagChip", "diagConta", "diagTestoCopia",
-  "diagCampiRiga", "DIAG_GIORNI_MAX", "ICD_MAX", "icdSegno", "icdNove"];
+  "diagCampiRiga", "DIAG_GIORNI_MAX", "ICD_MAX", "icdSegno", "icdNove", "diagCaselle", "diagDove", "diagDetto"];
 const F = new Function(`${SRC.slice(i, j)}\nreturn { ${NOMI.join(", ")} };`)();
 
 // un catalogo finto nel formato di tools/icd10.py (v: 2): voci INVENTATE [codice, titolo, icd9, inclusioni, padre, segno]
@@ -137,6 +137,30 @@ console.log("\ndiagnosi-cerca · i campi della dimissione (solo nomi)");
 const riga = F.diagCampiRiga([{ tag: "input", tipo: "text", name: "DIAGNOSI_USCITA", id: "d1", etichetta: "Diagnosi:" }, { tag: "select", tipo: "", name: "ESITO", id: "", etichetta: "" },
   { tag: "textarea", tipo: "", name: "NOTE", id: "n\"x", etichetta: "" }]);
 check(riga === "input:text name=DIAGNOSI_USCITA id=d1 «Diagnosi:» · select name=ESITO · textarea name=NOTE id=n x", `una riga di nomi: ${riga}`);
+
+console.log("\ndiagnosi-cerca · le caselle del codice nella dimissione");
+const cas = F.diagCaselle([
+  { name: "DIAGNOSI", valore: "", didascalia: "Diagnosi" },                         // il testo libero: mai
+  { name: "DIAGNOSI_2", valore: "", didascalia: "Diagnosi Secondaria " },
+  { name: "DIAGNOSI_1_DESCR", valore: "", didascalia: "" },                         // la descrizione: mai
+  { name: "DIAGNOSI_1", valore: "", didascalia: "Diagnosi Principale * " },
+  { name: "DIAGNOSI_ID_1", valore: "", didascalia: "" },                            // l'id: mai
+  { name: "DIAGNOSI_3", valore: "", didascalia: "" },
+  { name: "DIAGNOSI_1", valore: "doppio", didascalia: "x" },
+]);
+check(cas.map((c) => `${c.name}:${c.etichetta}`).join() === "DIAGNOSI_1:Diagnosi principale,DIAGNOSI_2:Diagnosi secondaria,DIAGNOSI_3:3ª diagnosi",
+  `solo DIAGNOSI_n, in ordine, con l'etichetta della riga (senza l'asterisco) o «3ª diagnosi» (got ${cas.map((c) => c.name + ":" + c.etichetta).join()})`);
+check(F.diagDove(cas) === 0, "un tocco: la prima casella vuota (la principale)");
+cas[0].valore = "K02.0";
+check(F.diagDove(cas) === 1, "la principale piena: la secondaria");
+cas[1].valore = " K01.0 "; cas[2].valore = "X";
+check(F.diagDove(cas) === -1, "tutte piene: nessuna (solo copia)");
+check(F.diagDove(cas, 0) === 0 && F.diagDove(cas, 5) === -1, "il bottone «1ª»: lì anche se è piena; una casella che non c'è: nessuna");
+check(F.diagDetto("I21.000", cas[0], { prima: "" }) === "I21.000 → Diagnosi principale · salva tu la pagina", "il messaggio: dov'è finito, e che il salvataggio è suo");
+check(F.diagDetto("L03.9", cas[0], { prima: "K02.0" }) === "L03.9 → Diagnosi principale al posto di K02.0 · salva tu la pagina", "…e cosa ha sostituito");
+check(F.diagDetto("K02.0", cas[0], { prima: "K02.0" }) === "K02.0 → Diagnosi principale · salva tu la pagina", "(lo stesso codice: niente «al posto di»)");
+check(F.diagDetto("K02.0", null, { piene: true }) === "caselle già piene: codice copiato" && F.diagDetto("K02.0", cas[0], { ok: false }) === "non scritto: incollalo tu, è copiato",
+  "caselle piene, e la pagina che non l'ha preso");
 
 console.log(`\ndiagnosi-cerca: ${ok} ✓, ${ko} ✗`);
 process.exit(ko ? 1 : 0);

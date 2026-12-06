@@ -8345,6 +8345,78 @@ async function scenarioDiagnosiIcd(browser) {
   await context.close();
 }
 
+// La pagina di dimissione (finta, col markup delle sue righe com'è nel gestionale vero, dati inventati): un tocco su
+// una voce scrive il codice nella prima casella vuota — DIAGNOSI_1, poi DIAGNOSI_2 —, il bottone «1ª» sostituisce;
+// _DESCR, DIAGNOSI_ID_n e il testo libero DIAGNOSI intatti, nessuna richiesta, nessun invio; poi si scrive nella pagina.
+async function scenarioDiagnosiScrivi(browser) {
+  const scen = "diagnosi nella casella";
+  const CAT = JSON.stringify({ v: 2, nome: "ICD-10-IM", versione: "prova", passaggio: "2027-01-01", licenza: "CC BY-NC-ND 4.0",
+    citazioni: { elenco: "Citazione inventata", transcodifica: "Citazione inventata" }, padri: {}, voci: [
+      ["K02.0", "Lussazione fantastica della spalla", "902.00", "", "", 0],
+      ["L03.900", "Febbre inventata, non specificata", "980.9", "", "", 0],
+      ["M11.1", "Gomitite di prova", "911.1", "", "", 0]] });
+  const riga = (n, cap) => `<tr><td class="AFCFieldCaptionTD" nowrap="">${cap}</td>
+    <td class="AFCDataTD" colspan="2" nowrap=""><input id="DIAGNOSI_${n}" class="AFCInput" value="" size="8" name="DIAGNOSI_${n}">&nbsp;<input style="TEXT-TRANSFORM:  uppercase" id="DIAGNOSI_${n}_DESCR" class="AFCInput" value="" readonly="" size="50" name="DIAGNOSI_${n}_DESCR">&nbsp;<a id="DIAGNOSI_${n}_LOV" class="AFCDataLink" href="javascript:window.__lov=1;"><img alt="lov"></a> <input type="hidden" name="DIAGNOSI_ID_${n}" value="" id="DIAGNOSI_ID_${n}"></td></tr>`;
+  const PAGINA = `<html><head><meta http-equiv="Content-Type" content="text/html; charset=windows-1252"><title>ROSSI MARIO</title></head><body>
+    <form name="ConclusioneEpisodio" id="ConclusioneEpisodio" method="post" action="menuPsoEpisodio.do?ccsForm=ConclusioneEpisodio:Edit&MVPG=PsoEpisodioConclusioneModificaSiss&EPISODIO_ID=999001"
+      onsubmit="window.__inviato=(window.__inviato||0)+1;return false;"><table>
+    <tr><td class="AFCFieldCaptionTD">Diagnosi</td><td class="AFCDataTD"><textarea name="DIAGNOSI" id="DIAGNOSI" class="AFCTextarea">testo libero</textarea></td></tr>
+    ${riga(1, "Diagnosi Principale * ")}${riga(2, "Diagnosi Secondaria ")}
+    <tr><td><input type="submit" name="Button_Update" value="Salva"></td></tr></table></form></body></html>`;
+  const URL_DIM = "https://smarthealth.multimedica.it/sa4pso/restrict/menuPsoEpisodio.do?MVPG=PsoEpisodioConclusioneModificaSiss&EPISODIO_ID=999001";
+  const mock = createMock({});
+  const h = mock.handle;
+  mock.handle = (req) => (/MVPG=PsoEpisodioConclusioneModificaSiss/.test(req.url) && req.method === "GET"
+    ? { status: 200, headers: { "content-type": "text/html; charset=windows-1252" }, body: Buffer.from(PAGINA, "latin1") } : h(req));
+  const { context, page } = await newPage(browser, mock);
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await context.addInitScript((cat) => {
+    window.chrome = { runtime: { id: "finta", sendMessage(m, cb) {
+      if (typeof cb !== "function") return;
+      cb(m && m.t === "icd10" ? { ok: true, testo: cat } : m && m.t === "schedaNostra" ? { ok: true, nostra: false } : { ok: false });
+    } } };
+  }, CAT);
+  await page.goto(URL_DIM);
+  const apri = async () => {
+    await page.waitForSelector("#psassist-host #expand, #psassist-host .card", { state: "attached", timeout: 10000 });
+    if (!(await $panel(page, ".card").count())) await $panel(page, "#expand").click();
+    await $panel(page, "#icdq").waitFor({ timeout: 5000 });
+  };
+  const cerca = async (q) => { await apri(); await $panel(page, "#icdq").fill(q); await page.waitForSelector("#psassist-host .icdr .icdc", { timeout: 5000 }); };
+  const campi = () => page.evaluate(() => Object.fromEntries(["DIAGNOSI_1", "DIAGNOSI_1_DESCR", "DIAGNOSI_ID_1", "DIAGNOSI_2", "DIAGNOSI_2_DESCR", "DIAGNOSI_ID_2", "DIAGNOSI"]
+    .map((n) => [n, document.getElementsByName(n)[0].value]).concat([["inviato", window.__inviato || 0], ["lov", window.__lov || 0]])));
+  const prima = mock.state.requests.length;
+  await cerca("spalla lussazione");
+  check(scen, (await $panel(page, ".icdr .icdcas").allInnerTexts()).join() === "1ª,2ª", "su ogni voce un bottone per casella: «1ª», «2ª»");
+  await $panel(page, ".icdr .icdc").first().click();
+  await page.waitForTimeout(1000);
+  let c = await campi();
+  check(scen, c.DIAGNOSI_1 === "K02.0" && c.DIAGNOSI_2 === "" && c.DIAGNOSI_1_DESCR === "" && c.DIAGNOSI_ID_1 === "" && c.DIAGNOSI === "testo libero",
+    `un tocco: il codice in DIAGNOSI_1, _DESCR, DIAGNOSI_ID e il testo libero intatti (got ${JSON.stringify(c)})`);
+  check(scen, (await page.evaluate(() => navigator.clipboard.readText())) === "K02.0", "…e negli appunti, come sempre");
+  check(scen, /K02\.0 → Diagnosi principale · salva tu la pagina/.test(await $panel(page, "#expand").innerText()), "la pill dice dov'è finito");
+  await cerca("gomitite");
+  await $panel(page, ".icdr .icdc").first().click();
+  await page.waitForTimeout(1000);
+  c = await campi();
+  check(scen, c.DIAGNOSI_1 === "K02.0" && c.DIAGNOSI_2 === "M11.1", "il secondo tocco: la prima vuota, DIAGNOSI_2");
+  await cerca("febbre");
+  await $panel(page, '.icdr .icdcas[data-cas="0"]').first().click();
+  await page.waitForTimeout(1000);
+  c = await campi();
+  check(scen, c.DIAGNOSI_1 === "L03.900" && c.DIAGNOSI_2 === "M11.1" && /al posto di K02\.0/.test(await $panel(page, "#expand").innerText()), "«1ª»: sostituisce, e lo dice");
+  // (le letture di sempre del pannello possono esserci: nessun POST, niente verso il modulo o la Lista Diagnosi)
+  const strane = mock.state.requests.slice(prima).filter((r) => r.method !== "GET" || /ConclusioneEpisodio|PsoDiagnosi/.test(r.url));
+  check(scen, !strane.length && c.inviato === 0 && c.lov === 0, `nessun invio, nessuna richiesta al modulo, il LOV mai aperto (got ${strane.map((r) => r.method + " " + r.url).join(" | ")})`);
+  check(scen, /diagnosi: DIAGNOSI_1 ← L03\.900/.test((await registroDi(page)) + (await registroDi(page, "x"))), "una riga nel Registro: il campo e il codice");
+  // il fuoco non resta nel pannello: si scrive nella pagina
+  check(scen, await page.evaluate(() => document.activeElement === document.body), "dopo la scrittura il fuoco è libero");
+  await page.locator("#DIAGNOSI").click();
+  await page.keyboard.type(" abc");
+  check(scen, (await campi()).DIAGNOSI === "testo libero abc", "e il medico continua a scrivere nella pagina");
+  await context.close();
+}
+
 // -------------------------------------------------------------------- main
 const browser = await (async () => {
   try { return await chromium.launch(); }
@@ -8446,6 +8518,7 @@ const scenarios = [
   ["da fare in cima alla scheda del paziente: solo i suoi, su ogni scheda", scenarioDaFareInCima],
   ["fogli di dimissione: copia, modifica, export", scenarioDimissioni],
   ["dimissioni: la diagnosi ICD-10 — due parole, un tocco copia il codice, «Le tue»", scenarioDiagnosiIcd],
+  ["dimissioni: la diagnosi scritta nella casella del codice — la prima vuota, «1ª» sostituisce, niente richieste", scenarioDiagnosiScrivi],
   ["EO: copia il generale, la tendina copia il caso", scenarioEo],
   ["rilancio su pagina esami: nessun doppio ordine", scenarioRilancioPaginaEsami],
   ["un nome col markup dentro non rompe il pannello", scenarioNomeConHtml],

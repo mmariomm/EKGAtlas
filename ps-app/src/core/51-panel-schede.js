@@ -304,16 +304,20 @@
     icdRisHtml() {
       const q = this._icdQ || "", tue = store.get(DIAG_TUE, {}) || {};
       const sel = this._icdSel || 0;
+      // sulla pagina di dimissione: un bottone per casella del codice («1ª», «2ª»), che scrive lì anche se è piena
+      const cas = diagCaselleDom();
+      const bottoni = (i) => cas.map((c, k) => `<button type="button" class="icdcas" data-icdcas="${i}" data-cas="${k}" title="Scrivi il codice in «${esc(c.etichetta)}» (anche se c'è già un codice: lo sostituisce)">${c.n}ª</button>`).join("");
+      const tocco = cas.length ? "Copia il codice e scrivilo nella prima casella vuota della diagnosi" : "Copia il codice";
       const riga = (x, i, { parole = [], inc = [], sopra = [], tua = false, via = false, etichetta = "" } = {}) => `
         <div class="icdr${i === sel ? " sel" : ""}${tua ? " tua" : ""}">
-          <button type="button" class="icdc" data-icdi="${i}" title="Copia il codice ${esc(x.c)}">
+          <button type="button" class="icdc" data-icdi="${i}" title="${esc(tocco)} ${esc(x.c)}">
             <b class="icdcod">${esc(x.c)}</b><span class="icdt">${icdEvidenzia(x.t, parole)}</span>${
             etichetta ? `<span class="icdseg${/^fino/.test(etichetta) ? " fino" : ""}">${esc(etichetta)}</span>` : ""}${
             x.i9 ? `<span class="icd9">ICD-9 ${esc(icdNove(x.i9))}</span>` : ""}${
             inc.length ? `<span class="icdinc">${inc.map((r) => icdEvidenzia(r, parole)).join("<br>")}</span>` : ""}${
             sopra.length ? `<span class="icdinc"><i>dal livello sopra:</i> ${sopra.map((r) => icdEvidenzia(r, parole)).join("<br>")}</span>` : ""}
           </button>
-          <button type="button" class="icdtx" data-icdtesto="${i}" title="Copia codice e testo">+ testo</button>${
+          ${bottoni(i)}<button type="button" class="icdtx" data-icdtesto="${i}" title="Copia codice e testo (solo negli appunti)">+ testo</button>${
           via ? `<button type="button" class="icdvia" data-icdvia="${esc(x.c)}" title="Togli dalle tue" aria-label="Togli ${esc(x.c)} dalle tue">✕</button>` : ""}
         </div>`;
       if (!diagParole(q).length) {
@@ -346,18 +350,37 @@
       el.innerHTML = this.icdRisHtml();
       el.querySelector(".icdr.sel")?.scrollIntoView({ block: "nearest" });
     }
-    async icdCopia(i, conTesto) {
+    // Un tocco su una voce: copia il codice e, sulla pagina di dimissione (le caselle DIAGNOSI_n ci sono), lo
+    // scrive anche nella prima casella vuota — o in quella del suo bottone «1ª»/«2ª» (`scelta`), anche se piena.
+    // «+ testo» (conTesto) copia e basta. Il pannello si riduce come dopo ogni copia; la pill dice dov'è finito.
+    async icdCopia(i, conTesto, scelta = -1) {
       const x = (this._icdRighe || [])[i];
       if (!x) return;
       const ok = await copiaTesto(conTesto ? `${x.c} ${x.t}` : x.c);
       const b = this.root.querySelector(`[data-icdi="${i}"]`);
-      if (ok) {
-        diagCopiata(x.c, x.t);
+      let avviso = "", scritto = false;
+      if (!conTesto) {
+        const caselle = diagCaselleDom();
+        if (caselle.length) {
+          const k = diagDove(caselle, scelta);
+          if (k < 0) avviso = diagDetto(x.c, null, { piene: true });
+          else {
+            const r = diagScriviCasella(caselle[k].el, x.c);
+            scritto = r.ok;
+            avviso = diagDetto(x.c, caselle[k], { prima: r.prima, ok: r.ok });
+            // nel Registro: il nome del campo e il codice, nient'altro
+            this.log(`${now()} — diagnosi: ${caselle[k].name} ${r.ok ? "←" : "non scritto:"} ${x.c}`);
+          }
+        }
+      }
+      if (ok || scritto) {
+        if (ok) diagCopiata(x.c, x.t);
         b?.closest(".icdr")?.classList.add("fatto");   // «✓ copiato» sulla riga, finché il pannello si riduce
+        if (b && avviso) b.title = avviso;
         // riaperto, la casella è vuota e mostra «Le tue»: pronta per un'altra diagnosi
         this._icdQ = ""; this._icdSel = 0;
       } else if (b) b.title = "Non copiato: riprova";
-      this.dopoCopia(ok);
+      this.dopoCopia(ok || scritto, avviso ? { avviso, fuoco: false, ms: 8000 } : {});
     }
     legaIcd($) {
       const q = $("#icdq");
@@ -383,8 +406,9 @@
         }
       });
       $("#icdris")?.addEventListener("click", (e) => {
-        const v = e.target.closest?.("[data-icdvia]"), c = e.target.closest?.("[data-icdi]"), t = e.target.closest?.("[data-icdtesto]");
-        if (v) {
+        const v = e.target.closest?.("[data-icdvia]"), c = e.target.closest?.("[data-icdi]"), t = e.target.closest?.("[data-icdtesto]"), k = e.target.closest?.("[data-icdcas]");
+        if (k) this.icdCopia(Number(k.getAttribute("data-icdcas")), false, Number(k.getAttribute("data-cas")));
+        else if (v) {
           const tue = { ...(store.get(DIAG_TUE, {}) || {}) };
           delete tue[v.getAttribute("data-icdvia")];
           store.set(DIAG_TUE, tue);
