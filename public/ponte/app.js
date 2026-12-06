@@ -124,7 +124,7 @@
     accArma: null,       // …dopo il primo tocco: { id, ts }
     // (3.87) la chiave rinnovata che aspetta il primo saluto, le chiavi d'entrata per la stanza, un QR nuovo che
     // sostituirebbe un PC che c'è (si chiede prima), il PC in pausa (un altro utente nel gestionale), la rinnova in corso
-    chiaviProssima: null, entra: [], sostituisci: null, pausa: "", rinnovo: null, rinnovaNo: "",
+    chiaviProssima: null, entra: [], sostituisci: null, pausa: "", rinnovo: null, rinnovaNo: "", rinnovando: false,
   };
   const MODO = "psassist.ponte.modo";
   try { const m = localStorage.getItem(MODO); if (m === "mappa" || m === "dafare" || m === "triage") S.modo = m; } catch { /* solo in memoria */ }
@@ -720,7 +720,9 @@
   // «accetta») — appena la risposta arriva, e comunque entro 20 secondi. Quello
   // che resta senza risposta lo rimanda `rimanda()` alla presa del ritorno, con
   // lo stesso numero: il PC non rifà una scrittura. Niente si apre da sé sul PC.
-  const inVolo = () => { for (const a of S.attese.values()) if (a.inviata && !a.scaduta && !a.msg.auto) return true; return false; };
+  // (anche il rinnovo della chiave, da «rinnova» al primo saluto con la chiave nuova: in sottofondo subito dopo il QR,
+  // la presa non si chiude a metà — ha la stessa grazia di un comando del medico)
+  const inVolo = () => { if (S.rinnovando) return true; for (const a of S.attese.values()) if (a.inviata && !a.scaduta && !a.msg.auto) return true; return false; };
   function sottofondo(subito) {
     if (davantiOra() || !S.ws) return;
     if (!subito && inVolo()) {
@@ -860,21 +862,36 @@
   // (3.87) La chiave nuova: un ECDH dentro questa sessione cifrata (il QR non ha queste chiavi pubbliche), e
   // da lì e da K la chiave che prende il posto di K, qui e sul PC. Un PC di prima non conosce `rinnova`:
   // si resta con K, e si riprova alla prossima sessione.
+  // (Un PC che non conosce «rinnova», o che dice di no — fuori dalla finestra del QR, già rinnovata —: non si chiede più
+  // finché l'app resta aperta. La rete che cade, il tempo che scade, la sessione chiusa, un guasto sul PC: si riprova
+  // alla prossima sessione — il PC tiene la chiave del QR per questo telefono finché il rinnovo non è fatto.)
+  const RINNOVO_NO = new Set(["Rinnovo non previsto", "Comando sconosciuto", "Questo PC è in sola lettura"]);
   async function rinnova() {
+    if (S.rinnovando) return;
+    S.rinnovando = true;
+    try { await rinnovaOra(); } finally { S.rinnovando = false; }
+  }
+  async function rinnovaOra() {
     const c = S.coppia;
     if (!c || c.rinnovata || c.prossima || senzaCassa || S.rinnovaNo === c.id || !S.canale) return;
     // (P2-3) solo da dentro la stanza vera — il ripetitore ha detto «entrato» a questa presa —, e legata a questa
     // sessione (i due numeri del saluto) e alla stanza del QR: lo stesso legame lo fa il PC
     if (!S.ws || S.entrato !== S.ws) return;
     let legame;
+    const sessione = S.nSessione;
     try { legame = P.legameDi(S.nSessione, S.nPc, c.stanza); } catch { return; }
     const e = await P.coppiaEcdh();
+    // (la sessione chiusa intanto: niente — il legame è di questa, e un «rinnova» rimandato in un'altra darebbe al PC
+    // una chiave nuova diversa da quella fatta qui)
+    if (!S.canale || S.nSessione !== sessione) return;
     let d;
-    try { d = await chiedi("rinnova", { pub: P.b64u(e.pub) }, TEMPO, true, { rq: nuovoRq() }); }
-    catch (err) { if (!err.offline && !err.tempo) S.rinnovaNo = c.id; return; }
+    // (non `auto`: in sottofondo la presa aspetta la risposta, come per un comando del medico — sul PC non conta
+    // come un comando: PONTE_DA_SE)
+    try { d = await chiedi("rinnova", { pub: P.b64u(e.pub) }, TEMPO, false, { rq: nuovoRq() }); }
+    catch (err) { if (err && err.dalPc && !err.incerto && RINNOVO_NO.has(err.message)) S.rinnovaNo = c.id; return; }
     let pubPc;
     try { pubPc = P.daB64u(d && d.pub); } catch { return; }
-    if (S.coppia !== c) return;
+    if (S.coppia !== c || S.nSessione !== sessione) return;
     const prossima = await P.rinnova(c.k, e.privata, pubPc, e.pub, pubPc, legame);
     // (P2-6) la chiave nuova prima nella cassa: se non si salva, il rinnovo non si fa (niente saluto con lei)
     c.prossima = prossima;

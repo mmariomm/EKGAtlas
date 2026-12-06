@@ -529,7 +529,10 @@ await blocco(async () => {
   check(di2 && !di2.ok && !A.prossima, "P2-3. un secondo rinnovo, fatto il primo: rifiutato («Rinnovo non previsto»)");
   A.chiudi();
   await pc.ev("pt.presa.ferma()");
-  // finita la finestra del QR, senza rinnovo: il rinnovo non si fa più (serve un QR nuovo)
+  // finita la finestra del QR senza rinnovo (il telefono in sottofondo subito dopo il QR): il rinnovo si fa ancora, ma
+  // solo per il telefono che è entrato nella finestra — chi ha fotografato il QR (un altro dev) non apre una sessione, e
+  // quindi non si fa una chiave sua. (Prima della correzione del QR il rinnovo non si faceva più per nessuno: il telefono
+  // del medico, tornato dopo la finestra, restava fuori — 4403, «Serve un QR nuovo».)
   const pc2 = await pcVero();
   const r2 = await pc2.pagina({ t: "ponteAssocia" });
   const k2 = P.leggiFrammento(new URL(r2.qr).hash).k, st2 = (await P.chiaviCoppia(k2)).stanza;
@@ -537,9 +540,15 @@ await blocco(async () => {
   const B = telNode(st2, k2, P.b64u(P.casuale(16)));
   await B.apri(); await B.saluta(); await B.chiedi("ciao");
   pc2.salta(7 * 60e3);
-  await B.saluta(); await B.chiedi("ciao");
+  const C = telNode(st2, k2, P.b64u(P.casuale(16)));
+  await C.apri();
+  const nc = await C.saluta();
+  check(!!nc && nc.no === "altro telefono" && !nc.n, "P2-3. finita la finestra del QR, chi ha fotografato il QR (un altro telefono): «altro telefono», nessuna sessione — nessun rinnovo per lui");
+  C.chiudi();
+  await B.apri(); await B.saluta(); await B.chiedi("ciao");
   const rb = await B.rinnova();
-  check(rb && !rb.ok && !pc2.locale["ponte.coppia"].rinnovata, "P2-3. finita la finestra del QR senza rinnovo: il PC non rinnova più (chi ha fotografato il QR non si fa una chiave sua dopo)");
+  check(rb && rb.ok && !!(await B.saluta())?.n && !B.prossima && !!pc2.locale["ponte.coppia"].rinnovata,
+    "P2-3. …il telefono entrato nella finestra, che il rinnovo non l'aveva finito: fuori dalla finestra lo finisce, nella sua sessione");
   B.chiudi();
   await pc2.ev("pt.presa.ferma()");
 });
