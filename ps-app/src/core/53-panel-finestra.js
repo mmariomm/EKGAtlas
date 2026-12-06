@@ -598,6 +598,8 @@
       if (this.view === "terapia") this.legaTerapia($);
       if (this.view === "dimissioni") this.legaIcd($); else this._icdVisto = false;
       $("#consmenu")?.addEventListener("click", () => { this.menuAperto = false; this.setView("consegne"); });
+      // «Nel gestionale · Tabella esami»: si accende e si spegne qui, il menu resta aperto (si vede l'interruttore cambiare)
+      $("#tabesmenu")?.addEventListener("click", () => { store.set(TAB_ON, !tabellaAccesa()); this.render(); });
       $("#diagmenu")?.addEventListener("click", () => { this.menuAperto = false; this.setView("diagnosi"); });
       $("#diagcopia")?.addEventListener("click", async (e) => {
         const b = e.currentTarget;

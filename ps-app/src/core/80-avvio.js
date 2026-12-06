@@ -553,7 +553,8 @@
       const daSolo = !LAVORO && !PONTE_VALORI && !ripresa && !pending;
       // (i salvati li chiede già il caricamento da solo, se parte subito)
       if (!daSolo || panel.ordineInCorso()) panel.refreshRefCache();
-      panel.caricaStorico();
+      // (la Tabella esami nella pagina aspetta questa lettura — la memoria, un attimo — per la sua prima misura)
+      tabellaEsamiAvvia(panel, panel.caricaStorico());
       // (all'apertura, e basta: nessun orologio che ricontrolla — un laboratorio a metà si rilegge aprendo il
       // paziente o i suoi Esiti dopo 30 minuti, serveLab; i referti salvati non cambiano più; ↻ subito)
       if (daSolo) panel.autoCarica().catch(() => {});

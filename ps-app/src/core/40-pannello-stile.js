@@ -182,6 +182,21 @@
     .menu #regmenu .mico { color: var(--err); }   /* Registrazioni: il puntino rosso del «● REC», non una scatola (resta rosso anche in hover) */
     /* in fondo la versione */
     .menu .mpiede { border-top: 1px solid #EEF2F6; padding-top: 2px; }
+    /* in cima al menu, grande: l'interruttore della Tabella esami nel gestionale (54) */
+    .menu .mtabw { padding: 6px 0 6px; border-bottom: 1px solid #EEF2F6; }
+    .menu button.mtab { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 7px 12px; border: 1px solid #E3E8EF;
+                        border-radius: 9px; background: #F8FAFC; }
+    .menu button.mtab.on { background: #16232E; border-color: #16232E; color: #fff; }
+    .menu button.mtab:hover, .menu button.mtab:focus-visible { background: #EEF3F8; }
+    .menu button.mtab.on:hover, .menu button.mtab.on:focus-visible { background: #26394A; }
+    .mtabt { flex: 1 1 auto; display: flex; flex-direction: column; gap: 1px; text-align: left; }
+    .mtabt small { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--neutro); }
+    .mtab.on .mtabt small { color: #A9B8C6; }
+    .mtabt b { font-size: 14px; font-weight: 700; }
+    .mtabsw { position: relative; flex: none; width: 34px; height: 20px; border-radius: 999px; background: #B7C3CF; }
+    .mtabsw i { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: left .15s; }
+    .mtab.on .mtabsw { background: #4C9BE8; }
+    .mtab.on .mtabsw i { left: 16px; }
     /* le sezioni: un titolo piccolo, le voci due per riga (una lunga si prende la riga) */
     .menu .msez { display: flex; flex-wrap: wrap; gap: 2px; padding: 4px 0; }
     .menu .msez + .msez { border-top: 1px solid #EEF2F6; }

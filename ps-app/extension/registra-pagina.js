@@ -139,7 +139,7 @@
   };
 
   // ---------------------------------------------------- la pagina vista
-  const NOI = "#psassist-host, #psassist-reg-host";
+  const NOI = "#psassist-host, #psassist-reg-host, #psassist-tabella";   // (la Tabella esami nella pagina è nostra, non del gestionale)
   const impronta = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + ":" + s.length; };
   const SISS_APP = /^\/(?:menusiss|prescrittivoRegionale)(?:\/|$)/i;
   const ACCESSO = /login|logon|logout|signin|auth|sso|idp|saml|oauth|smart-?card|cns|spid|cie\b/i;
@@ -246,7 +246,7 @@
     clearTimeout(quieteT); clearTimeout(rottaT);
     rottaT = setTimeout(() => scatta("rotta"), 600);   // la vista nuova ha il tempo di disegnarsi
   };
-  const nostro = (n) => n && n.nodeType === 1 && (n.id === "psassist-host" || n.id === "psassist-reg-host");
+  const nostro = (n) => n && n.nodeType === 1 && (n.id === "psassist-host" || n.id === "psassist-reg-host" || n.id === "psassist-tabella");
   // un dialogo, un menu a tendina, un elenco di suggerimenti: Angular li mette tutti nel cdk-overlay-container
   const eContenitore = (n) => !!n && n.nodeType === 1 && n.classList.contains("cdk-overlay-container");
   function osserva() {
