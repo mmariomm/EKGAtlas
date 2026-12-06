@@ -600,6 +600,8 @@
       $("#consmenu")?.addEventListener("click", () => { this.menuAperto = false; this.setView("consegne"); });
       // «Nel gestionale · Tabella esami»: si accende e si spegne qui, il menu resta aperto (si vede l'interruttore cambiare)
       $("#tabesmenu")?.addEventListener("click", () => { store.set(TAB_ON, !tabellaAccesa()); this.render(); });
+      // «Nel gestionale · Ricerca diagnosi nella dimissione» (79): lo stesso, e spenta toglie i campi dalla pagina
+      $("#diagpagmenu")?.addEventListener("click", () => { store.set(DPAG_ON, !diagPaginaAccesa()); this.render(); });
       $("#diagmenu")?.addEventListener("click", () => { this.menuAperto = false; this.setView("diagnosi"); });
       $("#diagcopia")?.addEventListener("click", async (e) => {
         const b = e.currentTarget;

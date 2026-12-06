@@ -162,5 +162,19 @@ check(F.diagDetto("K02.0", cas[0], { prima: "K02.0" }) === "K02.0 → Diagnosi p
 check(F.diagDetto("K02.0", null, { piene: true }) === "caselle già piene: codice copiato" && F.diagDetto("K02.0", cas[0], { ok: false }) === "non scritto: incollalo tu, è copiato",
   "caselle piene, e la pagina che non l'ha preso");
 
+console.log("\ndiagnosi-cerca · la ricerca nella pagina di dimissione (79)");
+const G = new Function(`${SRC.slice(i, j)}\nreturn { diagPagMontabile, diagPagTasto, diagPagNota };`)();
+check(G.diagPagMontabile({ casella: true, descr: true, stessaCella: true }) === "", "casella, descrizione, stessa cella: si monta");
+check(G.diagPagMontabile({ casella: true, descr: false, stessaCella: false }) === "nessuna casella della descrizione"
+  && G.diagPagMontabile({ casella: true, descr: true, stessaCella: false }) === "codice e descrizione non nella stessa cella"
+  && G.diagPagMontabile({ casella: false }) === "nessuna casella del codice", "altrimenti no, col motivo per il Registro");
+check(JSON.stringify(G.diagPagTasto("ArrowDown", 3, 2, false)) === '{"sel":0,"azione":""}' && JSON.stringify(G.diagPagTasto("ArrowUp", 3, 0, false)) === '{"sel":2,"azione":""}',
+  "↓ e ↑ scorrono in giro");
+check(G.diagPagTasto("Enter", 3, 1, false).azione === "scegli" && G.diagPagTasto("Enter", 0, 0, false).azione === "", "Invio sceglie l'evidenziata (se c'è)");
+check(G.diagPagTasto("Escape", 3, 1, false).azione === "svuota" && G.diagPagTasto("Escape", 3, 1, true).azione === "chiudi" && G.diagPagTasto("a", 3, 1, false).azione === "",
+  "Esc svuota il campo, a campo vuoto chiude; gli altri tasti scrivono");
+check(G.diagPagNota("I21.000", "Infarto inventato", true) === "I21.000 · Infarto inventato — salva tu la pagina" && G.diagPagNota("I21.000", "", false) === "non scritto: incollalo tu, è copiato",
+  "la riga accanto dopo la scelta");
+
 console.log(`\ndiagnosi-cerca: ${ok} ✓, ${ko} ✗`);
 process.exit(ko ? 1 : 0);

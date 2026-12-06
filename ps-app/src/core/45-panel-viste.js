@@ -26,10 +26,17 @@
     voceTabellaEsami() {
       if (!hasExt()) return "";   // (solo nell'estensione: nel bookmarklet la voce non c'è)
       const on = tabellaAccesa();
-      return `<div class="mtabw"><button role="menuitemcheckbox" aria-checked="${on}" id="tabesmenu" class="mtab${on ? " on" : ""}" title="${on
+      // (sotto la stessa intestazione, la ricerca della diagnosi nella pagina di dimissione, 79)
+      const dp = diagPaginaAccesa();
+      return `<div class="mtabw" role="group" aria-label="Nel gestionale"><div class="mtabh" aria-hidden="true">Nel gestionale</div>
+        <button role="menuitemcheckbox" aria-checked="${on}" id="tabesmenu" class="mtab${on ? " on" : ""}" title="${on
         ? "Acceso: nella pagina del paziente, sotto i filtri del diario, il bottone «Tabella esami» con i valori e i referti. Tocca per spegnerlo"
         : "Spento: la pagina del gestionale resta com'è. Tocca per mettere nella pagina del paziente, sotto i filtri del diario, il bottone «Tabella esami» con i valori e i referti"}">
-        <span class="mtabt"><small>Nel gestionale</small><b>Tabella esami</b></span><span class="mtabsw" aria-hidden="true"><i></i></span></button></div>`;
+        <span class="mtabt"><b>Tabella esami</b></span><span class="mtabsw" aria-hidden="true"><i></i></span></button>
+        <button role="menuitemcheckbox" aria-checked="${dp}" id="diagpagmenu" class="mtab${dp ? " on" : ""}" title="${dp
+        ? "Acceso: nella pagina di dimissione, accanto a ogni casella della diagnosi, un campo «Cerca diagnosi…»: un clic sulla voce scrive lì il codice (salvi tu). Tocca per spegnerlo"
+        : "Spento: la pagina di dimissione resta com'è. Tocca per mettere accanto a ogni casella della diagnosi un campo «Cerca diagnosi…» che scrive lì il codice scelto"}">
+        <span class="mtabt"><b>Ricerca diagnosi nella dimissione</b></span><span class="mtabsw" aria-hidden="true"><i></i></span></button></div>`;
     }
 
     // Il distintivo della build mini (sola lettura): niente pannello, solo una
@@ -350,6 +357,7 @@
       }
       this.pubblicaLavoro();   // la scheda di sottofondo racconta a che punto è
       tabellaEsami(this);      // la Tabella esami nella pagina del paziente, se accesa (54)
+      diagnosiPagina(this);    // la ricerca della diagnosi nella pagina di dimissione, se accesa (79)
     }
 
     // A che punto è il giro, in ESAMI (non in passi): «esame 2 di 6» — e che

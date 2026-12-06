@@ -1413,7 +1413,9 @@ piccola sotto) o in testa al codice, anche senza punto («m751» → M75.1). Pri
 nel titolo, poi quelle trovate solo nelle inclusioni; al più 40. **Un tocco copia il codice** e il pannello si
 riduce; riaperto, la casella è vuota per un'altra diagnosi. **Sulla pagina di dimissione il tocco lo scrive anche
 nella prima casella vuota** (Diagnosi principale, poi secondaria; «1ª»/«2ª» sulla riga scrivono lì, sostituendo):
-la pill dice «I21.000 → Diagnosi principale · salva tu la pagina». Salva sempre il medico: niente invii, niente richieste. «+ testo» copia codice e titolo; ↑↓ scorrono, Invio copia, Esc svuota. Con la casella
+la pill dice «I21.000 → Diagnosi principale · salva tu la pagina». Salva sempre il medico: niente invii, niente richieste.
+Con ⋯ → **Nel gestionale · Ricerca diagnosi nella dimissione** (spenta di default) la stessa ricerca sta anche DENTRO la
+pagina di dimissione: un campo «Cerca diagnosi…» accanto a ogni casella del codice; un clic sulla voce scrive il codice in quella casella. «+ testo» copia codice e titolo; ↑↓ scorrono, Invio copia, Esc svuota. Con la casella
 vuota, **«Le tue»**: le 8 più copiate (✕ ne toglie una). ⋯ → **Diagnosi** conta le copie per giorno (oggi,
 7 e 30 giorni, «Copia» in testo): solo codici, niente pazienti, 400 giorni; «Dimentica i dati…» non le tocca.
 
