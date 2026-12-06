@@ -69,7 +69,7 @@
 
   // ================================================================ CONFIG
   const APP = "PS Assist";
-  const VERSION = "3.94.5";
+  const VERSION = "3.94.6";
   const NS = "psassist:"; // storage namespace
   // La build «mini» (PS Assist · Lettura e stampa): sola lettura. La bandiera
   // la mette sola-lettura.js, caricato prima di content.js (vedi manifest). Qui
@@ -6675,6 +6675,9 @@
     .icdc mark { background: #FFE08A; color: inherit; border-radius: 2px; }
     .icdtx, .icdvia { flex: none; align-self: center; border: 1px solid #C4D0DC; background: #fff; color: var(--azione); border-radius: 6px; font-size: 11px; padding: 2px 6px; cursor: pointer; }
     .icdvia { border: 0; color: #8A99A8; }
+    .icdcas { flex: none; align-self: center; border: 1px solid var(--azione); background: var(--info-f); color: var(--azione); border-radius: 6px;
+              font-size: 11px; font-weight: 700; padding: 2px 6px; cursor: pointer; }
+    .icdcas:hover { background: var(--azione); color: #fff; }
     .icdvia:hover { color: var(--err); }
     .icdaltre { margin: 6px 0 0; }
     .icdseg { margin-left: 8px; padding: 0 6px; border-radius: 999px; font-size: 10.5px; font-weight: 600; white-space: nowrap; background: var(--info-f); color: var(--info); }
@@ -15076,16 +15079,20 @@
     icdRisHtml() {
       const q = this._icdQ || "", tue = store.get(DIAG_TUE, {}) || {};
       const sel = this._icdSel || 0;
+      // sulla pagina di dimissione: un bottone per casella del codice («1ª», «2ª»), che scrive lì anche se è piena
+      const cas = diagCaselleDom();
+      const bottoni = (i) => cas.map((c, k) => `<button type="button" class="icdcas" data-icdcas="${i}" data-cas="${k}" title="Scrivi il codice in «${esc(c.etichetta)}» (anche se c'è già un codice: lo sostituisce)">${c.n}ª</button>`).join("");
+      const tocco = cas.length ? "Copia il codice e scrivilo nella prima casella vuota della diagnosi" : "Copia il codice";
       const riga = (x, i, { parole = [], inc = [], sopra = [], tua = false, via = false, etichetta = "" } = {}) => `
         <div class="icdr${i === sel ? " sel" : ""}${tua ? " tua" : ""}">
-          <button type="button" class="icdc" data-icdi="${i}" title="Copia il codice ${esc(x.c)}">
+          <button type="button" class="icdc" data-icdi="${i}" title="${esc(tocco)} ${esc(x.c)}">
             <b class="icdcod">${esc(x.c)}</b><span class="icdt">${icdEvidenzia(x.t, parole)}</span>${
             etichetta ? `<span class="icdseg${/^fino/.test(etichetta) ? " fino" : ""}">${esc(etichetta)}</span>` : ""}${
             x.i9 ? `<span class="icd9">ICD-9 ${esc(icdNove(x.i9))}</span>` : ""}${
             inc.length ? `<span class="icdinc">${inc.map((r) => icdEvidenzia(r, parole)).join("<br>")}</span>` : ""}${
             sopra.length ? `<span class="icdinc"><i>dal livello sopra:</i> ${sopra.map((r) => icdEvidenzia(r, parole)).join("<br>")}</span>` : ""}
           </button>
-          <button type="button" class="icdtx" data-icdtesto="${i}" title="Copia codice e testo">+ testo</button>${
+          ${bottoni(i)}<button type="button" class="icdtx" data-icdtesto="${i}" title="Copia codice e testo (solo negli appunti)">+ testo</button>${
           via ? `<button type="button" class="icdvia" data-icdvia="${esc(x.c)}" title="Togli dalle tue" aria-label="Togli ${esc(x.c)} dalle tue">✕</button>` : ""}
         </div>`;
       if (!diagParole(q).length) {
@@ -15118,18 +15125,37 @@
       el.innerHTML = this.icdRisHtml();
       el.querySelector(".icdr.sel")?.scrollIntoView({ block: "nearest" });
     }
-    async icdCopia(i, conTesto) {
+    // Un tocco su una voce: copia il codice e, sulla pagina di dimissione (le caselle DIAGNOSI_n ci sono), lo
+    // scrive anche nella prima casella vuota — o in quella del suo bottone «1ª»/«2ª» (`scelta`), anche se piena.
+    // «+ testo» (conTesto) copia e basta. Il pannello si riduce come dopo ogni copia; la pill dice dov'è finito.
+    async icdCopia(i, conTesto, scelta = -1) {
       const x = (this._icdRighe || [])[i];
       if (!x) return;
       const ok = await copiaTesto(conTesto ? `${x.c} ${x.t}` : x.c);
       const b = this.root.querySelector(`[data-icdi="${i}"]`);
-      if (ok) {
-        diagCopiata(x.c, x.t);
+      let avviso = "", scritto = false;
+      if (!conTesto) {
+        const caselle = diagCaselleDom();
+        if (caselle.length) {
+          const k = diagDove(caselle, scelta);
+          if (k < 0) avviso = diagDetto(x.c, null, { piene: true });
+          else {
+            const r = diagScriviCasella(caselle[k].el, x.c);
+            scritto = r.ok;
+            avviso = diagDetto(x.c, caselle[k], { prima: r.prima, ok: r.ok });
+            // nel Registro: il nome del campo e il codice, nient'altro
+            this.log(`${now()} — diagnosi: ${caselle[k].name} ${r.ok ? "←" : "non scritto:"} ${x.c}`);
+          }
+        }
+      }
+      if (ok || scritto) {
+        if (ok) diagCopiata(x.c, x.t);
         b?.closest(".icdr")?.classList.add("fatto");   // «✓ copiato» sulla riga, finché il pannello si riduce
+        if (b && avviso) b.title = avviso;
         // riaperto, la casella è vuota e mostra «Le tue»: pronta per un'altra diagnosi
         this._icdQ = ""; this._icdSel = 0;
       } else if (b) b.title = "Non copiato: riprova";
-      this.dopoCopia(ok);
+      this.dopoCopia(ok || scritto, avviso ? { avviso, fuoco: false, ms: 8000 } : {});
     }
     legaIcd($) {
       const q = $("#icdq");
@@ -15155,8 +15181,9 @@
         }
       });
       $("#icdris")?.addEventListener("click", (e) => {
-        const v = e.target.closest?.("[data-icdvia]"), c = e.target.closest?.("[data-icdi]"), t = e.target.closest?.("[data-icdtesto]");
-        if (v) {
+        const v = e.target.closest?.("[data-icdvia]"), c = e.target.closest?.("[data-icdi]"), t = e.target.closest?.("[data-icdtesto]"), k = e.target.closest?.("[data-icdcas]");
+        if (k) this.icdCopia(Number(k.getAttribute("data-icdcas")), false, Number(k.getAttribute("data-cas")));
+        else if (v) {
           const tue = { ...(store.get(DIAG_TUE, {}) || {}) };
           delete tue[v.getAttribute("data-icdvia")];
           store.set(DIAG_TUE, tue);
@@ -16285,15 +16312,18 @@
     }
     // Copiato un testo da incollare nel gestionale (EO, dimissioni, referto):
     // la finestra si toglie di mezzo da sola, la pill dice che è pronto.
-    dopoCopia(ok) {
+    // (`avviso`: un'altra parola sulla pill, al posto di «✓ Copiato»; `fuoco: false`: ridotta, il fuoco non resta
+    // sulla pill — la diagnosi scritta nella sua casella: il medico continua a scrivere nella pagina)
+    dopoCopia(ok, { avviso = "", fuoco = true, ms = 5000 } = {}) {
       if (!ok || this.collapsed || this.runState || TABELLONE) return;
       setTimeout(() => {
         if (this.collapsed || this.runState) return;
         // di chi è quello che stai per incollare: «✓ Copiato · ROSSI M.»
         const chi = this.idPaz().breve;
-        this.avvisoPill = chi ? `✓ Copiato · ${chi}` : "✓ Copiato · incolla";
+        this.avvisoPill = avviso || (chi ? `✓ Copiato · ${chi}` : "✓ Copiato · incolla");
         this.riduci();
-        setTimeout(() => { if (this.avvisoPill) { this.avvisoPill = ""; if (this.collapsed) this.render(); } }, 5000);
+        if (!fuoco) this.root.activeElement?.blur();
+        setTimeout(() => { if (this.avvisoPill) { this.avvisoPill = ""; if (this.collapsed) this.render(); } }, ms);
       }, 650);
     }
 
@@ -20853,6 +20883,38 @@
     return campi.slice(0, 60).map((c) => [`${pulita(c.tag, 10)}${c.tipo ? ":" + pulita(c.tipo, 12) : ""}`, c.name ? `name=${pulita(c.name, 40)}` : "",
       c.id ? `id=${pulita(c.id, 40)}` : "", c.etichetta ? `«${pulita(c.etichetta, 30)}»` : ""].filter(Boolean).join(" ")).join(" · ");
   }
+
+  // Le caselle del CODICE di diagnosi nella pagina di dimissione (DIAGNOSI_1 «Diagnosi Principale», DIAGNOSI_2
+  // «Diagnosi Secondaria»…), riconosciute dalla forma, non dal nome della pagina. Mai DIAGNOSI_1_DESCR (la
+  // descrizione la mette il server al salvataggio), mai DIAGNOSI_ID_n, mai il testo libero DIAGNOSI.
+  const DIAG_CASELLA = /^DIAGNOSI_(\d+)$/;
+  // l'etichetta della riga («Diagnosi Principale * » → «Diagnosi principale»), o «1ª diagnosi»
+  function diagEtichetta(didascalia, n) {
+    const t = String(didascalia || "").replace(/\*/g, "").replace(/[\s ]+/g, " ").trim();
+    return t && t.length <= 40 ? t.charAt(0).toUpperCase() + t.slice(1).toLowerCase() : `${n}ª diagnosi`;
+  }
+  //   campi: [{ name, valore, didascalia }]  →  [{ name, n, valore, etichetta }] per numero (il primo di ogni nome)
+  function diagCaselle(campi) {
+    const visti = new Set();
+    return campi.map((c) => {
+      const m = DIAG_CASELLA.exec(String(c?.name || ""));
+      if (!m || visti.has(c.name)) return null;
+      visti.add(c.name);
+      return { name: c.name, n: +m[1], valore: String(c.valore ?? ""), etichetta: diagEtichetta(c.didascalia, +m[1]) };
+    }).filter(Boolean).sort((a, b) => a.n - b.n);
+  }
+  // dove va un tocco: la casella scelta col suo bottone («1ª», «2ª»: anche se è piena), se no la prima vuota; -1 nessuna
+  function diagDove(caselle, scelta = -1) {
+    if (scelta >= 0) return scelta < caselle.length ? scelta : -1;
+    return caselle.findIndex((c) => !c.valore.trim());
+  }
+  // quello che il medico legge dopo il tocco (mai dati del paziente: il codice di prima sì, è quello che ha sostituito)
+  function diagDetto(codice, casella, { prima = "", ok = true, piene = false } = {}) {
+    if (piene || !casella) return "caselle già piene: codice copiato";
+    if (!ok) return "non scritto: incollalo tu, è copiato";
+    const p = String(prima || "").trim();
+    return `${codice} → ${casella.etichetta}${p && p !== codice ? ` al posto di ${p}` : ""} · salva tu la pagina`;
+  }
   // ------------------------------------------- fine delle funzioni pure
 
   // Il catalogo: una promessa per pagina (si chiede alla prima ricerca). Lo dà il service worker (bg.js, «icd10»):
@@ -20872,6 +20934,34 @@
     return p;
   }
   // Una copia del medico: «Le tue» e il conto di oggi
+  // Le caselle del codice in QUESTA pagina (solo dentro /sa4pso/): visibili, scrivibili, coi loro elementi.
+  function diagCaselleDom(doc = document) {
+    if (!IN_PSO) return [];
+    const campi = [];
+    for (const el of doc.querySelectorAll('input[name^="DIAGNOSI_"]')) {
+      if (!DIAG_CASELLA.test(el.name)) continue;
+      const tipo = (el.getAttribute("type") || "text").toLowerCase();
+      if (!["text", "search", ""].includes(tipo) || el.readOnly || el.disabled || !el.getClientRects().length) continue;
+      const tr = el.closest("tr"), td = el.closest("td");
+      const cap = tr ? tr.querySelector(".AFCFieldCaptionTD") || (tr.cells[0] && tr.cells[0] !== td ? tr.cells[0] : null) : null;
+      campi.push({ el, name: el.name, valore: el.value, didascalia: cap ? cap.textContent : "" });
+    }
+    return diagCaselle(campi).map((c) => ({ ...c, el: campi.find((x) => x.name === c.name).el }));
+  }
+  // Scrivere un codice in una casella come se l'avesse digitato il medico: il fuoco, il valore col setter nativo,
+  // «input» e «change», poi via il fuoco. Nient'altro: niente invio del modulo, niente bottoni, niente richieste.
+  // Torna { prima, ok } — ok: la pagina, riletta, ha davvero quel codice.
+  function diagScriviCasella(el, codice) {
+    const prima = el.value;
+    try {
+      el.focus({ preventScroll: true });
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, codice);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+      el.blur();
+    } catch { /* la rilettura sotto lo dice */ }
+    return { prima, ok: el.value === codice };
+  }
   function diagCopiata(codice, testo) {
     const n = diagAnnota(store.get(DIAG_TUE, {}), store.get(DIAG_GIORNI, {}), { codice, desc: testo }, Date.now());
     if (n) { store.set(DIAG_TUE, n.tue); store.set(DIAG_GIORNI, n.giorni); }
