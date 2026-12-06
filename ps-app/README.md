@@ -1134,6 +1134,38 @@ o una richiesta in attesa.
 > prelievo sotto il documento di un altro. Meglio due sezioni distinte e oneste che una fusione
 > plausibile ma sbagliata.
 
+#### Tabella esami, dentro la pagina del paziente
+
+Un interruttore in cima al menu ⋯ — **Nel gestionale · Tabella esami**, per questo PC, **spento
+di default** — mette gli Esiti anche nella pagina del gestionale: dopo la fascia dei filtri del
+diario (Tutti · Valutazioni · … · Prestazioni PS) e prima della lista «Data · Descrizione ·
+Utente», una barra con il bottone scuro **Tabella esami** (apre e chiude il riquadro: lo stato si
+ricorda), il riassunto («6 fuori norma · 1 nuovo · 2 referti · 1 in corso», utile anche da
+chiuso), **Carica** e «letti alle HH:MM». Aperto: il laboratorio a tutta larghezza — i fuori
+norma per primi col valore di prima, poi i gruppi come nella vista Compatta — e sotto i referti,
+una riga ciascuno con la conclusione su due righe (un clic, o il passaggio del mouse, per il testo
+intero), «in corso» in grigio. Spento, nella pagina non c'è niente; spegnerlo la toglie subito
+anche dalle altre schede.
+
+- **I dati sono quelli del pannello**, letti come li legge il pannello (all'apertura del
+  paziente, `autoCarica`): il riquadro non chiede niente. **Carica** — solo da un clic — è il
+  ↻ Rileggi degli Esiti: `caricaValori` e poi `caricaReferti`, con i loro limiti; quello che non
+  si è lasciato leggere lo dice una riga nella barra («1 referto non letto»).
+- **Apri** c'è solo su un referto già salvato da questo PC (la stessa memoria degli Esiti) e apre
+  quella copia nel visore; nessuna richiesta per sapere se c'è. Le immagini (la «lastra») il
+  pannello del PC non le tiene: lì nessun comando.
+- **L'altezza non salta**: al primo disegno il riquadro prende l'altezza del suo contenuto (con
+  un tetto largo, perché il medico non vuole scorrere), poi resta quella finché la pagina è
+  aperta — dati nuovi scorrono dentro. Alla ricarica si riadatta, mai sotto l'altezza già avuta
+  dallo stesso episodio in quella scheda. Cambiano l'altezza a pagina ferma solo i clic su
+  Tabella esami e Carica.
+- Un ospite solo, col suo Shadow DOM, fra le due tabelle: mai dentro un `<form>`, mai una riga
+  di tabella del gestionale; chi legge la pagina (il pannello, il telefono, il registratore) non
+  lo vede — il registratore lo toglie dalle istantanee come il pannello. Un clic nel riquadro
+  non sposta il fuoco: si continua a scrivere dov'eri. Non si stampa. Se la pagina non ha i
+  filtri del diario seguiti dalla loro lista, non si mette, e il Registro lo dice.
+- Non nella build di sola lettura, non nelle schede di un ordine o del ponte. Codice: `src/core/54-tabella-esami.js`.
+
 ### Chi c'è, e chi è stato dimesso
 Nell'elenco **Pazienti** ogni scheda ha **Dimesso ✓**: il paziente esce dall'elenco principale e
 finisce fra gli **Archiviati** (in fondo, con il conteggio). Da lì lo si può **↩ riportare** fra gli
@@ -3010,6 +3042,7 @@ cosa c'è dentro. Cuciti, sono byte per byte il vecchio `src/core.js`. Chi vuole
 | `20`–`32` | magazzino e cancello del motore, pazienti e aree, lista smart, stato esami e vitali, note e Da fare, catalogo, **il motore delle richieste (`30-motore.js`)**, pianta della stanza |
 | `40`–`41` | il CSS del pannello (COLORS), icone, ponte verso l'estensione, finestra |
 | `42`–`53` | la classe `Panel` (si apre in 42, si chiude in 53): selezione, ordine in sottofondo, viste, tabellone, stanza, esiti, Da fare, referti, schede del menu, EO, finestra e `bind()` |
+| `54` | la Tabella esami dentro la pagina del paziente (interruttore nel menu ⋯) |
 | `60`–`70` | la Conferma (anche nativa, in cornice), PDF → testo, la stampa (wizard, automatica, stazione) |
 | `75`–`76` | il Ponte verso l'iPhone, e il suo lavoro nella scheda dietro |
 | `78` | la diagnosi ICD-10 delle Dimissioni: il catalogo (dal service worker), la ricerca, «Le tue», i conteggi |

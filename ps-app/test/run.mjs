@@ -5601,6 +5601,95 @@ async function scenarioAggiornaTutti(browser) {
   await context.close();
 }
 
+// La Tabella esami nella pagina del paziente (54): spenta non c'è niente; accesa sta fra i filtri del
+// diario e la sua lista; il bottone apre e chiude e si ricorda; l'altezza del corpo non cambia quando
+// cambiano i dati; nessuna richiesta parte dal riquadro senza un clic su «Carica», e col clic quelle
+// di ↻ Rileggi; «Apri» solo su un referto salvato (qui, senza estensione, mai); il fuoco resta dove si
+// scriveva; in stampa non c'è.
+const conDiario = (mock) => conPagina(mock, (html) => html.replace(/(<form name="AmbulatorioPSO"[\s\S]*?<\/form>)/,
+  `$1<table class="AFCFormTABLE"><form id="ConsegneFiltro" name="ConsegneFiltro"></form><tbody><tr><td>Tutti · Valutazioni · Diario</td></tr></tbody></table>`
+  + `<table id="listadiario"><tbody><tr><td>Data</td><td>Descrizione</td><td>Utente</td></tr></tbody></table>`));
+async function scenarioTabellaEsami(browser) {
+  const scen = "tabella-esami";
+  const mock = conDiario(createMock({ withResults: true }));
+  const { context, page } = await newPage(browser, mock, { pill: true });
+  const risultati = [];
+  page.on("request", (r) => { if (/RcsAccessiRisultatiElenco/.test(r.url())) risultati.push(r.url()); });
+  const ospite = () => page.evaluate(() => {
+    const h = document.getElementById("psassist-tabella");
+    if (!h) return null;
+    const c = h.shadowRoot.querySelector(".tbcorpo");
+    return { prima: !!h.previousElementSibling?.querySelector("#ConsegneFiltro"), dopo: h.nextElementSibling?.id || "", inForm: !!h.closest("form"),
+      corpo: c.hidden ? 0 : c.offsetHeight, aperta: h.shadowRoot.querySelector(".tb").classList.contains("aperta"),
+      carica: h.shadowRoot.getElementById("tbcar")?.textContent || "", apri: h.shadowRoot.querySelectorAll("[data-tbapri]").length };
+  });
+  await page.goto(mock.patientUrl);
+  await page.waitForSelector("#psassist-host", { state: "attached" });
+  await page.waitForTimeout(2000);
+  check(scen, (await ospite()) === null, "spenta (com'è di default): nella pagina non c'è niente");
+  const senza = risultati.length;
+
+  await page.evaluate(() => localStorage.setItem("psassist:tabEsami.v1", "true"));
+  await page.reload();
+  await page.waitForSelector("#psassist-tabella", { state: "attached", timeout: 8000 }).catch(() => {});
+  let o = await ospite();
+  check(scen, !!o && o.prima && o.dopo === "listadiario" && !o.inForm, `accesa: fra i filtri del diario e la sua lista, fuori da ogni modulo (got: ${JSON.stringify(o)})`);
+  check(scen, !!o && o.aperta, "la prima volta è aperta");
+  await page.waitForTimeout(2500);
+  check(scen, risultati.length === senza, `senza un clic su «Carica» dal riquadro non parte nessuna richiesta (${risultati.length - senza})`);
+
+  // «Carica»: le stesse letture di ↻ Rileggi — un prelievo alla volta, ognuno una volta
+  await page.locator("#psassist-tabella #tbcar").click();
+  check(scen, /Carico/.test((await ospite()).carica), "mentre legge: «Carico…»");
+  await page.waitForFunction(() => document.getElementById("psassist-tabella")?.shadowRoot.getElementById("tbcar")?.textContent === "Carica", null, { timeout: 20000 }).catch(() => {});
+  const lette = risultati.slice(senza);
+  check(scen, lette.length === 2 && new Set(lette).size === 2, `col clic: i due prelievi, una volta ciascuno, come ↻ Rileggi (got ${lette.length})`);
+  check(scen, await page.evaluate(() => /Hb|GB/.test(document.getElementById("psassist-tabella").shadowRoot.querySelector(".sttab")?.textContent || "")),
+    "i valori sono nella tabella, disegnati come la vista Compatta");
+  check(scen, (await ospite()).apri === 0, "senza estensione nessun referto è salvato: nessun «Apri»");
+
+  // ricaricata (il gestionale ricarica a ogni salvataggio): subito dalla memoria, e poi l'altezza non si muove
+  await page.reload();
+  await page.waitForSelector("#psassist-tabella", { state: "attached", timeout: 8000 });
+  const h0 = (await ospite()).corpo;
+  check(scen, h0 > 60 && await page.evaluate(() => !!document.getElementById("psassist-tabella").shadowRoot.querySelector(".sttab")), `ricaricata: subito coi valori in memoria (corpo ${h0}px)`);
+  mock.state.hbNuova = "92";
+  mock.state.extraRow = { nome: "Sodio", valore: "128", um: "mmol/L", range: "136 - 145" };
+  await $panel(page, "#expand").click();
+  await $panel(page, '[data-seg="esiti"]').click();
+  await $panel(page, "#risall").click();
+  await page.waitForFunction(() => /128/.test(document.getElementById("psassist-tabella").shadowRoot.querySelector(".sttab")?.textContent || ""), null, { timeout: 20000 }).catch(() => {});
+  const h1 = (await ospite()).corpo;
+  check(scen, h1 === h0, `dati nuovi dal pannello: l'altezza del corpo resta quella (${h0} → ${h1}): scorrono dentro`);
+
+  // il bottone chiude e apre, e lo ricorda
+  await page.locator("#psassist-tabella #tbtog").click();
+  check(scen, (await ospite()).corpo === 0, "«Tabella esami» chiude il riquadro");
+  await page.reload();
+  await page.waitForSelector("#psassist-tabella", { state: "attached", timeout: 8000 });
+  check(scen, !(await ospite()).aperta, "chiuso resta chiuso alla pagina dopo");
+  await page.locator("#psassist-tabella #tbtog").click();
+  check(scen, (await ospite()).corpo > 0, "e si riapre");
+
+  // il fuoco: un clic nel riquadro, e si scrive ancora nella pagina
+  await page.locator('textarea[name="DIARIO"]').click();
+  await page.locator("#psassist-tabella #tbtog").click();
+  await page.keyboard.type("ok");
+  check(scen, (await page.locator('textarea[name="DIARIO"]').inputValue()).endsWith("ok"), "dopo un clic nel riquadro si scrive ancora nel diario");
+
+  // in stampa no
+  await page.emulateMedia({ media: "print" });
+  check(scen, await page.evaluate(() => getComputedStyle(document.getElementById("psassist-tabella")).display === "none"), "non si stampa");
+  await page.emulateMedia({ media: "screen" });
+
+  // spenta dal menu ⋯: via subito
+  if (!(await $panel(page, ".card").count())) await $panel(page, "#expand").click();
+  await $panel(page, "#menubtn").click();
+  await $panel(page, "#tabesmenu").click();
+  check(scen, (await ospite()) === null, "spenta dal menu ⋯: il riquadro se ne va subito");
+  await context.close();
+}
+
 async function scenarioNuoviValori(browser) {
   const scen = "nuovi-valori";
   const mock = createMock({ withResults: true });
@@ -7639,7 +7728,7 @@ async function scenarioMenuSezioni(browser) {
     ids: [...s.querySelectorAll(":scope > button, :scope > .mforma")].map((b) => b.id || b.className),
   })));
   // (fuori dalle sezioni c'è solo il piede: la versione)
-  const sparse = (page) => page.evaluate(() => [...document.getElementById("psassist-host").shadowRoot.querySelectorAll(".menu button")].filter((b) => !b.closest(".msez") && !b.closest(".mpiede")).length);
+  const sparse = (page) => page.evaluate(() => [...document.getElementById("psassist-host").shadowRoot.querySelectorAll(".menu button")].filter((b) => !b.closest(".msez") && !b.closest(".mpiede") && !b.closest(".mtabw")).length);   // (l'interruttore della Tabella esami sta da solo, in cima)
   // ogni voce con la sua icona, sulla griglia delle altre (16 px, tratto 1.6), e la parola
   const senzaIcona = (page) => page.evaluate(() => [...document.getElementById("psassist-host").shadowRoot.querySelectorAll(".menu .msez > button")].filter((b) => {
     if (b.querySelector(":scope > .mico.mem")) return !b.textContent.trim();   // l'emoji del telefono (iPhone, stampa, registrazioni)
@@ -8508,6 +8597,7 @@ const scenarios = [
   ["valori: una tabella, una colonna per prelievo", scenarioRisultati],
   ["↻ Rileggi rilegge tutti i prelievi", scenarioAggiornaTutti],
   ["valori nuovi e aggiornati dopo il refresh", scenarioNuoviValori],
+  ["la Tabella esami nella pagina: spenta niente, accesa al suo posto, «Carica» solo dal clic", scenarioTabellaEsami],
   ["referto RX letto come testo", scenarioRefertoTesto],
   ["lab vuoto", scenarioLabVuoto],
   ["lab vuoto col portale", scenarioLabVuotoPortale],

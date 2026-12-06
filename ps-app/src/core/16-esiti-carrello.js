@@ -166,7 +166,7 @@
   function labLetto(ep, firma, ora = Date.now()) {
     if (!ep || typeof firma !== "string") return;
     const t = store.get(AUTO_CARICA, {}) || {};
-    t[ep] = { ...(t[ep] || {}), ts: ora, lab: firma, parz: ora };
+    t[ep] = { ...(t[ep] || {}), ts: ora, lab: firma, parz: ora, letto: ora };   // (letto: «letti alle» della Tabella esami, dopo una ricarica)
     store.set(AUTO_CARICA, t);
   }
   // La pagina dice del laboratorio qualcosa che nessuna lettura riuscita ha ancora visto: la sua firma

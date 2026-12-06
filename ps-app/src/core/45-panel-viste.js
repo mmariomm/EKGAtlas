@@ -22,6 +22,14 @@
       const v = voci.filter(Boolean).join("");
       return v ? `<div class="msez" role="group"${titolo ? ` aria-label="${esc(titolo)}"><div class="mtit" aria-hidden="true">${esc(titolo)}</div>` : ">"}${v}</div>` : "";
     }
+    // In cima al menu ⋯, grande: «Nel gestionale · Tabella esami» (54), un interruttore per questo PC, spento di default
+    voceTabellaEsami() {
+      const on = tabellaAccesa();
+      return `<div class="mtabw"><button role="menuitemcheckbox" aria-checked="${on}" id="tabesmenu" class="mtab${on ? " on" : ""}" title="${on
+        ? "Acceso: nella pagina del paziente, sotto i filtri del diario, il bottone «Tabella esami» con i valori e i referti. Tocca per spegnerlo"
+        : "Spento: la pagina del gestionale resta com'è. Tocca per mettere nella pagina del paziente, sotto i filtri del diario, il bottone «Tabella esami» con i valori e i referti"}">
+        <span class="mtabt"><small>Nel gestionale</small><b>Tabella esami</b></span><span class="mtabsw" aria-hidden="true"><i></i></span></button></div>`;
+    }
 
     // Il distintivo della build mini (sola lettura): niente pannello, solo una
     // riga discreta in basso a sinistra. Dice che il PC è in sola lettura e,
@@ -248,6 +256,7 @@
                 ${TABELLONE ? "" : `<span class="menuw">
                   <button class="iconbtn" id="menubtn" title="Altro" aria-label="Altro" aria-haspopup="true" aria-expanded="${this.menuAperto ? "true" : "false"}">${ICO.altro}</button>
                   ${this.menuAperto ? `<div class="menu" role="menu">
+                    ${this.voceTabellaEsami()}
                     ${this.menuSez("Paziente", [
                       this.terapiaPossibile() ? `<button role="menuitem" id="termenu" title="I farmaci nella pagina Terapia del gestionale, una riga per volta: Conferma la premi tu">${mico("terapia")}Terapia</button>` : "",
                       this.pageType === "patient" && this.epDiQuesta() && richiesteStampabili(stampePaziente(this.epDiQuesta())).length
@@ -339,6 +348,7 @@
         if (f && !/^(INPUT|TEXTAREA)$/.test(f.tagName)) f.focus({ preventScroll: true });
       }
       this.pubblicaLavoro();   // la scheda di sottofondo racconta a che punto è
+      tabellaEsami(this);      // la Tabella esami nella pagina del paziente, se accesa (54)
     }
 
     // A che punto è il giro, in ESAMI (non in passi): «esame 2 di 6» — e che
