@@ -5601,66 +5601,113 @@ async function scenarioAggiornaTutti(browser) {
   await context.close();
 }
 
-// La Tabella esami nella pagina del paziente (54): spenta non c'è niente; accesa sta fra i filtri del
-// diario e la sua lista; il bottone apre e chiude e si ricorda; l'altezza del corpo non cambia quando
-// cambiano i dati; nessuna richiesta parte dal riquadro senza un clic su «Carica», e col clic quelle
-// di ↻ Rileggi; «Apri» solo su un referto salvato (qui, senza estensione, mai); il fuoco resta dove si
-// scriveva; in stampa non c'è.
+// La Tabella esami nella pagina del paziente (54), solo nell'estensione: qui un chrome.runtime finto che
+// risponde solo «quali referti sono salvati» (listRef: la TC) e «no» al resto. Senza estensione (il
+// bookmarklet) né riquadro né voce nel menu. Spenta non c'è niente; accesa sta fra i filtri del diario e
+// la sua lista; alla prima apertura senza dati cresce UNA volta, quando finisce la lettura automatica del
+// pannello, poi l'altezza non cambia quando cambiano i dati; il bottone apre e chiude e si ricorda; dal
+// riquadro nessuna richiesta senza un clic su «Carica», e col clic quelle di ↻ Rileggi; «Apri» solo sul
+// referto salvato; il fuoco resta dove si scriveva; in stampa non c'è.
 const conDiario = (mock) => conPagina(mock, (html) => html.replace(/(<form name="AmbulatorioPSO"[\s\S]*?<\/form>)/,
   `$1<table class="AFCFormTABLE"><form id="ConsegneFiltro" name="ConsegneFiltro"></form><tbody><tr><td>Tutti · Valutazioni · Diario</td></tr></tbody></table>`
   + `<table id="listadiario"><tbody><tr><td>Data</td><td>Descrizione</td><td>Utente</td></tr></tbody></table>`));
+const TC_SALVATA = "cccc3333-0000-0000-0000-000000000003";
+async function estensioneFinta(context) {
+  await context.addInitScript((salvata) => {
+    window.chrome = { runtime: { id: "finta", lastError: null, sendMessage(msg, cb) {
+      const r = msg && msg.t === "listRef" ? { ok: true, cached: (msg.ids || []).includes(salvata) ? { [salvata]: 4096 } : {} } : { ok: false };
+      setTimeout(() => cb && cb(r), 5);
+    } } };
+  }, TC_SALVATA);
+}
 async function scenarioTabellaEsami(browser) {
   const scen = "tabella-esami";
-  const mock = conDiario(createMock({ withResults: true }));
-  const { context, page } = await newPage(browser, mock, { pill: true });
-  const risultati = [];
-  page.on("request", (r) => { if (/RcsAccessiRisultatiElenco/.test(r.url())) risultati.push(r.url()); });
-  const ospite = () => page.evaluate(() => {
+  const ospiteDi = (page) => page.evaluate(() => {
     const h = document.getElementById("psassist-tabella");
     if (!h) return null;
     const c = h.shadowRoot.querySelector(".tbcorpo");
     return { prima: !!h.previousElementSibling?.querySelector("#ConsegneFiltro"), dopo: h.nextElementSibling?.id || "", inForm: !!h.closest("form"),
-      corpo: c.hidden ? 0 : c.offsetHeight, aperta: h.shadowRoot.querySelector(".tb").classList.contains("aperta"),
-      carica: h.shadowRoot.getElementById("tbcar")?.textContent || "", apri: h.shadowRoot.querySelectorAll("[data-tbapri]").length };
+      corpo: c.hidden ? 0 : c.offsetHeight, scorre: !c.hidden && c.scrollHeight > c.clientHeight + 1, aperta: h.shadowRoot.querySelector(".tb").classList.contains("aperta"),
+      carica: h.shadowRoot.getElementById("tbcar")?.textContent || "", apri: [...h.shadowRoot.querySelectorAll("[data-tbapri]")].map((b) => b.getAttribute("data-tbapri")),
+      valori: !!h.shadowRoot.querySelector(".sttab") };
   });
+  // ---- senza estensione (il bookmarklet): niente, nemmeno accesa
+  {
+    const mock = conDiario(createMock({ withResults: true }));
+    const { context, page } = await newPage(browser, mock);
+    await context.addInitScript(() => { try { localStorage.setItem("psassist:tabEsami.v1", "true"); } catch { /* niente */ } });
+    await page.goto(mock.patientUrl);
+    await page.waitForSelector("#psassist-host .card", { timeout: 10000 });
+    await page.waitForTimeout(1500);
+    await $panel(page, "#menubtn").click();
+    check(scen, (await ospiteDi(page)) === null && (await $panel(page, "#tabesmenu").count()) === 0, "senza estensione (bookmarklet): né il riquadro né la voce nel menu");
+    await context.close();
+  }
+  const mock = conDiario(createMock({ withResults: true }));
+  const { context, page } = await newPage(browser, mock, { pill: true });
+  await estensioneFinta(context);
+  const risultati = [], altre = [];
+  page.on("request", (r) => {
+    const u = r.url();
+    if (/RcsAccessiRisultatiElenco/.test(u)) risultati.push(u);
+    else if (/Sa4ViewerExtRedirect|getPdf|jasper/i.test(u)) altre.push(u);
+  });
+  const ospite = () => ospiteDi(page);
+
   await page.goto(mock.patientUrl);
   await page.waitForSelector("#psassist-host", { state: "attached" });
-  await page.waitForTimeout(2000);
+  await page.waitForTimeout(4000);   // (l'apertura legge da sé, come sempre: autoCarica)
   check(scen, (await ospite()) === null, "spenta (com'è di default): nella pagina non c'è niente");
-  const senza = risultati.length;
 
-  await page.evaluate(() => localStorage.setItem("psassist:tabEsami.v1", "true"));
+  // accesa, prima apertura di un altro episodio in una scheda nuova: niente in memoria
+  await page.evaluate(() => { localStorage.setItem("psassist:tabEsami.v1", "true"); localStorage.removeItem("psassist:autoCarica.v1"); sessionStorage.clear(); });
+  const r0 = risultati.length;
   await page.reload();
   await page.waitForSelector("#psassist-tabella", { state: "attached", timeout: 8000 }).catch(() => {});
   let o = await ospite();
   check(scen, !!o && o.prima && o.dopo === "listadiario" && !o.inForm, `accesa: fra i filtri del diario e la sua lista, fuori da ogni modulo (got: ${JSON.stringify(o)})`);
   check(scen, !!o && o.aperta, "la prima volta è aperta");
+  const hVuoto = o ? o.corpo : 0;
+  await page.waitForFunction(() => /Hb|GB/.test(document.getElementById("psassist-tabella")?.shadowRoot.querySelector(".sttab")?.textContent || ""), null, { timeout: 25000 }).catch(() => {});
+  await page.waitForTimeout(1500);
+  o = await ospite();
+  check(scen, risultati.length - r0 === 2, `la prima lettura è quella del pannello all'apertura, una per prelievo (got ${risultati.length - r0})`);
+  check(scen, o.valori && o.corpo > hVuoto && !o.scorre, `prima apertura senza dati: finita la lettura il riquadro cresce, una volta, fino ai dati (${hVuoto} → ${o.corpo})`);
+  check(scen, JSON.stringify(o.apri) === JSON.stringify([TC_SALVATA]), `«Apri» solo sul referto salvato (got ${JSON.stringify(o.apri)})`);
+
+  // a pagina ferma, senza clic: niente
+  const n0 = risultati.length + altre.length;
   await page.waitForTimeout(2500);
-  check(scen, risultati.length === senza, `senza un clic su «Carica» dal riquadro non parte nessuna richiesta (${risultati.length - senza})`);
+  check(scen, risultati.length + altre.length === n0, "senza un clic su «Carica», dal riquadro non parte nessuna richiesta");
 
-  // «Carica»: le stesse letture di ↻ Rileggi — un prelievo alla volta, ognuno una volta
-  await page.locator("#psassist-tabella #tbcar").click();
-  check(scen, /Carico/.test((await ospite()).carica), "mentre legge: «Carico…»");
-  await page.waitForFunction(() => document.getElementById("psassist-tabella")?.shadowRoot.getElementById("tbcar")?.textContent === "Carica", null, { timeout: 20000 }).catch(() => {});
-  const lette = risultati.slice(senza);
-  check(scen, lette.length === 2 && new Set(lette).size === 2, `col clic: i due prelievi, una volta ciascuno, come ↻ Rileggi (got ${lette.length})`);
-  check(scen, await page.evaluate(() => /Hb|GB/.test(document.getElementById("psassist-tabella").shadowRoot.querySelector(".sttab")?.textContent || "")),
-    "i valori sono nella tabella, disegnati come la vista Compatta");
-  check(scen, (await ospite()).apri === 0, "senza estensione nessun referto è salvato: nessun «Apri»");
-
-  // ricaricata (il gestionale ricarica a ogni salvataggio): subito dalla memoria, e poi l'altezza non si muove
-  await page.reload();
-  await page.waitForSelector("#psassist-tabella", { state: "attached", timeout: 8000 });
-  const h0 = (await ospite()).corpo;
-  check(scen, h0 > 60 && await page.evaluate(() => !!document.getElementById("psassist-tabella").shadowRoot.querySelector(".sttab")), `ricaricata: subito coi valori in memoria (corpo ${h0}px)`);
+  // dati nuovi dal pannello (↻ Rileggi negli Esiti): l'altezza resta quella
+  const h0 = o.corpo;
   mock.state.hbNuova = "92";
   mock.state.extraRow = { nome: "Sodio", valore: "128", um: "mmol/L", range: "136 - 145" };
   await $panel(page, "#expand").click();
   await $panel(page, '[data-seg="esiti"]').click();
   await $panel(page, "#risall").click();
   await page.waitForFunction(() => /128/.test(document.getElementById("psassist-tabella").shadowRoot.querySelector(".sttab")?.textContent || ""), null, { timeout: 20000 }).catch(() => {});
-  const h1 = (await ospite()).corpo;
-  check(scen, h1 === h0, `dati nuovi dal pannello: l'altezza del corpo resta quella (${h0} → ${h1}): scorrono dentro`);
+  await page.waitForTimeout(800);
+  check(scen, (await ospite()).corpo === h0, `dati nuovi a pagina ferma: l'altezza del corpo resta quella (${h0} → ${(await ospite()).corpo})`);
+  await $panel(page, "#collapse").click();
+
+  // «Carica»: le stesse letture di ↻ Rileggi — un prelievo alla volta, ognuno una volta; la TC salvata no
+  await page.waitForFunction(() => document.getElementById("psassist-tabella")?.shadowRoot.getElementById("tbcar")?.textContent === "Carica", null, { timeout: 20000 }).catch(() => {});
+  const r1 = risultati.length, a1 = altre.length;
+  await page.locator("#psassist-tabella #tbcar").click();
+  check(scen, /Carico/.test((await ospite()).carica), "mentre legge: «Carico…»");
+  await page.waitForFunction(() => document.getElementById("psassist-tabella")?.shadowRoot.getElementById("tbcar")?.textContent === "Carica", null, { timeout: 20000 }).catch(() => {});
+  const lette = risultati.slice(r1);
+  check(scen, lette.length === 2 && new Set(lette).size === 2 && altre.length === a1, `col clic: i due prelievi una volta ciascuno, il referto già salvato no (got ${lette.length} + ${altre.length - a1})`);
+
+  // ricaricata: subito dalla memoria, e niente crescita (i dati c'erano)
+  await page.reload();
+  await page.waitForSelector("#psassist-tabella", { state: "attached", timeout: 8000 });
+  const h2 = (await ospite()).corpo;
+  check(scen, (await ospite()).valori && h2 >= h0, `ricaricata: subito coi valori in memoria, mai più bassa (${h0} → ${h2})`);
+  await page.waitForTimeout(2500);
+  check(scen, (await ospite()).corpo === h2, "con i dati già in memoria al montaggio: l'altezza non si muove");
 
   // il bottone chiude e apre, e lo ricorda
   await page.locator("#psassist-tabella #tbtog").click();

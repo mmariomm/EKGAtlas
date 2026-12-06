@@ -24,6 +24,7 @@
     }
     // In cima al menu ⋯, grande: «Nel gestionale · Tabella esami» (54), un interruttore per questo PC, spento di default
     voceTabellaEsami() {
+      if (!hasExt()) return "";   // (solo nell'estensione: nel bookmarklet la voce non c'è)
       const on = tabellaAccesa();
       return `<div class="mtabw"><button role="menuitemcheckbox" aria-checked="${on}" id="tabesmenu" class="mtab${on ? " on" : ""}" title="${on
         ? "Acceso: nella pagina del paziente, sotto i filtri del diario, il bottone «Tabella esami» con i valori e i referti. Tocca per spegnerlo"

@@ -5,7 +5,8 @@
  *    stesso genitore, mai dentro un <form>; se la pagina non è così, niente (null);
  *  · il riassunto della barra: «6 fuori norma · 1 nuovo · 2 referti · 1 in corso», gli zeri no;
  *  · «Apri» solo su un referto già salvato da questo PC, e solo con l'estensione;
- *  · l'altezza: quella del contenuto, mai sotto quella già avuta, mai sopra il tetto.
+ *  · l'altezza: quella del contenuto, mai sotto quella già avuta, mai sopra il tetto;
+ *  · la prima apertura senza dati: UNA crescita, quando finisce la prima lettura automatica; con i dati già in memoria, nessuna.
  * (npm run test:nodo)
  */
 import { readFileSync } from "node:fs";
@@ -25,8 +26,8 @@ const codice = [
   'const TAB_ID = "psassist-tabella";',
   pezzo("  function puntoTabella(", "  // dove il riquadro può esserci"),
 ].join("\n");
-const { puntoTabella, riassuntoTabella, apribileTabella, altezzaTabella, TAB_TETTO_PX } = new Function(
-  `${codice}\nreturn { puntoTabella, riassuntoTabella, apribileTabella, altezzaTabella, TAB_TETTO_PX };`)();
+const { puntoTabella, riassuntoTabella, apribileTabella, altezzaTabella, crescitaPrima, TAB_TETTO_PX } = new Function(
+  `${codice}\nreturn { puntoTabella, riassuntoTabella, apribileTabella, altezzaTabella, crescitaPrima, TAB_TETTO_PX };`)();
 
 // ---- un DOM piccolo: quanto basta a puntoTabella
 function el(tag, { id = "", parent = null } = {}) {
@@ -87,6 +88,26 @@ check(altezzaTabella(300, 480, 900) === 480, "mai sotto quella già avuta da que
 check(altezzaTabella(1200, 0, 900) === 900, "mai sopra il tetto (il resto scorre dentro)");
 check(altezzaTabella(10, 0, 900) >= 64, "mai un corpo schiacciato");
 check(TAB_TETTO_PX >= 900, "il tetto è generoso");
+
+console.log("la prima apertura: una crescita sola");
+{
+  // al montaggio niente dati: la lettura automatica parte, gira, finisce → una crescita; poi mai più
+  let s = { attesa: true, visto: false }, crescite = 0;
+  for (const auto of [false, false, true, true, true, false, false, true, false, false]) {
+    const r = crescitaPrima(s, auto);
+    s = r.s; if (r.cresci) crescite++;
+  }
+  check(crescite === 1, `senza dati al montaggio: una crescita, alla fine della prima lettura (got ${crescite})`);
+  // la crescita arriva proprio quando la lettura finisce, non prima
+  let t = { attesa: true, visto: false };
+  t = crescitaPrima(t, true).s;
+  check(crescitaPrima(t, true).cresci === false && crescitaPrima(t, false).cresci === true, "mentre legge no, appena finito sì");
+  // dati già in memoria al montaggio: niente crescita, mai
+  let u = { attesa: false, visto: false }, n = 0;
+  for (const auto of [true, false, true, false]) { const r = crescitaPrima(u, auto); u = r.s; if (r.cresci) n++; }
+  check(n === 0, "con i dati già in memoria: nessuna crescita");
+  check(crescitaPrima({ attesa: true, visto: false }, false).cresci === false, "una lettura mai partita non fa crescere niente");
+}
 
 console.log(`\n${ok} ok, ${ko} rotte`);
 process.exit(ko ? 1 : 0);

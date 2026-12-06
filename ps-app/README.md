@@ -1156,7 +1156,8 @@ anche dalle altre schede.
   pannello del PC non le tiene: lì nessun comando.
 - **L'altezza non salta**: al primo disegno il riquadro prende l'altezza del suo contenuto (con
   un tetto largo, perché il medico non vuole scorrere), poi resta quella finché la pagina è
-  aperta — dati nuovi scorrono dentro. Alla ricarica si riadatta, mai sotto l'altezza già avuta
+  aperta — dati nuovi scorrono dentro. La prima apertura di un episodio nella scheda, senza
+  niente in memoria, cresce una volta sola: quando finisce la lettura che il pannello fa da sé. Alla ricarica si riadatta, mai sotto l'altezza già avuta
   dallo stesso episodio in quella scheda. Cambiano l'altezza a pagina ferma solo i clic su
   Tabella esami e Carica.
 - Un ospite solo, col suo Shadow DOM, fra le due tabelle: mai dentro un `<form>`, mai una riga
@@ -1164,7 +1165,7 @@ anche dalle altre schede.
   lo vede — il registratore lo toglie dalle istantanee come il pannello. Un clic nel riquadro
   non sposta il fuoco: si continua a scrivere dov'eri. Non si stampa. Se la pagina non ha i
   filtri del diario seguiti dalla loro lista, non si mette, e il Registro lo dice.
-- Non nella build di sola lettura, non nelle schede di un ordine o del ponte. Codice: `src/core/54-tabella-esami.js`.
+- Solo nell'estensione (nel bookmarklet né il riquadro né la voce del menu); non nella build di sola lettura, non nelle schede di un ordine o del ponte. Codice: `src/core/54-tabella-esami.js`.
 
 ### Chi c'è, e chi è stato dimesso
 Nell'elenco **Pazienti** ogni scheda ha **Dimesso ✓**: il paziente esce dall'elenco principale e
