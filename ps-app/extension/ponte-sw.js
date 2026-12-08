@@ -556,7 +556,7 @@ async function ponteSaluto(b) {
     if (no) {
       if (no.no === "altro telefono" && ponteOra() - pt.rifiuto > 60e3) {
         pt.rifiuto = ponteOra();
-        ponteNota(m.cambio ? "Un altro telefono ha chiesto «Usa questo telefono» fuori dalla finestra del QR: rifiutato (serve un QR nuovo)" : "Un altro telefono ha provato a entrare con il QR: rifiutato");
+        ponteNota(m.cambio ? "Un altro telefono ha chiesto «Usa questo telefono» quando il QR non valeva più: rifiutato (serve un QR nuovo)" : "Un altro telefono ha provato a entrare con il QR: rifiutato");
         await ponteScriviStato();
       }
       ponteManda(await PonteCripto.sigilla(chiavi.salutoPc, PonteCripto.TIPO.SALUTO_PC, 0, { v: 1, eco: m.n, ...no }));
@@ -609,8 +609,8 @@ async function ponteRinnovataOra() {
   pt.codice = await PonteCripto.codice(pt.k);
   if (qr && !pt.qr) pt.qr = prima;
   pt.prossima = null; pt.vecchia = vecchia; pt.chiaviDi = `${pt.coppia.id}.${gen}`;
-  ponteNota(qr || pt.coppia.migrata ? `Chiave dell'associazione rinnovata alle ${hhmmPonte(ora)}: la chiave del QR non apre più niente`
-    : `Chiave dell'associazione rinnovata in ritardo, alle ${hhmmPonte(ora)} (dopo la finestra del QR): la chiave del QR non apre più niente`);
+  ponteNota(qr || pt.coppia.migrata ? `Associazione finita alle ${hhmmPonte(ora)}: il QR non apre più niente`
+    : `Associazione finita in ritardo alle ${hhmmPonte(ora)}: il QR non apre più niente`);
   await ponteScriviStato();
 }
 // Nella finestra del QR, un saluto con la chiave del QR (il telefono ha solo lei: «Usa questo telefono» dall'app
@@ -954,7 +954,7 @@ async function ponteRientra() {
   // (una riga, una volta per associazione: il QR resta aperto oltre la finestra, e per chi — niente del paziente)
   if (ponteQrLungo() && !pt.coppia.qrLungo) {
     await ponteScriviCoppia({ ...pt.coppia, qrLungo: ponteOra() });
-    ponteNota(`iPhone entrato col QR, chiave non ancora rinnovata: solo per lui il QR resta valido oltre la finestra, fino al rinnovo (al più fino a domani alle ${hhmmPonte(pt.coppia.creata + PONTE_QR_LUNGO)})`);
+    ponteNota(`L'iPhone è entrato col QR ma non ha finito di associarsi: il QR resta valido solo per lui fino a domani alle ${hhmmPonte(pt.coppia.creata + PONTE_QR_LUNGO)}`);
     await ponteScriviStato();
   }
   // (sul ponte: la presa si rifà con le chiavi nuove; se no, le porta quando ci torna)
@@ -3093,7 +3093,7 @@ function ponteDaPagina(msg, sender, reply) {
       await ponteCassaScrivi({ id, k: K, qr: K, qrRaw: raw });
       await ponteScriviCoppia({ id, gen: 0, stanza, creata: ora, usata: false, dev: "", nTel: "", telProva: true, suQr: true, rinnovaOk: true, ...(operatore ? { operatore } : {}) });
       if (pt.avviso) pt.avviso = null;
-      ponteNota(`Nuovo QR: vale per il primo scambio fino alle ${hhmmPonte(ora + PONTE_QR_PRIMO)}`);
+      ponteNota(`Nuovo QR: il QR vale fino alle ${hhmmPonte(ora + PONTE_QR_MAX)}`);   // (l'ora che la pagina iPhone mostra: qrFino)
       // (finita la finestra del QR, la sua chiave non vale più: anche per la stanza del ripetitore)
       setTimeout(() => { ponteCaricato.then(() => ponteAvvia()).catch(() => {}); }, PONTE_QR_PRIMO + 61e3);
       await ponteAvvia(false);

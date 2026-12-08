@@ -121,7 +121,8 @@ const jpegFinto = (n) => { const u = new Uint8Array(n); for (let i = 0; i < n; i
 // La pagina che la scheda ha davanti: il visualizzatore (canvas()) o il rinvio del gestionale (nessun canvas).
 // `finestre`: la window di ogni scheda (per la protesi, nel mondo della pagina): il suo rAF vero non scatta mai
 // (la finestra dietro le altre), i suoi richiami e i suoi setTimeout si contano.
-function pagine({ canvas = () => [], jpeg = 6000 } = {}) {
+// `tocco()`: psassist:tocco.v1 nella memoria del gestionale (l'ultimo tasto o clic di qualcuno al PC)
+function pagine({ canvas = () => [], jpeg = 6000, tocco = () => 0 } = {}) {
   const codifiche = [], finestre = new Map();
   class Document {}
   const finestraDi = (id) => {
@@ -135,6 +136,7 @@ function pagine({ canvas = () => [], jpeg = 6000 } = {}) {
     if (u.hostname !== HOST && u.origin !== GEST) return null;   // (senza permesso: Chrome non inietta)
     return {
       window: finestraDi(t.id), Document, performance,
+      localStorage: { getItem: (k) => (k === "psassist:tocco.v1" && u.origin === GEST ? String(tocco()) : null) },
       location: { hostname: u.hostname, pathname: u.pathname, search: u.search, href: t.url }, btoa, URLSearchParams,
       getComputedStyle: (el) => el.stile || { display: "block", visibility: "visible", opacity: "1" },
       document: {
@@ -167,14 +169,16 @@ function pcFinto({ disco = discoNuovo(), percorso = VA(), pg = pagine(), html = 
     chrome: () => ({
       runtime: { id: "abc", onMessage: { addListener() {} }, onStartup: { addListener() {} }, onInstalled: { addListener() {} }, getURL: (p) => "chrome-extension://abc/" + p,
         getManifest: () => ({ version: "3.91.0", host_permissions: solo ? [] : [`${GEST}/*`, `http://${HOST}/*`, `https://${HOST}/*`] }), getContexts: async () => [] },
-      tabs: { ...ff.tabs, query: async () => [{ id: 1, url: `${GEST}/sa4pso/PsoPaziente.do?EPISODIO_ID=E7`, active: true, windowId: 1 }],
+      // (con `url`: le schede del gestionale che ci sono davvero — una del medico, la 900, se il test la mette)
+      tabs: { ...ff.tabs, query: async (q) => (q && q.url ? [...ff.schede.values()].filter((t) => String(t.url || "").startsWith(GEST)).map((t) => ({ ...t }))
+        : [{ id: 1, url: `${GEST}/sa4pso/PsoPaziente.do?EPISODIO_ID=E7`, active: true, windowId: 1 }]),
         sendMessage: async (id, m) => { mandati.push(JSON.parse(JSON.stringify(m))); return m.cmd === "immagine" ? s.F.ponte({ ep: m.args.ep, name: "VERDI ANNA" }) : { ok: false, errore: "?" }; },
         create: async () => ({}), update: async (id, info) => { (ff.chiamate.schede = ff.chiamate.schede || []).push({ id, ...info }); return {}; }, remove: async () => {} },
       windows: ff.windows, scripting: ff.scripting,
       alarms: { get: async () => null, create() {}, clear: async () => true, onAlarm: { addListener() {} } },
     }),
     globali: () => ({
-      WebSocket: PresaFinta, crypto: webcrypto, TextEncoder, TextDecoder, btoa, atob, URL, URLSearchParams, setInterval: () => 0, clearInterval: () => {},
+      SA4: GEST, WebSocket: PresaFinta, crypto: webcrypto, TextEncoder, TextDecoder, btoa, atob, URL, URLSearchParams, setInterval: () => 0, clearInterval: () => {},
       self: { PSA_SOLO_STAZIONE: solo, PSA_SOLA_LETTURA: solo },
       PSA_CASSA: new Map(), PONTE_HOST_FISSO: "", CONFERMATA: "Confermata", DA_CONTROLLARE: "Da controllare", NON_PARTITA: "Non partita", GUARDA: "guarda",
       ordLeggi: async () => [], sulGestionale: (u) => { try { return new URL(u).origin === GEST; } catch { return false; } }, leggibileOrd: () => true,
@@ -625,8 +629,9 @@ console.log("\nil JPEG al telefono, per la strada dei PDF; troppo grande no");
     telP.vediApri("E7", tokP);
     await aspetta(() => telP.S.imm && telP.S.imm.stato === "errore", 4000);
     const fP = telP.foglioImm(P7);
-    check(telP.S.imm.pezzo === true && /data-a="immriprova">Riprova</.test(fP) && /data-a="immdavanti">Riprova mostrando la finestra sul PC</.test(fP),
-      "a pezzo: «Riprova» e «Riprova mostrando la finestra sul PC»");
+    check(telP.S.imm.pezzo === true && telP.S.imm.pezzoDavanti === true && /La lastra non si è lasciata copiare, nemmeno mostrandola sul PC\./.test(fP)
+      && /data-a="immriprova">Riprova</.test(fP) && !/immdavanti/.test(fP) && /class="immattesa errore"/.test(fP),
+      "a pezzo anche con la riserva davanti: «…nemmeno mostrandola sul PC.» e «Riprova», nello stesso riquadro dell'attesa");
     check(pcP.ff.chiamate.create.length === 1 && pcP.ff.chiamate.create[0].focused === false && pcP.ff.chiamate.update.filter((u) => u.focused).length === 1,
       "…fin qui: la finestra nata senza fuoco, davanti solo per la riserva automatica");
     await telP.immCarica(telP.S.imm, false, true);
@@ -701,13 +706,16 @@ console.log("\nil JPEG al telefono, per la strada dei PDF; troppo grande no");
     const ora = x.vivo;
     check(tP.immAttesa(x, ora + 4000) === "lavora" && tP.immAttesa(x, ora + 8001) === "muto", "lavora fino a 8 s dall'ultimo segno; poi «il PC non risponde»");
     let h = tP.immAttesaHtml(x, ora + 12000);
-    check(/class="immattesa lavora"/.test(tP.immAttesaHtml(x, ora + 2000)) && /Il visualizzatore carica lo studio…/.test(tP.immAttesaHtml(x, ora + 2000)) && /data-a="immannulla">Annulla</.test(tP.immAttesaHtml(x, ora + 2000)),
-      "lavora: il passo, la barra che si muove, «Annulla»");
+    check(/class="immattesa lavora"/.test(tP.immAttesaHtml(x, ora + 2000)) && /Il visualizzatore carica lo studio…/.test(tP.immAttesaHtml(x, ora + 2000)) && !/immannulla/.test(tP.immAttesaHtml(x, ora + 2000))
+      && /<p class="immpassoat" role="status" aria-live="polite">/.test(tP.immAttesaHtml(x, ora + 2000)) && !/class="immattesa[^"]*" role=/.test(tP.immAttesaHtml(x, ora + 2000)),
+      "lavora: il passo (lui solo annunciato), la barra che si muove; «Annulla» non qui");
+    const fA = tP.foglioImm(P7);
+    check(/class="chiudi" data-a="immannulla">Annulla</.test(fA) && !/>Chiudi</.test(fA) && (fA.match(/>Annulla</g) || []).length === 1, "in attesa, in testata «Annulla» al posto di «Chiudi» — uno solo");
     check(/class="immattesa lavora fermo"/.test(tP.immAttesaHtml(x, ora + 6000)), "fra 5 e 8 s senza segni: la barra si ferma");
-    check(/class="immattesa muto"/.test(h) && /Il PC non dà notizie da 12 s/.test(h) && /immannulla/.test(h) && /data-a="immrifai">Riprova</.test(h), "muto: «Il PC non dà notizie da 12 s», barra ferma, «Annulla» e «Riprova»");
+    check(/class="immattesa muto"/.test(h) && /Il PC non risponde da 12 s/.test(h) && !/id="immsec"/.test(h) && /data-a="immrifai">Riprova</.test(h), "muto: «Il PC non risponde da 12 s» (un contatore solo), barra ferma, «Riprova»");
     tP.S.__pronto = false;
     h = tP.immAttesaHtml(x, ora + 3000);
-    check(tP.immAttesa(x, ora + 3000) === "persa" && /Connessione persa: riprendo appena torna/.test(h) && /class="statopc/.test(h), "connessione persa: lo dice, con l'icona di stato del PC");
+    check(tP.immAttesa(x, ora + 3000) === "persa" && /Connessione persa · riprendo da solo appena torna/.test(h) && !/statopc|Ricollego/.test(h), "connessione persa: «Connessione persa · riprendo da solo appena torna», senza il chip che lo ripete");
     tP.S.__pronto = true;
     tP.immBatti();
     check(x.tornata > 0 && /Connessione tornata: riprendo l'attesa/.test(tP.immAttesaHtml(x)), "tornata: «Connessione tornata: riprendo l'attesa»");
@@ -744,6 +752,58 @@ console.log("\nil JPEG al telefono, per la strada dei PDF; troppo grande no");
     const imms = logV.filter((z) => z.cmd === "immagine");
     check(imms.length === 2 && imms[1].o.rq !== primo && tV.S.imm && tV.S.imm.rq === imms[1].o.rq, "«Riprova»: il primo annullato, un «Vedi» nuovo col suo numero");
     tV.immAnnulla(true);
+  }
+  // ------------------------------------------------ revisione UX: chi scrive al PC, una sola uscita, i bottoni, il titolo
+  {
+    const NERO = [0, 0, 0, 255], rett = (px, py) => (px < 200 && py < 150 ? prova(px, py) : NERO);
+    // qualcuno ha scritto o cliccato nel gestionale 5 s fa: la riserva davanti non scatta, decide il telefono
+    let toccoAlPc = Date.now();
+    const pcS = await avvia(pcFinto({ pg: pagine({ canvas: () => [tela(1000, 800, rett)], tocco: () => toccoAlPc }) }));
+    pcS.ff.schede.set(900, { id: 900, windowId: 900, url: `${GEST}/sa4pso/PsoPaziente.do?EPISODIO_ID=E7`, status: "complete" });
+    const gS = await gettoni(pcS);
+    toccoAlPc = Date.now() - 5000;
+    const rS = await comando(pcS, "immagine", { ep: "E7", tok: gS[0].tok, nato: Date.now() }, "rq-scrive-00001");
+    check(rS && !rS.ok && rS.dati && rS.dati.pezzo === true && !rS.dati.davanti && !pcS.ff.chiamate.update.some((u) => u.focused) && finestraChiusa(pcS)
+      && /strada dietro \(riserva no: qualcuno al PC\)/.test(registro(pcS)), "qualcuno al PC da meno di 15 s: niente riserva davanti (i tasti restano suoi), `pezzo` senza `davanti`");
+    check(pcS.ff.chiamate.script.some((y) => y.tabId === 900), "…letto dalla scheda del gestionale (psassist:tocco.v1)");
+    toccoAlPc = Date.now() - 60e3;
+    const rS2 = await comando(pcS, "immagine", { ep: "E7", tok: gS[0].tok, nato: Date.now() }, "rq-scrive-00002");
+    check(rS2 && !rS2.ok && rS2.dati.davanti === true && pcS.ff.chiamate.update.some((u) => u.focused), "nessuno al PC da un minuto: la riserva sì (e se non basta, `davanti`)");
+    toccoAlPc = Date.now();
+    const rS3 = await comando(pcS, "immagine", { ep: "E7", tok: gS[0].tok, nato: Date.now(), davanti: true }, "rq-scrive-00003");
+    check(rS3 && pcS.ff.chiamate.create[pcS.ff.chiamate.create.length - 1].focused === true, "«Mostra sul PC e riprova» chiesto dal telefono: davanti sempre, anche con qualcuno al PC");
+    // il telefono: con la finestra nascosta, «Mostra sul PC e riprova» (blu) e «Riprova»
+    const tE = telefono(async () => { throw Object.assign(new Error("La lastra non si è lasciata copiare"), { dati: { pezzo: true } }); });
+    tE.S.esiti.set("E7", { referti: [], immagini: [{ tok: "AAAAAAAAAAAAAAAA", titolo: "69-35 RX TORACE (A6979)", attesa: 1, passi: 1 }] });
+    tE.vediApri("E7", "AAAAAAAAAAAAAAAA");
+    await aspetta(() => tE.S.imm && tE.S.imm.stato === "errore", 2000);
+    const fE = tE.foglioImm(P7);
+    check(/Con la finestra nascosta la lastra non si copia\./.test(fE) && /class="btnmini pri" data-a="immdavanti">Mostra sul PC e riprova<\/button><button type="button" class="btnmini" data-a="immriprova">Riprova</.test(fE)
+      && /class="immattesa errore"/.test(fE) && /data-a="immchiudi">Chiudi</.test(fE), "a pezzo, finestra nascosta: «Con la finestra nascosta la lastra non si copia.», «Mostra sul PC e riprova» (blu) e «Riprova»; in testata «Chiudi»");
+    check(tE.S.imm.titolo === "RX TORACE" && /VERDI A\. · RX TORACE</.test(fE), `il titolo: l'etichetta corta («${tE.S.imm.titolo}»)`);
+    // una sola uscita: «Chiudi»/velo/un altro paziente (immChiudi) in attesa fermano anche il PC
+    const pcU = await avvia(pcFinto({ pg: pagine({ canvas: () => [] }) }));
+    const logU = [];
+    const conAtt = (base) => { let n = 0; return (cmd, args, tempo, auto, o = {}, S) => new Promise((si, no) => {
+      const id = ++n, a = { msg: { id, cmd, ...args, ...(o.rq ? { rq: o.rq } : {}) }, t: 0, si, no };
+      S.attese.set(id, a);
+      base(cmd, args, tempo, auto, o).then((r) => { if (S.attese.get(id) === a) { S.attese.delete(id); si(r); } }, (e) => { if (S.attese.get(id) === a) { S.attese.delete(id); no(e); } });
+    }); };
+    const tU = telefono(conAtt(ponte(pcU, logU)));
+    tU.S.esiti.set("E7", { referti: [], immagini: await gettoni(pcU) });
+    tU.vediApri("E7", tU.immDi("E7")[0].tok);
+    await aspetta(() => pcU.ff.chiamate.create.length === 1);
+    const hV = tU.rxPronteHtml({ ep: "E7", stato: { esami: [{ nome: "RX", imm: 1 }] } });
+    check(/disabled>Un(&#39;|')altra lastra in corso…</.test(hV), "un altro «Vedi» mentre questo aspetta: spento, e dice «Un'altra lastra in corso…» («Aspetto il PC» è vietato da parole-incerto)");
+    const rqU = tU.S.imm.rq;
+    tU.immChiudi();   // (il velo, «Chiudi», render su un altro paziente: tutti qui)
+    await aspetta(() => !tU.S.occupato.has("imm") && pcU.ff.finestre.size === 0, 2000);
+    check(tU.S.imm === null && logU.some((z) => z.cmd === "immagineAnnulla" && z.args.di === rqU) && pcU.ff.finestre.size === 0,
+      "chiuso il foglio in attesa (velo, «Chiudi», un altro paziente): il PC smette e chiude il visualizzatore");
+    const APPu = readFileSync(join(qui, "..", "..", "..", "public/ponte/app.js"), "utf8");
+    check(/if \(S\.imm && !\(S\.vista\.nome === "paziente" && S\.vista\.ep === S\.imm\.ep && S\.scheda === "esiti"\)\) immChiudi\(false\);/.test(APPu)
+      && /class="velo" data-a="immchiudi"/.test(APPu) && /function immChiudi\(ridisegna = true\) \{\n {4}const x = S\.imm;\n {4}immFerma\(x\);/.test(APPu),
+      "il velo, il cambio di paziente e la fine della sessione passano tutti da immChiudi, che ferma il PC");
   }
   // una striscia (da un PC di prima, o tenuta nella copia del telefono): non si mostra, non si tiene
   {

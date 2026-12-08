@@ -1883,14 +1883,19 @@
   // «Annulla»: l'attesa finisce qui (la domanda in sospeso si chiude: il foglio si libera), e il PC chiude la
   // finestra e smette (`immagineAnnulla`, col numero del nostro «Vedi»: `di`). Un PC di prima non lo conosce: il
   // suo «Vedi» finisce da sé, e quello che arriva si butta. `rifai`: «Riprova» — appena chiusa, di nuovo.
+  // (in attesa: dal tocco a «Vedi» fino al JPEG pronto — non mentre arrivano i pezzi, che chiede il telefono)
+  const immInAttesa = (x) => !!x && S.occupato.has("imm") && !["scarico", "pronta", "errore"].includes(x.stato);
+  function immFerma(x) {
+    if (!immInAttesa(x) || !x.rq) return;
+    chiedi("immagineAnnulla", { di: x.rq }, 15e3, true).catch(() => {});
+    for (const [id, a] of S.attese) if (a.msg && a.msg.rq === x.rq) { clearTimeout(a.t); S.attese.delete(id); a.no(Object.assign(new Error("Annullata"), { annullata: true })); }
+  }
   function immAnnulla(chiudi = true) {
     const x = S.imm;
-    if (!x || !S.occupato.has("imm") || x.stato === "scarico") { if (chiudi) immChiudi(); return; }
-    if (x.rq) {
-      chiedi("immagineAnnulla", { di: x.rq }, 15e3, true).catch(() => {});
-      for (const [id, a] of S.attese) if (a.msg && a.msg.rq === x.rq) { clearTimeout(a.t); S.attese.delete(id); a.no(Object.assign(new Error("Annullata"), { annullata: true })); }
-    }
-    if (chiudi) immChiudi(); else x.rifai = true;
+    if (chiudi) { immChiudi(); return; }   // (immChiudi, in attesa, ferma anche il PC)
+    if (!immInAttesa(x)) return;
+    immFerma(x);
+    x.rifai = true;
   }
   // Ogni secondo, col foglio in attesa: i secondi si aggiornano lì, e se lo stato cambia (lavora → muto → persa →
   // tornata) il foglio si ridisegna.
@@ -1904,7 +1909,7 @@
     if (chiave !== x.stChiave) { render(); return; }
     const sec = document.getElementById("immsec"), muto = document.getElementById("immmuto");
     if (sec) sec.textContent = `${Math.max(0, Math.round((ora - x.inizio) / 1000))} s`;
-    if (muto) muto.textContent = `Il PC non dà notizie da ${Math.round((ora - (x.vivo || x.inizio)) / 1000)} s`;
+    if (muto) muto.textContent = `Il PC non risponde da ${Math.round((ora - (x.vivo || x.inizio)) / 1000)} s`;
   }
   // la zona d'attesa del foglio: il passo (o perché si aspetta), i secondi, la barra, «Annulla» (e «Riprova» col PC muto)
   function immAttesaHtml(x, ora = Date.now()) {
@@ -1912,22 +1917,30 @@
     const fermo = st === "lavora" && x.passi && ora - (x.vivo || x.inizio) > IMM_VIVO, tornata = !!x.tornata && ora - x.tornata < IMM_TORNATA;
     x.stPrima = st; x.stChiave = `${st}|${fermo}|${tornata ? 1 : 0}`;
     const kb = x.stato === "scarico" && x.size ? ` · ${Math.max(1, Math.round(x.size / 1024))} KB` : "";
-    const testo = st === "persa" ? `<span class="immpersa">${statoPc()}<b>Connessione persa: riprendo appena torna</b></span>`
-      : st === "muto" ? `<b id="immmuto">Il PC non dà notizie da ${Math.round((ora - (x.vivo || x.inizio)) / 1000)} s</b>`
+    const testo = st === "persa" ? `<b>Connessione persa · riprendo da solo appena torna</b>`
+      : st === "muto" ? `<b id="immmuto">Il PC non risponde da ${Math.round((ora - (x.vivo || x.inizio)) / 1000)} s</b>`
       : `<b>${esc((IMM_PASSI[x.stato] || IMM_PASSI.apro) + kb)}</b>${tornata ? `<small class="immtornata">Connessione tornata: riprendo l'attesa</small>` : ""}`;
-    const annulla = x.stato === "scarico" ? "" : `<button type="button" class="btnmini" data-a="immannulla">Annulla</button>`;
-    return `<div class="immattesa ${st}${fermo ? " fermo" : ""}" role="status" aria-live="polite"><div class="immbarra" aria-hidden="true"><i></i></div>
-      <p class="immpassoat">${testo}</p><p class="immsecbox"><span id="immsec">${sec} s</span></p>
-      <div class="immazioni">${annulla}${st === "muto" ? `<button type="button" class="btnmini pri" data-a="immrifai">Riprova</button>` : ""}</div></div>`;
+    // («Annulla» sta in testata, al posto di «Chiudi»: qui solo «Riprova» col PC muto)
+    return `<div class="immattesa ${st}${fermo ? " fermo" : ""}"><div class="immbarra" aria-hidden="true"><i></i></div>
+      <p class="immpassoat" role="status" aria-live="polite">${testo}</p><p class="immsecbox">${st === "muto" ? "" : `<span id="immsec">${sec} s</span>`}</p>
+      <div class="immazioni">${st === "muto" ? `<button type="button" class="btnmini pri" data-a="immrifai">Riprova</button>` : ""}</div></div>`;
   }
+  // Il titolo del foglio: l'etichetta corta di ogni esame — senza il numero del catalogo davanti («69-35 ») né il
+  // codice fra parentesi in fondo («(A6979)»), come shortLabel sul PC.
+  const immTitolo = (t) => String(t || "").split(";").map((y) => y.replace(/^\s*\d+-\d+\s+/, "").replace(/\s*\([\w./-]*\)\s*$/, "").replace(/\s+/g, " ").trim()).filter(Boolean).join(" · ");
   // (3.95: senza la risposta del PC, quelle della copia che il telefono ha già visto — `copia`, con `cid`, senza gettone)
   const immDi = (ep) => {
     const e = S.esiti.get(ep) || (() => { const c = copiaDi(ep); return c ? copiaDaMostrare(c, ep) : null; })();
     return e && Array.isArray(e.immagini) ? e.immagini.filter((x) => x && ((typeof x.tok === "string" && /^[\w-]{16}$/.test(x.tok)) || (x.copia === true && typeof x.cid === "string" && x.cid))) : [];
   };
-  const vediHtml = (x, cls = "btnmini", testo = "Vedi") => `<button type="button" class="${cls}" data-a="vedi" data-tok="${esc(x.tok || "")}" data-cid="${esc(x.cid || cidImm(x))}"${S.occupato.has("imm") ? " disabled" : ""}>${esc(testo)}</button>`;
+  // (spento mentre un altro «Vedi» aspetta il PC: lo dice)
+  const vediHtml = (x, cls = "btnmini", testo = "Vedi") => `<button type="button" class="${cls}" data-a="vedi" data-tok="${esc(x.tok || "")}" data-cid="${esc(x.cid || cidImm(x))}"${
+    S.occupato.has("imm") ? " disabled" : ""}>${esc(S.occupato.has("imm") ? "Un'altra lastra in corso…" : testo)}</button>`;
+  // Una sola uscita: «Annulla» in testata, il tocco sul velo, un altro paziente o un'altra scheda (render), la
+  // sessione che finisce — in attesa fermano anche il PC (immFerma: chiude il visualizzatore e smette).
   function immChiudi(ridisegna = true) {
     const x = S.imm;
+    immFerma(x);
     S.imm = null;
     if (x && x.url) try { URL.revokeObjectURL(x.url); } catch { /* già via */ }
     if (x) x.url = "";
@@ -1939,7 +1952,7 @@
     if (!x) return;
     immChiudi(false);
     // (l'ora della richiesta e se è refertata: sotto il titolo, sempre — una radiografia non refertata lo dice)
-    S.imm = { ep, tok: x.tok || "", cid: x.cid || cidImm(x), copia: 0, titolo: x.titolo || "Immagini", esame: typeof x.quando === "string" ? x.quando : "", attesa: !!x.attesa,
+    S.imm = { ep, tok: x.tok || "", cid: x.cid || cidImm(x), copia: 0, titolo: immTitolo(x.titolo) || "Immagini", esame: typeof x.quando === "string" ? x.quando : "", attesa: !!x.attesa,
       passi: x.passi === 1, stato: "apro", errore: "", url: "", z: { s: 1, x: 0, y: 0 } };
     immCarica(S.imm);
   }
@@ -1948,7 +1961,7 @@
   async function immCarica(x, nuova = false, davanti = false) {
     if (S.occupato.has("imm") || S.imm !== x) return;
     if (x.url) { try { URL.revokeObjectURL(x.url); } catch { /* già via */ } x.url = ""; }
-    S.occupato.add("imm"); x.stato = "apro"; x.errore = ""; x.pezzo = false; x.quando = 0; x.copia = 0; x.size = 0;
+    S.occupato.add("imm"); x.stato = "apro"; x.errore = ""; x.pezzo = false; x.pezzoDavanti = false; x.quando = 0; x.copia = 0; x.size = 0;
     x.inizio = Date.now(); x.vivo = 0; x.tornata = 0; x.rifai = false; x.rq = ""; render();
     const qui = () => S.imm === x;   // (chiuso intanto: quello che arriva si butta)
     const pc = S.coppia && S.coppia.id;
@@ -1997,7 +2010,8 @@
       if (qui() && e && e.annullata) { x.stato = "errore"; x.errore = "Annullata"; }
       else if (qui()) {
         x.stato = "errore";
-        x.pezzo = !!(e.dati && e.dati.pezzo);   // (il PC: disegnata solo a pezzo, con la finestra dietro)
+        x.pezzo = !!(e.dati && e.dati.pezzo);   // (il PC: non è venuta una lastra)
+        x.pezzoDavanti = !!(e.dati && e.dati.pezzo && e.dati.davanti);   // (…nemmeno con la finestra davanti)
         x.errore = /sconosciuto/i.test(e.message) ? IMM_VECCHIO
           : e.incerto ? "Il PC si è riavviato mentre apriva l'immagine: riprova"
           : e.tempo ? "Il PC non ha risposto in tempo: riprova" : e.message || "Immagine non arrivata: riprova";
@@ -2008,6 +2022,16 @@
       if (x.rifai && S.imm === x) { x.rifai = false; immCarica(x, nuova, davanti); }   // («Riprova» col PC muto: di nuovo)
     }
   }
+  // L'errore, nello stesso riquadro dell'attesa e coi bottoni allo stesso posto (il foglio non salta). «A pezzo» con la
+  // finestra nascosta: «Mostra sul PC e riprova» (davanti) davanti a tutto; già provata davanti: solo «Riprova».
+  function immErroreHtml(x) {
+    const testo = !x.pezzo ? x.errore : x.pezzoDavanti ? "La lastra non si è lasciata copiare, nemmeno mostrandola sul PC." : "Con la finestra nascosta la lastra non si copia.";
+    const bot = x.pezzo && !x.pezzoDavanti
+      ? `<button type="button" class="btnmini pri" data-a="immdavanti">Mostra sul PC e riprova</button><button type="button" class="btnmini" data-a="immriprova">Riprova</button>`
+      : `<button type="button" class="btnmini pri" data-a="immriprova">Riprova</button>`;
+    return `<div class="immattesa errore"><div class="immbarra" aria-hidden="true"></div>
+      <p class="immpassoat" role="alert"><b>${esc(testo)}</b></p><p class="immsecbox"></p><div class="immazioni">${bot}</div></div>`;
+  }
   function foglioImm(p) {
     const x = S.imm, z = x.z;
     const corpo = x.stato === "pronta" && x.url
@@ -2015,12 +2039,11 @@
         ${x.copia ? `<p class="immnota copiat" role="status"><b>Copia delle ${esc(hhmm(x.copia))}</b>, sul telefono</p>` : ""}
         <p class="immnota">Copiata dal PC ${esc(alle(x.quando || Date.now()))}${x.tok ? ` · <button type="button" class="btnmini" data-a="immricopia"${S.occupato.has("imm") ? " disabled" : ""}>Ricopia</button>` : ""}</p>
         <p class="immnota">Copia dallo schermo del PC: la prima immagine dello studio. Non per la diagnosi.</p>`
-      : x.stato === "errore"
-        ? `<p class="etierr" role="alert">${esc(x.errore)}</p><button type="button" class="grande immriprova" data-a="immriprova">Riprova</button>${
-          x.pezzo ? `<button type="button" class="grande quiet immriprova" data-a="immdavanti">Riprova mostrando la finestra sul PC</button>` : ""}`
+      : x.stato === "errore" ? immErroreHtml(x)
         : immAttesaHtml(x);
     return `<div class="foglio imm" role="dialog" aria-modal="true" aria-label="Immagine"><button type="button" class="velo" data-a="immchiudi" aria-label="Chiudi"></button>
-      <div class="pannello" data-k="imm"><div class="capo"><b>${esc(p.breve || p.nome)} · ${esc(x.titolo)}</b><button type="button" class="chiudi" data-a="immchiudi">Chiudi</button></div>${
+      <div class="pannello" data-k="imm"><div class="capo"><b>${esc(p.breve || p.nome)} · ${esc(x.titolo)}</b>${immInAttesa(x)
+        ? `<button type="button" class="chiudi" data-a="immannulla">Annulla</button>` : `<button type="button" class="chiudi" data-a="immchiudi">Chiudi</button>`}</div>${
         x.esame || x.attesa ? `<p class="immnota immesame">${x.esame ? `Richiesta ${esc(x.esame)}` : ""}${x.esame && x.attesa ? " · " : ""}${x.attesa ? "<b>non ancora refertata</b>" : ""}</p>` : ""}${corpo}</div></div>`;
   }
   // «Stampa un PDF» (⋯): il file scelto va al PC a pezzi, dentro la stessa
