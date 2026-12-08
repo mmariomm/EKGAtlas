@@ -101,14 +101,15 @@ function tela(W, H, colore, { sporca = false, stile, webgl = false, nome = "" } 
   const t = { width: W, height: H, stile, nome, letture: 0, contesti: [],
     getBoundingClientRect: () => ({ width: W / 2, height: H / 2 }),
     getContext: (k) => { t.contesti.push(k); return null; },
-    // (per il canvas di copia: i pixel di questa tela, scalati su w×h)
-    __copia: (w, h) => {
+    // (per il canvas di copia: i pixel di questa tela — o del ritaglio [sx, sy, sw, sh] — scalati su w×h;
+    // `conta` false: la rilettura del ritaglio già disegnato, che non è un nuovo sguardo)
+    __copia: (w, h, [sx, sy, sw, sh] = [0, 0, W, H], conta = true) => {
       if (sporca) { const e = new Error("The canvas has been tainted by cross-origin data."); e.name = "SecurityError"; throw e; }
-      t.letture++;
+      if (conta) t.letture++;
       const d = new Uint8ClampedArray(w * h * 4);
       if (webgl === true) return d;
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-        const c = colore(Math.floor(x * W / w), Math.floor(y * H / h), t.letture), i = (y * w + x) * 4;
+        const c = colore(sx + Math.floor(x * sw / w), sy + Math.floor(y * sh / h), t.letture), i = (y * w + x) * 4;
         d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = c[3];
       }
       return d;
@@ -143,8 +144,8 @@ function pagine({ canvas = () => [], jpeg = 6000 } = {}) {
             // (drawImage a 5 argomenti: tutta la sorgente; a 9: il ritaglio sx, sy, sw, sh — la copia la guarda tutta)
             getContext: () => ({ fillStyle: "", fillRect() {}, drawImage: (src, ...a) => {
               const [sx, sy, sw, sh, , , w, h] = a.length === 8 ? a : [0, 0, src.width, src.height, ...a];
-              c.da = src; c.disegno = { src: src.width + "x" + src.height, nome: src.nome || "", w, h, ritaglio: [sx, sy, sw, sh] }; },
-              getImageData: (x0, y0, w, h) => ({ data: c.da && c.da.__copia ? c.da.__copia(w, h) : new Uint8ClampedArray(w * h * 4), width: w, height: h }) }),
+              c.da = src; c.ritaglia = a.length === 8; c.disegno = { src: src.width + "x" + src.height, nome: src.nome || "", w, h, ritaglio: [sx, sy, sw, sh] }; },
+              getImageData: (x0, y0, w, h) => ({ data: c.da && c.da.__copia ? c.da.__copia(w, h, c.disegno.ritaglio, !c.ritaglia) : new Uint8ClampedArray(w * h * 4), width: w, height: h }) }),
             toBlob: (cb, tipo, q) => { codifiche.push({ tipo, q, w: c.width, h: c.height, disegno: c.disegno }); setTimeout(() => cb(new Blob([jpegFinto(typeof jpeg === "function" ? jpeg() : jpeg)], { type: tipo })), 1); } };
           return c;
         },
@@ -157,9 +158,9 @@ function pagine({ canvas = () => [], jpeg = 6000 } = {}) {
 const VA = (acc) => (url) => [{ url, status: "complete" }, { url: VISORE(acc ?? new URL(url).searchParams.get("REFERTO_ID")), status: "loading" }, { status: "complete" }];
 
 // ------------------------------------------------------------ il PC: service worker vero, chrome finto
-function pcFinto({ disco = discoNuovo(), percorso = VA(), pg = pagine(), html = HTML, epPagina, solo = false, ff: ff0 } = {}) {
-  const ff = ff0 || finestreFinte({ percorso, pagina: pg.pagina, passo: 12 });
-  const mandati = [], errori = [];
+function pcFinto({ disco = discoNuovo(), percorso = VA(), pg = pagine(), html = HTML, epPagina, solo = false, ff: ff0, ultima, rifiuta, sposta } = {}) {
+  const ff = ff0 || finestreFinte({ percorso, pagina: pg.pagina, passo: 12, ultima, rifiuta, sposta });
+  const mandati = [], errori = [], zip = [];
   const s = scheda({ html, ...(epPagina ? { epPagina } : {}) });
   class PresaFinta { constructor() { this.readyState = 3; } send() {} close() {} addEventListener() {} }
   const sw = swNuovo(disco, {
@@ -168,7 +169,7 @@ function pcFinto({ disco = discoNuovo(), percorso = VA(), pg = pagine(), html = 
         getManifest: () => ({ version: "3.91.0", host_permissions: solo ? [] : [`${GEST}/*`, `http://${HOST}/*`, `https://${HOST}/*`] }), getContexts: async () => [] },
       tabs: { ...ff.tabs, query: async () => [{ id: 1, url: `${GEST}/sa4pso/PsoPaziente.do?EPISODIO_ID=E7`, active: true, windowId: 1 }],
         sendMessage: async (id, m) => { mandati.push(JSON.parse(JSON.stringify(m))); return m.cmd === "immagine" ? s.F.ponte({ ep: m.args.ep, name: "VERDI ANNA" }) : { ok: false, errore: "?" }; },
-        create: async () => ({}), update: async () => ({}), remove: async () => {} },
+        create: async () => ({}), update: async (id, info) => { (ff.chiamate.schede = ff.chiamate.schede || []).push({ id, ...info }); return {}; }, remove: async () => {} },
       windows: ff.windows, scripting: ff.scripting,
       alarms: { get: async () => null, create() {}, clear: async () => true, onAlarm: { addListener() {} } },
     }),
@@ -179,18 +180,19 @@ function pcFinto({ disco = discoNuovo(), percorso = VA(), pg = pagine(), html = 
       ordLeggi: async () => [], sulGestionale: (u) => { try { return new URL(u).origin === GEST; } catch { return false; } }, leggibileOrd: () => true,
       corto: (x, n = 160) => String(x == null ? "" : x).slice(0, n), KEY: (id) => "ref:" + id, REF_TTL: 6e5, stampaScelte: async () => ({ attiva: true }),
       segnaErrore: (tipo, dati) => { errori.push({ tipo, dati: JSON.parse(JSON.stringify(dati)) }); },
+      regPronto: Promise.resolve(), regCattura: () => true, regAccoda: (tipo, x) => zip.push({ tipo, x: JSON.parse(JSON.stringify(x)) }),   // (il registratore: registra.js)
       ospite: async () => ({ ok: true }), stampaPdf: async () => ({ ok: true, esito: "stampato" }), ruotaDi: () => 0, altaDi: () => "", STAMPA_PDF_MAX: 15e6,
     }),
   });
   for (const f of ["ponte-cripto.js", "presa.js", "fuori-sw.js", "cassa.js", "archivio.js", "ponte-sw.js", "immagine-sw.js"]) sw.carica("extension/" + f);
-  Object.assign(sw, { ff, pg, mandati, errori, sc: s });
+  Object.assign(sw, { ff, pg, mandati, errori, zip, sc: s });
   return sw;
 }
 let idc = 1;
 async function avvia(pc) {
   await pc.ev("ponteCaricato");
   await pc.ev("ponteImmAvvio");
-  pc.ev(`Object.assign(PONTE_IMM_TEMPI, { arrivo: 500, max: 1100, guarda: 25, onda: 20, raf: 10 });
+  pc.ev(`Object.assign(PONTE_IMM_TEMPI, { arrivo: 500, primo: 700, attimo: 400, max: 1100, fermo: 60, guarda: 25, onda: 20, raf: 10 });
     globalThis.__usciti = []; pt.presa = pt.presa || { manda: () => true, ferma: async () => {} };
     pt.sessione = { canale: { cifra: async (o) => { __usciti.push(JSON.parse(JSON.stringify(o))); return new Uint8Array(1); } }, n: 0, ultimo: 0 };`);
   return pc;
@@ -273,7 +275,9 @@ console.log("\nil link aperto è quello della pagina, byte per byte; l'immagine 
   check(sg.length >= 3 && sc.every((x) => x.tabId === 500) && sg.every((x) => x.world === "ISOLATED" && x.args[0].host === HOST && x.args[0].pagina === "/e4cure/eviewer/viewer"), `executeScript solo nella scheda della finestra (${sg.length} sguardi)`);
   check(pr.length >= 1 && pr.every((x) => x.world === "MAIN" && x.subito === true) && sc.indexOf(pr[0]) < sc.indexOf(sg[0]) && sc.length === sg.length + pr.length,
     `la protesi dei tempi: nel mondo della pagina, subito, prima del primo sguardo (${pr.length})`);
-  check(/protesi 1 · rAF da timeout \d+ · davanti 0/.test(registro(pc)), "nel registro: protesi messa, quanti richiami dal setTimeout, davanti 0");
+  check(/iPhone · immagine copiata · strada dietro · finestra/.test(registro(pc)) && /protesi 1 · rAF da timeout \d+ · davanti 0/.test(registro(pc)), "nel registro: copiata, la strada, protesi messa, quanti richiami dal setTimeout, davanti 0");
+  check(pc.zip.length === 1 && pc.zip[0].tipo === "registro" && /^iPhone · immagine copiata · strada dietro/.test(pc.zip[0].x.righe[0]) && registroPulito({ ev: () => pc.zip }),
+    "…e la stessa riga nel registro.txt delle registrazioni (regAccoda «registro»)");
   // lo stesso numero (rq) rimandato: una finestra sola
   const r2 = await comando(pc, "immagine", { ep: "E7", tok: g.find((x) => x.attesa).tok, nato: Date.now() }, "rq-imm-ok-00001");
   check(r2 && r2.ok && pc.ff.chiamate.create.length === 1, "lo stesso tocco rimandato (rq): la stessa risposta, nessuna seconda finestra");
@@ -298,20 +302,19 @@ console.log("\nil canvas: vuoto o uniforme no, uno che cambia si aspetta, uno sp
   };
   const davanti = (pc) => pc.ff.chiamate.update.filter((x) => x.focused === true).length + pc.ff.chiamate.create.filter((x) => x.focused !== false).length;
   const sguardi = (pc) => pc.ff.chiamate.script.filter((x) => x.func === "ponteImmLeggi").length;
-  const DIS = "Il visualizzatore non ha mostrato l'immagine: il PC è bloccato o la finestra è coperta?";
+  const LAS = "La lastra non si è lasciata copiare";
   let x = await corri(() => [], "rq-imm-niente-01");
-  check(x.r && !x.r.ok && x.r.errore === DIS, `niente disegnato: «${x.r && x.r.errore}»`);
-  check(davanti(x.pc) === 0, "…e la finestra non va mai davanti da sola (niente più «davanti dopo 8 s»)");
-  check(finestraChiusa(x.pc) && x.ms >= 1000, `…fino al tetto (scalato: ${x.ms} ms), poi la finestra chiusa`);
-  check(/immagine non mandata: Il visualizzatore non ha mostrato/.test(registro(x.pc)) && registroPulito(x.pc), "…e nel registro il perché, senza nomi");
-  const VUO = "Il visualizzatore non ha dato un'immagine da copiare (resta vuota): guardala sul PC";
+  check(x.r && !x.r.ok && x.r.errore === LAS && x.r.dati && x.r.dati.pezzo === true, `niente disegnato: «${x.r && x.r.errore}», e al telefono resta «Riprova mostrando la finestra sul PC»`);
+  check(davanti(x.pc) === 1, "…la riserva: la finestra davanti una volta, dopo il primo tentativo");
+  check(finestraChiusa(x.pc) && x.ms >= 1000, `…primo tentativo e riserva (scalati: ${x.ms} ms), poi la finestra chiusa`);
+  check(/immagine non copiata · strada dietro → davanti per un attimo \(fuori schermo: nessun disegno\) · nessun disegno/.test(registro(x.pc)) && registroPulito(x.pc), "…e nel registro il perché, senza nomi");
   const vuota = tela(300, 200, () => [0, 0, 0, 0]);
   x = await corri(() => [vuota], "rq-imm-vuota-001");
-  check(x.r && !x.r.ok && x.r.errore === VUO && !x.pg.codifiche.length && vuota.letture > 3, `un canvas vuoto (trasparente) non vale: guardato, mai copiato — «${x.r && x.r.errore}»`);
-  check(davanti(x.pc) === 0, "…vuoto a ogni sguardo: lo dice così, non «coperta» — e la finestra resta dietro");
+  check(x.r && !x.r.ok && x.r.errore === LAS && !x.pg.codifiche.length && vuota.letture > 3, `un canvas vuoto (trasparente) non vale: guardato, mai copiato — «${x.r && x.r.errore}»`);
+  check(davanti(x.pc) === 1 && /\(fuori schermo: vuota\) · vuota/.test(registro(x.pc)), "…vuoto a ogni sguardo, anche davanti: «vuota» nel registro");
   const uniforme = tela(300, 200, () => [40, 40, 40, 255]);
   x = await corri(() => [uniforme], "rq-imm-unif-0001");
-  check(x.r && !x.r.ok && x.r.errore === VUO && !x.pg.codifiche.length, "un canvas tutto di un colore (nero, grigio: non ancora disegnato) non vale");
+  check(x.r && !x.r.ok && x.r.errore === LAS && !x.pg.codifiche.length, "un canvas tutto di un colore (nero, grigio: non ancora disegnato) non vale");
   const quasi = tela(300, 200, (px, py) => (px < 2 && py < 2 ? [255, 255, 255, 255] : [40, 40, 40, 255]));
   x = await corri(() => [quasi], "rq-imm-quasi-001");
   check(x.r && !x.r.ok && !x.pg.codifiche.length, "quattro pixel diversi su 60 000: ancora uniforme");
@@ -346,21 +349,20 @@ console.log("\nil canvas: vuoto o uniforme no, uno che cambia si aspetta, uno sp
   check(x.r && x.r.ok && x.pg.codifiche.length === 1 && !glTiene.contesti.length, "un canvas WebGL che tiene il disegno (preserveDrawingBuffer): copiato");
   const gl = tela(400, 300, prova, { webgl: true });
   x = await corri(() => [gl], "rq-imm-webgl-001");
-  check(x.r && !x.r.ok && x.r.errore === VUO && !x.pg.codifiche.length, `un canvas WebGL che non lo tiene: la copia è vuota, niente mandato — «${x.r && x.r.errore}»`);
+  check(x.r && !x.r.ok && x.r.errore === LAS && !x.pg.codifiche.length, `un canvas WebGL che non lo tiene: la copia è vuota, niente mandato — «${x.r && x.r.errore}»`);
   // «a pezzo»: il visualizzatore fermo al primo rettangolo (su fondo nero) non è la lastra
   const NERO = [0, 0, 0, 255];
   const rett = (px, py) => (px < 200 && py < 150 ? prova(px, py) : NERO);            // 20% × 19% del canvas
   const lastra = (px, py) => (px >= 300 && px < 700 ? prova(px, py) : NERO);          // 40% × 100%: un torace verticale, bordi neri
-  const PEZ = "Sul PC il visualizzatore ha disegnato solo un pezzo della lastra: niente mandato, riprova";
   const fermo = tela(1000, 800, rett);
   x = await corri(() => [fermo], "rq-imm-pezzo-001");
-  check(x.r && !x.r.ok && x.r.errore === PEZ && !x.pg.codifiche.length && finestraChiusa(x.pc), `solo il rettangolino, fermo: niente mandato — «${x.r && x.r.errore}»`);
-  check(davanti(x.pc) === 0, "…e la finestra mai davanti (senza `davanti` dal telefono)");
+  check(x.r && !x.r.ok && x.r.errore === LAS && !x.pg.codifiche.length && finestraChiusa(x.pc), `solo il rettangolino, fermo (anche davanti): niente mandato — «${x.r && x.r.errore}»`);
+  check(davanti(x.pc) === 1, "…la finestra davanti solo per la riserva");
   check(x.r && x.r.dati && x.r.dati.pezzo === true, "…e al telefono `pezzo` (per offrire «Riprova mostrando la finestra sul PC»)");
   const errC = x.pc.errori.filter((e) => e.tipo === "immagine copia");
   check(errC.length === 1 && errC[0].dati.largo === 20 && errC[0].dati.alto === 19 && errC[0].dati.canvas === 1 && json(errC[0].dati.misure) === json(["1000×800/500×400"]),
     `segnaErrore «immagine copia», soli numeri (${json(errC[0] && errC[0].dati)})`);
-  check(/iPhone · immagine, misure: canvas 1 \(1000×800\/500×400\) · scelto 1 · disegno 20%×19% · protesi 1 · rAF da timeout \d+ · davanti 0 · sguardi \d+ · \d+ ms/.test(registro(x.pc)) && registroPulito(x.pc),
+  check(/iPhone · immagine non copiata · strada dietro → davanti per un attimo \(fuori schermo: pezzo\) · pezzo · finestra -?\d+,-?\d+ 1400×950 · misure: canvas 1 \(1000×800\/500×400\) · scelto 1 · disegno 20%×19% · protesi 1 · rAF da timeout \d+ · davanti 1 · sguardi \d+ · \d+ ms/.test(registro(x.pc)) && registroPulito(x.pc),
     "nel registro la riga dei numeri: canvas, misure, quale, quanto copre il disegno, davanti, sguardi, ms");
   check(!x.pc.disco.session["ponte.imm.copie"], "…e nessuna copia tenuta");
   const finisce = tela(1000, 800, (px, py, n) => (n < 6 ? rett(px, py) : lastra(px, py)));
@@ -505,7 +507,7 @@ console.log("\nil JPEG al telefono, per la strada dei PDF; troppo grande no");
     const f = new Function("S", "P", "chiedi", "URL", "Blob", "atob",
       `const CODA_MAX = 30e3, PEZZO_B64 = 4 * 130000; const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
        const perRete = (b) => Math.ceil(b / 6e3 * 1e3); const pronto = () => true; const nuovoRq = () => P.b64u(P.casuale(12)); const render = () => {};
-       const copiaDi = () => null, copiaDaMostrare = () => null, fileLeggi = async () => null, fileScrivi = async () => false;   // (3.95: la copia su disco: copia-disco.mjs)
+       const copiaDi = () => null, copiaDaMostrare = () => null, fileLeggi = async (...a) => (S.__disco ? S.__disco.leggi(...a) : null), fileScrivi = async (...a) => { if (S.__disco) S.__disco.scritti.push(a); return false; };   // (3.95: la copia su disco: copia-disco.mjs)
        ${telSrc}
        return { vediApri, immCarica, immChiudi, foglioImm, rxPronteHtml, immDi, IMM_VECCHIO, IMM_PASSI };`);
     const t = f(S, P, chiedi, URLt, Blob, atob);
@@ -623,7 +625,8 @@ console.log("\nil JPEG al telefono, per la strada dei PDF; troppo grande no");
     const fP = telP.foglioImm(P7);
     check(telP.S.imm.pezzo === true && /data-a="immriprova">Riprova</.test(fP) && /data-a="immdavanti">Riprova mostrando la finestra sul PC</.test(fP),
       "a pezzo: «Riprova» e «Riprova mostrando la finestra sul PC»");
-    check(pcP.ff.chiamate.create.length === 1 && pcP.ff.chiamate.create[0].focused === false && !pcP.ff.chiamate.update.length, "…e fin qui la finestra sul PC non è mai andata davanti");
+    check(pcP.ff.chiamate.create.length === 1 && pcP.ff.chiamate.create[0].focused === false && pcP.ff.chiamate.update.filter((u) => u.focused).length === 1,
+      "…fin qui: la finestra nata senza fuoco, davanti solo per la riserva automatica");
     await telP.immCarica(telP.S.imm, false, true);
     const ult = logP.filter((x) => x.cmd === "immagine").pop();
     check(ult && ult.args.davanti === true && pcP.ff.chiamate.create.length === 2 && pcP.ff.chiamate.create[1].focused === true,
@@ -635,6 +638,43 @@ console.log("\nil JPEG al telefono, per la strada dei PDF; troppo grande no");
     telV.vediApri("E7", "AAAAAAAAAAAAAAAA");
     await aspetta(() => telV.S.imm && telV.S.imm.stato === "errore", 2000);
     check(!/immdavanti/.test(telV.foglioImm(P7)), "un altro no del PC: solo «Riprova»");
+  }
+  // una striscia (da un PC di prima, o tenuta nella copia del telefono): non si mostra, non si tiene
+  {
+    const DIE = "La lastra non si è lasciata copiare";
+    const jpegSof = (w, h, n = 3000) => { const u = jpegFinto(n); u.set([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08, h >> 8, h & 255, w >> 8, w & 255, 0x03], 0); return u; };
+    const b64 = (u) => Buffer.from(u).toString("base64");
+    const pcVecchio = (u, misure) => async (cmd, args) => cmd === "immagine" ? { size: u.length, n: 1, ...misure }
+      : { i: 0, n: 1, size: u.length, b: b64(u) };
+    const apri = async (chiedi, disco) => {
+      const t = telefono(chiedi);
+      t.S.coppia = { id: "pc1" };
+      if (disco) t.S.__disco = disco;
+      t.S.esiti.set("E7", { referti: [], immagini: [{ tok: "AAAAAAAAAAAAAAAA", titolo: "RX TORACE", attesa: 1 }] });
+      t.vediApri("E7", "AAAAAAAAAAAAAAAA");
+      await aspetta(() => t.S.imm && !["apro", "scarico"].includes(t.S.imm.stato) && !t.S.occupato.has("imm"), 2000);
+      return t;
+    };
+    const s1 = jpegSof(1400, 64);
+    let t = await apri(pcVecchio(s1, { w: 1400, h: 64 }));
+    check(t.S.imm.stato === "errore" && t.S.imm.errore === DIE && t.S.imm.pezzo && !t.url.fatti.length && /data-a="immdavanti"/.test(t.foglioImm(P7)),
+      "il PC dice 1400×64: «La lastra non si è lasciata copiare», «Riprova mostrando la finestra sul PC», niente scaricato");
+    const dk = { leggi: async () => null, scritti: [] };
+    t = await apri(pcVecchio(s1, {}), dk);
+    check(t.S.imm.stato === "errore" && t.S.imm.errore === DIE && !t.url.fatti.length && !dk.scritti.length, "senza misure, una striscia nel JPEG (SOF 1400×64): non mostrata, non tenuta nella copia");
+    t = await apri(pcVecchio(jpegSof(1200, 150), {}));
+    check(t.S.imm.stato === "errore" && t.S.imm.errore === DIE, "lato corto 150 px: lo stesso");
+    const buona = jpegSof(900, 1100);
+    const dk2 = { leggi: async () => null, scritti: [] };
+    t = await apri(pcVecchio(buona, { w: 900, h: 1100 }), dk2);
+    check(t.S.imm.stato === "pronta" && t.url.fatti.length === 1 && dk2.scritti.length === 1, "una lastra 900×1100: mostrata e tenuta");
+    // nella copia: una striscia tenuta prima si salta (si chiede al PC), una lastra si mostra da lì
+    let chiesti = 0;
+    t = await apri(async (cmd, a) => { chiesti++; return pcVecchio(buona, { w: 900, h: 1100 })(cmd, a); }, { leggi: async () => ({ bytes: s1, ts: Date.now() }), scritti: [] });
+    check(t.S.imm.stato === "pronta" && chiesti === 2 && !t.S.imm.copia, "la copia sul telefono è una striscia: saltata, la lastra chiesta al PC");
+    chiesti = 0;
+    t = await apri(async () => { chiesti++; return null; }, { leggi: async () => ({ bytes: buona, ts: Date.now() }), scritti: [] });
+    check(t.S.imm.stato === "pronta" && chiesti === 0 && t.S.imm.copia, "la copia è una lastra: da lì, senza il PC");
   }
 }
 console.log("\nla protesi dei tempi: nella scheda della nostra finestra soltanto; davanti solo se chiesto");
@@ -799,6 +839,112 @@ console.log("\nfuori tempo, una alla volta, la build della stazione, le liste");
   check(/importScripts\("immagine-sw\.js"\)/.test(leggi("extension/bg.js")), "bg.js lo carica, dopo il ponte");
   const pz = await comando(pc, "immaginePezzo", { i: 0 });
   check(pz && !pz.ok, "un pezzo senza immagine pronta: no");
+}
+
+console.log("\nnon è una lastra: nera, uniforme, proporzioni, piccola — niente al telefono");
+{
+  const DIE = "La lastra non si è lasciata copiare";
+  const corri = async (canvas, rq, extra = {}, prima) => {
+    const pg = pagine({ canvas });
+    const pc = await avvia(pcFinto({ pg }));
+    if (prima) prima(pc);
+    const g = await gettoni(pc);
+    const r = await comando(pc, "immagine", { ep: "E7", tok: g[0].tok, nato: Date.now(), ...extra }, rq);
+    return { pc, pg, r };
+  };
+  // la finestra dietro: la vista del visualizzatore mai dimensionata (300×150, il canvas di partenza) e una barra
+  // degli strumenti 1400×64, scura con le sue icone — la più grande visibile, e «disegnata»
+  const barra = (px, py) => (px % 60 < 30 && py > 16 && py < 48 ? [200, 200, 200, 255] : [20, 20, 20, 255]);
+  let x = await corri(() => [tela(300, 150, () => [0, 0, 0, 0]), tela(1400, 64, barra)], "rq-lastra-strisc");
+  check(x.r && !x.r.ok && x.r.errore === DIE && x.r.dati && x.r.dati.pezzo === true && !x.pg.codifiche.length,
+    `la barra 1400×64: non mandata — «${x.r && x.r.errore}», e al telefono la seconda scelta`);
+  check(/\(fuori schermo: proporzioni\) · proporzioni/.test(registro(x.pc)) && /non è una lastra: proporzioni/.test(registro(x.pc)) && /ritaglio 1400×\d+ /.test(registro(x.pc)) && registroPulito(x.pc), "nel registro il motivo (proporzioni) e il ritaglio");
+  const e = x.pc.errori.find((y) => y.tipo === "immagine copia");
+  check(e && e.dati.motivo === "proporzioni" && /^1400×\d+$/.test(e.dati.ritaglio), `segnaErrore: motivo e ritaglio, soli numeri (${json(e && e.dati)})`);
+  check(!x.pc.disco.session["ponte.imm.copie"], "…e nessuna copia tenuta");
+  x = await corri(() => [tela(800, 600, (px, py) => (((px >> 3) + (py >> 3)) % 2 ? [25, 25, 25, 255] : [5, 5, 5, 255]))], "rq-lastra-nera-0");
+  check(x.r && !x.r.ok && x.r.errore === DIE && !x.pg.codifiche.length && /non è una lastra: nera/.test(registro(x.pc)), "quasi tutta nera (luminanza media 15): non mandata");
+  x = await corri(() => [tela(800, 600, (px, py) => (((px >> 3) + (py >> 3)) % 2 ? [128, 128, 128, 255] : [120, 120, 120, 255]))], "rq-lastra-unif-0");
+  check(x.r && !x.r.ok && x.r.errore === DIE && /non è una lastra: uniforme/.test(registro(x.pc)), "tutta di un tono (scarto 4): non mandata");
+  x = await corri(() => [tela(600, 150, prova)], "rq-lastra-picc-0");
+  check(x.r && !x.r.ok && x.r.errore === DIE && /non è una lastra: piccola/.test(registro(x.pc)), "lato corto 150 px: non mandata");
+  x = await corri(() => [tela(300, 150, () => [0, 0, 0, 0]), tela(1400, 64, barra)], "rq-lastra-davan", { davanti: true });
+  check(x.r && !x.r.ok && x.r.errore === DIE && x.r.dati && x.r.dati.pezzo === true && x.pc.ff.chiamate.create[0].focused === true && !x.pc.ff.chiamate.update.filter((u) => u.id >= 100).length,
+    "con la finestra già davanti (chiesto): nessuna riserva, «La lastra non si è lasciata copiare», il comando manuale resta");
+  x = await corri(() => [tela(800, 1000, prova)], "rq-lastra-buona");
+  check(x.r && x.r.ok && /ritaglio 800×1000 /.test(registro(x.pc)) && !/non è una lastra/.test(registro(x.pc)), "una lastra 800×1000: mandata, col ritaglio nel registro");
+  // una striscia tenuta fra le copie del PC (prima di questo controllo): non si serve, si ricopia
+  x = await corri(() => [tela(800, 1000, prova)], "rq-lastra-copia", {}, (pc) => {
+    pc.disco.session["ponte.imm.copie"] = { "E7|00000001-3": { b: Buffer.from(jpegFinto(6000)).toString("base64"), size: 6000, w: 1400, h: 64, ts: Date.now() } };
+  });
+  check(x.r && x.r.ok && !x.r.dati.copia && x.pc.ff.chiamate.create.length === 1, "una copia 1400×64 tenuta prima: saltata, ricopiata dallo schermo");
+}
+
+console.log("\nla strada: fuori schermo, poi davanti per un attimo; la finestra si chiude e il fuoco torna dov'era");
+{
+  // la finestra del gestionale, a tutto schermo (1920×1040: la barra di Windows sotto)
+  const ULTIMA = { id: 1, left: 0, top: 0, width: 1920, height: 1040, focused: true, type: "normal" };
+  const NERO = [0, 0, 0, 255];
+  const corri = async (canvas, rq, o = {}) => {
+    const pg = pagine({ canvas });
+    const pc = await avvia(pcFinto({ pg, ultima: ULTIMA, ...o }));
+    if (o.tempi) pc.ev(`Object.assign(PONTE_IMM_TEMPI, ${json(o.tempi)})`);
+    const g = await gettoni(pc);
+    const r = await comando(pc, "immagine", { ep: "E7", tok: g[0].tok, nato: Date.now(), ...(o.extra || {}) }, rq);
+    return { pc, pg, r };
+  };
+  const ridato = (pc) => pc.ff.chiamate.update.some((u) => u.id === 1 && u.focused === true);
+  // 1. fuori schermo: per metà sotto il bordo basso della finestra del medico, senza fuoco — e basta
+  let x = await corri(() => [tela(800, 1000, prova)], "rq-strada-fuori1");
+  const c0 = x.pc.ff.chiamate.create[0];
+  check(x.r && x.r.ok && c0.focused === false && c0.left === 260 && c0.top === 1040 - 475 && c0.width === 1400 && c0.height === 950,
+    `fuori schermo: senza fuoco, a ${c0.left},${c0.top} (metà sotto il bordo: più di metà fuori Chrome non la lascia)`);
+  check(!x.pc.ff.chiamate.update.length && finestraChiusa(x.pc) && !ridato(x.pc), "copiata fuori schermo: nessuna riserva, la finestra chiusa, il fuoco mai toccato");
+  check(/iPhone · immagine copiata · strada fuori schermo · finestra 260,565 1400×950 · misure: /.test(registro(x.pc)), "nel registro: la strada, la posizione e la misura");
+  // 2. Chrome rifiuta la posizione: dove la mette lui; la sposta: va bene, lo dice
+  x = await corri(() => [tela(800, 1000, prova)], "rq-strada-rifiu", { rifiuta: (i) => i.top > 500 });
+  check(x.r && x.r.ok && x.pc.ff.chiamate.create.length === 2 && x.pc.ff.chiamate.create[1].left === undefined && /strada dietro \(fuori schermo rifiutata\)/.test(registro(x.pc)),
+    "posizione rifiutata da Chrome: riaperta dove la mette lui, e il registro lo dice");
+  x = await corri(() => [tela(800, 1000, prova)], "rq-strada-sposta", { sposta: (i) => ({ left: i.left, top: 90 }) });
+  check(x.r && x.r.ok && /finestra 260,90 1400×950 \(spostata da Chrome\)/.test(registro(x.pc)), "riportata dentro da Chrome: si prosegue, e il registro lo dice");
+  // 3. la riserva: fuori schermo resta a pezzo; davanti si disegna intera
+  let davantiDa = 0;
+  const rett = (px, py) => (px < 200 && py < 150 ? prova(px, py) : NERO), lastra = (px, py) => (px >= 300 && px < 700 ? prova(px, py) : NERO);
+  const pigra = tela(1000, 800, (px, py) => (davantiDa && Date.now() - davantiDa > 50 ? lastra(px, py) : rett(px, py)));
+  const pgR = pagine({ canvas: () => [pigra] });
+  const pcR = await avvia(pcFinto({ pg: pgR, ultima: ULTIMA }));
+  const upd = pcR.ff.windows.update;
+  pcR.ff.windows.update = async (id, info) => { if (info && info.focused && id >= 100) davantiDa = Date.now(); return upd(id, info); };
+  const gR = await gettoni(pcR);
+  const rR = await comando(pcR, "immagine", { ep: "E7", tok: gR[0].tok, nato: Date.now() }, "rq-strada-riserva");
+  const u0 = pcR.ff.chiamate.update.find((u) => u.id >= 100);
+  check(rR && rR.ok && u0 && u0.focused === true && u0.left === 260 && u0.top === 45, `la riserva: la stessa finestra davanti, in mezzo a quella del medico (${u0 && `${u0.left},${u0.top}`}), e la lastra copiata`);
+  check(pcR.ev("__usciti").some((y) => y.evento === "immagine" && y.fase === "davanti"), "al telefono, prima della riserva: «davanti» («Riprovo mostrando la finestra sul PC…»)");
+  const iChiusa = pcR.ff.chiamate.remove.length ? pcR.ff.chiamate.update.findIndex((u) => u.id === 1 && u.focused) : -1;
+  check(finestraChiusa(pcR) && ridato(pcR) && pcR.ff.chiamate.update.findIndex((u) => u.id === 1) > pcR.ff.chiamate.update.indexOf(u0) && iChiusa >= 0,
+    "poi la finestra si chiude e il fuoco torna alla finestra del medico");
+  check(json(pcR.ff.chiamate.schede || []) === json([{ id: 1, active: true }]), "…e alla sua scheda (quella attiva prima di aprire)");
+  check(/iPhone · immagine copiata · strada fuori schermo → davanti per un attimo \(fuori schermo: pezzo\) · finestra 260,565 1400×950/.test(registro(pcR)) && /davanti 1/.test(registro(pcR)),
+    "nel registro: copiata con la riserva, e perché fuori schermo no");
+  // 4. il visualizzatore finto che disegna a bande, in ritardo: mai una banda al posto della lastra
+  const righeDi = new Map();
+  let t0 = 0;
+  const bande = tela(1000, 800, (px, py, n) => {
+    if (!righeDi.has(n)) { if (!t0) t0 = Date.now(); righeDi.set(n, Math.min(800, 200 * (1 + Math.floor((Date.now() - t0) / 110)))); }
+    return py < righeDi.get(n) ? prova(px, py) : NERO;
+  });
+  // (scalato: una banda ogni 110 ms — più di quattro sguardi —, il «fermo» a 150)
+  x = await corri(() => [bande], "rq-strada-bande", { tempi: { fermo: 150 } });
+  const rgB = x.pg.codifiche[0] && x.pg.codifiche[0].disegno.ritaglio;
+  check(x.r && x.r.ok && x.pg.codifiche.length === 1 && rgB && rgB[3] === 800 && x.r.dati.h === 800,
+    `a bande, una ogni «secondo» (110 ms, sotto il «fermo»): copiata intera, mai una banda (${json(rgB)})`);
+  // 5. il fuoco torna anche dopo «Riprova mostrando la finestra sul PC»; senza la finestra del medico, niente da ridare
+  x = await corri(() => [tela(800, 1000, prova)], "rq-strada-davan", { extra: { davanti: true } });
+  check(x.r && x.r.ok && x.pc.ff.chiamate.create[0].focused === true && x.pc.ff.chiamate.create[0].left === undefined && ridato(x.pc) && /strada davanti \(chiesto\)/.test(registro(x.pc)),
+    "davanti chiesto: nasce davanti (dove la mette Chrome), e dopo il fuoco torna al medico");
+  // il telefono: il passo «Riprovo mostrando la finestra sul PC…»
+  const APP = readFileSync(join(qui, "..", "..", "..", "public/ponte/app.js"), "utf8");
+  check(/davanti: "Riprovo mostrando la finestra sul PC…"/.test(APP) && /d\.evento === "immagine" && d\.fase === "davanti"/.test(APP), "telefono: «Riprovo mostrando la finestra sul PC…» quando il PC fa la riserva");
 }
 
 console.log(`\n${ko ? "RX-VEDI: " + ko + " NON VANNO" : "RX-VEDI: TUTTO OK"} (${ok} controlli)`);

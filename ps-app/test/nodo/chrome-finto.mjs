@@ -120,7 +120,10 @@ export function finestreFinte(o = {}) {
       create: async (info) => {
         chiamate.create.push(JSON.parse(JSON.stringify(info)));
         await giri(1);
-        const w = { id: idW++, focused: !!info.focused, type: info.type || "normal" };
+        // (o.rifiuta(info): Chrome dice di no — es. «Invalid value for bounds…»; o.sposta(info): dove la mette davvero)
+        if (o.rifiuta && o.rifiuta(info)) throw new Error("Invalid value for bounds. Bounds must be at least 50% within visible screen space.");
+        const dove = o.sposta ? o.sposta(info) : info;
+        const w = { id: idW++, focused: !!info.focused, type: info.type || "normal", left: dove.left ?? 10, top: dove.top ?? 10, width: info.width ?? 800, height: info.height ?? 600 };
         const t = { id: idT++, windowId: w.id, url: "", pendingUrl: info.url, status: "loading" };
         finestre.set(w.id, w); schede.set(t.id, t);
         avanza(t, o.percorso ? o.percorso(info.url) : []);
@@ -139,7 +142,7 @@ export function finestreFinte(o = {}) {
         for (const [k, t] of schede) if (t.windowId === id) { schede.delete(k); for (const g of suRem) g(k, { windowId: id, isWindowClosing: true }); }
       },
       get: async (id) => (finestre.has(id) ? { ...finestre.get(id) } : nessuna("window", id)),
-      getLastFocused: async () => null,
+      getLastFocused: async () => (o.ultima ? { ...o.ultima } : null),   // (o.ultima: la finestra normale dove lavora il medico)
     },
     tabs: {
       get: async (id) => (schede.has(id) ? { ...schede.get(id) } : nessuna("tab", id)),
