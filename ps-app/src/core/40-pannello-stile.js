@@ -696,6 +696,10 @@
     .ricstato.warn { background: var(--att-f); border-left-color: #B26B00; }
     .ricstato.err { background: var(--err-f); border-left-color: var(--err); color: #8C1D18; font-weight: 700; }
     .ricstato .ricbtn { margin-left: 8px; }
+    /* «Resoconto dell'ultimo giro ⧉»: un link discreto, non un comando */
+    .ricreso { display: block; margin-top: 8px; padding: 0; border: 0; background: none; color: var(--neutro); font-size: 12px; text-decoration: underline;
+               text-underline-offset: 2px; cursor: pointer; }
+    .ricreso:hover { color: var(--azione); }
     .ttot { float: right; font-size: 11px; color: var(--neutro); font-weight: 600; }
     /* CONSEGNE: una riga per paziente, il nome in grassetto */
     .consegne .mini + .mini { margin-right: 6px; }
@@ -716,11 +720,14 @@
     .icd9 { margin-left: 8px; font-size: 11px; color: var(--neutro); white-space: nowrap; }
     .icdinc { display: block; margin: 2px 0 0 66px; font-size: 11.5px; color: var(--neutro); }
     .icdc mark { background: #FFE08A; color: inherit; border-radius: 2px; }
-    .icdtx, .icdvia { flex: none; align-self: center; border: 1px solid #C4D0DC; background: #fff; color: var(--azione); border-radius: 6px; font-size: 11px; padding: 2px 6px; cursor: pointer; }
+    .icdtx, .icdvia { flex: none; align-self: center; min-height: 28px; border: 1px solid #D5DEE8; background: #fff; color: var(--neutro); border-radius: 6px; font-size: 12px; padding: 0 10px; cursor: pointer; }
+    .icdtx:hover { border-color: var(--azione); color: var(--azione); }
     .icdvia { border: 0; color: #8A99A8; }
-    .icdcas { flex: none; align-self: center; border: 1px solid var(--azione); background: var(--info-f); color: var(--azione); border-radius: 6px;
-              font-size: 11px; font-weight: 700; padding: 2px 6px; cursor: pointer; }
-    .icdcas:hover { background: var(--azione); color: #fff; }
+    /* «Princ.»/«Sec.»: visibili su ogni riga ma leggeri; pieni sotto il mouse o sulla riga selezionata */
+    .icdcas { flex: none; align-self: center; min-height: 28px; padding: 0 10px; border: 1px solid #D5DEE8; background: #fff; color: var(--neutro);
+              border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .icdcas:hover, .icdr.sel .icdcas, .icdcas:focus-visible { border-color: var(--azione); background: var(--azione); color: #fff; }
+    .icddove { margin: 0 0 4px; font-size: 12px; color: var(--neutro); }
     .icdvia:hover { color: var(--err); }
     .icdaltre { margin: 6px 0 0; }
     .icdseg { margin-left: 8px; padding: 0 6px; border-radius: 999px; font-size: 10.5px; font-weight: 600; white-space: nowrap; background: var(--info-f); color: var(--info); }

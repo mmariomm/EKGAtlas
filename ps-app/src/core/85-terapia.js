@@ -304,6 +304,8 @@
       } catch { /* niente */ }
     }, true);
   }
+  // la fine di un giro che merita il resoconto: fermo, errore, o tocca al medico — mai un giro riuscito
+  const resocontoTer = (fine) => fine === "fermo" || fine === "errore" || fine === "tocca al medico";
   // la riga in fondo alla pagina, da sola, finché il giro è qui
   // Chi è il paziente della pagina, come nell'intestazione del pannello: COGNOME N., l'età,
   // le allergie (sulla pagina della terapia non c'è il campo: sono quelle lette dal pannello).
@@ -314,7 +316,8 @@
     const a = !all ? "Allergie: non lette" : all.nega ? "Allergie: nega" : all.testo ? `Allergie: ${all.testo}` : "Allergie: non compilate";
     return `${nomeBreve(nome) || nome}${eta != null ? ` · ${eta}` : ""} · ${a}`;
   }
-  // (`azione`: un bottone in più, { testo, fai }; `titolo`: di che cosa parla — la Terapia, o la cartella dal telefono)
+  // (`azione`: un bottone in più, { testo, fai, resta }; `titolo`: di che cosa parla — la Terapia, o la cartella dal telefono)
+  // (`resta`: il tocco non toglie la striscia — «⧉ Copia il resoconto» cambia solo la sua scritta: il messaggio clinico resta)
   function terapiaDice(tono, testo, azione = null, titolo = "Terapia") {
     let h = document.getElementById("psassist-terapia");
     if (!h) {
@@ -326,10 +329,12 @@
     const fondo = { err: "#B3261E", warn: "#8A5300", ok: "#1E6B3A" }[tono] || "#0B5CAD";
     h.shadowRoot.innerHTML = `<style>.b{position:fixed;left:12px;bottom:12px;z-index:2147483647;max-width:min(560px,92vw);background:${fondo};color:#fff;border-radius:10px;
       padding:10px 12px;font:13px/1.45 -apple-system,'Segoe UI',Roboto,Arial,sans-serif;box-shadow:0 6px 20px rgba(9,42,74,.35);display:flex;gap:10px;align-items:flex-start}
-      button{border:1px solid rgba(255,255,255,.5);background:transparent;color:#fff;border-radius:7px;padding:2px 8px;font:inherit;cursor:pointer}</style>
-      <div class="b" role="status" data-tono="${esc(tono)}"><span><b>PS Assist · ${esc(titolo)}</b> — ${esc(testo)}</span>${azione ? `<button id="fai">${esc(azione.testo)}</button>` : ""}<button id="via" aria-label="Chiudi">✕</button></div>`;
+      button{border:1px solid rgba(255,255,255,.5);background:transparent;color:#fff;border-radius:7px;padding:2px 8px;font:inherit;cursor:pointer;flex:none}
+      button:disabled{cursor:default;opacity:.85}
+      #via{min-width:32px;min-height:32px;padding:0;display:grid;place-items:center}</style>
+      <div class="b" role="${tono === "err" ? "alert" : "status"}" data-tono="${esc(tono)}"><span><b>PS Assist · ${esc(titolo)}</b> — ${esc(testo)}</span>${azione ? `<button id="fai">${esc(azione.testo)}</button>` : ""}<button id="via" aria-label="Chiudi">✕</button></div>`;
     h.shadowRoot.getElementById("via").addEventListener("click", () => h.remove());
-    if (azione) h.shadowRoot.getElementById("fai").addEventListener("click", () => { h.remove(); azione.fai(); });
+    if (azione) h.shadowRoot.getElementById("fai").addEventListener("click", (e) => { if (!azione.resta) h.remove(); azione.fai(e.currentTarget); });
   }
   // le richieste di questa pagina (la tendina) aspettano un ordine che lavora altrove
   async function terapiaAspetta() {
@@ -521,7 +526,8 @@
     const dice = (tono, testo, fine = null, perTraccia = testo) => {
       terT("mostrato", `la striscia della Terapia dice (${tono}): «${perTraccia}»`);
       if (fine && j) terapiaFineT(j, fine, perTraccia);
-      return terapiaDice(tono, testo, fine && j && trTer() ? { testo: "⧉ Copia il resoconto", fai: () => terapiaCopiaResoconto() } : null);
+      // «⧉ Copia il resoconto» solo quando il giro non è andato liscio: fermo, errore, o tocca al medico
+      return terapiaDice(tono, testo, j && trTer() && resocontoTer(fine) ? { testo: "⧉ Copia il resoconto", resta: true, fai: (b) => terapiaCopiaResoconto(b) } : null);
     };
     if (j) {
       osservaMedicoTer();
@@ -607,11 +613,17 @@
       // (l'ultimo farmaco, scritto o lasciato al medico: il giro della traccia finisce qui — la Conferma la vede il «dopo»)
       ultimo ? (r.ok ? "scritto: controlla e premi Conferma" : "tocca al medico") : null, `«chi è» — ${frase}`);
   }
-  // ⧉ Copia il resoconto: la traccia del giro (aperta o l'ultima), negli appunti — già senza il paziente
-  async function terapiaCopiaResoconto() {
+  // ⧉ Copia il resoconto: la traccia del giro (aperta o l'ultima), negli appunti — già senza il paziente. Il tocco
+  // cambia solo la scritta del bottone: la striscia (un errore rosso, un «tocca a te») resta com'è.
+  async function terapiaCopiaResoconto(btn) {
+    if (btn) btn.disabled = true;
     const r = await ask({ t: "tracciaTesto", tipo: "terapia" });
     const ok = !!(r && r.ok && r.testo) && await copiaTesto(r.testo);
-    terapiaDice(ok ? "ok" : "warn", ok ? "resoconto del giro copiato: incollalo in una mail o in un messaggio (non ha dati del paziente)." : "il resoconto non c'è (o non si è copiato).");
+    if (btn) {
+      btn.textContent = ok ? "✓ Copiato" : "Resoconto non copiato";
+      btn.title = ok ? "Il resoconto del giro è negli appunti: incollalo in una mail o in un messaggio (non ha dati del paziente)" : "Il resoconto non c'è, o gli appunti non l'hanno preso";
+      if (!ok) btn.disabled = false;
+    }
   }
 
 

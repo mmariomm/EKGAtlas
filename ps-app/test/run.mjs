@@ -8632,14 +8632,15 @@ async function scenarioDiagnosiScrivi(browser) {
     .map((n) => [n, document.getElementsByName(n)[0].value]).concat([["inviato", window.__inviato || 0], ["lov", window.__lov || 0]])));
   const prima = mock.state.requests.length;
   await cerca("spalla lussazione");
-  check(scen, (await $panel(page, ".icdr .icdcas").allInnerTexts()).join() === "1ª,2ª", "su ogni voce un bottone per casella: «1ª», «2ª»");
+  check(scen, (await $panel(page, ".icdr .icdcas").allInnerTexts()).join() === "Princ.,Sec." && /prima casella vuota/.test(await $panel(page, ".icddove").innerText()),
+    "su ogni voce un bottone per casella, col nome della riga: «Princ.», «Sec.»; sopra, dove va un tocco");
   await $panel(page, ".icdr .icdc").first().click();
   await page.waitForTimeout(1000);
   let c = await campi();
   check(scen, c.DIAGNOSI_1 === "K02.0" && c.DIAGNOSI_2 === "" && c.DIAGNOSI_1_DESCR === "" && c.DIAGNOSI_ID_1 === "" && c.DIAGNOSI === "testo libero",
     `un tocco: il codice in DIAGNOSI_1, _DESCR, DIAGNOSI_ID e il testo libero intatti (got ${JSON.stringify(c)})`);
   check(scen, (await page.evaluate(() => navigator.clipboard.readText())) === "K02.0", "…e negli appunti, come sempre");
-  check(scen, /K02\.0 → Diagnosi principale · salva tu la pagina/.test(await $panel(page, "#expand").innerText()), "la pill dice dov'è finito");
+  check(scen, /✓ K02\.0 in Principale/.test(await $panel(page, "#expand").innerText()), "la pill dice dov'è finito");
   await cerca("gomitite");
   await $panel(page, ".icdr .icdc").first().click();
   await page.waitForTimeout(1000);
@@ -8649,7 +8650,7 @@ async function scenarioDiagnosiScrivi(browser) {
   await $panel(page, '.icdr .icdcas[data-cas="0"]').first().click();
   await page.waitForTimeout(1000);
   c = await campi();
-  check(scen, c.DIAGNOSI_1 === "L03.900" && c.DIAGNOSI_2 === "M11.1" && /al posto di K02\.0/.test(await $panel(page, "#expand").innerText()), "«1ª»: sostituisce, e lo dice");
+  check(scen, c.DIAGNOSI_1 === "L03.900" && c.DIAGNOSI_2 === "M11.1" && /era K02\.0/.test(await $panel(page, "#expand").innerText()), "«Princ.»: sostituisce, e lo dice");
   // (le letture di sempre del pannello possono esserci: nessun POST, niente verso il modulo o la Lista Diagnosi)
   const strane = mock.state.requests.slice(prima).filter((r) => r.method !== "GET" || /ConclusioneEpisodio|PsoDiagnosi/.test(r.url));
   check(scen, !strane.length && c.inviato === 0 && c.lov === 0, `nessun invio, nessuna richiesta al modulo, il LOV mai aperto (got ${strane.map((r) => r.method + " " + r.url).join(" | ")})`);
@@ -8702,12 +8703,24 @@ async function scenarioDiagnosiPagina(browser) {
   await page.waitForTimeout(800);
   check(scen, (await ospiti()) === 0, "spenta: nella pagina nessun campo nostro");
   // accesa: un campo per riga, nella cella della sua casella
-  await page.evaluate(() => localStorage.setItem("psassist:diagPagina.v1", "true"));
+  await page.evaluate(() => {
+    localStorage.setItem("psassist:diagPagina.v1", "true");
+    localStorage.setItem("psassist:diag.tue.v1", JSON.stringify({ "K02.0": { c: "K02.0", d: "Lussazione fantastica della spalla", n: 2, ts: Date.now() } }));   // (una delle tue: la tendina a campo vuoto)
+  });
   await page.reload();
   await page.waitForSelector('[data-psassist="diagnosi"]', { state: "attached", timeout: 10000 });
   await page.waitForTimeout(300);
   const dove = await page.evaluate(() => [...document.querySelectorAll('[data-psassist="diagnosi"]')].map((x) => x.closest("td")?.querySelector('input[name^="DIAGNOSI_"]')?.name).join());
   check(scen, (await ospiti()) === 2 && dove === "DIAGNOSI_1,DIAGNOSI_2", `accesa: un campo per riga, nella cella della sua casella (got ${dove})`);
+  // passando col Tab la tendina non si apre; ↓ la apre
+  await page.locator("#psassist-diagpag-1 .dpq").focus();
+  await page.waitForTimeout(200);
+  const chiusaColTab = !(await page.locator("#psassist-diagpag-1 .dpt:not([hidden])").count());
+  await page.locator("#psassist-diagpag-1 .dpq").press("ArrowDown");
+  await page.waitForTimeout(200);
+  check(scen, chiusaColTab && (await page.locator("#psassist-diagpag-1 .dpt:not([hidden])").count()) === 1, "col fuoco (Tab) la tendina resta chiusa; ↓ la apre");
+  await page.locator("#psassist-diagpag-1 .dpq").press("Escape");
+  await page.locator("#psassist-diagpag-1 .dpq").evaluate((e) => e.blur());
   const prima = mock.state.requests.length;
   // la Secondaria: cerco, clic → il codice lì, e solo lì
   const q2 = page.locator("#psassist-diagpag-2 .dpq");
@@ -8719,7 +8732,8 @@ async function scenarioDiagnosiPagina(browser) {
   let c = await campi();
   check(scen, c.DIAGNOSI_2 === "M11.1" && c.DIAGNOSI_1 === "" && c.DIAGNOSI_2_DESCR === "" && c.DIAGNOSI_ID_2 === "" && c.DIAGNOSI === "testo libero",
     `clic accanto alla Secondaria: il codice in DIAGNOSI_2 e solo lì (got ${JSON.stringify(c)})`);
-  check(scen, /M11\.1 · Gomitite di prova — salva tu la pagina/.test(await page.locator("#psassist-diagpag-2 .dpnota").innerText()) && (await q2.inputValue()) === ""
+  check(scen, (await page.locator("#psassist-diagpag-2 .dpnota").innerText()) === "✓ M11.1 scritto — premi Salva"
+    && /Gomitite di prova/.test(await page.locator("#psassist-diagpag-2 .dpnota").getAttribute("title")) && (await q2.inputValue()) === ""
     && !(await page.locator("#psassist-diagpag-2 .dpt:not([hidden])").count()), "la tendina chiusa, il campo vuoto, accanto il codice e il titolo");
   check(scen, (await page.evaluate(() => navigator.clipboard.readText())) === "M11.1", "e negli appunti");
   check(scen, await page.evaluate(() => document.activeElement === document.body), "il fuoco libero");

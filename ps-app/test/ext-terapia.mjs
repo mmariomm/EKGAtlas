@@ -361,6 +361,7 @@ try {
   await premi("Update");
   await sullaTerapia();
   check(await finche(async () => /fatto: 2 terapie confermate/.test(await banner())), `alla fine: «${await banner()}»`);
+  check(!(await doc.locator("#psassist-terapia #fai").count()), "a giro riuscito la striscia non offre «⧉ Copia il resoconto»");
   const t1 = srv.termini.length;
   await sospendi(1200);
   check(await val("DESCRIZIONE_5") === "" && srv.termini.length === t1 && await giro() === null, "e poi più niente: la riga nuova resta vuota, il giro è finito");
@@ -383,6 +384,14 @@ try {
   await doc.reload();
   await sullaTerapia();
   check(await finche(async () => /ricaricata senza Conferma: non riscrivo niente/.test(await banner())), `ricaricata a metà: «${await banner()}»`);
+  // fermo: «⧉ Copia il resoconto» c'è, e il tocco cambia solo il bottone — il messaggio e il colore restano
+  const copiaTer = doc.locator("#psassist-terapia #fai");
+  check(/Copia il resoconto/.test(await copiaTer.innerText().catch(() => "")), "fermo: la striscia offre «⧉ Copia il resoconto»");
+  const tono4 = await doc.locator("#psassist-terapia .b").getAttribute("data-tono").catch(() => "");
+  await copiaTer.click().catch(() => {});
+  await finche(async () => /Copiato|non copiato/.test(await copiaTer.innerText().catch(() => "")), 4000);
+  check(/ricaricata senza Conferma: non riscrivo niente/.test(await banner()) && (await doc.locator("#psassist-terapia .b").getAttribute("data-tono").catch(() => "")) === tono4
+    && /Copiato|non copiato/.test(await copiaTer.innerText().catch(() => "")), `dopo «Copia»: il messaggio resta, cambia solo il bottone («${await banner()}»)`);
   await sospendi(1200);
   check(await val("DESCRIZIONE_5") === "" && srv.termini.length === t2 && await giro() === null, "la riga nuova resta vuota, nessuna ricerca nella tendina");
 
