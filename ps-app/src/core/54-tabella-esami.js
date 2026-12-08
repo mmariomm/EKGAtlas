@@ -27,7 +27,10 @@
   const TAB_APERTA = "tabEsami.aperta.v1";   // store: il riquadro aperto o chiuso (la prima volta aperto)
   const TAB_ALT = "tabEsami.alt.";           // tabStore + episodio: l'altezza più alta avuta in questa scheda
   const TAB_ID = "psassist-tabella";
-  const TAB_TETTO_PX = 960, TAB_TETTO_VH = 1.15, TAB_MIN_PX = 64;   // il tetto: generoso (deciso dal medico: tutti i valori senza scorrere)
+  // il tetto: largo (deciso dal medico: tutti i valori senza scorrere), ma mai oltre lo schermo — così anche in
+  // «Richieste» la Conferma, in fondo al riquadro, si vede senza scorrere la pagina
+  const TAB_TETTO_PX = 960, TAB_TETTO_MARGINE = 120, TAB_MIN_PX = 64;
+  const TAB_RISERVA = 560;   // senza dati e con la lettura in arrivo: tanto si riserva subito, e poi non si cresce più
   let TB = null;   // { host, root, bar, corpo, inn, ep, h, html, espansi, cresci, carica, esito }
   let tabDetto = "";   // la riga del Registro di questa pagina (montata come, o perché no): una volta sola
 
@@ -70,15 +73,24 @@
     return { filtri, dopo, via: `${dove}${fra}, lista ${nomeNodo(dopo)}` };
   }
 
-  // La riga della barra: «6 fuori norma · 1 nuovo · 2 referti · 1 in corso» (gli zeri no).
+  // La riga della barra: «11 fuori norma · 4 referti (2 nuovi) · 1 in corso» (gli zeri no). I «nuovi» stanno
+  // accanto a ciò a cui si riferiscono: «11 fuori norma (3 nuovi)» per i valori, «4 referti (2 nuovi)».
   // (`html`: i fuori norma in rosso, i nuovi nel colore dei comandi)
-  function riassuntoTabella({ fuori = 0, nuovi = 0, referti = 0, inCorso = 0 } = {}, html = false) {
+  function riassuntoTabella({ fuori = 0, nuoviValori = 0, referti = 0, nuoviReferti = 0, inCorso = 0 } = {}, html = false) {
+    const nuovi = (k) => (k ? ` ${html ? `<span class="nw">(${k} ${k === 1 ? "nuovo" : "nuovi"})</span>` : `(${k} ${k === 1 ? "nuovo" : "nuovi"})`}` : "");
     const p = [];
-    if (fuori) p.push(html ? `<b class="f">${fuori} fuori norma</b>` : `${fuori} fuori norma`);
-    if (nuovi) { const t = `${nuovi} ${nuovi === 1 ? "nuovo" : "nuovi"}`; p.push(html ? `<span class="nw">${t}</span>` : t); }
-    if (referti) p.push(`${referti} ${referti === 1 ? "referto" : "referti"}`);
+    if (fuori) p.push(`${html ? `<b class="f">${fuori} fuori norma</b>` : `${fuori} fuori norma`}${nuovi(nuoviValori)}`);
+    else if (nuoviValori) p.push(html ? `<span class="nw">${nuoviValori} ${nuoviValori === 1 ? "valore nuovo" : "valori nuovi"}</span>` : `${nuoviValori} ${nuoviValori === 1 ? "valore nuovo" : "valori nuovi"}`);
+    if (referti) p.push(`${referti} ${referti === 1 ? "referto" : "referti"}${nuovi(nuoviReferti)}`);
     if (inCorso) p.push(`${inCorso} in corso`);
-    return p.length ? p.join(" · ") : "nessun esame";
+    return p.length ? p.join(" · ") : "";
+  }
+  // Il comando della barra, con le parole del pannello: «⭳ Carica i valori» la prima volta (mai letti),
+  // poi «↻ Rileggi»; «↻ Riprova» dopo una lettura non riuscita; mentre legge, i puntini.
+  function comandoLettura({ mai = false, errore = false, legge = false } = {}) {
+    if (legge) return mai ? "Carico i valori…" : "Rileggo…";
+    if (errore) return "↻ Riprova";
+    return mai ? "⭳ Carica i valori" : "↻ Rileggi";
   }
 
   // «Apri» solo su un documento che questo PC ha già salvato (la stessa
@@ -93,16 +105,12 @@
     return Math.round(Math.min(t, Math.max(TAB_MIN_PX, naturale || 0, ricordata || 0)));
   }
 
-  // La prima apertura di un episodio in questa scheda: al montaggio non c'era niente in memoria, e il
-  // pannello sta per leggere da sé (autoCarica). Allora il riquadro cresce UNA volta, quando quella prima
-  // lettura automatica finisce; da lì l'altezza resta ferma come sempre. Se al montaggio i dati c'erano,
-  // niente. `s`: { attesa, visto } — attesa: la crescita è ancora da fare; visto: la lettura è partita.
-  // `auto`: il pannello sta leggendo da sé adesso. → { s, cresci }
-  function crescitaPrima(s, auto) {
-    if (!s || !s.attesa) return { s, cresci: false };
-    if (auto) return { s: { ...s, visto: true }, cresci: false };
-    if (s.visto) return { s: { attesa: false, visto: true }, cresci: true };
-    return { s, cresci: false };
+  // L'altezza al montaggio: con i dati in memoria, quella dei dati (`naturale`); senza dati ma con la
+  // lettura in arrivo, subito la riserva (TAB_RISERVA, nel tetto). Poi non cresce più da sola: solo un
+  // clic del medico («Tabella esami», «↻ Rileggi») la può cambiare.
+  function altezzaIniziale({ naturale = 0, ricordata = 0, conDati = false, inArrivo = false, tetto = TAB_TETTO_PX } = {}) {
+    if (!conDati && inArrivo) return altezzaTabella(Math.max(naturale, Math.min(tetto, TAB_RISERVA)), ricordata, tetto);
+    return altezzaTabella(naturale, ricordata, tetto);
   }
 
   // ---- la scheda «Richieste» ----
@@ -244,45 +252,58 @@
       Number(((store.get(AUTO_CARICA, {}) || {})[panel.epDiQuesta()] || {}).letto) || 0);
     const legge = !!(panel._refreshAll || panel._sotto || (panel._auto && !panel._auto.labFatto));
     const occupato = !!(panel._refreshAll || panel._sotto || panel._auto || panel._salva);
-    return { st, tab, chips, nNov, attLab, attAltre, referti, visti, nRefNuovi, lettiAlle, legge, occupato,
-      conti: { fuori: chips.length, nuovi: nNov + nRefNuovi, referti: referti.length, inCorso: attLab.length + attAltre.length } };
+    // in arrivo: il pannello sta leggendo da sé (o sta per farlo, all'apertura) — la riserva d'altezza
+    const inArrivo = !!(panel._auto || legge || (hasExt() && !panel._tabPronta));
+    const vuoto = !st && !referti.length && !attLab.length && !attAltre.length;
+    return { st, tab, chips, nNov, attLab, attAltre, referti, visti, nRefNuovi, lettiAlle, legge, occupato, inArrivo, vuoto, mai: !st && !lettiAlle,
+      conti: { fuori: chips.length, nuoviValori: nNov, referti: referti.length, nuoviReferti: nRefNuovi, inCorso: attLab.length + attAltre.length } };
   }
 
   function tabellaBarra(panel, m, aperta) {
     const busy = (TB && TB.carica) || m.occupato;
-    const esito = TB && TB.esito ? `<span class="tbko" role="status">${esc(TB.esito)}</span>` : "";
     const scheda = aperta && TB ? TB.scheda : "esami";
     const tog = `<button type="button" class="tbtog" id="tbtog" aria-expanded="${aperta}" aria-controls="tbcorpo" title="${aperta ? "Chiudi la tabella degli esami" : "Apri la tabella degli esami"}">`
       + `<span class="tbsw" aria-hidden="true"><i></i></span>Tabella esami</button>`;
     // le due schede: solo da aperto; quella accesa sottolineata nel colore dei comandi
     const tabs = aperta ? `<span class="tbtabs" role="tablist">${[["esami", "Esami"], ["richieste", "Richieste"]].map(([k, t]) =>
       `<button type="button" role="tab" class="tbtab${scheda === k ? " on" : ""}" data-tbtab="${k}" aria-selected="${scheda === k}">${t}</button>`).join("")}</span>` : "";
-    // in «Richieste»: il carrello al posto del riassunto, di Carica e di «letti alle»
+    // in «Richieste»: il carrello al posto del riassunto, di «↻ Rileggi» e di «letti alle»
     if (scheda === "richieste") {
       const n = panel.selected.size;
       return tog + tabs + `<span class="tbsum">${n ? `<span class="nw">${n} ${n === 1 ? "esame" : "esami"}</span> nel carrello` : "Carrello vuoto"}</span>`;
     }
-    return tog + tabs
-      + `<span class="tbsum" title="${esc(riassuntoTabella(m.conti))}">${riassuntoTabella(m.conti, true)}</span>`
-      + `<span class="tbdx">${esito}<button type="button" class="tbcar" id="tbcar"${busy ? " disabled" : ""} title="Legge quello che manca: i valori del laboratorio e i referti non ancora salvati — come ↻ Rileggi negli Esiti del pannello">${busy ? "Carico…" : "Carica"}</button>`
-      + `${m.lettiAlle ? `<span class="tbletti">letti alle ${hhmm(m.lettiAlle)}</span>` : ""}</span>`;
+    // Il riassunto, poi SUBITO il comando (a destra la pill del pannello lo coprirebbe), poi quando si è letto.
+    // Con un errore: l'errore e «↻ Riprova», con l'ultima lettura riuscita se c'è — mai «letti alle» accanto a un errore.
+    const errore = !busy && !!(TB && TB.esito);
+    const pdf = errore && TB.esitoPdf;   // (una copia sparita: «PDF non più su questo PC: ↻ Rileggi»)
+    const cmd = pdf ? "↻ Rileggi" : comandoLettura({ mai: m.mai, errore, legge: busy });
+    const titolo = m.mai ? "Legge i valori del laboratorio e i referti di questo paziente — come «⭳ Carica i valori» negli Esiti del pannello"
+      : "Rilegge i valori del laboratorio e i referti non ancora salvati — come ↻ Rileggi negli Esiti del pannello";
+    const sum = m.vuoto && !m.inArrivo ? (m.mai ? "Non ancora letti" : "Nessun esame né referto") : riassuntoTabella(m.conti, true);
+    const vecchia = m.lettiAlle && Date.now() - m.lettiAlle > 3600e3;
+    const letti = m.lettiAlle ? `<span class="tbletti${vecchia ? " vecchia" : ""}" title="${vecchia ? "Letti più di un'ora fa" : "Quando il pannello ha letto questi valori"}">letti alle ${hhmm(m.lettiAlle)}</span>` : "";
+    const bottone = `<button type="button" class="tbcar" id="tbcar"${busy ? " disabled" : ""} title="${esc(titolo)}">${esc(cmd)}</button>`;
+    const riass = `<span class="tbsum" title="${esc(sum.replace(/<[^>]+>/g, ""))}">${sum}</span>`;
+    // «Valori non letti · 1 referto non letto — ↻ Riprova · ultima lettura riuscita alle HH:MM»
+    if (errore) return tog + tabs + riass + `<span class="tbko" role="status">${esc(TB.esito)}${pdf ? ":" : " —"}</span>` + bottone
+      + (m.lettiAlle ? `<span class="tbletti">ultima lettura riuscita alle ${hhmm(m.lettiAlle)}</span>` : "");
+    // vuoto: «Nessun esame né referto · letti alle HH:MM · ↻ Rileggi»
+    if (m.vuoto && !m.inArrivo) return tog + tabs + riass + (letti ? `<span class="tbsep">·</span>${letti}` : "") + bottone;
+    return tog + tabs + riass + bottone + letti;
   }
 
   function tabellaCorpo(panel, m) {
     const rigaAtt = (x) => `<div class="tbatt" title="${esc(`Chiesto ${x.when || "(ora ignota)"}: ${x.esami.join(", ")}`)}"><b>${
-      esc(x.nostro ? "in corso" : x.tipo === "lab" && x.parziale ? "parziale" : attesaDa(x.ts) || "in attesa")}</b><span>${esc(x.esami.join(", "))}</span>${
+      esc(x.nostro ? "in corso" : x.tipo === "lab" && x.parziale ? "parziale" : attesaDa(x.ts, true) || "in attesa")}</b><span>${esc(x.esami.join(", "))}</span>${
       x.when ? `<small>richiesto ${esc(x.when.slice(-5))}</small>` : ""}</div>`;
     // ---- il laboratorio
-    const fuori = m.chips.map((x) => `<span class="tbfv" title="${esc([`${x.sigla} ${x.v}${x.um ? " " + x.um : ""}`, x.range ? "range " + x.range : "",
-      x.prima ? `prima ${x.prima}${x.dp && x.dp.ora ? " alle " + x.dp.ora : ""}` : ""].filter(Boolean).join(" · "))}"><b>${esc(x.sigla)}</b> <span class="v">${
-      esc(x.v)}${x.stato < 0 ? "↓" : "↑"}</span>${x.prima ? `<small>prima ${esc(x.prima)}</small>` : ""}</span>`).join("");
+    // (niente pillole dei fuori norma: ripetevano le righe rosse della tabella subito sotto; il conto è nella barra)
     const ultimo = m.st && m.st.date.length ? m.st.date[m.st.date.length - 1] : null;
     const meta = m.tab ? `${m.tab.nTot} ${m.tab.nTot === 1 ? "esame" : "esami"} · ${m.tab.nCol} ${m.tab.nCol === 1 ? "prelievo" : "prelievi"}${
       ultimo && !ultimo.ignota ? ` · ultimo ${esc(ultimo.ora || ultimo.data || "")}` : ""}` : "";
     const lab = `<section class="tbsez" aria-label="Laboratorio">
         <div class="tbh">Laboratorio${meta ? ` <span class="m">${meta}</span>` : ""}</div>
         ${m.attLab.length ? `<div class="tbatts">${m.attLab.map(rigaAtt).join("")}</div>` : ""}
-        ${fuori ? `<div class="tbfuori">${fuori}</div>` : ""}
         ${m.tab ? (m.tab.nRighe ? m.tab.html : `<div class="tbvuoto">Tutti nel range.</div>`)
           : `<div class="tbvuoto">${m.legge ? "Leggo i valori…" : "Nessun valore di laboratorio letto."}</div>`}
       </section>`;
@@ -303,8 +324,8 @@
       const apri = apribileTabella(e.id, panel.refCache, hasExt())
         ? `<button type="button" class="tbapri" data-tbapri="${esc(e.id)}" title="Apri il PDF salvato su questo computer">Apri</button>` : "";
       return `<div class="tbref${aperto ? " aperto" : ""}${intero ? " leggibile" : ""}" data-tbref="${esc(e.id)}"${
-        intero && !aperto ? ` title="${esc(intero)}"` : ""}>
-          <span class="tbtp">${TIPO_BREVE(e)}</span><span class="tbqd">${esc(e.when || "")}</span>
+        intero ? ` tabindex="0" role="button" aria-expanded="${aperto}"` : ""}>
+          <span class="tbtp">${intero ? `<i class="tbfr" aria-hidden="true">▸</i>` : ""}${TIPO_BREVE(e)}</span><span class="tbqd">${esc(e.when || "")}</span>
           <span class="tbnm" title="${esc(e.label || "")}">${esc(shortLabel(e.label || ""))}</span>
           <span class="tbcn${grave ? " grave" : !t || t.stato !== "testo" ? " no" : ""}"${grave ? ' role="alert"' : ""}>${esc(aperto ? intero : concl)}</span>
           <span class="tbaz">${!m.visti.has(e.id) ? `<span class="tbnew" title="Non ancora aperto">nuovo</span>` : ""}${apri}</span>
@@ -313,11 +334,11 @@
     const rigaIn = (x) => `<div class="tbref att" title="${esc(`Chiesto ${x.when || "(ora ignota)"}: ${x.esami.join(", ")}`)}">
         <span class="tbtp">${TIPO_ATTESA(x)}</span><span class="tbqd">${esc(x.when || "")}</span>
         <span class="tbnm">${esc(x.esami.join(", "))}</span>
-        <span class="tbcn">${x.eseguita ? "in corso · immagini pronte, referto non ancora" : `in corso${attesaDa(x.ts) ? ` · da ${esc(attesaDa(x.ts))}` : ""}`}</span><span class="tbaz"></span>
+        <span class="tbcn">${x.eseguita ? "in corso · immagini pronte, referto non ancora" : `in corso${attesaDa(x.ts) ? ` da ${esc(attesaDa(x.ts, true))}` : ""}`}</span><span class="tbaz"></span>
       </div>`;
     const nRef = m.referti.length + m.attAltre.length;
     const ref = `<section class="tbsez" aria-label="Referti">
-        <div class="tbh">Referti${nRef ? ` <span class="m">${[m.referti.length ? `${m.referti.length} ${m.referti.length === 1 ? "refertato" : "refertati"}` : "",
+        <div class="tbh">Referti${nRef ? ` <span class="m">${[m.referti.length ? `${m.referti.length} ${m.referti.length === 1 ? "referto" : "referti"}` : "",
           m.attAltre.length ? `${m.attAltre.length} in corso` : ""].filter(Boolean).join(" · ")}</span>` : ""}</div>
         ${nRef ? `<div class="tbrefs">${m.referti.map(rigaRef).join("")}${m.attAltre.map(rigaIn).join("")}</div>` : `<div class="tbvuoto">Nessun referto.</div>`}
       </section>`;
@@ -417,24 +438,24 @@
     }
   }
 
-  function tabellaTetto() { return Math.min(TAB_TETTO_PX, Math.round(innerHeight * TAB_TETTO_VH)); }
+  function tabellaTetto() { return Math.max(TAB_MIN_PX, Math.min(TAB_TETTO_PX, innerHeight - TAB_TETTO_MARGINE)); }
 
   function tabellaDisegna(panel, { misura: misura0 = false } = {}) {
     let misura = misura0;
     const aperta = tabellaAperta();
     const m = tabellaModello(panel);
-    // la prima apertura senza dati: una crescita, alla fine della prima lettura automatica (crescitaPrima)
-    if (!TB.prima) TB.prima = { attesa: !m.st, visto: false };
-    const cp = crescitaPrima(TB.prima, !!panel._auto);
-    TB.prima = cp.s;
-    if (cp.cresci) { misura = true; panel.log(`${now()}  Tabella esami: finita la prima lettura, il riquadro prende l'altezza dei dati`); }
     const barra = tabellaBarra(panel, m, aperta);
     if (barra !== TB.barra) { TB.bar.innerHTML = barra; TB.barra = barra; }
     TB.box.classList.toggle("aperta", aperta);
     if (!aperta) { TB.corpo.hidden = true; if (misura) TB.h = 0; return; }   // (chiuso: si misura riaprendo)
+    const rich = TB.scheda === "richieste";
+    // vuoto (letto, niente; o mai letto e niente in arrivo): negli Esiti il corpo non c'è, resta la barra.
+    // Le Richieste invece restano usabili: lì il corpo c'è sempre.
+    const nascosto = !rich && m.vuoto && !m.inArrivo;
+    TB.box.classList.toggle("vuota", nascosto);
+    if (nascosto) { TB.corpo.hidden = true; return; }
     TB.corpo.hidden = false;
     const esami = tabellaCorpo(panel, m);
-    const rich = TB.scheda === "richieste";
     TB.corpo.classList.toggle("rq", rich);
     const html = rich ? tabellaRichieste(panel) : esami;
     const nuovo = html !== TB.html;
@@ -459,10 +480,11 @@
     } else if (rich) tabellaBlocca(panel);
     // L'altezza: al primo disegno (e a ogni clic del medico) quella degli Esiti, poi ferma; le Richieste
     // hanno il loro minimo, e il riquadro tiene il più alto dei due: cambiare scheda non la cambia.
+    // (`cresci`: dopo un «↻ Rileggi» del medico, finché la sua lettura porta dati)
     if (!TB.h || misura || (TB.cresci && nuovo && !rich)) {
       const k = TAB_ALT + TB.ep;
       const ricordata = Math.max(Number(tabStore.get(k, 0)) || 0, TB.h || 0);
-      TB.h = altezzaTabella(tabellaMisura(esami), ricordata, tabellaTetto());
+      TB.h = altezzaIniziale({ naturale: tabellaMisura(esami), ricordata, conDati: !m.vuoto, inArrivo: m.inArrivo, tetto: tabellaTetto() });
       tabStore.set(k, TB.h);
     }
     TB.corpo.style.height = Math.max(TB.h, Math.min(TAB_RICH_MIN, tabellaTetto())) + "px";
@@ -481,10 +503,41 @@
 
   function tabellaLega(panel) {
     const r = TB.root;
-    // un clic qui non sposta il fuoco: chi scriveva nella pagina continua a scrivere
-    r.addEventListener("mousedown", (e) => { if (e.target.closest && e.target.closest("button, .tbref, .selitem, .chip, .opt")) e.preventDefault(); });
+    // Un clic qui non sposta il fuoco: chi scriveva nella pagina continua a scrivere. Sui comandi il
+    // mousedown non lo sposta; su una zona qualunque (un titolo, il vuoto) il browser lo porterebbe a BODY
+    // e il tasto dopo si perderebbe: al mousedown si ricorda il campo della pagina (e la sua selezione), al
+    // click — se non si stava selezionando del testo — ci si torna. La casella delle Richieste è l'eccezione.
+    let campoPagina = null;
+    r.addEventListener("mousedown", (e) => {
+      const t = e.target;
+      if (t.closest && t.closest("input, textarea, select")) { campoPagina = null; return; }
+      const a = document.activeElement;
+      campoPagina = a && a !== document.body && a !== document.documentElement && a !== TB.host && a.id !== "psassist-host"
+        ? { el: a, da: typeof a.selectionStart === "number" ? a.selectionStart : null, a: typeof a.selectionEnd === "number" ? a.selectionEnd : null } : null;
+      if (t.closest && t.closest("button, .tbref, .selitem, .chip, .opt")) e.preventDefault();
+    }, true);
+    r.addEventListener("click", () => {
+      const c = campoPagina;
+      campoPagina = null;
+      if (!c || !c.el.isConnected || document.activeElement === c.el) return;
+      if (String(document.getSelection?.() || "") || String(r.getSelection?.() || "")) return;
+      const nostro = TB && TB.root.activeElement;
+      if (nostro && /^(INPUT|TEXTAREA|SELECT)$/.test(nostro.tagName)) return;   // (il medico è nella nostra casella)
+      c.el.focus({ preventScroll: true });
+      try { if (c.da != null) c.el.setSelectionRange(c.da, c.a); } catch { /* niente */ }
+    });
     // i tasti premuti qui restano qui: mai un Invio o una scorciatoia che arriva al gestionale
     for (const t of ["keydown", "keypress", "keyup"]) r.addEventListener(t, (e) => e.stopPropagation());
+    // Invio (o spazio) su un referto che si apre: come il clic
+    r.addEventListener("keydown", (e) => {
+      const rf = (e.key === "Enter" || e.key === " ") && e.target.closest ? e.target.closest(".tbref.leggibile[data-tbref]") : null;
+      if (!rf || !TB) return;
+      e.preventDefault();
+      const id = rf.getAttribute("data-tbref");
+      if (TB.espansi.has(id)) TB.espansi.delete(id); else TB.espansi.add(id);
+      tabellaDisegna(panel);
+      TB.root.querySelector(`.tbref[data-tbref="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+    });
     // Ctrl+Invio nelle Richieste: la Conferma, come nel pannello (spenta, niente)
     r.addEventListener("keydown", (e) => {
       if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey) || !TB || TB.scheda !== "richieste") return;
@@ -522,7 +575,7 @@
     });
   }
 
-  // «Carica»: quello che fa ↻ Rileggi negli Esiti del pannello, né più né
+  // «↻ Rileggi» (la prima volta «⭳ Carica i valori»): quello che fa ↻ Rileggi negli Esiti del pannello, né più né
   // meno — caricaValori (lo storico del portale, o le finestre Risultati) e
   // poi caricaReferti (i salvati si chiedono al service worker; quelli che
   // mancano, due alla volta con la pausa a caso, l'identità controllata).
@@ -530,7 +583,7 @@
   async function tabellaCarica(panel) {
     const m = tabellaModello(panel);
     if (!TB || TB.carica || m.occupato) return;
-    TB.carica = true; TB.cresci = true; TB.esito = "";
+    TB.carica = true; TB.cresci = true; TB.esito = ""; TB.esitoPdf = false;
     panel.log(`${now()}  Tabella esami: «Carica» — rileggo i valori e i referti che mancano`);
     tabellaDisegna(panel);
     try {
@@ -541,7 +594,8 @@
         TB.carica = false;
         const nonRef = panel.refertiMostrati().filter((e) => typeof panel.refBusy?.[e.id] === "string").length;
         const nonLab = !!panel.notaPortale || panel.esiti.some((e) => e.kind === "valori" && panel.rottiTab.has(e.id));
-        TB.esito = [nonLab ? "valori non letti" : "", nonRef ? `${nonRef} ${nonRef === 1 ? "referto non letto" : "referti non letti"}` : ""].filter(Boolean).join(" · ");
+        TB.esito = [nonLab ? "Valori non letti" : "", nonRef ? `${nonRef} ${nonRef === 1 ? "referto non letto" : "referti non letti"}` : ""].filter(Boolean).join(" · ");
+        if (!nonLab && nonRef) TB.esito = TB.esito.charAt(0).toUpperCase() + TB.esito.slice(1);
       }
       panel.render();
     }
@@ -555,7 +609,15 @@
     const e = panel.esiti.find((x) => x.id === id);
     if (!e) return;
     const g = await ask({ t: "getRef", id, ep: panel.episodeId }).catch(() => null);
-    if (!(g && g.ok && g.data)) { panel.log(`${now()}  Tabella esami: ${shortLabel(e.label)} — la copia salvata non c'è più`); return; }
+    if (!(g && g.ok && g.data)) {
+      // la copia è sparita (pulita, o dimenticata da un'altra scheda): lo si dice, e si rilegge l'elenco dei salvati
+      panel.log(`${now()}  Tabella esami: ${shortLabel(e.label)} — la copia salvata non c'è più`);
+      if (TB) { TB.esito = "PDF non più su questo PC"; TB.esitoPdf = true; }
+      panel.render();
+      await panel.refreshRefCache().catch(() => {});
+      panel.render();
+      return;
+    }
     segnaVisti(panel.episodeId, [id]);
     const buf = bufDaB64(g.data);
     if (!(await panel.vediReferto(e, buf).catch(() => false))) {
@@ -583,27 +645,25 @@
     .tbsw i { position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: left .15s; }
     .tb.aperta .tbsw { background: #4C9BE8; }
     .tb.aperta .tbsw i { left: 14px; }
-    .tbsum { flex: 1 1 auto; min-width: 0; color: #35506B; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tbsum { flex: 0 1 auto; min-width: 0; color: #35506B; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .tbsum b.f { color: var(--err); font-weight: 700; }
     .tbsum .nw { color: var(--azione); font-weight: 700; }
     .tbdx { flex: none; display: flex; align-items: baseline; gap: 14px; font-size: 12px; color: var(--neutro); white-space: nowrap; }
-    .tbcar { border: 0; background: none; padding: 2px 0; color: var(--azione); font-size: 12.5px; font-weight: 600; cursor: pointer;
-             text-decoration: underline; text-decoration-color: #9DBFDE; text-underline-offset: 3px; }
-    .tbcar:hover:enabled { text-decoration-color: currentColor; }
-    .tbcar:disabled { color: var(--neutro); text-decoration: none; cursor: default; }
+    /* «↻ Rileggi»: un bottone vero, alto 28 px, subito dopo il riassunto */
+    .tbcar { flex: none; height: 28px; padding: 5px 10px; border: 1px solid #C4D0DC; border-radius: 6px; background: #fff; color: var(--azione);
+             font-size: 12.5px; font-weight: 600; line-height: 16px; cursor: pointer; white-space: nowrap; }
+    .tbcar:hover:enabled { border-color: var(--azione); background: #F4F8FB; }
+    .tbcar:disabled { color: var(--neutro); background: #F6F8FB; cursor: default; }
+    .tbletti { flex: none; font-size: 12px; color: var(--neutro); white-space: nowrap; }
+    .tbletti.vecchia { color: #8A5A00; font-weight: 600; }   /* più di un'ora fa: ambra, come nel pannello */
+    .tbsep { flex: none; color: var(--neutro); margin: 0 -8px; }
     .tbko { color: var(--att); font-weight: 600; }
-    .tbcorpo { overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+    .tbcorpo { overflow: auto; overscroll-behavior: auto; scrollbar-width: thin; }
     .tbin { padding: 12px 14px 10px; }
     .tbsez + .tbsez { border-top: 1px solid #E3E8EF; margin-top: 4px; padding-top: 12px; }
     .tbh { display: flex; align-items: baseline; gap: 10px; margin: 0 0 8px; font-size: 11px; font-weight: 700; letter-spacing: .07em;
            text-transform: uppercase; color: #35506B; }
     .tbh .m { font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--neutro); }
-    .tbfuori { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
-    .tbfv { display: inline-flex; align-items: baseline; gap: 5px; height: 24px; line-height: 22px; padding: 0 9px; border: 1px solid #EBD5D3;
-            border-radius: 5px; background: #FDF7F6; font-size: 12.5px; white-space: nowrap; }
-    .tbfv b { font-weight: 600; color: #35506B; }
-    .tbfv .v { color: var(--err); font-weight: 700; }
-    .tbfv small { color: var(--neutro); font-size: 11.5px; }
     .tbatts { display: flex; flex-direction: column; gap: 3px; margin: 0 0 8px; }
     .tbatt { display: flex; align-items: baseline; gap: 8px; font-size: 12px; color: #35506B; border-left: 2px solid var(--att); padding: 1px 0 1px 8px; }
     .tbatt b { color: var(--att); white-space: nowrap; }
@@ -612,8 +672,8 @@
     .tbin .sttab.ctv { overflow-x: visible; }
     .tbin .ctv .ctb { margin-bottom: 10px; }
     .tbrefs { display: flex; flex-direction: column; }
-    .tbref { display: grid; grid-template-columns: 34px 96px minmax(150px, 240px) minmax(0, 1fr) auto; column-gap: 14px; align-items: baseline;
-             padding: 6px 4px; border-bottom: 1px solid #F0F3F7; border-radius: 4px; }
+    .tbref { min-height: 32px; display: grid; grid-template-columns: 34px 96px minmax(150px, 240px) minmax(0, 1fr) auto; column-gap: 14px; align-items: baseline;
+             padding: 3px 4px 3px 18px; border-bottom: 1px solid #F0F3F7; border-radius: 4px; }
     .tbref:last-child { border-bottom: 0; }
     .tbref.leggibile { cursor: pointer; }
     .tbref.leggibile:hover { background: #F7FAFD; }
@@ -621,16 +681,19 @@
     .tbqd { font-size: 12px; color: var(--neutro); white-space: nowrap; }
     .tbnm { min-width: 0; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
     .tbcn { min-width: 0; color: #35506B; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-    .tbcn.no { color: #8796A5; }
+    .tbcn.no { color: #5B6B7A; }
     .tbcn.grave { color: var(--err); font-weight: 700; }
     .tbref.aperto .tbcn { display: block; white-space: pre-line; }
-    .tbref.att .tbtp, .tbref.att .tbqd, .tbref.att .tbnm { color: #8796A5; }
-    .tbref.att .tbcn { color: #8796A5; font-style: italic; }
+    .tbref.att .tbtp, .tbref.att .tbqd, .tbref.att .tbnm { color: #5B6B7A; }
+    .tbref.att .tbcn { color: #5B6B7A; font-style: italic; }
     /* (alta come una riga di testo: un «Apri» che arriva dopo non allunga la riga) */
-    .tbaz { display: flex; align-items: center; gap: 8px; justify-self: end; height: 17px; overflow: visible; }
+    .tbaz { display: flex; align-items: center; gap: 8px; justify-self: end; align-self: center; height: 26px; overflow: visible; }
+    .tbfr { display: inline-block; width: 12px; margin-left: -14px; font-style: normal; color: var(--neutro); transition: transform .12s; }
+    .tbref.aperto .tbfr { transform: rotate(90deg); }
+    .tbref.leggibile:focus-visible { outline: 2px solid var(--azione); outline-offset: -2px; }
     .tbnew { font-size: 11px; font-weight: 700; color: var(--azione); background: var(--info-f); border-radius: 999px; padding: 0 7px; line-height: 17px; }
     .tbapri { border: 1px solid #C4D0DC; border-radius: 6px; background: #fff; color: var(--azione); font-size: 11.5px; font-weight: 600;
-              padding: 0 11px; line-height: 19px; cursor: pointer; }
+              padding: 0 12px; line-height: 26px; cursor: pointer; }
     .tbapri:hover { border-color: var(--azione); background: #F4F8FB; }
     /* le schede: due parole sottili, l'accesa sottolineata nel colore dei comandi */
     .tbtabs { flex: none; display: flex; align-items: stretch; gap: 2px; align-self: stretch; margin-left: 2px; }
@@ -646,7 +709,7 @@
     .tbrq { display: flex; flex-direction: column; height: 100%; }
     .tbrqsu { flex: none; position: relative; z-index: 3; padding: 12px 14px 10px; border-bottom: 1px solid #EEF2F6; }
     .tbrqsu .sec { margin: 0; }
-    .tbrqmezzo { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 10px 14px 6px; scrollbar-width: thin; }
+    .tbrqmezzo { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: auto; padding: 10px 14px 6px; scrollbar-width: thin; }
     .tbrqmezzo .sec { margin-bottom: 8px; }
     .tbrqmezzo .rcols { gap: 6px 22px; }
     .tbrqmezzo .rcols .opt { min-height: 32px; padding: 4px 8px; font-size: 13px; }
