@@ -28,11 +28,13 @@
   }
   // Da quanto aspetta: gli istanti del gestionale sono ore «di muro» scritte
   // come UTC (vedi istanteDa), e l'adesso va scritto allo stesso modo.
-  function attesaDa(ts) {
+  // (`lungo`: in parole, per la Tabella esami nella pagina — «11 h 04 min», «40 min»; il pannello tiene «11h04»)
+  function attesaDa(ts, lungo = false) {
     if (!ts) return "";
     const d = new Date();
     const min = Math.floor((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes()) - ts) / 60e3);
     if (min < 0 || min > 48 * 60) return "";
+    if (lungo) return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, "0")} min`;
     return min < 60 ? `${min}′` : `${Math.floor(min / 60)}h${String(min % 60).padStart(2, "0")}`;
   }
   // La data di nascita del paziente, dal riquadro in testa alla scheda

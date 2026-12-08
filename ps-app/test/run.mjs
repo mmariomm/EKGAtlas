@@ -5606,7 +5606,7 @@ async function scenarioAggiornaTutti(browser) {
 // bookmarklet) né riquadro né voce nel menu. Spenta non c'è niente; accesa sta fra i filtri del diario e
 // la sua lista; alla prima apertura senza dati cresce UNA volta, quando finisce la lettura automatica del
 // pannello, poi l'altezza non cambia quando cambiano i dati; il bottone apre e chiude e si ricorda; dal
-// riquadro nessuna richiesta senza un clic su «Carica», e col clic quelle di ↻ Rileggi; «Apri» solo sul
+// riquadro nessuna richiesta senza un clic su «↻ Rileggi», e col clic quelle di ↻ Rileggi; «Apri» solo sul
 // referto salvato; il fuoco resta dove si scriveva; in stampa non c'è.
 const conDiario = (mock) => conPagina(mock, (html) => html.replace(/(<form name="AmbulatorioPSO"[\s\S]*?<\/form>)/,
   // (fra i filtri e la lista un <link> a un foglio di stile, come nella pagina vera: la 3.95.1 lì non montava)
@@ -5675,13 +5675,15 @@ async function scenarioTabellaEsami(browser) {
   await page.waitForTimeout(1500);
   o = await ospite();
   check(scen, risultati.length - r0 === 2, `la prima lettura è quella del pannello all'apertura, una per prelievo (got ${risultati.length - r0})`);
-  check(scen, o.valori && o.corpo > hVuoto && !o.scorre, `prima apertura senza dati: finita la lettura il riquadro cresce, una volta, fino ai dati (${hVuoto} → ${o.corpo})`);
+  // senza dati e con la lettura in arrivo si riserva subito min(tetto, 560); finita la lettura l'altezza è quella:
+  // niente cresce da solo, e qui i dati ci stanno senza scorrere
+  check(scen, hVuoto >= 460 && o.valori && o.corpo === hVuoto && !o.scorre, `prima apertura senza dati: riservata subito (${hVuoto}), e finita la lettura ferma (${o.corpo}), senza scorrere`);
   check(scen, JSON.stringify(o.apri) === JSON.stringify([TC_SALVATA]), `«Apri» solo sul referto salvato (got ${JSON.stringify(o.apri)})`);
 
   // a pagina ferma, senza clic: niente
   const n0 = risultati.length + altre.length;
   await page.waitForTimeout(2500);
-  check(scen, risultati.length + altre.length === n0, "senza un clic su «Carica», dal riquadro non parte nessuna richiesta");
+  check(scen, risultati.length + altre.length === n0, "senza un clic su «↻ Rileggi», dal riquadro non parte nessuna richiesta");
 
   // dati nuovi dal pannello (↻ Rileggi negli Esiti): l'altezza resta quella
   const h0 = o.corpo;
@@ -5695,12 +5697,12 @@ async function scenarioTabellaEsami(browser) {
   check(scen, (await ospite()).corpo === h0, `dati nuovi a pagina ferma: l'altezza del corpo resta quella (${h0} → ${(await ospite()).corpo})`);
   await $panel(page, "#collapse").click();
 
-  // «Carica»: le stesse letture di ↻ Rileggi — un prelievo alla volta, ognuno una volta; la TC salvata no
-  await page.waitForFunction(() => document.getElementById("psassist-tabella")?.shadowRoot.getElementById("tbcar")?.textContent === "Carica", null, { timeout: 20000 }).catch(() => {});
+  // «↻ Rileggi» nel riquadro: le stesse letture di ↻ Rileggi del pannello — un prelievo alla volta, ognuno una volta; la TC salvata no
+  await page.waitForFunction(() => document.getElementById("psassist-tabella")?.shadowRoot.getElementById("tbcar")?.textContent === "↻ Rileggi", null, { timeout: 20000 }).catch(() => {});
   const r1 = risultati.length, a1 = altre.length;
   await page.locator("#psassist-tabella #tbcar").click();
-  check(scen, /Carico/.test((await ospite()).carica), "mentre legge: «Carico…»");
-  await page.waitForFunction(() => document.getElementById("psassist-tabella")?.shadowRoot.getElementById("tbcar")?.textContent === "Carica", null, { timeout: 20000 }).catch(() => {});
+  check(scen, /Rileggo…/.test((await ospite()).carica), "mentre legge: «Rileggo…»");
+  await page.waitForFunction(() => document.getElementById("psassist-tabella")?.shadowRoot.getElementById("tbcar")?.textContent === "↻ Rileggi", null, { timeout: 20000 }).catch(() => {});
   const lette = risultati.slice(r1);
   check(scen, lette.length === 2 && new Set(lette).size === 2 && altre.length === a1, `col clic: i due prelievi una volta ciascuno, il referto già salvato no (got ${lette.length} + ${altre.length - a1})`);
 
@@ -5726,6 +5728,11 @@ async function scenarioTabellaEsami(browser) {
   await page.locator("#psassist-tabella #tbtog").click();
   await page.keyboard.type("ok");
   check(scen, (await page.locator('textarea[name="DIARIO"]').inputValue()).endsWith("ok"), "dopo un clic nel riquadro si scrive ancora nel diario");
+  // …anche dopo un clic su una zona che non è un comando (il riassunto nella barra): il fuoco torna dov'era
+  await page.locator("#psassist-tabella .tbsum").first().click();
+  await page.keyboard.type("z");
+  check(scen, (await page.locator('textarea[name="DIARIO"]').inputValue()).endsWith("okz")
+    && await page.evaluate(() => document.activeElement?.getAttribute("name") === "DIARIO"), "un clic sul riassunto della barra: il tasto dopo arriva ancora al diario");
 
   // in stampa no
   await page.emulateMedia({ media: "print" });
@@ -5737,6 +5744,105 @@ async function scenarioTabellaEsami(browser) {
   await $panel(page, "#menubtn").click();
   await $panel(page, "#tabesmenu").click();
   check(scen, (await ospite()) === null, "spenta dal menu ⋯: il riquadro se ne va subito");
+  await context.close();
+}
+
+// La Tabella esami, scheda «Richieste» (54): la vista Richieste del pannello dentro la pagina, lo stesso
+// stato e lo stesso motore. Un'estensione finta che prende gli ordini in sottofondo (ordineNuovo) e li fa
+// avanzare a ogni ordineControlla, come il service worker. Si parte da «Esami»; cambiare scheda non cambia
+// l'altezza; un esame scelto qui è scelto anche nel pannello; la Conferma dà al service worker lo stesso
+// ordine che darebbe il pannello (gli esami, l'episodio della pagina); intanto si scrive nel diario senza
+// perdere lettere e il fuoco resta lì; Invio nella casella non invia nessun modulo del gestionale.
+async function estensioneConOrdini(context) {
+  await context.addInitScript(() => {
+    const ordini = [], noop = { addListener() {} };
+    window.__ordiniNuovi = [];
+    const avanza = () => {
+      for (const o of ordini) {
+        const t = Date.now() - o.ts;
+        o.stato = t < 800 ? "avvio" : t < 1600 ? "corre" : t < 2400 ? "stampo" : "avviso";
+        if (o.stato === "avviso") o.pubblico = { titolo: "Confermata", testo: "Stampato", tono: "ok" };
+        o.agg = Date.now();
+      }
+      return ordini.map((o) => ({ ...o }));
+    };
+    window.chrome = { storage: { onChanged: noop }, runtime: { id: "finta", lastError: null, onMessage: noop, sendMessage(msg, cb) {
+      const t = msg && msg.t;
+      let r = { ok: false };
+      if (t === "ordineChi" || t === "ordineControlla") r = { ok: true, ordini: avanza() };
+      else if (t === "ordineNuovo") {
+        const j = msg.job;
+        window.__ordiniNuovi.push(j);
+        ordini.push({ id: j.id, ep: j.ep, paziente: j.paziente, n: j.n, nomi: j.nomi, kind: j.piano.kind, gesto: j.gesto, ts: Date.now(), stato: "avvio" });
+        r = { ok: true, ordini: avanza() };
+      }
+      setTimeout(() => cb && cb(r), 5);
+    } } };
+  });
+}
+async function scenarioTabellaRichieste(browser) {
+  const scen = "tabella-richieste";
+  const mock = conDiario(createMock({ withResults: true }));
+  const { context, page } = await newPage(browser, mock, { pill: true });
+  await estensioneConOrdini(context);
+  await context.addInitScript(() => { try { localStorage.setItem("psassist:tabEsami.v1", "true"); } catch { /* niente */ } });
+  const moduli = [];
+  page.on("request", (r) => { if (r.method() === "POST") moduli.push(r.url()); });
+  await page.goto(mock.patientUrl);
+  await page.waitForSelector("#psassist-tabella", { state: "attached", timeout: 10000 });
+  await page.waitForTimeout(1500);
+  const R = (sel) => page.locator(`#psassist-tabella ${sel}`);
+  const altezza = () => page.evaluate(() => Math.round(document.getElementById("psassist-tabella").getBoundingClientRect().height));
+  const scheda = () => page.evaluate(() => document.getElementById("psassist-tabella").shadowRoot.querySelector(".tbtab.on")?.getAttribute("data-tbtab") || "");
+  check(scen, (await scheda()) === "esami", "si parte da «Esami»");
+  const h0 = await altezza();
+  await R('[data-tbtab="richieste"]').click();
+  check(scen, (await scheda()) === "richieste" && (await altezza()) === h0, `«Richieste»: la stessa altezza (${h0} → ${await altezza()})`);
+  check(scen, (await R(".rcols .opt[data-code]").count()) > 3 && (await R("#q").count()) === 1, "il catalogo e la casella «Quesito o esame…» del pannello");
+
+  // Invio nella casella: nessun modulo del gestionale
+  await R("#q").click();
+  await page.keyboard.type("Dolore toracico");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(400);
+  check(scen, moduli.length === 0 && page.url() === mock.patientUrl, `Invio nella casella non invia moduli (${moduli.length} POST)`);
+
+  // tre esami dal riquadro: ci sono anche nel pannello
+  for (const i of [0, 1, 2]) await R(".rcols .opt[data-code]").nth(i).click();
+  const scelti = await page.evaluate(() => [...document.getElementById("psassist-tabella").shadowRoot.querySelectorAll(".rcols .opt.on")].map((b) => b.getAttribute("data-code")));
+  await $panel(page, "#expand").click();
+  await richieste(page);
+  const nelPannello = await page.evaluate(() => [...document.getElementById("psassist-host").shadowRoot.querySelectorAll(".rcols .opt.on")].map((b) => b.getAttribute("data-code")));
+  check(scen, scelti.length === 3 && JSON.stringify(scelti.sort()) === JSON.stringify(nelPannello.sort()), `gli esami scelti nel riquadro sono scelti anche nel pannello (${scelti} / ${nelPannello})`);
+  await $panel(page, "#collapse").click();
+  check(scen, (await altezza()) === h0, "col carrello pieno l'altezza è sempre quella");
+  check(scen, /Conferma/.test(await R("#goconfirm").innerText()) && !(await R("#goconfirm").isDisabled()), "il bottone del pannello: «Conferma…», acceso");
+
+  // la Conferma, e intanto si scrive nel diario
+  const diario = page.locator('textarea[name="DIARIO"]');
+  await diario.click();
+  await page.keyboard.type("prima ");
+  await R("#goconfirm").click();
+  await page.keyboard.type("durante l'ordine");
+  let fuocoFuori = 0;
+  for (let i = 0; i < 12; i++) {
+    await page.waitForTimeout(300);
+    if (await page.evaluate(() => document.activeElement?.getAttribute("name") !== "DIARIO")) fuocoFuori++;
+    await page.keyboard.type("x");
+  }
+  check(scen, (await diario.inputValue()) === "prima durante l'ordine" + "x".repeat(12), `si scrive nel diario durante l'ordine, senza perdere lettere (${JSON.stringify(await diario.inputValue())})`);
+  check(scen, fuocoFuori === 0 && await page.evaluate(() => document.activeElement?.getAttribute("name") === "DIARIO"), "il fuoco resta nel campo della pagina, sempre");
+  const job = await page.evaluate(() => (window.__ordiniNuovi || [])[0] || null);
+  check(scen, !!job && job.piano && job.piano.autoConfirm === true && String(job.ep) === String(mock.state.episodeId)
+    && JSON.stringify(job.piano.items.map((i) => String(i.code)).sort()) === JSON.stringify(scelti.map(String).sort()),
+    `la Conferma dà al service worker lo stesso ordine del pannello: questi esami, questo episodio, con la Conferma (got ${JSON.stringify(job && { ep: job.ep, n: job.n })})`);
+  await page.waitForFunction(() => /Fatto: 3 esami/.test(document.getElementById("psassist-tabella").shadowRoot.querySelector(".tbstato")?.textContent || ""), null, { timeout: 15000 }).catch(() => {});
+  check(scen, /Fatto: 3 esami/.test(await page.evaluate(() => document.getElementById("psassist-tabella").shadowRoot.querySelector(".tbstato")?.textContent || "")),
+    "la riga dell'ordine arriva a «Fatto: 3 esami richiesti»");
+  check(scen, (await scheda()) === "richieste" && (await R(".rcols .opt.on").count()) === 0, "resta su «Richieste», col carrello vuoto");
+  check(scen, (await page.evaluate(() => document.activeElement?.getAttribute("name"))) === "DIARIO", "dopo l'ordine il fuoco è ancora nel diario");
+  await R('[data-tbtab="esami"]').click();
+  check(scen, (await altezza()) === h0 && /in corso/.test(await R(".tbatts").innerText().catch(() => "")), "tornati a «Esami»: la stessa altezza, e la richiesta nuova «in corso»");
   await context.close();
 }
 
@@ -8747,6 +8853,7 @@ const scenarios = [
   ["↻ Rileggi rilegge tutti i prelievi", scenarioAggiornaTutti],
   ["valori nuovi e aggiornati dopo il refresh", scenarioNuoviValori],
   ["la Tabella esami nella pagina: spenta niente, accesa al suo posto, «Carica» solo dal clic", scenarioTabellaEsami],
+  ["la Tabella esami, scheda «Richieste»: lo stesso stato e lo stesso motore del pannello, il fuoco sempre nella pagina", scenarioTabellaRichieste],
   ["referto RX letto come testo", scenarioRefertoTesto],
   ["lab vuoto", scenarioLabVuoto],
   ["lab vuoto col portale", scenarioLabVuotoPortale],
