@@ -973,7 +973,7 @@ const PONTE_LETTURA = new Set([
   "esiti", "aggiornaValori", "richieste", "cartella", "terapie", "terapiaFine",
   "pdf", "ristampe", "ristampa", "stampa",   // «stampa»: un PDF del telefono sull'A4 di QUESTO PC (non scrive nel gestionale)
   "anagrafica",                               // l'etichetta anagrafica, come la ristampa: legge la pagina e stampa
-  "immagine", "immaginePezzo",                // «Vedi»: apre il visualizzatore col link della pagina e copia l'immagine (immagine-sw.js; non scrive nel gestionale)
+  "immagine", "immaginePezzo", "immagineAnnulla",   // «Vedi» (e «Annulla» mentre aspetta): apre il visualizzatore col link della pagina e copia l'immagine (immagine-sw.js; non scrive nel gestionale)
   "stampaReferto",                            // un referto già salvato su questo PC, stampato (non scrive nel gestionale)
   "visto",                                    // referti ed esiti visti sul telefono: solo la memoria dell'estensione
   "dispositivo",                              // chi è questo PC e la sua stazione di stampa (⋯ → Dispositivi): legge e basta
@@ -1233,9 +1233,9 @@ async function ponteRisposta(s, d) {
     if (d.cmd === "ordineQui") return await ponteOrdineQui(d);
     if (d.cmd === "pdf") return await ponteDaiPdf(s, d);
     // «Vedi» (immagine-sw.js): la prima immagine di uno studio, copiata dallo schermo del PC, e i suoi pezzi
-    if (d.cmd === "immagine" || d.cmd === "immaginePezzo") {
+    if (d.cmd === "immagine" || d.cmd === "immaginePezzo" || d.cmd === "immagineAnnulla") {
       if (typeof ponteImmagine !== "function") return { ok: false, errore: "Comando sconosciuto" };
-      return d.cmd === "immagine" ? await ponteImmagine(s, d) : await ponteImmPezzo(s, d);
+      return d.cmd === "immagine" ? await ponteImmagine(s, d) : d.cmd === "immagineAnnulla" ? await ponteImmAnnulla(s, d) : await ponteImmPezzo(s, d);
     }
     if (d.cmd === "stampa") return await ponteStampa(s, d);
     if (d.cmd === "stampaReferto") return await ponteStampaReferto(s, d);

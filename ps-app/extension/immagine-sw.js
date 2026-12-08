@@ -79,7 +79,8 @@ const PONTE_IMM_FINESTRA = "ponte.immagine.finestra";       // storage.session: 
 // `primo`: fino a quando (dall'inizio) si prova con la finestra fuori schermo; `attimo`: quanto resta davanti la
 // riserva; `max`: il tetto con la finestra davanti chiesta dal telefono; `fermo`: quanto il disegno dev'essere
 // fermo prima di copiarlo; `guarda`: fra uno sguardo e l'altro.
-const PONTE_IMM_TEMPI = { arrivo: 15e3, primo: 22e3, attimo: 7e3, max: 40e3, fermo: 1500, guarda: 500, onda: 400, raf: 50 };
+// `vivo`: ogni quanto, durante l'attesa, il telefono riceve un segno di vita col passo di adesso (3.95.4).
+const PONTE_IMM_TEMPI = { arrivo: 15e3, primo: 22e3, attimo: 7e3, max: 40e3, fermo: 1500, guarda: 500, onda: 400, raf: 50, vivo: 2000 };
 const PONTE_IMM_BYTE = 3 * 1024 * 1024;   // il JPEG al più tanto: oltre, «Immagine troppo grande»
 const PONTE_IMM_LATO = 1600;              // il lato lungo, in pixel, al più
 const PONTE_IMM_QUALITA = 0.85;
@@ -200,7 +201,8 @@ async function ponteOffriImmagini(s, r, ep) {
     if (!x || typeof x.id !== "string" || !x.id) continue;
     const tok = await ponteImmTok(s, ep, x.id);
     s.immTok.add(tok);
-    out.push({ tok, titolo: corto(x.label, 80), quando: corto(x.when, 20),
+    // (`passi`: questo PC dice al telefono a che punto è, e batte un segno di vita: il telefono può dire «il PC non risponde»)
+    out.push({ tok, passi: 1, titolo: corto(x.label, 80), quando: corto(x.when, 20),
       ...(typeof x.ref === "string" && x.ref ? { ref: corto(x.ref, 80) } : {}), ...(x.attesa ? { attesa: 1 } : {}) });
   }
   while (s.immTok.size > 100) s.immTok.delete(s.immTok.values().next().value);
@@ -480,7 +482,10 @@ async function ponteImmGuarda(l, tab, entro, conti) {
       if (r.pezzo) perche = "pezzo";
       // fermo da abbastanza, e intero: la copia (che ricontrolla l'impronta, e se è una lastra)
       else if (ponteOra() - dal >= PONTE_IMM_TEMPI.fermo) {
+        const fase = l.fase;
+        ponteImmPasso(l, "copio");
         const c = await ponteImmInietta(tab, { prendi: r.firma });
+        if (!(c && c.jpeg)) ponteImmPasso(l, fase);
         if (c && c.d) conti.d = c.d;
         if (c && c.rw) conti.rit = [c.rw, c.rh];
         conti.scarta = (c && c.scarta) || "";
@@ -546,6 +551,7 @@ async function ponteImmCopia(l, url, studio) {
   }
   l.win = w && Number.isSafeInteger(w.id) ? w.id : null;
   l.tab = w && w.tabs && w.tabs[0] && Number.isSafeInteger(w.tabs[0].id) ? w.tabs[0].id : null;
+  ponteImmPasso(l, "carica");   // (sul telefono: «Il visualizzatore carica lo studio…»)
   let f = { ok: false, errore: PONTE_IMM_FRASI.aperto }, posto = null;
   try {
     if (l.win == null) return f;
@@ -556,14 +562,14 @@ async function ponteImmCopia(l, url, studio) {
     if (g) posto = { left: g.left, top: g.top, width: g.width, height: g.height, spostata: !!pos && (g.left !== pos.left || g.top !== pos.top) };
     const a = await ponteImmArrivo(l, tab);
     if (!a.ok) return (f = a);
-    if (!l.fermo) ponteInvia(l.s, { evento: "immagine", fase: "aspetto" }).catch(() => {});   // (sul telefono: «Aspetto l'immagine…»)
+    ponteImmPasso(l, "aspetto");   // (sul telefono: «Aspetto che la lastra sia disegnata…»)
     f = await ponteImmGuarda(l, tab, l.inizio + (l.davanti ? PONTE_IMM_TEMPI.max : PONTE_IMM_TEMPI.primo), conti);
     // la riserva: davanti per un attimo, in mezzo alla finestra del medico
     if (!f.ok && f.riserva && !l.davanti && !l.fermo) {
       l.riserva = true;
       conti.perchePrima = f.perche;
       strada += " → davanti per un attimo";
-      ponteInvia(l.s, { evento: "immagine", fase: "davanti" }).catch(() => {});   // (sul telefono: «Riprovo mostrando la finestra sul PC…»)
+      ponteImmPasso(l, "davanti");   // (sul telefono: «Riprovo mostrando la finestra sul PC…»)
       const c = dove ? ponteImmCentro(dove.b) : null;
       await chrome.windows.update(l.win, { focused: true, ...(c || {}) }).catch(() => chrome.windows.update(l.win, { focused: true }).catch(() => {}));
       f = await ponteImmGuarda(l, tab, ponteOra() + PONTE_IMM_TEMPI.attimo, conti);
@@ -588,6 +594,30 @@ async function ponteImmCopia(l, url, studio) {
 }
 
 // ------------------------------------------------------------ i comandi
+// I passi al telefono (3.95.4): { evento: "immagine", fase, rq } — `rq` è il numero del «Vedi» che il telefono ha
+// mandato (lui ignora quelli di un altro), `fase` una parola fra apro / carica / aspetto / copio / davanti; con
+// `vivo: 1` il segno di vita che batte ogni PONTE_IMM_TEMPI.vivo col passo di adesso. Mai un nome, uno studio,
+// un indirizzo. Un telefono di prima guarda solo «aspetto» e «davanti» (come prima) e ignora il resto; un telefono
+// che non ha mandato `rq` non riceve passi.
+function ponteImmPasso(l, fase, piu = {}) {
+  l.fase = fase;
+  if (!l.rq || l.fermo) return;
+  ponteInvia(l.s, { evento: "immagine", fase, rq: l.rq, ...piu }).catch(() => {});
+}
+function ponteImmBatti(l) {
+  clearTimeout(l.batti);
+  l.batti = setTimeout(() => { if (ponteImmLavoro !== l || l.fermo) return; ponteImmPasso(l, l.fase, { vivo: 1 }); ponteImmBatti(l); }, PONTE_IMM_TEMPI.vivo);
+}
+// «Annulla» sul telefono: se è il «Vedi» in corso (lo stesso numero, `di`, e la stessa sessione) si ferma e la
+// finestra si chiude subito; il «Vedi» risponde «Annullata dal telefono». Se no, niente da fare.
+async function ponteImmAnnulla(s, d) {
+  const l = ponteImmLavoro, di = typeof d.di === "string" && /^[\w-]{8,40}$/.test(d.di) ? d.di : "";
+  if (!l || l.s !== s || !di || l.rq !== di) return { ok: true, dati: { niente: true } };
+  l.annullata = true;
+  await ponteImmFerma();
+  ponteNota("iPhone · immagine annullata dal telefono");
+  return { ok: true, dati: {} };
+}
 function ponteImmNo(errore, piu = {}) {
   ponteNota(`iPhone · immagine non mandata: ${corto(errore, 120)}`);
   ponteScriviStato().catch(() => {});
@@ -602,38 +632,43 @@ async function ponteImmagine(s, d) {
   if (!a.ep || !tok || !s.immTok || !s.immTok.has(tok)) return { ok: false, errore: PONTE_IMM_FRASI.gettone };
   if (ponteImmLavoro) return { ok: false, errore: "Sto già aprendo un'immagine sul PC: aspetta che finisca" };
   // `davanti`: «Riprova mostrando la finestra sul PC» — solo un vero booleano
-  const l = ponteImmLavoro = { s, win: null, tab: null, fermo: false, inizio: 0, davanti: d.davanti === true, protesi: false, raf: 0 };
+  const l = ponteImmLavoro = { s, win: null, tab: null, fermo: false, inizio: 0, davanti: d.davanti === true, protesi: false, raf: 0,
+    rq: typeof d.rq === "string" && /^[\w-]{8,40}$/.test(d.rq) ? d.rq : "", fase: "apro", batti: null, annullata: false };
   s.immFoto = null;
+  ponteImmPasso(l, "apro");   // (sul telefono: «Apro il visualizzatore sul PC…»; poi un segno di vita ogni 2 secondi)
+  ponteImmBatti(l);
+  const no = (e, piu) => ponteImmNo(l.annullata ? "Annullata dal telefono" : e, piu);
   try {
     const r = await ponteSuScheda("immagine", { ep: a.ep });
-    if (!r || !r.ok) return ponteImmNo((r && r.errore) || PONTE_IMM_FRASI.link, r && r.sessione ? { sessione: true } : {});
+    if (!r || !r.ok) return no((r && r.errore) || PONTE_IMM_FRASI.link, r && r.sessione ? { sessione: true } : {});
     let url = "", studio = "";
     for (const x of (r.dati && Array.isArray(r.dati.immagini) ? r.dati.immagini : [])) {
       if (x && typeof x.id === "string" && x.id && typeof x.url === "string" && await ponteImmTok(s, a.ep, x.id) === tok) { url = x.url; studio = x.id; break; }
     }
-    if (!url || !ponteImmRinvio(url)) return ponteImmNo(PONTE_IMM_FRASI.link);
-    if (l.fermo || pt.sessione !== s) return ponteImmNo(PONTE_IMM_FRASI.fine);
+    if (!url || !ponteImmRinvio(url)) return no(PONTE_IMM_FRASI.link);
+    if (l.fermo || pt.sessione !== s) return no(PONTE_IMM_FRASI.fine);
     // la pagina riletta ha ancora QUESTO studio, di questo episodio: la copia di prima, se c'è (2 ore), con la sua ora
     const gia = d.nuova === true ? null : await ponteImmCopiaLeggi(a.ep, studio).catch(() => null);
     if (gia) {
-      if (l.fermo || pt.sessione !== s) return ponteImmNo(PONTE_IMM_FRASI.fine);
+      if (l.fermo || pt.sessione !== s) return no(PONTE_IMM_FRASI.fine);
       const n = Math.ceil(gia.b.length / PONTE_PDF_PEZZO);
       s.immFoto = { b: gia.b, size: gia.size, n, scade: ponteOra() + PONTE_IMM_TIENI, detta: false };
       return { ok: true, dati: { size: gia.size, n, w: gia.w || 0, h: gia.h || 0, quando: gia.ts, copia: true } };
     }
     l.inizio = ponteOra();
     const f = await ponteImmCopia(l, url, studio);
-    if (!f.ok) return ponteImmNo(f.errore, f.pezzo ? { dati: { pezzo: true } } : {});
-    if (l.fermo || pt.sessione !== s) return ponteImmNo(PONTE_IMM_FRASI.fine);
-    if (typeof f.b !== "string" || !/^\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(f.b)) return ponteImmNo(PONTE_IMM_FRASI.letta);
+    if (!f.ok) return no(f.errore, f.pezzo ? { dati: { pezzo: true } } : {});
+    if (l.fermo || pt.sessione !== s) return no(PONTE_IMM_FRASI.fine);
+    if (typeof f.b !== "string" || !/^\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(f.b)) return no(PONTE_IMM_FRASI.letta);
     const size = ponteMisura(f.b);
-    if (size > PONTE_IMM_BYTE) return ponteImmNo(PONTE_IMM_FRASI.grande);
+    if (size > PONTE_IMM_BYTE) return no(PONTE_IMM_FRASI.grande);
     const n = Math.ceil(f.b.length / PONTE_PDF_PEZZO);
     s.immFoto = { b: f.b, size, n, scade: ponteOra() + PONTE_IMM_TIENI, detta: false };
     const quando = ponteOra();
     await ponteImmCopiaTieni(a.ep, studio, { b: f.b, size, w: Number(f.w) || 0, h: Number(f.h) || 0, ts: quando }).catch(() => false);
     return { ok: true, dati: { size, n, w: Number(f.w) || 0, h: Number(f.h) || 0, quando } };
   } finally {
+    clearTimeout(l.batti);
     if (ponteImmLavoro === l) ponteImmLavoro = null;
   }
 }

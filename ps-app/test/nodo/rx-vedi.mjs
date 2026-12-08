@@ -219,7 +219,7 @@ console.log("\nil gettone: mai l'indirizzo né il numero dello studio; uno scono
   const pc = await avvia(pcFinto());
   const g = await gettoni(pc);
   const testo = json(g);
-  check(g.length === 2 && g.every((x) => /^[\w-]{16}$/.test(x.tok)) && json(Object.keys(g[0]).sort()) === json(["attesa", "quando", "titolo", "tok"]),
+  check(g.length === 2 && g.every((x) => /^[\w-]{16}$/.test(x.tok)) && json(Object.keys(g[0]).sort()) === json(["attesa", "passi", "quando", "titolo", "tok"]),
     `al telefono: gettone, titolo, ora, attesa/ref — ${testo.slice(0, 140)}…`);
   check(!/00000001-3|00000000-7|Sa4Viewer|restrict2|ASSISTITO|ESEMPIO|http/.test(testo) && g.every((x) => !("id" in x) && !("url" in x)), "nessun numero di studio, nessun indirizzo, nessun ASSISTITO_ID");
   check(g.find((x) => x.ref) && g.find((x) => x.ref).ref === "bbbb0001-0000-0000-0000-000000000001", "il referto della stessa cella (`ref`: il numero del referto, che il telefono ha già)");
@@ -501,20 +501,22 @@ console.log("\nil JPEG al telefono, per la strada dei PDF; troppo grande no");
     + pezzo(APP, "  // «Vedi»: con gli esiti il PC dà un gettone", "  function vistaEsiti(", "rxPronteHtml")
     + pezzo(APP, "  function cidImm(", "  const fileVale = ", "cidImm");
   function telefono(chiedi) {
-    const S = { esiti: new Map(), occupato: new Set(), imm: null, scarto: 0, canale: {} }, url = { fatti: [], via: [] };
+    const S = { esiti: new Map(), occupato: new Set(), imm: null, scarto: 0, canale: {}, attese: new Map() }, url = { fatti: [], via: [] };
     const URLt = { createObjectURL: (b) => { const u = URL.createObjectURL(b); url.fatti.push({ u, b }); return u; }, revokeObjectURL: (u) => { url.via.push(u); URL.revokeObjectURL(u); } };
     const P = { b64u: (b) => Buffer.from(b).toString("base64url"), casuale: (n) => webcrypto.getRandomValues(new Uint8Array(n)) };
     const f = new Function("S", "P", "chiedi", "URL", "Blob", "atob",
       `const CODA_MAX = 30e3, PEZZO_B64 = 4 * 130000; const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
-       const perRete = (b) => Math.ceil(b / 6e3 * 1e3); const pronto = () => true; const nuovoRq = () => P.b64u(P.casuale(12)); const render = () => {};
+       const perRete = (b) => Math.ceil(b / 6e3 * 1e3); const pronto = () => S.__pronto !== false; const nuovoRq = () => P.b64u(P.casuale(12)); const render = () => {};
        const copiaDi = () => null, copiaDaMostrare = () => null, fileLeggi = async (...a) => (S.__disco ? S.__disco.leggi(...a) : null), fileScrivi = async (...a) => { if (S.__disco) S.__disco.scritti.push(a); return false; };   // (3.95: la copia su disco: copia-disco.mjs)
        ${telSrc}
-       return { vediApri, immCarica, immChiudi, foglioImm, rxPronteHtml, immDi, IMM_VECCHIO, IMM_PASSI };`);
-    const t = f(S, P, chiedi, URLt, Blob, atob);
+       const statoPc = () => '<button type="button" class="statopc stpc no"><i></i>Ricollego…</button>';
+       const document = { getElementById: () => null };
+       return { vediApri, immCarica, immChiudi, foglioImm, rxPronteHtml, immDi, IMM_VECCHIO, IMM_PASSI, immEvento, immAnnulla, immAttesa, immAttesaHtml, immBatti };`);
+    const t = f(S, P, (c, a, te, au, o) => chiedi(c, a, te, au, o, S), URLt, Blob, atob);   // (chiedi sa anche lo S del telefono)
     return { S, url, ...t };
   }
   const ponte = (pc, log) => async (cmd, args, tempo, auto, o = {}) => {
-    log.push({ cmd, args, o });
+    log.push({ cmd, args, o, auto: !!auto });
     const r = await comando(pc, cmd, args, o.rq || "");
     if (!r) throw Object.assign(new Error("Il PC non ha risposto in tempo"), { tempo: true });
     if (r.ok) return r.dati;
@@ -610,7 +612,7 @@ console.log("\nil JPEG al telefono, per la strada dei PDF; troppo grande no");
   check(/!DEL_GUSCIO\.has\(u\.pathname\)\) return;/.test(SWT) && /u\.origin !== self\.location\.origin/.test(SWT), "il service worker dell'app tiene solo il guscio (un blob: non ci passa)");
   check(/chiudiPdf\(\);\n {4}immChiudi\(false\);/.test(APP) && /if \(S\.imm && !\(S\.vista\.nome === "paziente" && S\.vista\.ep === S\.imm\.ep && S\.scheda === "esiti"\)\) immChiudi\(false\);/.test(APP),
     "a sessione finita (svuota) e appena il foglio non si vede più (render): l'immagine va");
-  check(/d\.evento === "immagine" && d\.fase === "aspetto"/.test(APP) && tel.IMM_PASSI.aspetto === "Aspetto l'immagine…", "il passo «Aspetto l'immagine…» quando il PC dice che il visualizzatore è aperto");
+  check(/if \(d\.evento === "immagine"\) immEvento\(d\);/.test(APP) && tel.IMM_PASSI.aspetto === "Aspetto che la lastra sia disegnata…", "il passo «Aspetto che la lastra sia disegnata…» quando il PC dice che il visualizzatore è aperto");
   const esiti = pezzo(APP, "  function vistaEsiti(", "  // Accanto al nome di un esame", "vistaEsiti");
   check(/imm\.find\(\(y\) => y\.ref === r\.id\)/.test(esiti) && /vediHtml\(vi/.test(esiti), "sul referto refertato: «Vedi» solo col gettone del suo `ref`");
   // a pezzo allo scadere: due scelte — «Riprova» (la finestra resta dietro) e «Riprova mostrando la finestra sul PC»
@@ -638,6 +640,110 @@ console.log("\nil JPEG al telefono, per la strada dei PDF; troppo grande no");
     telV.vediApri("E7", "AAAAAAAAAAAAAAAA");
     await aspetta(() => telV.S.imm && telV.S.imm.stato === "errore", 2000);
     check(!/immdavanti/.test(telV.foglioImm(P7)), "un altro no del PC: solo «Riprova»");
+  }
+  // ------------------------------------------------ 3.95.4: i passi in diretta, il segno di vita, tre stati, «Annulla»
+  {
+    // un chiedi come quello vero (app.js): la domanda resta in S.attese finché non risponde — «Annulla» la chiude
+    const conAttese = (base) => { let n = 0; return (cmd, args, tempo, auto, o = {}, S) => new Promise((si, no) => {
+      const id = ++n, a = { msg: { id, cmd, ...args, ...(o.rq ? { rq: o.rq } : {}) }, t: 0, si, no };
+      S.attese.set(id, a);
+      base(cmd, args, tempo, auto, o).then((r) => { if (S.attese.get(id) === a) { S.attese.delete(id); si(r); } },
+        (e) => { if (S.attese.get(id) === a) { S.attese.delete(id); no(e); } });
+    }); };
+    const lenta = (ms) => { const t0 = Date.now(); return tela(800, 1000, (px, py) => (Date.now() - t0 > ms ? prova(px, py) : [0, 0, 0, 0])); };
+    // il PC: i passi del nostro «Vedi» (col suo rq), e un segno di vita ogni «2 s» (scalati: 50 ms)
+    let tPc = null;
+    const pcL = await avvia(pcFinto({ pg: pagine({ canvas: () => [tPc] }) }));
+    pcL.ev("PONTE_IMM_TEMPI.vivo = 50");
+    tPc = lenta(450);
+    const gL = await gettoni(pcL);
+    check(gL.every((y) => y.passi === 1), "con gli esiti: `passi` (questo PC dice a che punto è)");
+    const rL = await comando(pcL, "immagine", { ep: "E7", tok: gL[0].tok, nato: Date.now() }, "rq-passi-000001");
+    const ev = pcL.ev("__usciti").filter((y) => y.evento === "immagine");
+    const fasi = ev.filter((y) => !y.vivo).map((y) => y.fase);
+    check(rL && rL.ok && json(fasi) === json(["apro", "carica", "aspetto", "copio"]), `i passi, in ordine: ${json(fasi)}`);
+    check(ev.filter((y) => y.vivo).length >= 3 && ev.every((y) => y.rq === "rq-passi-000001"), `e i segni di vita (${ev.filter((y) => y.vivo).length}), tutti col numero del «Vedi»`);
+    check(ev.every((y) => Object.keys(y).every((k) => ["evento", "fase", "rq", "vivo"].includes(k))) && !/VERDI|E7|00000001|http/.test(json(ev)), "nei passi niente del paziente: evento, fase, rq, vivo");
+    const n0 = pcL.ev("__usciti").length;
+    await new Promise((r) => setTimeout(r, 200));
+    check(pcL.ev("__usciti").length === n0, "finito il «Vedi», i segni di vita si fermano");
+    // lo stesso «Vedi» rimandato (la presa caduta e tornata: stesso numero) mentre lavora: una finestra sola, la stessa risposta
+    const pcR = await avvia(pcFinto({ pg: pagine({ canvas: () => [tR] }) }));
+    const tR = lenta(300);
+    const gR = await gettoni(pcR);
+    const due = await Promise.all([comando(pcR, "immagine", { ep: "E7", tok: gR[0].tok, nato: Date.now() }, "rq-rimanda-0001"),
+      new Promise((r) => setTimeout(r, 80)).then(() => comando(pcR, "immagine", { ep: "E7", tok: gR[0].tok, nato: Date.now() }, "rq-rimanda-0001"))]);
+    check(due.every((y) => y && y.ok) && pcR.ff.chiamate.create.length === 1, "rimandato col suo numero mentre lavora (la connessione tornata): una finestra sola, e la risposta a tutte e due");
+    // «Annulla»: il PC chiude la finestra e smette
+    const pcA = await avvia(pcFinto({ pg: pagine({ canvas: () => [] }) }));
+    const gA = await gettoni(pcA);
+    const t0 = Date.now();
+    const pA = comando(pcA, "immagine", { ep: "E7", tok: gA[0].tok, nato: Date.now() }, "rq-annulla-0001");
+    await aspetta(() => pcA.ff.chiamate.create.length === 1);
+    const altro = await comando(pcA, "immagineAnnulla", { di: "rq-altro-000001" });
+    check(altro && altro.ok && altro.dati.niente && pcA.ff.finestre.size === 1, "«Annulla» di un altro «Vedi»: niente");
+    const an = await comando(pcA, "immagineAnnulla", { di: "rq-annulla-0001" });
+    const rA = await pA;
+    check(an && an.ok && rA && !rA.ok && rA.errore === "Annullata dal telefono" && finestraChiusa(pcA) && Date.now() - t0 < 700,
+      `«Annulla» del nostro: la finestra chiusa subito, e il «Vedi» risponde «${rA && rA.errore}»`);
+    check(/iPhone · immagine annullata dal telefono/.test(registro(pcA)), "nel registro: «immagine annullata dal telefono»");
+
+    // il telefono: i passi del suo «Vedi» soltanto, e i tre stati
+    const tP = telefono(async () => new Promise(() => {}));
+    tP.S.esiti.set("E7", { referti: [], immagini: [{ tok: "AAAAAAAAAAAAAAAA", titolo: "RX TORACE", attesa: 1, passi: 1 }] });
+    tP.vediApri("E7", "AAAAAAAAAAAAAAAA");
+    const x = tP.S.imm;
+    check(x.passi === true && /^[\w-]{8,40}$/.test(x.rq) && x.stato === "apro", "il «Vedi» ha il suo numero (rq), e sa che il PC dice i passi");
+    tP.immEvento({ evento: "immagine", fase: "copio", rq: "un-altro-numero" });
+    check(x.stato === "apro" && !x.vivo, "un passo di un altro «Vedi»: ignorato");
+    tP.immEvento({ evento: "immagine", fase: "carica", rq: x.rq });
+    check(x.stato === "carica" && x.vivo > 0, "il passo del nostro: «Il visualizzatore carica lo studio…», ed è un segno di vita");
+    const ora = x.vivo;
+    check(tP.immAttesa(x, ora + 4000) === "lavora" && tP.immAttesa(x, ora + 8001) === "muto", "lavora fino a 8 s dall'ultimo segno; poi «il PC non risponde»");
+    let h = tP.immAttesaHtml(x, ora + 12000);
+    check(/class="immattesa lavora"/.test(tP.immAttesaHtml(x, ora + 2000)) && /Il visualizzatore carica lo studio…/.test(tP.immAttesaHtml(x, ora + 2000)) && /data-a="immannulla">Annulla</.test(tP.immAttesaHtml(x, ora + 2000)),
+      "lavora: il passo, la barra che si muove, «Annulla»");
+    check(/class="immattesa lavora fermo"/.test(tP.immAttesaHtml(x, ora + 6000)), "fra 5 e 8 s senza segni: la barra si ferma");
+    check(/class="immattesa muto"/.test(h) && /Il PC non dà notizie da 12 s/.test(h) && /immannulla/.test(h) && /data-a="immrifai">Riprova</.test(h), "muto: «Il PC non dà notizie da 12 s», barra ferma, «Annulla» e «Riprova»");
+    tP.S.__pronto = false;
+    h = tP.immAttesaHtml(x, ora + 3000);
+    check(tP.immAttesa(x, ora + 3000) === "persa" && /Connessione persa: riprendo appena torna/.test(h) && /class="statopc/.test(h), "connessione persa: lo dice, con l'icona di stato del PC");
+    tP.S.__pronto = true;
+    tP.immBatti();
+    check(x.tornata > 0 && /Connessione tornata: riprendo l'attesa/.test(tP.immAttesaHtml(x)), "tornata: «Connessione tornata: riprendo l'attesa»");
+    const y = { ...x, passi: false, vivo: 0, inizio: ora };
+    check(tP.immAttesa(y, ora + 60000) === "lavora", "un PC di prima (senza passi): mai «il PC non risponde», solo i secondi");
+    check(tP.immAttesa({ ...x, stato: "scarico" }, ora + 60000) === "lavora", "mentre arrivano i pezzi: il «muto» non vale (li chiede il telefono)");
+    tP.immEvento({ evento: "immagine", fase: "aspetto" });
+    check(x.stato === "carica", "un passo senza numero (un PC di prima): solo «aspetto» da «apro», come prima");
+    tP.immChiudi(false);
+
+    // «Annulla» sul telefono, col PC vero: il foglio si chiude, la domanda si libera, il PC smette
+    const pcT = await avvia(pcFinto({ pg: pagine({ canvas: () => [] }) }));
+    const logT = [];
+    const tT = telefono(conAttese(ponte(pcT, logT)));
+    tT.S.esiti.set("E7", { referti: [], immagini: await gettoni(pcT) });
+    tT.vediApri("E7", tT.immDi("E7")[0].tok);
+    await aspetta(() => pcT.ff.chiamate.create.length === 1);
+    const rqT = tT.S.imm.rq;
+    tT.immAnnulla(true);
+    await aspetta(() => !tT.S.occupato.has("imm") && pcT.ff.finestre.size === 0, 2000);
+    check(tT.S.imm === null && !tT.S.occupato.has("imm") && logT.some((z) => z.cmd === "immagineAnnulla" && z.args.di === rqT && z.auto === true),
+      "«Annulla»: il foglio si chiude, la domanda si libera, e al PC «immagineAnnulla» col numero del «Vedi»");
+    check(pcT.ff.finestre.size === 0, "…e sul PC la finestra è chiusa");
+    // «Riprova» col PC muto: si annulla e si riparte, con un numero nuovo
+    const pcV = await avvia(pcFinto({ pg: pagine({ canvas: () => [] }) }));
+    const logV = [];
+    const tV = telefono(conAttese(ponte(pcV, logV)));
+    tV.S.esiti.set("E7", { referti: [], immagini: await gettoni(pcV) });
+    tV.vediApri("E7", tV.immDi("E7")[0].tok);
+    await aspetta(() => pcV.ff.chiamate.create.length === 1);
+    const primo = tV.S.imm.rq;
+    tV.immAnnulla(false);
+    await aspetta(() => logV.filter((z) => z.cmd === "immagine").length === 2, 2000);
+    const imms = logV.filter((z) => z.cmd === "immagine");
+    check(imms.length === 2 && imms[1].o.rq !== primo && tV.S.imm && tV.S.imm.rq === imms[1].o.rq, "«Riprova»: il primo annullato, un «Vedi» nuovo col suo numero");
+    tV.immAnnulla(true);
   }
   // una striscia (da un PC di prima, o tenuta nella copia del telefono): non si mostra, non si tiene
   {
@@ -944,7 +1050,7 @@ console.log("\nla strada: fuori schermo, poi davanti per un attimo; la finestra 
     "davanti chiesto: nasce davanti (dove la mette Chrome), e dopo il fuoco torna al medico");
   // il telefono: il passo «Riprovo mostrando la finestra sul PC…»
   const APP = readFileSync(join(qui, "..", "..", "..", "public/ponte/app.js"), "utf8");
-  check(/davanti: "Riprovo mostrando la finestra sul PC…"/.test(APP) && /d\.evento === "immagine" && d\.fase === "davanti"/.test(APP), "telefono: «Riprovo mostrando la finestra sul PC…» quando il PC fa la riserva");
+  check(/davanti: "Riprovo mostrando la finestra sul PC…"/.test(APP) && /d\.fase === "davanti" && \["apro", "aspetto"\]\.includes\(x\.stato\)/.test(APP), "telefono: «Riprovo mostrando la finestra sul PC…» quando il PC fa la riserva (anche da un PC di prima)");
 }
 
 console.log(`\n${ko ? "RX-VEDI: " + ko + " NON VANNO" : "RX-VEDI: TUTTO OK"} (${ok} controlli)`);

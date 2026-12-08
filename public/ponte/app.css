@@ -620,6 +620,23 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .immvista img { display: block; width: 100%; height: auto; transform-origin: 0 0; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .immpasso { display: flex; align-items: center; gap: 12px; padding: 22px 6px; font-size: 15px; color: var(--testo2); }
 .immpasso .giro { width: 24px; height: 24px; margin: 0; flex: none; }
+/* «Vedi» in attesa (3.95.4): il passo del PC, i secondi, una barra che si muove solo finché il PC dà segni di vita */
+.immattesa { margin-top: 10px; padding: 26px 14px 16px; border-radius: 12px; background: var(--carta2); border: 1px solid var(--bordo); min-height: 180px; display: flex; flex-direction: column; justify-content: center; }
+.immbarra { position: relative; height: 4px; border-radius: 2px; background: var(--linea); overflow: hidden; }
+.immbarra i { position: absolute; top: 0; bottom: 0; width: 35%; border-radius: 2px; background: var(--blu); animation: immva 1.4s ease-in-out infinite; }
+@keyframes immva { 0% { left: -35%; } 100% { left: 100%; } }
+.immattesa.fermo .immbarra i, .immattesa.persa .immbarra i { animation-play-state: paused; }
+.immattesa.muto .immbarra i { animation: none; left: 0; width: 100%; background: var(--ambra); opacity: .55; }
+.immattesa.persa .immbarra i { background: var(--grigio2); }
+.immpassoat { margin: 18px 0 4px; font-size: 16px; color: var(--testo); line-height: 1.35; }
+.immpassoat b { font-weight: 600; }
+.immattesa.muto .immpassoat b { color: var(--ambra); }
+.immpersa { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.immtornata { display: block; margin-top: 6px; font-size: 13px; color: var(--grigio); }
+.immsecbox { margin: 0; font-size: 13px; color: var(--grigio); font-variant-numeric: tabular-nums; }
+.immazioni { display: flex; gap: 10px; margin-top: 14px; }
+.immazioni .btnmini { min-height: 44px; padding: 0 18px; }
+@media (prefers-reduced-motion: reduce) { .immbarra i { animation-duration: 3s; } }
 .immnota { font-size: 13px; color: var(--grigio); margin: 8px 4px 2px; }
 .foglio.imm .etierr { margin: 14px 4px 0; }
 .foglio.imm .immriprova { display: block; width: 100%; min-width: 0; margin-top: 12px; }
