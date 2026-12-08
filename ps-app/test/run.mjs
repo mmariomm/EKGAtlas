@@ -5609,8 +5609,9 @@ async function scenarioAggiornaTutti(browser) {
 // riquadro nessuna richiesta senza un clic su «Carica», e col clic quelle di ↻ Rileggi; «Apri» solo sul
 // referto salvato; il fuoco resta dove si scriveva; in stampa non c'è.
 const conDiario = (mock) => conPagina(mock, (html) => html.replace(/(<form name="AmbulatorioPSO"[\s\S]*?<\/form>)/,
+  // (fra i filtri e la lista un <link> a un foglio di stile, come nella pagina vera: la 3.95.1 lì non montava)
   `$1<table class="AFCFormTABLE"><form id="ConsegneFiltro" name="ConsegneFiltro"></form><tbody><tr><td>Tutti · Valutazioni · Diario</td></tr></tbody></table>`
-  + `<table id="listadiario"><tbody><tr><td>Data</td><td>Descrizione</td><td>Utente</td></tr></tbody></table>`));
+  + `<link rel="stylesheet" href="/sa4pso/css/esempio-diario.css"><table id="listadiario"><tbody><tr><td>Data</td><td>Descrizione</td><td>Utente</td></tr></tbody></table>`));
 const TC_SALVATA = "cccc3333-0000-0000-0000-000000000003";
 async function estensioneFinta(context) {
   await context.addInitScript((salvata) => {
@@ -5626,7 +5627,9 @@ async function scenarioTabellaEsami(browser) {
     const h = document.getElementById("psassist-tabella");
     if (!h) return null;
     const c = h.shadowRoot.querySelector(".tbcorpo");
-    return { prima: !!h.previousElementSibling?.querySelector("#ConsegneFiltro"), dopo: h.nextElementSibling?.id || "", inForm: !!h.closest("form"),
+    let p = h.previousElementSibling;
+    while (p && p.tagName === "LINK") p = p.previousElementSibling;   // (il <link> fra le due tabelle resta dov'è)
+    return { prima: !!p?.querySelector("#ConsegneFiltro"), dopo: h.nextElementSibling?.id || "", inForm: !!h.closest("form"),
       corpo: c.hidden ? 0 : c.offsetHeight, scorre: !c.hidden && c.scrollHeight > c.clientHeight + 1, aperta: h.shadowRoot.querySelector(".tb").classList.contains("aperta"),
       carica: h.shadowRoot.getElementById("tbcar")?.textContent || "", apri: [...h.shadowRoot.querySelectorAll("[data-tbapri]")].map((b) => b.getAttribute("data-tbapri")),
       valori: !!h.shadowRoot.querySelector(".sttab") };
@@ -5665,7 +5668,7 @@ async function scenarioTabellaEsami(browser) {
   await page.reload();
   await page.waitForSelector("#psassist-tabella", { state: "attached", timeout: 8000 }).catch(() => {});
   let o = await ospite();
-  check(scen, !!o && o.prima && o.dopo === "listadiario" && !o.inForm, `accesa: fra i filtri del diario e la sua lista, fuori da ogni modulo (got: ${JSON.stringify(o)})`);
+  check(scen, !!o && o.prima && o.dopo === "listadiario" && !o.inForm, `accesa: fra i filtri del diario e la sua lista (saltato il <link> fra le due), fuori da ogni modulo (got: ${JSON.stringify(o)})`);
   check(scen, !!o && o.aperta, "la prima volta è aperta");
   const hVuoto = o ? o.corpo : 0;
   await page.waitForFunction(() => /Hb|GB/.test(document.getElementById("psassist-tabella")?.shadowRoot.querySelector(".sttab")?.textContent || ""), null, { timeout: 25000 }).catch(() => {});

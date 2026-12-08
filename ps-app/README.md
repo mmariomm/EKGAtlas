@@ -1163,8 +1163,12 @@ anche dalle altre schede.
 - Un ospite solo, col suo Shadow DOM, fra le due tabelle: mai dentro un `<form>`, mai una riga
   di tabella del gestionale; chi legge la pagina (il pannello, il telefono, il registratore) non
   lo vede — il registratore lo toglie dalle istantanee come il pannello. Un clic nel riquadro
-  non sposta il fuoco: si continua a scrivere dov'eri. Non si stampa. Se la pagina non ha i
-  filtri del diario seguiti dalla loro lista, non si mette, e il Registro lo dice.
+  non sposta il fuoco: si continua a scrivere dov'eri. Non si stampa. Il punto: la tabella dei
+  filtri del diario (da `#ConsegneFiltro`, o dalle spunte `#ALLCHK`/`#EPDICHK` se il modulo non c'è)
+  e, nello stesso genitore, la tabella della lista — saltando quello che non si vede (nella pagina
+  vera fra le due c'è un `<link>` a un foglio di stile: la 3.95.1 lì si fermava). Fuori da ogni
+  `<form>`. Il Registro dice, una riga per pagina, dove l'ha messa o perché no, coi soli nomi di
+  tag, id e classi.
 - Solo nell'estensione (nel bookmarklet né il riquadro né la voce del menu); non nella build di sola lettura, non nelle schede di un ordine o del ponte. Codice: `src/core/54-tabella-esami.js`.
 
 ### Chi c'è, e chi è stato dimesso

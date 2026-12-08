@@ -29,20 +29,45 @@
   const TAB_ID = "psassist-tabella";
   const TAB_TETTO_PX = 960, TAB_TETTO_VH = 1.15, TAB_MIN_PX = 64;   // il tetto: generoso (deciso dal medico: tutti i valori senza scorrere)
   let TB = null;   // { host, root, bar, corpo, inn, ep, h, html, espansi, cresci, carica, esito }
-  let tabNonMontata = false;   // il punto non c'è: il Registro lo dice una volta per pagina
+  let tabDetto = "";   // la riga del Registro di questa pagina (montata come, o perché no): una volta sola
 
-  // Il punto: la tabella che contiene il modulo dei filtri del diario
-  // (#ConsegneFiltro: il parser lo chiude dentro la tabella, vuoto) e, nello
-  // stesso genitore, la tabella subito dopo — la lista del diario. Nessuno
-  // dei due dentro un <form>. Se non è così, null: non si monta niente.
+  // Il punto. Torna { filtri, dopo, via } per montare, o { motivo } per dire perché no.
+  //  1. i filtri del diario: la tabella che contiene #ConsegneFiltro (il parser lo chiude dentro la
+  //     tabella, vuoto) — o, se il modulo non c'è (il parser ignora un <form> mentre un altro è ancora
+  //     aperto), quella che contiene la spunta «Tutti» (#ALLCHK) o quella del Diario (#EPDICHK);
+  //  2. nello stesso genitore, dopo i filtri, la tabella della lista: saltando quello che non si vede
+  //     (nella pagina vera, fra le due tabelle c'è un <link> a un foglio di stile) e il nostro ospite;
+  //  3. niente dentro un <form>. L'ospite va subito prima della tabella della lista.
+  // (`via` e `motivo` dicono solo nomi di tag, id e classi: mai un testo della pagina)
+  const nomeNodo = (n) => !n ? "niente" : n.nodeType !== 1 ? (n.nodeType === 3 ? "testo" : "nodo " + n.nodeType)
+    : `${n.tagName}${n.id ? "#" + n.id : ""}${typeof n.className === "string" && n.className.trim() ? "." + n.className.trim().split(/\s+/).slice(0, 2).join(".") : ""}${
+      n.getAttribute && n.getAttribute("name") ? `[name=${n.getAttribute("name")}]` : ""}`;
+  const INVISIBILI = new Set(["LINK", "SCRIPT", "STYLE", "META", "NOSCRIPT", "TEMPLATE"]);
+  const invisibile = (n) => n.id === TAB_ID || INVISIBILI.has(n.tagName)
+    || (n.tagName === "INPUT" && String(n.getAttribute("type") || "").toLowerCase() === "hidden");
   function puntoTabella(doc) {
     const f = doc.getElementById("ConsegneFiltro");
-    const filtri = f && f.closest ? f.closest("table") : null;
-    if (!filtri || !filtri.parentNode || filtri.parentNode.nodeType !== 1 || filtri.parentNode.closest("form")) return null;
+    let filtri = f && f.closest ? f.closest("table") : null, via = filtri ? "#ConsegneFiltro" : "";
+    const nota = [];
+    if (!f) nota.push("niente #ConsegneFiltro");
+    else if (!filtri) nota.push("#ConsegneFiltro fuori da una tabella");
+    if (!filtri) {
+      for (const id of ["ALLCHK", "EPDICHK"]) {
+        const x = doc.getElementById(id), t = x && x.closest ? x.closest("table") : null;
+        if (t) { filtri = t; via = "#" + id; break; }
+        nota.push(`niente #${id}${x ? " in una tabella" : ""}`);
+      }
+    }
+    if (!filtri || !filtri.parentNode || filtri.parentNode.nodeType !== 1) return { motivo: nota.join(", ") || "i filtri del diario non sono in una tabella" };
+    const dove = `filtri ${nomeNodo(filtri)} da ${via}${nota.length ? ` (${nota.join(", ")})` : ""} in ${nomeNodo(filtri.parentNode)}`;
+    const form = filtri.parentNode.closest ? filtri.parentNode.closest("form") : null;
+    if (form) return { motivo: `${dove}, dentro ${nomeNodo(form)}: non ci metto niente` };
+    const saltati = [];
     let dopo = filtri.nextElementSibling;
-    while (dopo && dopo.id === TAB_ID) dopo = dopo.nextElementSibling;
-    if (!dopo || dopo.tagName !== "TABLE" || dopo.parentNode !== filtri.parentNode) return null;
-    return { filtri, dopo };
+    while (dopo && invisibile(dopo)) { if (dopo.id !== TAB_ID) saltati.push(dopo.tagName); dopo = dopo.nextElementSibling; }
+    const fra = saltati.length ? `, saltati ${saltati.join("+")}` : "";
+    if (!dopo || dopo.tagName !== "TABLE") return { motivo: `${dove}${fra}; dopo i filtri ${nomeNodo(dopo)}, non la tabella della lista` };
+    return { filtri, dopo, via: `${dove}${fra}, lista ${nomeNodo(dopo)}` };
   }
 
   // La riga della barra: «6 fuori norma · 1 nuovo · 2 referti · 1 in corso» (gli zeri no).
@@ -81,18 +106,34 @@
   }
 
   // dove il riquadro può esserci: la pagina di un paziente (che ordina: non la
-  // lista di un'area), la scheda del medico — non quella di un ordine o del ponte
-  function tabellaPossibile(panel) {
-    // (solo nell'estensione del medico: nel bookmarklet no)
-    return !!panel && hasExt() && !SOLA_LETTURA && !TABELLONE && !LAVORO && !PONTE_VALORI && panel.pageType === "patient"
-      && !!panel.entry && !!(panel.entry.labUrl || panel.entry.radioUrl) && !!panel.epDiQuesta();
+  // lista di un'area), la scheda del medico — non quella di un ordine o del ponte.
+  // `tabellaPerche`: "" se può, se no quale pezzo manca (per il Registro).
+  function tabellaPerche(panel) {
+    if (!panel) return "nessun pannello";
+    if (!hasExt()) return "senza estensione";
+    if (SOLA_LETTURA) return "build di sola lettura";
+    if (TABELLONE) return "tabellone";
+    if (LAVORO) return "scheda di un ordine";
+    if (PONTE_VALORI) return "scheda del ponte";
+    if (panel.pageType !== "patient") return `pagina «${panel.pageType}», non del paziente`;
+    if (!panel.entry) return "modello della pagina non letto";
+    if (!(panel.entry.labUrl || panel.entry.radioUrl)) return "nessun link a[title=\"Richieste Laboratorio\"] né a[title=\"Richieste Radiologia\"]: per il pannello è una lista, non un paziente";
+    if (!panel.epDiQuesta()) return "nessun episodio della pagina";
+    return "";
   }
+  const tabellaPossibile = (panel) => !tabellaPerche(panel);
   const tabellaAccesa = () => store.get(TAB_ON, false) === true;
   const tabellaAperta = () => store.get(TAB_APERTA, true) !== false;
 
   function tabellaTogli() {
     if (TB && TB.host) TB.host.remove();
     TB = null;
+  }
+  // una riga per pagina nel Registro: come è montata, o perché no
+  function tabellaDice(panel, testo) {
+    if (tabDetto) return;
+    tabDetto = testo;
+    try { panel.log(`${now()}  Tabella esami: ${testo}`); } catch { /* niente */ }
   }
 
   // Una volta per pagina, dall'avvio: i dati in memoria pronti (la scheda
@@ -225,7 +266,13 @@
   // In fondo a ogni render() del pannello: monta, aggiorna o toglie.
   function tabellaEsami(panel) {
     try {
-      if (!tabellaPossibile(panel) || !tabellaAccesa() || extPersa()) return tabellaTogli();
+      if (!tabellaAccesa() || extPersa()) return tabellaTogli();
+      const perche = tabellaPerche(panel);
+      if (perche) {
+        // (accesa, sulla pagina di un paziente: perché qui no — le altre pagine non sono notizie)
+        if (panel && panel.pageType === "patient" && !LAVORO && !PONTE_VALORI) tabellaDice(panel, `non la metto: ${perche}`);
+        return tabellaTogli();
+      }
       const ep = panel.epDiQuesta();
       if (TB && (TB.ep !== ep || !TB.host.isConnected)) tabellaTogli();
       const ricordata = Number(tabStore.get(TAB_ALT + ep, 0)) || 0;
@@ -234,10 +281,7 @@
       if (!TB && !panel._tabPronta && !ricordata) return;
       if (!TB) {
         const p = puntoTabella(document);
-        if (!p) {
-          if (!tabNonMontata) { tabNonMontata = true; panel.log(`${now()}  Tabella esami: la pagina non ha la fascia dei filtri del diario seguita dalla sua lista — non la metto`); }
-          return;
-        }
+        if (!p.dopo) return tabellaDice(panel, `non la metto: ${p.motivo}`);
         const host = document.createElement("div");
         host.id = TAB_ID;
         host.setAttribute("data-psassist", "tabella");
@@ -248,6 +292,7 @@
           ep, h: 0, html: "", barra: "", espansi: new Set(), cresci: false, carica: false, esito: "" };
         tabellaLega(panel);
         p.dopo.parentNode.insertBefore(host, p.dopo);
+        tabellaDice(panel, `montata — ${p.via}`);
       }
       tabellaDisegna(panel);
     } catch (e) {
@@ -297,6 +342,8 @@
     const r = TB.root;
     // un clic qui non sposta il fuoco: chi scriveva nella pagina continua a scrivere
     r.addEventListener("mousedown", (e) => { if (e.target.closest && e.target.closest("button, .tbref")) e.preventDefault(); });
+    // i tasti premuti qui restano qui: mai un Invio o una scorciatoia che arriva al gestionale
+    for (const t of ["keydown", "keypress", "keyup"]) r.addEventListener(t, (e) => e.stopPropagation());
     r.addEventListener("click", (e) => {
       if (extPersa() || !TB) return;
       const t = e.target;
