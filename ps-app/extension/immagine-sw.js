@@ -502,6 +502,25 @@ async function ponteImmGuarda(l, tab, entro, conti) {
     await attendi(PONTE_IMM_TEMPI.guarda);
   }
 }
+// Qualcuno al PC: un tasto o un clic nel gestionale negli ultimi 15 secondi (lo stesso «tocco» che ferma il
+// dialogo di stampa e l'aggiornamento: psassist:tocco.v1 nella memoria del gestionale, letto da una sua scheda).
+// Nel dubbio (nessuna scheda che risponde) no: la riserva si fa.
+const PONTE_IMM_TOCCO_MS = 15e3;
+async function ponteImmQualcunoAlPc() {
+  if (typeof SA4 === "undefined") return false;
+  const schede = await chrome.tabs.query({ url: SA4 + "/*" }).catch(() => []);
+  for (const t of schede) {
+    if (!t || t.discarded || t.status === "unloaded" || !Number.isSafeInteger(t.id)) continue;
+    const r = await Promise.race([
+      chrome.scripting.executeScript({ target: { tabId: t.id }, injectImmediately: true,
+        func: () => { try { return Number(localStorage.getItem("psassist:tocco.v1")) || 0; } catch { return 0; } } }).catch(() => null),
+      new Promise((ok) => setTimeout(() => ok(null), 2000)),
+    ]);
+    const tocco = r && r[0] && Number(r[0].result);
+    if (Number.isFinite(tocco) && tocco > 0) return ponteOra() - tocco < PONTE_IMM_TOCCO_MS;
+  }
+  return false;
+}
 // Dove lavora il medico: l'ultima finestra normale col fuoco, la sua scheda attiva e le sue misure (per metterci
 // sotto la nostra, e per ridargli il fuoco dopo). Niente permessi nuovi: windows e tabs.query senza indirizzi.
 async function ponteImmDove() {
@@ -565,7 +584,12 @@ async function ponteImmCopia(l, url, studio) {
     ponteImmPasso(l, "aspetto");   // (sul telefono: «Aspetto che la lastra sia disegnata…»)
     f = await ponteImmGuarda(l, tab, l.inizio + (l.davanti ? PONTE_IMM_TEMPI.max : PONTE_IMM_TEMPI.primo), conti);
     // la riserva: davanti per un attimo, in mezzo alla finestra del medico
-    if (!f.ok && f.riserva && !l.davanti && !l.fermo) {
+    // (non mentre qualcuno scrive o clicca nel gestionale su questo PC: la finestra davanti gli ruberebbe i tasti —
+    // decide il telefono, con «Mostra sul PC e riprova»)
+    if (!f.ok && f.riserva && !l.davanti && !l.fermo && await ponteImmQualcunoAlPc()) {
+      conti.perchePrima = f.perche;
+      strada += " (riserva no: qualcuno al PC)";
+    } else if (!f.ok && f.riserva && !l.davanti && !l.fermo) {
       l.riserva = true;
       conti.perchePrima = f.perche;
       strada += " → davanti per un attimo";
@@ -574,7 +598,8 @@ async function ponteImmCopia(l, url, studio) {
       await chrome.windows.update(l.win, { focused: true, ...(c || {}) }).catch(() => chrome.windows.update(l.win, { focused: true }).catch(() => {}));
       f = await ponteImmGuarda(l, tab, ponteOra() + PONTE_IMM_TEMPI.attimo, conti);
     }
-    if (!f.ok && f.riserva) f = { ok: false, errore: PONTE_IMM_FRASI.lastra, pezzo: true, perche: f.perche };
+    // (`davanti`: la lastra non è venuta nemmeno con la finestra davanti — la riserva, o «Mostra sul PC» chiesto)
+    if (!f.ok && f.riserva) f = { ok: false, errore: PONTE_IMM_FRASI.lastra, pezzo: true, davanti: !!(l.riserva || l.davanti), perche: f.perche };
     return f;
   } finally {
     await ponteImmChiudi(l.win);
@@ -657,7 +682,7 @@ async function ponteImmagine(s, d) {
     }
     l.inizio = ponteOra();
     const f = await ponteImmCopia(l, url, studio);
-    if (!f.ok) return no(f.errore, f.pezzo ? { dati: { pezzo: true } } : {});
+    if (!f.ok) return no(f.errore, f.pezzo ? { dati: { pezzo: true, ...(f.davanti ? { davanti: true } : {}) } } : {});
     if (l.fermo || pt.sessione !== s) return no(PONTE_IMM_FRASI.fine);
     if (typeof f.b !== "string" || !/^\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(f.b)) return no(PONTE_IMM_FRASI.letta);
     const size = ponteMisura(f.b);

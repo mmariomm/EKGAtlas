@@ -327,8 +327,8 @@ const copiaSuDisco = (t) => t.evaluate(() => new Promise((ok) => {
 const rileggiTel = (t) => t.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
 const qrUrl = () => sw.evaluate(() => ponteQr());
 // «Associa» sulla pagina iPhone del PC; con un telefono già entrato il bottone è «Nuovo QR», che butta fuori
-// l'iPhone di prima e chiede il secondo tocco («Il QR nuovo prende il posto dell'iPhone associato adesso, anche se è lo
-// stesso telefono. Tocca di nuovo»)
+// l'iPhone di prima e chiede il secondo tocco («Scollego l'iPhone di adesso e faccio un QR nuovo? Tocca di nuovo», rosso,
+// pronto per 8 secondi)
 async function nuovoQr(pg) {
   await pg.locator("#associa").click();
   if (await finche(async () => /Tocca di nuovo/.test(await pg.locator("#associa").innerText()) || await pg.locator("#qr svg").isVisible(), 5000)
