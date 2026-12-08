@@ -128,7 +128,7 @@ function ponteImmCopieVive(m, ora = ponteOra()) {
 async function ponteImmCopiaLeggi(ep, id) {
   const m = (await chrome.storage.session.get(PONTE_IMM_COPIE).catch(() => ({})))[PONTE_IMM_COPIE];
   const x = ponteImmCopieVive(m)[ponteImmChiaveCopia(ep, id)];
-  // (3.95.2: una striscia tenuta prima di questo controllo non si serve più: si ricopia)
+  // (3.95.3: una striscia tenuta prima di questo controllo non si serve più: si ricopia)
   return x && /^\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(x.b) && ponteMisura(x.b) === x.size && x.size <= PONTE_IMM_BYTE && !ponteImmNonLastra(x.w, x.h) ? x : null;
 }
 function ponteImmCopiaTieni(ep, id, x) {
