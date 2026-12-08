@@ -41,7 +41,10 @@
  *     copre meno del 55% del canvas sia in larghezza sia in altezza è un
  *     visualizzatore che si è fermato al primo pezzo: si guarda ancora. Poi JPEG
  *     ritagliato al disegno (via i bordi neri, con un margine), 0,85, lato lungo al
- *     più 1600 px. In tutto al più 40 secondi; la finestra non va mai davanti da
+ *     più 1600 px — ma solo se il ritaglio è una lastra (PONTE_IMM_LASTRA: non oltre
+ *     5:1, lato corto da 200 px, non quasi nera, non tutta di un tono); se no si
+ *     guarda ancora, e allo scadere «L'immagine non si è lasciata copiare con la
+ *     finestra dietro». In tutto al più 40 secondi; la finestra non va mai davanti da
  *     sola. Ancora a pezzo allo scadere: niente mandato (PONTE_IMM_FRASI.pezzo, e
  *     `dati.pezzo`: il telefono offre anche «Riprova mostrando la finestra sul
  *     PC»). Un canvas che non si lascia leggere è un errore, non un altro giro.
@@ -73,6 +76,16 @@ const PONTE_IMM_FINESTRA_MISURE = { width: 1400, height: 950 };
 // e ~50% in larghezza); un primo pezzo (una tessera, un rettangolo in un angolo) è piccolo in tutte e due.
 // 55%: sopra il 50% di una lastra in un pannello diviso a metà, sotto il 60–80% di una lastra con un bordo largo.
 const PONTE_IMM_PEZZO = 0.55;
+// Non è una lastra, quello che si sta per mandare (il ritaglio, prima del JPEG): proporzioni oltre 5:1 (una
+// striscia: una barra degli strumenti, un canvas secondario, una riga sola disegnata), il lato corto sotto
+// 200 px del canvas, una luminanza media sotto 20 su 255 (quasi tutta nera), o uno scarto sotto 8 (tutta di
+// un tono). Una lastra adattata alla finestra è ~1:1–1:2, centinaia di pixel, grigia e piena di toni. Dal PC
+// vero (3.95.1) arrivava una striscia nera di 22:1 «riuscita»: con la finestra dietro (coperta) Chrome su
+// Windows la tratta da nascosta e il visualizzatore non dimensiona né disegna la sua vista.
+const PONTE_IMM_LASTRA = { rapporto: 5, lato: 200, nera: 20, uniforme: 8 };
+// Le stesse proporzioni, sulle misure (w, h) di un JPEG già fatto: una copia tenuta che non le rispetta non si serve.
+const ponteImmNonLastra = (w, h) => !(w > 0 && h > 0) ? false
+  : Math.max(w, h) > PONTE_IMM_LASTRA.rapporto * Math.min(w, h);
 // Le copie già fatte (la scelta del medico: una radiografia vista una volta si rivede subito): in
 // storage.session — la memoria del browser, mai il disco; se ne va chiudendo Chrome —, per episodio e
 // studio, al più 6 e 4 MB in tutto, ognuna 2 ore. Si serve una copia solo dopo aver riletto la pagina di
@@ -100,7 +113,8 @@ function ponteImmCopieVive(m, ora = ponteOra()) {
 async function ponteImmCopiaLeggi(ep, id) {
   const m = (await chrome.storage.session.get(PONTE_IMM_COPIE).catch(() => ({})))[PONTE_IMM_COPIE];
   const x = ponteImmCopieVive(m)[ponteImmChiaveCopia(ep, id)];
-  return x && /^\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(x.b) && ponteMisura(x.b) === x.size && x.size <= PONTE_IMM_BYTE ? x : null;
+  // (3.95.2: una striscia tenuta prima di questo controllo non si serve più: si ricopia)
+  return x && /^\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(x.b) && ponteMisura(x.b) === x.size && x.size <= PONTE_IMM_BYTE && !ponteImmNonLastra(x.w, x.h) ? x : null;
 }
 function ponteImmCopiaTieni(ep, id, x) {
   return ponteImmCopieCambia(async () => {
@@ -127,6 +141,7 @@ const PONTE_IMM_FRASI = {
   cambiato: "Il visualizzatore ha cambiato studio: immagine non mandata",
   chi: "Non so quale studio ha aperto il visualizzatore: immagine non mandata",
   pezzo: "Sul PC il visualizzatore ha disegnato solo un pezzo della lastra: niente mandato, riprova",
+  dietro: "L'immagine non si è lasciata copiare con la finestra dietro",
 };
 const ponteImmSoloStazione = () => typeof self !== "undefined" && self.PSA_SOLO_STAZIONE === true;
 // l'host del visualizzatore è fra quelli del manifest (la build della stazione non ne ha: lì «Vedi» non c'è)
@@ -311,6 +326,21 @@ async function ponteImmLeggi(o) {
     const tg = t.getContext("2d");
     tg.fillStyle = "#000"; tg.fillRect(0, 0, w, hh);
     tg.drawImage(c, sx, sy, sw, sh, 0, 0, w, hh);
+    // è una lastra? le proporzioni e il lato corto del ritaglio, poi i toni di quello che si manderebbe
+    const L = o.lastra, rit = { rw: sw, rh: sh };
+    if (Math.max(sw, sh) > L.rapporto * Math.min(sw, sh)) return { scarta: "proporzioni", firma, d, ...rit };
+    if (Math.min(sw, sh) < L.lato) return { scarta: "piccola", firma, d, ...rit };
+    let fx;
+    try { fx = tg.getImageData(0, 0, w, hh).data; } catch (e) { return no(e); }
+    const pz = Math.max(1, Math.floor(Math.sqrt(w * hh / 40000)));
+    let somma = 0, quad = 0, nn = 0;
+    for (let y = 0; y < hh; y += pz) for (let x = 0; x < w; x += pz) {
+      const i = (y * w + x) * 4, lu = 0.299 * fx[i] + 0.587 * fx[i + 1] + 0.114 * fx[i + 2];
+      somma += lu; quad += lu * lu; nn++;
+    }
+    const media = somma / nn, scarto = Math.sqrt(Math.max(0, quad / nn - media * media));
+    if (media < L.nera) return { scarta: "nera", firma, d, ...rit };
+    if (scarto < L.uniforme) return { scarta: "uniforme", firma, d, ...rit };
     let blob;
     try { blob = await new Promise((ok, ko) => { try { t.toBlob(ok, "image/jpeg", o.qualita); } catch (e) { ko(e); } }); } catch (e) { return no(e); }
     if (!blob) return no(null);
@@ -318,7 +348,7 @@ async function ponteImmLeggi(o) {
     const u = new Uint8Array(await blob.arrayBuffer());
     let s = "";
     for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
-    return { jpeg: btoa(s), w, h: hh, firma, d };
+    return { jpeg: btoa(s), w, h: hh, firma, d, ...rit };
   } catch (e) { return no(e); }
 }
 // La protesi dei tempi, nel mondo della pagina del visualizzatore (executeScript, world MAIN: questa
@@ -376,7 +406,7 @@ async function ponteImmProtesiMetti(l, tab) {
 async function ponteImmInietta(tab, opz) {
   try {
     const r = await chrome.scripting.executeScript({ target: { tabId: tab }, func: ponteImmLeggi,
-      args: [{ host: PONTE_IMM_HOST, pagina: PONTE_IMM_PAGINA, acc: (ponteImmLavoro && ponteImmLavoro.vAcc) || "", pezzo: PONTE_IMM_PEZZO, lato: PONTE_IMM_LATO, qualita: PONTE_IMM_QUALITA, byte: PONTE_IMM_BYTE, prendi: "", ...opz }] });
+      args: [{ host: PONTE_IMM_HOST, pagina: PONTE_IMM_PAGINA, acc: (ponteImmLavoro && ponteImmLavoro.vAcc) || "", pezzo: PONTE_IMM_PEZZO, lastra: PONTE_IMM_LASTRA, lato: PONTE_IMM_LATO, qualita: PONTE_IMM_QUALITA, byte: PONTE_IMM_BYTE, prendi: "", ...opz }] });
     return r && r[0] && r[0].result && typeof r[0].result === "object" ? r[0].result : null;
   } catch { return null; }
 }
@@ -409,11 +439,16 @@ function ponteImmMisure(x) {
   const n = (v) => Math.max(0, Math.min(99999, Math.round(Number(v) || 0)));
   const d = x.d && typeof x.d === "object" ? x.d : {};
   const m = (Array.isArray(d.m) ? d.m : []).slice(0, 3).map((a) => (Array.isArray(a) ? `${n(a[0])}×${n(a[1])}/${n(a[2])}×${n(a[3])}` : "?"));
-  return { testo: `canvas ${n(d.n)}${m.length ? ` (${m.join(", ")})` : ""} · scelto ${n(d.s)} · disegno ${n(d.cx)}%×${n(d.cy)}% · protesi ${x.protesi ? 1 : 0} · rAF da timeout ${n(x.raf)} · davanti ${x.davanti ? 1 : 0} · sguardi ${n(x.sguardi)} · ${n(x.ms)} ms`,
-    dati: { canvas: n(d.n), misure: m, scelto: n(d.s), largo: n(d.cx), alto: n(d.cy), protesi: x.protesi ? 1 : 0, raf: n(x.raf), davanti: x.davanti ? 1 : 0, sguardi: n(x.sguardi), ms: n(x.ms) } };
+  const mot = ["nera", "uniforme", "proporzioni", "piccola"].includes(x.scarta) ? x.scarta : "";
+  const rit = Array.isArray(x.rit) ? `${n(x.rit[0])}×${n(x.rit[1])}` : "";
+  return { testo: `canvas ${n(d.n)}${m.length ? ` (${m.join(", ")})` : ""} · scelto ${n(d.s)} · disegno ${n(d.cx)}%×${n(d.cy)}%${rit ? ` · ritaglio ${rit}` : ""}${mot ? ` · non è una lastra: ${mot}` : ""} · protesi ${x.protesi ? 1 : 0} · rAF da timeout ${n(x.raf)} · davanti ${x.davanti ? 1 : 0} · sguardi ${n(x.sguardi)} · ${n(x.ms)} ms`,
+    dati: { canvas: n(d.n), misure: m, scelto: n(d.s), largo: n(d.cx), alto: n(d.cy), ...(rit ? { ritaglio: rit } : {}), ...(mot ? { motivo: mot } : {}), protesi: x.protesi ? 1 : 0, raf: n(x.raf), davanti: x.davanti ? 1 : 0, sguardi: n(x.sguardi), ms: n(x.ms) } };
 }
 // Sulla pagina: si guarda finché il disegno c'è, è fermo ed è intero (a pezzo: si guarda ancora). La finestra
-// non va mai davanti da sola. Allo scadere a pezzo: niente, e `pezzo` (il telefono offre di mostrarla).
+// non va mai davanti da sola. Allo scadere a pezzo: niente, e `pezzo` (il telefono offre di mostrarla). Un
+// ritaglio che non è una lastra (PONTE_IMM_LASTRA: nera, uniforme, proporzioni, piccola) non si manda: si
+// guarda ancora, e allo scadere «L'immagine non si è lasciata copiare con la finestra dietro», col `pezzo`
+// che fa offrire al telefono «Riprova mostrando la finestra sul PC» (con la finestra già davanti: «resta vuota»).
 async function ponteImmGuarda(l, tab) {
   const dal = ponteOra(), conti = { d: null, sguardi: 0 };
   const fine = (x) => {
@@ -422,11 +457,15 @@ async function ponteImmGuarda(l, tab) {
     if (!x.ok && typeof segnaErrore === "function") segnaErrore("immagine copia", { errore: corto(x.errore, 120), ...mi.dati });
     return x;
   };
-  let prima = "", vuoti = 0, pezzo = false;
+  let prima = "", vuoti = 0, pezzo = false, scarta = "";
   for (;;) {
     if (l.fermo) return { ok: false, errore: PONTE_IMM_FRASI.fine };
     // al tetto: ancora a pezzo — non è la lastra; un canvas vuoto a ogni sguardo — non è «coperta»
-    if (ponteOra() - l.inizio >= PONTE_IMM_TEMPI.max) return fine(pezzo ? { ok: false, errore: PONTE_IMM_FRASI.pezzo, pezzo: true } : { ok: false, errore: vuoti >= 3 ? PONTE_IMM_FRASI.vuota : PONTE_IMM_FRASI.disegno });
+    if (ponteOra() - l.inizio >= PONTE_IMM_TEMPI.max) {
+      return fine(pezzo ? { ok: false, errore: PONTE_IMM_FRASI.pezzo, pezzo: true }
+        : scarta ? (l.davanti ? { ok: false, errore: PONTE_IMM_FRASI.vuota } : { ok: false, errore: PONTE_IMM_FRASI.dietro, pezzo: true })
+        : { ok: false, errore: vuoti >= 3 ? PONTE_IMM_FRASI.vuota : PONTE_IMM_FRASI.disegno });
+    }
     await ponteImmProtesiMetti(l, tab);   // (una pagina ricaricata la riprende; e il conto dei richiami)
     const r = await ponteImmInietta(tab, {});
     conti.sguardi++;
@@ -443,6 +482,8 @@ async function ponteImmGuarda(l, tab) {
       if (r.firma === prima && !pezzo) {
         const c = await ponteImmInietta(tab, { prendi: r.firma });
         if (c && c.d) conti.d = c.d;
+        if (c && c.rw) conti.rit = [c.rw, c.rh];
+        conti.scarta = scarta = (c && c.scarta) || "";
         if (c && c.jpeg) return fine({ ok: true, b: c.jpeg, w: c.w, h: c.h });
         if (c && c.pezzo) pezzo = true;
         if (c && c.grande) return fine({ ok: false, errore: PONTE_IMM_FRASI.grande });
@@ -451,7 +492,7 @@ async function ponteImmGuarda(l, tab) {
         if (c.errore) return fine({ ok: false, errore: PONTE_IMM_FRASI.letta });
       }
       prima = r.firma;
-    } else { prima = ""; pezzo = false; }
+    } else { prima = ""; pezzo = false; scarta = ""; }
     await attendi(PONTE_IMM_TEMPI.guarda);
   }
 }
