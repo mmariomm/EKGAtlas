@@ -211,8 +211,8 @@ ladro.ws.close();
 // Il telefono in sottofondo subito dopo la scansione (entrato, il rinnovo mai partito), riaperto dopo la finestra: entra
 // nella stanza (prima: 4403, «Scollegato · Serve un QR nuovo»), saluta, rinnova, e il saluto con K' la fa sua.
 await sw.evaluate(() => ponteControlla());
-const tieneQr = await finche(() => sw.evaluate(() => pt.registro.some((r) => /il QR resta valido oltre la finestra/.test(r.testo))), 20000);
-check(!!tieneQr, "nel registro del PC: il QR resta valido oltre la finestra, solo per l'iPhone entrato");
+const tieneQr = await finche(() => sw.evaluate(() => pt.registro.some((r) => /il QR resta valido solo per lui/.test(r.testo))), 20000);
+check(!!tieneQr, "nel registro del PC: il QR resta valido solo per lui, solo per l'iPhone entrato");
 const torna = await telRinnova(kQr, devA, coppia.stanza);
 check(!torna.fuori && torna.entrato && !!torna.risposta, `il telefono del medico, riaperto un'ora dopo il QR: entra nella stanza («entrato») e il PC risponde al suo saluto${torna.fuori ? ` — NO: fuori (${torna.fuori})` : ""}`);
 check(!!torna.rinnova && torna.rinnova.ok && torna.rinnovata, `…«rinnova» fuori dalla finestra si fa, e il saluto con la chiave nuova ha risposta${torna.rinnova && !torna.rinnova.ok ? ` — NO: ${torna.rinnova.errore}` : ""}`);
