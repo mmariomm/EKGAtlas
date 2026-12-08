@@ -977,9 +977,7 @@
     if (d.evento === "avviso") avviso(d.testo);
     if (d.evento === "esiti") return esitiControllati(d);
     // («Vedi»: il visualizzatore è aperto sul PC, adesso si aspetta il disegno)
-    if (d.evento === "immagine" && d.fase === "aspetto" && S.imm && S.imm.stato === "apro" && S.occupato.has("imm")) { S.imm.stato = "aspetto"; render(); }
-    // (fuori schermo non è venuta: il PC la mostra davanti per un attimo)
-    if (d.evento === "immagine" && d.fase === "davanti" && S.imm && ["apro", "aspetto"].includes(S.imm.stato) && S.occupato.has("imm")) { S.imm.stato = "davanti"; render(); }
+    if (d.evento === "immagine") immEvento(d);
   }
   const errDa = (d) => Object.assign(new Error(d.errore || "Non riuscito sul PC"), { dalPc: true, dati: d.dati, incerto: !!d.incerto, dimesso: !!d.dimesso, scaduta: !!d.scaduto, smart: d.smart || null, occupato: !!d.occupato,
     ricarica: Array.isArray(d.cambiati) || Array.isArray(d.chiusi) ? [...(d.cambiati || []), ...(d.chiusi || [])] : null });
@@ -1855,7 +1853,73 @@
     return null;
   }
   const nonLastra = (u) => { const m = jpegMisure(u); return !!m && m.w > 0 && m.h > 0 && (Math.max(m.w, m.h) > 5 * Math.min(m.w, m.h) || Math.min(m.w, m.h) < 200); };
-  const IMM_PASSI = { apro: "Apro il visualizzatore sul PC…", aspetto: "Aspetto l'immagine…", davanti: "Riprovo mostrando la finestra sul PC…", scarico: "La mando al telefono…" };
+  // I passi che il PC dice mentre lavora (3.95.4: `rq` è quello del nostro «Vedi»; senza, un PC di prima)
+  const IMM_PASSI = { apro: "Apro il visualizzatore sul PC…", carica: "Il visualizzatore carica lo studio…", aspetto: "Aspetto che la lastra sia disegnata…",
+    copio: "Copio la lastra…", davanti: "Riprovo mostrando la finestra sul PC…", scarico: "Invio al telefono…" };
+  // L'attesa, in tre stati: «lavora» (un segno di vita del PC negli ultimi IMM_VIVO — la barra si muove), «muto»
+  // (collegati, ma niente dal PC da più di IMM_MUTO: «Il PC non dà notizie da N s»), «persa» (la presa è giù o il
+  // telefono è senza rete: «Connessione persa: riprendo appena torna» — la domanda resta in attesa e torna da sola
+  // col suo numero: il PC non la rifà, risponde com'è andata). «muto» solo con un PC che manda i passi (`passi`).
+  const IMM_VIVO = 5e3, IMM_MUTO = 8e3, IMM_TORNATA = 4e3;
+  function immAttesa(x, ora = Date.now()) {
+    if (!pronto()) return "persa";
+    if (x.passi && x.stato !== "scarico" && ora - (x.vivo || x.inizio || ora) > IMM_MUTO) return "muto";
+    return "lavora";
+  }
+  // Un passo dal PC: solo quelli del nostro «Vedi» (lo stesso `rq`); ogni passo è anche un segno di vita.
+  // (un PC di prima: senza `rq`, «aspetto» e «davanti» come allora)
+  function immEvento(d) {
+    const x = S.imm;
+    if (!x || !S.occupato.has("imm") || d.evento !== "immagine") return;
+    if (d.rq == null) {
+      if (d.fase === "aspetto" && x.stato === "apro") { x.stato = "aspetto"; render(); }
+      if (d.fase === "davanti" && ["apro", "aspetto"].includes(x.stato)) { x.stato = "davanti"; render(); }
+      return;
+    }
+    if (d.rq !== x.rq || x.stato === "scarico" || x.stato === "pronta" || x.stato === "errore") return;
+    x.vivo = Date.now();
+    if (Object.prototype.hasOwnProperty.call(IMM_PASSI, d.fase) && d.fase !== "scarico" && d.fase !== x.stato) { x.stato = d.fase; render(); }
+  }
+  // «Annulla»: l'attesa finisce qui (la domanda in sospeso si chiude: il foglio si libera), e il PC chiude la
+  // finestra e smette (`immagineAnnulla`, col numero del nostro «Vedi»: `di`). Un PC di prima non lo conosce: il
+  // suo «Vedi» finisce da sé, e quello che arriva si butta. `rifai`: «Riprova» — appena chiusa, di nuovo.
+  function immAnnulla(chiudi = true) {
+    const x = S.imm;
+    if (!x || !S.occupato.has("imm") || x.stato === "scarico") { if (chiudi) immChiudi(); return; }
+    if (x.rq) {
+      chiedi("immagineAnnulla", { di: x.rq }, 15e3, true).catch(() => {});
+      for (const [id, a] of S.attese) if (a.msg && a.msg.rq === x.rq) { clearTimeout(a.t); S.attese.delete(id); a.no(Object.assign(new Error("Annullata"), { annullata: true })); }
+    }
+    if (chiudi) immChiudi(); else x.rifai = true;
+  }
+  // Ogni secondo, col foglio in attesa: i secondi si aggiornano lì, e se lo stato cambia (lavora → muto → persa →
+  // tornata) il foglio si ridisegna.
+  function immBatti() {
+    const x = S.imm;
+    if (!x || !S.occupato.has("imm") || x.stato === "pronta" || x.stato === "errore") return;
+    const st = immAttesa(x), ora = Date.now();
+    if (x.stPrima === "persa" && st !== "persa") x.tornata = ora;
+    const fermo = st === "lavora" && x.passi && ora - (x.vivo || x.inizio) > IMM_VIVO;
+    const chiave = `${st}|${fermo}|${x.tornata && ora - x.tornata < IMM_TORNATA ? 1 : 0}`;
+    if (chiave !== x.stChiave) { render(); return; }
+    const sec = document.getElementById("immsec"), muto = document.getElementById("immmuto");
+    if (sec) sec.textContent = `${Math.max(0, Math.round((ora - x.inizio) / 1000))} s`;
+    if (muto) muto.textContent = `Il PC non dà notizie da ${Math.round((ora - (x.vivo || x.inizio)) / 1000)} s`;
+  }
+  // la zona d'attesa del foglio: il passo (o perché si aspetta), i secondi, la barra, «Annulla» (e «Riprova» col PC muto)
+  function immAttesaHtml(x, ora = Date.now()) {
+    const st = immAttesa(x, ora), sec = Math.max(0, Math.round((ora - (x.inizio || ora)) / 1000));
+    const fermo = st === "lavora" && x.passi && ora - (x.vivo || x.inizio) > IMM_VIVO, tornata = !!x.tornata && ora - x.tornata < IMM_TORNATA;
+    x.stPrima = st; x.stChiave = `${st}|${fermo}|${tornata ? 1 : 0}`;
+    const kb = x.stato === "scarico" && x.size ? ` · ${Math.max(1, Math.round(x.size / 1024))} KB` : "";
+    const testo = st === "persa" ? `<span class="immpersa">${statoPc()}<b>Connessione persa: riprendo appena torna</b></span>`
+      : st === "muto" ? `<b id="immmuto">Il PC non dà notizie da ${Math.round((ora - (x.vivo || x.inizio)) / 1000)} s</b>`
+      : `<b>${esc((IMM_PASSI[x.stato] || IMM_PASSI.apro) + kb)}</b>${tornata ? `<small class="immtornata">Connessione tornata: riprendo l'attesa</small>` : ""}`;
+    const annulla = x.stato === "scarico" ? "" : `<button type="button" class="btnmini" data-a="immannulla">Annulla</button>`;
+    return `<div class="immattesa ${st}${fermo ? " fermo" : ""}" role="status" aria-live="polite"><div class="immbarra" aria-hidden="true"><i></i></div>
+      <p class="immpassoat">${testo}</p><p class="immsecbox"><span id="immsec">${sec} s</span></p>
+      <div class="immazioni">${annulla}${st === "muto" ? `<button type="button" class="btnmini pri" data-a="immrifai">Riprova</button>` : ""}</div></div>`;
+  }
   // (3.95: senza la risposta del PC, quelle della copia che il telefono ha già visto — `copia`, con `cid`, senza gettone)
   const immDi = (ep) => {
     const e = S.esiti.get(ep) || (() => { const c = copiaDi(ep); return c ? copiaDaMostrare(c, ep) : null; })();
@@ -1876,7 +1940,7 @@
     immChiudi(false);
     // (l'ora della richiesta e se è refertata: sotto il titolo, sempre — una radiografia non refertata lo dice)
     S.imm = { ep, tok: x.tok || "", cid: x.cid || cidImm(x), copia: 0, titolo: x.titolo || "Immagini", esame: typeof x.quando === "string" ? x.quando : "", attesa: !!x.attesa,
-      stato: "apro", errore: "", url: "", z: { s: 1, x: 0, y: 0 } };
+      passi: x.passi === 1, stato: "apro", errore: "", url: "", z: { s: 1, x: 0, y: 0 } };
     immCarica(S.imm);
   }
   // (`nuova`: «Ricopia» — il PC rifà la copia dallo schermo, anche se ne ha una di meno di 2 ore)
@@ -1884,7 +1948,8 @@
   async function immCarica(x, nuova = false, davanti = false) {
     if (S.occupato.has("imm") || S.imm !== x) return;
     if (x.url) { try { URL.revokeObjectURL(x.url); } catch { /* già via */ } x.url = ""; }
-    S.occupato.add("imm"); x.stato = "apro"; x.errore = ""; x.pezzo = false; x.quando = 0; x.copia = 0; render();
+    S.occupato.add("imm"); x.stato = "apro"; x.errore = ""; x.pezzo = false; x.quando = 0; x.copia = 0; x.size = 0;
+    x.inizio = Date.now(); x.vivo = 0; x.tornata = 0; x.rifai = false; x.rq = ""; render();
     const qui = () => S.imm === x;   // (chiuso intanto: quello che arriva si butta)
     const pc = S.coppia && S.coppia.id;
     try {
@@ -1900,13 +1965,14 @@
       }
       if (!x.tok) throw new Error("Questa radiografia non è nella copia del telefono: riapri gli esiti col PC collegato");
       const quando = Date.now();
-      const d = await chiedi("immagine", { ep: x.ep, tok: x.tok, nato: Math.round(quando + S.scarto), ...(nuova ? { nuova: true } : {}), ...(davanti ? { davanti: true } : {}) }, IMM_ATTESA, false, { rq: nuovoRq(), scade: quando + CODA_MAX });
+      x.rq = nuovoRq();   // (il numero del nostro «Vedi»: i passi del PC lo portano, e «Annulla» lo nomina)
+      const d = await chiedi("immagine", { ep: x.ep, tok: x.tok, nato: Math.round(quando + S.scarto), ...(nuova ? { nuova: true } : {}), ...(davanti ? { davanti: true } : {}) }, IMM_ATTESA, false, { rq: x.rq, scade: quando + CODA_MAX });
       if (!qui()) return;
       if (!d || !Number.isSafeInteger(d.size) || d.size < 1 || !Number.isSafeInteger(d.n) || d.n < 1 || d.n > 16) throw new Error("Immagine non arrivata bene: riprova");
       if (d.size > IMM_MAX) throw new Error("Immagine troppo grande");
       // (le misure che il PC dice: una striscia non si scarica nemmeno)
       if (d.w > 0 && d.h > 0 && (Math.max(d.w, d.h) > 5 * Math.min(d.w, d.h) || Math.min(d.w, d.h) < 200)) throw Object.assign(new Error(IMM_DIETRO), { dati: { pezzo: true } });
-      x.stato = "scarico"; render();
+      x.stato = "scarico"; x.size = d.size; render();
       const parti = [], entro = Date.now() + 60e3 + perRete(d.size * 4 / 3);
       let tot = 0;
       for (let i = 0; i < d.n; i++) {
@@ -1928,7 +1994,8 @@
       // (3.95) vista: nella copia (il JPEG come è arrivato)
       if (pc) { const tutto = new Uint8Array(tot); let o = 0; for (const u of parti) { tutto.set(u, o); o += u.length; } fileScrivi(pc, x.ep, "i", x.cid, tutto, { q: x.quando }); }
     } catch (e) {
-      if (qui()) {
+      if (qui() && e && e.annullata) { x.stato = "errore"; x.errore = "Annullata"; }
+      else if (qui()) {
         x.stato = "errore";
         x.pezzo = !!(e.dati && e.dati.pezzo);   // (il PC: disegnata solo a pezzo, con la finestra dietro)
         x.errore = /sconosciuto/i.test(e.message) ? IMM_VECCHIO
@@ -1938,6 +2005,7 @@
     } finally {
       S.occupato.delete("imm");
       render();
+      if (x.rifai && S.imm === x) { x.rifai = false; immCarica(x, nuova, davanti); }   // («Riprova» col PC muto: di nuovo)
     }
   }
   function foglioImm(p) {
@@ -1950,7 +2018,7 @@
       : x.stato === "errore"
         ? `<p class="etierr" role="alert">${esc(x.errore)}</p><button type="button" class="grande immriprova" data-a="immriprova">Riprova</button>${
           x.pezzo ? `<button type="button" class="grande quiet immriprova" data-a="immdavanti">Riprova mostrando la finestra sul PC</button>` : ""}`
-        : `<div class="immpasso" role="status"><div class="giro"></div><span>${esc(IMM_PASSI[x.stato] || IMM_PASSI.apro)}</span></div>`;
+        : immAttesaHtml(x);
     return `<div class="foglio imm" role="dialog" aria-modal="true" aria-label="Immagine"><button type="button" class="velo" data-a="immchiudi" aria-label="Chiudi"></button>
       <div class="pannello" data-k="imm"><div class="capo"><b>${esc(p.breve || p.nome)} · ${esc(x.titolo)}</b><button type="button" class="chiudi" data-a="immchiudi">Chiudi</button></div>${
         x.esame || x.attesa ? `<p class="immnota immesame">${x.esame ? `Richiesta ${esc(x.esame)}` : ""}${x.esame && x.attesa ? " · " : ""}${x.attesa ? "<b>non ancora refertata</b>" : ""}</p>` : ""}${corpo}</div></div>`;
@@ -3784,7 +3852,7 @@
   // le azioni che senza il PC non vanno
   // (l'ordine no: senza collegamento va in coda)
   const SERVE_PC = new Set(["pin", "pinsalva", "valori", "pdf", "aggiornaLista", "stampaPdf", "stampaRef", "ordQui", "dfck", "dftogli", "csalva", "cricarica", "crileggi", "registrazioni", "zipLista", "zipScarica", "zipVia",
-    "trileggi", "tconferma", "accetta", "areaApri", "etistampa", "vedi", "immriprova", "immdavanti", "immricopia", "esitiRiprova", "cartellaRiprova"]);
+    "trileggi", "tconferma", "accetta", "areaApri", "etistampa", "vedi", "immriprova", "immdavanti", "immrifai", "immricopia", "esitiRiprova", "cartellaRiprova"]);
   function render() {
     if (premuto || trascino) { rinviato = true; return; }
     // «Vedi»: un foglio che non si vede più (altro paziente, altra scheda, l'elenco) è chiuso — l'immagine va
@@ -4082,6 +4150,8 @@
     else if (a === "immchiudi") immChiudi();
     else if (a === "immriprova") { if (S.imm && S.imm.ep === ep) immCarica(S.imm); }
     else if (a === "immdavanti") { if (S.imm && S.imm.ep === ep) immCarica(S.imm, false, true); }
+    else if (a === "immannulla") immAnnulla(true);
+    else if (a === "immrifai") immAnnulla(false);
     else if (a === "esitiRiprova") caricaEsiti(ep);
     else if (a === "immricopia") { if (S.imm && S.imm.ep === ep) immCarica(S.imm, true); }
     else if (a === "anagstampa") anagStampa(ep);
@@ -4204,6 +4274,8 @@
   setInterval(() => {
     if (!scadenze() && S.fase === "pronta" && !document.activeElement?.id) render();   // i tempi dei promemoria
   }, 30e3);
+  // «Vedi» in attesa: i secondi, e lo stato (lavora / il PC non risponde / connessione persa), ogni secondo
+  setInterval(() => { if (document.visibilityState === "visible" && S.imm) immBatti(); }, 1000);
   // Il telefono in mano conta: un tocco, con l'app davanti, è il medico che legge — un referto, i valori, la
   // mappa — come un comando, al più uno al minuto (`tocco`: il PC sposta il suo orologio dei 3 minuti come per
   // ogni comando, e non fa altro). Uno scorrere comincia sempre da un dito che tocca; lo «scroll» da solo no:

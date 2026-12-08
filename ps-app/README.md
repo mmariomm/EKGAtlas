@@ -1606,7 +1606,12 @@ che non può leggere niente: cifrato da un capo all'altro, nessun dato su nessun
   fuoco torna dove lavoravi; il telefono intanto dice «Riprovo mostrando la finestra sul PC…». La finestra si
   chiude sempre, anche se qualcosa va storto (al più una trentina di secondi). Nel Registro (e nel registro.txt
   di una registrazione) una riga per «Vedi»: com'è andata, la strada, dove stava la finestra e i numeri del
-  disegno, mai il nome.
+  disegno, mai il nome. Mentre aspetti, il foglio dice **a che punto è** il PC («Apro il visualizzatore…», «Il
+  visualizzatore carica lo studio…», «Aspetto che la lastra sia disegnata…», «Copio la lastra…», «Invio al
+  telefono… 340 KB»), i secondi, e una barra che si muove finché il PC dà segni di vita (uno ogni 2 secondi). Se
+  il PC tace da più di 8 secondi: «Il PC non dà notizie da N s», con «Annulla» e «Riprova»; se cade la
+  connessione: «Connessione persa: riprendo appena torna» — la richiesta riparte da sola col suo numero e il PC
+  non la rifà. «Annulla» chiude il foglio e fa chiudere la finestra del visualizzatore sul PC.
   Il PC non fa nessuna richiesta al visualizzatore e il telefono non sa né l'indirizzo né il numero dello studio
   (un gettone, che vale per quella sessione). L'immagine arriva a pezzi come un PDF e **non si salva da nessuna
   parte**: sta in memoria finché il foglio è aperto (sul PC al più un minuto e mezzo, solo per i pezzi). Limiti: è
