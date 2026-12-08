@@ -978,6 +978,8 @@
     if (d.evento === "esiti") return esitiControllati(d);
     // («Vedi»: il visualizzatore è aperto sul PC, adesso si aspetta il disegno)
     if (d.evento === "immagine" && d.fase === "aspetto" && S.imm && S.imm.stato === "apro" && S.occupato.has("imm")) { S.imm.stato = "aspetto"; render(); }
+    // (fuori schermo non è venuta: il PC la mostra davanti per un attimo)
+    if (d.evento === "immagine" && d.fase === "davanti" && S.imm && ["apro", "aspetto"].includes(S.imm.stato) && S.occupato.has("imm")) { S.imm.stato = "davanti"; render(); }
   }
   const errDa = (d) => Object.assign(new Error(d.errore || "Non riuscito sul PC"), { dalPc: true, dati: d.dati, incerto: !!d.incerto, dimesso: !!d.dimesso, scaduta: !!d.scaduto, smart: d.smart || null, occupato: !!d.occupato,
     ricarica: Array.isArray(d.cambiati) || Array.isArray(d.chiusi) ? [...(d.cambiati || []), ...(d.chiusi || [])] : null });
@@ -1840,7 +1842,7 @@
   const IMM_VECCHIO = "Il PC non sa ancora mandare le immagini al telefono: aggiorna PS Assist sul PC";
   // Le misure di un JPEG (il suo SOF), o null; e se NON è una lastra: oltre 5:1, o il lato corto sotto 200 px
   // (come il PC, PONTE_IMM_LASTRA). Una striscia — mandata da un PC di prima, o tenuta nella copia — non si mostra.
-  const IMM_DIETRO = "L'immagine non si è lasciata copiare con la finestra dietro";
+  const IMM_DIETRO = "La lastra non si è lasciata copiare";
   function jpegMisure(u) {
     for (let i = 2; i + 9 < u.length;) {
       if (u[i] !== 0xff) return null;
@@ -1853,7 +1855,7 @@
     return null;
   }
   const nonLastra = (u) => { const m = jpegMisure(u); return !!m && m.w > 0 && m.h > 0 && (Math.max(m.w, m.h) > 5 * Math.min(m.w, m.h) || Math.min(m.w, m.h) < 200); };
-  const IMM_PASSI = { apro: "Apro il visualizzatore sul PC…", aspetto: "Aspetto l'immagine…", scarico: "La mando al telefono…" };
+  const IMM_PASSI = { apro: "Apro il visualizzatore sul PC…", aspetto: "Aspetto l'immagine…", davanti: "Riprovo mostrando la finestra sul PC…", scarico: "La mando al telefono…" };
   // (3.95: senza la risposta del PC, quelle della copia che il telefono ha già visto — `copia`, con `cid`, senza gettone)
   const immDi = (ep) => {
     const e = S.esiti.get(ep) || (() => { const c = copiaDi(ep); return c ? copiaDaMostrare(c, ep) : null; })();
