@@ -19,7 +19,7 @@ const i = SRC.indexOf("// ---------------------------------------------------- l
 const j = SRC.indexOf("// ------------------------------------------- fine delle funzioni pure");
 if (i < 0 || j < 0) throw new Error("78-diagnosi.js: i segni delle funzioni pure non ci sono");
 const NOMI = ["diagParole", "diagPosizioni", "icdEvidenzia", "icdPrepara", "icdCerca", "diagGiorno", "diagAnnota", "diagChip", "diagConta", "diagTestoCopia",
-  "diagCampiRiga", "DIAG_GIORNI_MAX", "ICD_MAX", "icdSegno", "icdNove", "diagCaselle", "diagDove", "diagDetto"];
+  "diagCampiRiga", "DIAG_GIORNI_MAX", "ICD_MAX", "icdSegno", "icdNove", "diagCaselle", "diagDove", "diagDetto", "diagSigla"];
 const F = new Function(`${SRC.slice(i, j)}\nreturn { ${NOMI.join(", ")} };`)();
 
 // un catalogo finto nel formato di tools/icd10.py (v: 2): voci INVENTATE [codice, titolo, icd9, inclusioni, padre, segno]
@@ -156,11 +156,15 @@ check(F.diagDove(cas) === 1, "la principale piena: la secondaria");
 cas[1].valore = " K01.0 "; cas[2].valore = "X";
 check(F.diagDove(cas) === -1, "tutte piene: nessuna (solo copia)");
 check(F.diagDove(cas, 0) === 0 && F.diagDove(cas, 5) === -1, "il bottone «1ª»: lì anche se è piena; una casella che non c'è: nessuna");
-check(F.diagDetto("I21.000", cas[0], { prima: "" }) === "I21.000 → Diagnosi principale · salva tu la pagina", "il messaggio: dov'è finito, e che il salvataggio è suo");
-check(F.diagDetto("L03.9", cas[0], { prima: "K02.0" }) === "L03.9 → Diagnosi principale al posto di K02.0 · salva tu la pagina", "…e cosa ha sostituito");
-check(F.diagDetto("K02.0", cas[0], { prima: "K02.0" }) === "K02.0 → Diagnosi principale · salva tu la pagina", "(lo stesso codice: niente «al posto di»)");
-check(F.diagDetto("K02.0", null, { piene: true }) === "caselle già piene: codice copiato" && F.diagDetto("K02.0", cas[0], { ok: false }) === "non scritto: incollalo tu, è copiato",
+check(F.diagDetto("I21.000", cas[0], { prima: "" }) === "✓ I21.000 in Principale", "sulla pill: dov'è finito, corto");
+check(F.diagDetto("I21.9", cas[0], { prima: "R07.4" }) === "✓ I21.9 in Principale · era R07.4", "…e cosa ha sostituito");
+check(F.diagDetto("K02.0", cas[0], { prima: "K02.0" }) === "✓ K02.0 in Principale", "(lo stesso codice: niente «era»)");
+check(F.diagDetto("I21.000", cas[1], { prima: "R07.400" }) === "✓ I21.000 in Secondaria", "troppo lungo con «era»: senza, mai troncato");
+check([["I21.000", cas[1], "R07.400"], ["L03.900", cas[2], "X"], ["I21.9", cas[0], "R07.4"]].every(([c, k, p]) => F.diagDetto(c, k, { prima: p }).length <= 36), "al più ~32–36 caratteri");
+check(F.diagDetto("I21.9", cas[2], {}) === "✓ I21.9 in 3ª", "una casella senza didascalia: «3ª»");
+check(F.diagDetto("K02.0", null, { piene: true }) === "Caselle piene: codice copiato" && F.diagDetto("K02.0", cas[0], { ok: false }) === "Non scritto: incolla (Ctrl+V)",
   "caselle piene, e la pagina che non l'ha preso");
+check(F.diagSigla("Diagnosi principale", 1) === "Princ." && F.diagSigla("Diagnosi secondaria", 2) === "Sec." && F.diagSigla("3ª diagnosi", 3) === "3ª", "i bottoni: «Princ.», «Sec.», o «3ª»");
 
 console.log("\ndiagnosi-cerca · la ricerca nella pagina di dimissione (79)");
 const G = new Function(`${SRC.slice(i, j)}\nreturn { diagPagMontabile, diagPagTasto, diagPagNota };`)();
@@ -173,8 +177,10 @@ check(JSON.stringify(G.diagPagTasto("ArrowDown", 3, 2, false)) === '{"sel":0,"az
 check(G.diagPagTasto("Enter", 3, 1, false).azione === "scegli" && G.diagPagTasto("Enter", 0, 0, false).azione === "", "Invio sceglie l'evidenziata (se c'è)");
 check(G.diagPagTasto("Escape", 3, 1, false).azione === "svuota" && G.diagPagTasto("Escape", 3, 1, true).azione === "chiudi" && G.diagPagTasto("a", 3, 1, false).azione === "",
   "Esc svuota il campo, a campo vuoto chiude; gli altri tasti scrivono");
-check(G.diagPagNota("I21.000", "Infarto inventato", true) === "I21.000 · Infarto inventato — salva tu la pagina" && G.diagPagNota("I21.000", "", false) === "non scritto: incollalo tu, è copiato",
-  "la riga accanto dopo la scelta");
+check(G.diagPagNota("I21.00", { ok: true, prima: "R07.4" }) === "✓ I21.00 scritto (era R07.4) — premi Salva" && G.diagPagNota("I21.00", { ok: true }) === "✓ I21.00 scritto — premi Salva",
+  "la riga accanto dopo la scelta: corta, con quello che c'era");
+check(G.diagPagNota("I21.00", { ok: false, copiato: true }) === "Non scritto: incolla con Ctrl+V (il codice è negli appunti)"
+  && G.diagPagNota("I21.00", { ok: false, copiato: false }) === "Non scritto né copiato: scrivi I21.00 a mano", "non scritto: col codice negli appunti, o da scrivere a mano");
 
 console.log(`\ndiagnosi-cerca: ${ok} ✓, ${ko} ✗`);
 process.exit(ko ? 1 : 0);

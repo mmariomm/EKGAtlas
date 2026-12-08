@@ -101,17 +101,17 @@
   function dpagVoci(panel, q) {
     const tue = store.get(DIAG_TUE, {}) || {};
     if (!diagParole(q).length) return { titolo: "Le tue", righe: diagChip(tue).map((v) => ({ c: v.c, t: v.d, i9: "", etichetta: "", tua: true, inc: [] })), parole: [], altre: 0 };
-    if (!panel._icd) return { stato: panel._icdStato === "assente" ? "Catalogo ICD-10 non installato." : "Carico il catalogo ICD-10…", righe: [], parole: [] };
+    if (!panel._icd) return { stato: panel._icdStato === "assente" ? ICD_MANCA : "Carico il catalogo ICD-10…", righe: [], parole: [] };
     const r = icdCerca(panel._icd, q, tue, DPAG_MAX);
     return { righe: r.righe.map(({ k, tua, etichetta, inc, sopra }) => ({ ...panel._icd.voci[k], tua, etichetta, inc: inc.length ? inc : sopra })), parole: r.parole,
-      altre: r.totale - r.righe.length, stato: r.totale ? "" : "Nessuna voce con tutte queste parole." };
+      altre: r.totale - r.righe.length, stato: r.totale ? "" : ICD_NESSUNA };
   }
 
   function dpagDisegna(panel, x) {
     const v = dpagVoci(panel, x.campo.value);
     x.righe = v.righe;
     if (x.sel >= v.righe.length) x.sel = 0;
-    const riga = (y, i) => `<div class="dpr${i === x.sel ? " sel" : ""}${y.tua ? " tua" : ""}" role="option" aria-selected="${i === x.sel}" data-dpi="${i}">
+    const riga = (y, i) => `<div class="dpr${i === x.sel ? " sel" : ""}${y.tua ? " tua" : ""}" role="option" aria-selected="${i === x.sel}" data-dpi="${i}" title="${esc(`Scrivi ${y.c} in «${x.etichetta}»`)}">
         <b class="dpc">${esc(y.c)}</b><span class="dpx">${icdEvidenzia(y.t, v.parole)}${
         y.etichetta ? `<span class="dps${/^fino/.test(y.etichetta) ? " fino" : ""}">${esc(y.etichetta)}</span>` : ""}${
         y.i9 ? `<span class="dp9">ICD-9 ${esc(icdNove(y.i9))}</span>` : ""}${
@@ -140,14 +140,15 @@
   function dpagChiudi(x) { x.tendina.hidden = true; x.tendina.innerHTML = ""; x.sel = 0; }
 
   function dpagLega(panel, x) {
-    const apri = () => {
+    // il catalogo si chiede al primo fuoco; la tendina si apre a un clic, con ↓ o scrivendo — non passando col Tab
+    const carica = () => {
       if (!panel._icd && panel._icdStato !== "assente") {
         panel._icdStato = "carica";
         icd10Carica().then((p) => { panel._icd = p; panel._icdStato = p ? "ok" : "assente"; if (!x.tendina.hidden) dpagDisegna(panel, x); });
       }
-      dpagDisegna(panel, x);
     };
-    x.campo.addEventListener("focus", apri);
+    x.campo.addEventListener("focus", carica);
+    x.campo.addEventListener("mousedown", () => { carica(); setTimeout(() => { if (x.tendina.hidden) dpagDisegna(panel, x); }, 0); });
     x.campo.addEventListener("input", () => { x.sel = 0; x.nota.hidden = true; dpagDisegna(panel, x); });
     x.campo.addEventListener("blur", () => setTimeout(() => { if (!x.root.activeElement) dpagChiudi(x); }, 120));
     // i tasti restano qui: né Invio al modulo, né le scorciatoie della pagina
@@ -156,9 +157,11 @@
     x.campo.addEventListener("keypress", ferma);
     x.campo.addEventListener("keydown", (e) => {
       e.stopPropagation();
-      const t = diagPagTasto(e.key, x.righe.length, x.sel, !x.campo.value);
       if (!["ArrowDown", "ArrowUp", "Enter", "Escape"].includes(e.key)) return;
       e.preventDefault();
+      // ↓ a tendina chiusa la apre (e basta)
+      if (e.key === "ArrowDown" && x.tendina.hidden) { carica(); x.sel = 0; return dpagDisegna(panel, x); }
+      const t = diagPagTasto(e.key, x.righe.length, x.sel, !x.campo.value);
       x.sel = t.sel;
       if (t.azione === "scegli") return dpagScegli(panel, x, x.sel);
       if (t.azione === "chiudi") { dpagChiudi(x); x.campo.blur(); return; }
@@ -184,21 +187,22 @@
     dpagChiudi(x);
     x.campo.value = "";
     x.campo.blur();   // (il fuoco resta libero: il medico continua nella pagina)
-    let ok = false;
+    let ok = false, prima = "";
     if (el && !el.readOnly && !el.disabled) {
       const r = diagScriviCasella(el, y.c);
-      ok = r.ok;
+      ok = r.ok; prima = r.prima;
       // nel Registro: il nome del campo e il codice, nient'altro (come dal pannello)
       panel.log(`${now()} — diagnosi: ${x.name} ${ok ? "←" : "non scritto:"} ${y.c}`);
     }
     const copiato = await copiaTesto(y.c);
     if (ok || copiato) diagCopiata(y.c, y.t);
-    x.nota.textContent = diagPagNota(y.c, icdPulito(y.t), ok);
-    x.nota.title = x.nota.textContent;
+    // corta, mai troncata: il titolo della voce sta nel title
+    x.nota.textContent = diagPagNota(y.c, { ok, copiato, prima });
+    x.nota.title = `${y.c} · ${icdPulito(y.t)}`;
     x.nota.classList.toggle("ko", !ok);
-    if (!x.aCapo && dpagSpazio(x) < 160) dpagAdatta(x, true);
-    x.nota.style.maxWidth = Math.max(80, dpagSpazio(x)) + "px";
     x.nota.hidden = false;
+    // accanto non ci sta (la tabella si allargherebbe): l'ospite va a capo, sotto le caselle
+    if (!x.aCapo && x.nota.getBoundingClientRect().width > dpagSpazio(x) + 12) dpagAdatta(x, true);
   }
 
   // lo stile: la famiglia della Tabella esami (pulito, un accento), alto come le caselle del gestionale
@@ -210,11 +214,8 @@
            color: var(--testo); font: 12px/19px -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
     .dp .dpq::placeholder { color: #8796A5; }
     .dp .dpq:focus { outline: none; border-color: var(--azione); box-shadow: 0 0 0 2px rgba(11,92,173,.18); }
-    .dpnota { max-width: 420px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: #35506B;
-              font: 12px/1.3 -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
-    .dpnota::before { content: "✓ "; color: var(--ok); font-weight: 700; }
+    .dpnota { white-space: nowrap; color: var(--ok); font: 600 12px/1.3 -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
     .dpnota.ko { color: var(--att); }
-    .dpnota.ko::before { content: "! "; color: var(--att); }
     .dpt { position: fixed; z-index: 2147483646; box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
            background: #fff; border: 1px solid #D5DEE8; border-radius: 8px; box-shadow: 0 10px 28px rgba(11,44,80,.18); padding: 4px;
            font: 12.5px/1.35 -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: var(--testo); text-align: left; white-space: normal; }
