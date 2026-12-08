@@ -13,10 +13,15 @@
  *     ristampa: 75-ponte.js, ponteImmagine) e dà le sue fotocamere
  *     (immaginiModel: il link della pagina, mai costruito, mai ritoccato); qui si
  *     cerca quella del gettone;
- *  3. quel link, così com'è, in una finestra sua (chrome.windows.create) che
- *     nasce SENZA fuoco, dietro (il medico non la vuole davanti); davanti solo se
- *     dal telefono ha chiesto «Riprova mostrando la finestra sul PC» (`davanti`).
- *     Il numero della finestra in storage.session;
+ *  3. quel link, così com'è, in una finestra sua (chrome.windows.create), SENZA
+ *     fuoco e per metà FUORI dallo schermo: sotto il bordo basso della finestra
+ *     dove il medico lavora (chrome.windows.getLastFocused: niente permessi nuovi).
+ *     Del tutto fuori non si può: Chrome rifiuta una finestra che non sta per
+ *     almeno metà su uno schermo (WindowBoundsIntersectDisplays, windows_api.cc).
+ *     Se rifiuta anche così, dove la mette lui; se la sposta, va bene lo stesso
+ *     (il registro lo dice). Davanti da subito solo se dal telefono ha chiesto
+ *     «Riprova mostrando la finestra sul PC» (`davanti`). Il numero della
+ *     finestra in storage.session;
  *  3b. una finestra dietro le altre Chrome la crede nascosta: niente
  *     requestAnimationFrame, la pagina «hidden», e il visualizzatore si ferma al
  *     primo pezzo. Nella scheda di QUELLA finestra soltanto (il numero della
@@ -36,20 +41,27 @@
  *  5. dentro la pagina (chrome.scripting.executeScript, solo in quella scheda:
  *     ponteImmLeggi) si guardano i <canvas> visibili grandi almeno la metà del più
  *     grande, copiati in un canvas nostro — mai getContext sul loro —, e si sceglie
- *     quello col disegno più esteso: non vuoto, non uniforme, uguale a due sguardi
- *     di fila, e INTERO — non «a pezzo» (PONTE_IMM_PEZZO): un disegno fermo che
- *     copre meno del 55% del canvas sia in larghezza sia in altezza è un
- *     visualizzatore che si è fermato al primo pezzo: si guarda ancora. Poi JPEG
- *     ritagliato al disegno (via i bordi neri, con un margine), 0,85, lato lungo al
- *     più 1600 px — ma solo se il ritaglio è una lastra (PONTE_IMM_LASTRA: non oltre
- *     5:1, lato corto da 200 px, non quasi nera, non tutta di un tono); se no si
- *     guarda ancora, e allo scadere «L'immagine non si è lasciata copiare con la
- *     finestra dietro». In tutto al più 40 secondi; la finestra non va mai davanti da
- *     sola. Ancora a pezzo allo scadere: niente mandato (PONTE_IMM_FRASI.pezzo, e
- *     `dati.pezzo`: il telefono offre anche «Riprova mostrando la finestra sul
- *     PC»). Un canvas che non si lascia leggere è un errore, non un altro giro.
- *     Nel registro una riga di soli numeri (canvas, misure, quale, quanto copre il
- *     disegno, protesi e richiami partiti dal setTimeout, davanti, sguardi, ms);
+ *     quello col disegno più esteso: non vuoto, non uniforme, INTERO (non «a
+ *     pezzo», PONTE_IMM_PEZZO) e FERMO da almeno PONTE_IMM_TEMPI.fermo (la stessa
+ *     impronta a ogni sguardo: in una finestra che Chrome crede nascosta i timer
+ *     del visualizzatore battono al più una volta al secondo, e un disegno a bande
+ *     si ferma un secondo fra una banda e l'altra). Poi JPEG ritagliato al disegno
+ *     (via i bordi neri, con un margine), 0,85, lato lungo al più 1600 px — solo
+ *     se il ritaglio è una lastra (PONTE_IMM_LASTRA: non oltre 5:1, lato corto da
+ *     200 px, non quasi nera, non tutta di un tono); se no si guarda ancora.
+ *     Un canvas che non si lascia leggere è un errore, non un altro giro;
+ *  5b. la RISERVA: se fuori schermo non è venuta una lastra entro
+ *     PONTE_IMM_TEMPI.primo (a pezzo, non una lastra, vuota, niente disegno), la
+ *     stessa finestra va DAVANTI, in mezzo alla finestra del medico, per al più
+ *     PONTE_IMM_TEMPI.attimo; il telefono dice «Riprovo mostrando la finestra sul
+ *     PC…». Poi la finestra si chiude e il fuoco torna alla finestra e alla scheda
+ *     dov'era il medico (ricordate prima di aprire). Niente lastra nemmeno così:
+ *     «La lastra non si è lasciata copiare», e `dati.pezzo` (sul telefono resta
+ *     «Riprova mostrando la finestra sul PC»). Una riga nel registro per ogni
+ *     «Vedi» (ponteImmRegistra: il Registro del ponte e il registro.txt delle
+ *     registrazioni): l'esito, la strada (fuori schermo / dietro / davanti),
+ *     dove e quanto grande era la finestra, e i numeri del disegno — mai nome,
+ *     studio o indirizzo;
  *  6. la finestra si chiude SEMPRE (finally), anche su un errore, a sessione
  *     chiusa (ponteImmFerma, da ponteFine) e, dopo un riavvio del service worker,
  *     quella rimasta (ponteImmAvvio);
@@ -64,7 +76,10 @@
 const PONTE_IMM_HOST = "mmeviewer.multimedica.root.lan";   // il visualizzatore (nel manifest: host_permissions)
 const PONTE_IMM_PAGINA = "/e4cure/eviewer/viewer";          // la sua pagina, dove disegna lo studio
 const PONTE_IMM_FINESTRA = "ponte.immagine.finestra";       // storage.session: { win, ts } — solo il numero della finestra
-const PONTE_IMM_TEMPI = { arrivo: 15e3, max: 40e3, guarda: 700, onda: 400, raf: 50 };
+// `primo`: fino a quando (dall'inizio) si prova con la finestra fuori schermo; `attimo`: quanto resta davanti la
+// riserva; `max`: il tetto con la finestra davanti chiesta dal telefono; `fermo`: quanto il disegno dev'essere
+// fermo prima di copiarlo; `guarda`: fra uno sguardo e l'altro.
+const PONTE_IMM_TEMPI = { arrivo: 15e3, primo: 22e3, attimo: 7e3, max: 40e3, fermo: 1500, guarda: 500, onda: 400, raf: 50 };
 const PONTE_IMM_BYTE = 3 * 1024 * 1024;   // il JPEG al più tanto: oltre, «Immagine troppo grande»
 const PONTE_IMM_LATO = 1600;              // il lato lungo, in pixel, al più
 const PONTE_IMM_QUALITA = 0.85;
@@ -131,17 +146,14 @@ function ponteImmDimentica() {
 const PONTE_IMM_FRASI = {
   link: "Sulla pagina del paziente non c'è più il link alle immagini",
   aperto: "Il visualizzatore non si è aperto",
-  disegno: "Il visualizzatore non ha mostrato l'immagine: il PC è bloccato o la finestra è coperta?",
   grande: "Immagine troppo grande",
   chiusa: "La finestra del visualizzatore si è chiusa sul PC",
   letta: "Il visualizzatore non lascia copiare l'immagine",
   fine: "Sessione chiusa: immagine non mandata",
   gettone: "Immagine non disponibile: riapri gli esiti",
-  vuota: "Il visualizzatore non ha dato un'immagine da copiare (resta vuota): guardala sul PC",
   cambiato: "Il visualizzatore ha cambiato studio: immagine non mandata",
   chi: "Non so quale studio ha aperto il visualizzatore: immagine non mandata",
-  pezzo: "Sul PC il visualizzatore ha disegnato solo un pezzo della lastra: niente mandato, riprova",
-  dietro: "L'immagine non si è lasciata copiare con la finestra dietro",
+  lastra: "La lastra non si è lasciata copiare",
 };
 const ponteImmSoloStazione = () => typeof self !== "undefined" && self.PSA_SOLO_STAZIONE === true;
 // l'host del visualizzatore è fra quelli del manifest (la build della stazione non ne ha: lì «Vedi» non c'è)
@@ -444,78 +456,134 @@ function ponteImmMisure(x) {
   return { testo: `canvas ${n(d.n)}${m.length ? ` (${m.join(", ")})` : ""} · scelto ${n(d.s)} · disegno ${n(d.cx)}%×${n(d.cy)}%${rit ? ` · ritaglio ${rit}` : ""}${mot ? ` · non è una lastra: ${mot}` : ""} · protesi ${x.protesi ? 1 : 0} · rAF da timeout ${n(x.raf)} · davanti ${x.davanti ? 1 : 0} · sguardi ${n(x.sguardi)} · ${n(x.ms)} ms`,
     dati: { canvas: n(d.n), misure: m, scelto: n(d.s), largo: n(d.cx), alto: n(d.cy), ...(rit ? { ritaglio: rit } : {}), ...(mot ? { motivo: mot } : {}), protesi: x.protesi ? 1 : 0, raf: n(x.raf), davanti: x.davanti ? 1 : 0, sguardi: n(x.sguardi), ms: n(x.ms) } };
 }
-// Sulla pagina: si guarda finché il disegno c'è, è fermo ed è intero (a pezzo: si guarda ancora). La finestra
-// non va mai davanti da sola. Allo scadere a pezzo: niente, e `pezzo` (il telefono offre di mostrarla). Un
-// ritaglio che non è una lastra (PONTE_IMM_LASTRA: nera, uniforme, proporzioni, piccola) non si manda: si
-// guarda ancora, e allo scadere «L'immagine non si è lasciata copiare con la finestra dietro», col `pezzo`
-// che fa offrire al telefono «Riprova mostrando la finestra sul PC» (con la finestra già davanti: «resta vuota»).
-async function ponteImmGuarda(l, tab) {
-  const dal = ponteOra(), conti = { d: null, sguardi: 0 };
-  const fine = (x) => {
-    const mi = ponteImmMisure({ ...conti, protesi: !!l.protesi, raf: l.raf || 0, davanti: !!l.davanti, ms: ponteOra() - dal });
-    ponteNota(`iPhone · immagine, misure: ${mi.testo}`);
-    if (!x.ok && typeof segnaErrore === "function") segnaErrore("immagine copia", { errore: corto(x.errore, 120), ...mi.dati });
-    return x;
-  };
-  let prima = "", vuoti = 0, pezzo = false, scarta = "";
+// Sulla pagina, fino a `entro`: si guarda finché il disegno c'è, è intero, è FERMO da PONTE_IMM_TEMPI.fermo e
+// il ritaglio è una lastra. Allo scadere: { riserva: true, perche } — perché no: «a pezzo», nera, uniforme,
+// proporzioni, piccola, vuota, nessun disegno. Gli sguardi e i numeri dell'ultimo in `conti`.
+async function ponteImmGuarda(l, tab, entro, conti) {
+  let prima = "", dal = 0, perche = "", vuoti = 0;
   for (;;) {
     if (l.fermo) return { ok: false, errore: PONTE_IMM_FRASI.fine };
-    // al tetto: ancora a pezzo — non è la lastra; un canvas vuoto a ogni sguardo — non è «coperta»
-    if (ponteOra() - l.inizio >= PONTE_IMM_TEMPI.max) {
-      return fine(pezzo ? { ok: false, errore: PONTE_IMM_FRASI.pezzo, pezzo: true }
-        : scarta ? (l.davanti ? { ok: false, errore: PONTE_IMM_FRASI.vuota } : { ok: false, errore: PONTE_IMM_FRASI.dietro, pezzo: true })
-        : { ok: false, errore: vuoti >= 3 ? PONTE_IMM_FRASI.vuota : PONTE_IMM_FRASI.disegno });
-    }
+    if (ponteOra() >= entro) return { ok: false, riserva: true, perche: perche || "nessun disegno" };
     await ponteImmProtesiMetti(l, tab);   // (una pagina ricaricata la riprende; e il conto dei richiami)
     const r = await ponteImmInietta(tab, {});
     conti.sguardi++;
     if (r && r.d) conti.d = r.d;
-    if (!r) return fine({ ok: false, errore: (await chrome.tabs.get(tab).catch(() => null)) ? PONTE_IMM_FRASI.aperto : PONTE_IMM_FRASI.chiusa });
-    if (r.via) return fine({ ok: false, errore: PONTE_IMM_FRASI.aperto });
-    if (r.altro) return fine({ ok: false, errore: PONTE_IMM_FRASI.cambiato });
-    if (r.errore) return fine({ ok: false, errore: PONTE_IMM_FRASI.letta });
+    if (!r) return { ok: false, errore: (await chrome.tabs.get(tab).catch(() => null)) ? PONTE_IMM_FRASI.aperto : PONTE_IMM_FRASI.chiusa };
+    if (r.via) return { ok: false, errore: PONTE_IMM_FRASI.aperto };
+    if (r.altro) return { ok: false, errore: PONTE_IMM_FRASI.cambiato };
+    if (r.errore) return { ok: false, errore: PONTE_IMM_FRASI.letta };
     if (!l.vAcc && r.acc) l.vAcc = r.acc;   // (arrivato senza numero, e ora c'è: da qui non deve cambiare)
     vuoti = r.vuota ? vuoti + 1 : 0;
-    if (r.firma) {
-      pezzo = !!r.pezzo;
-      // (fermo ma a pezzo: il visualizzatore si è fermato — si guarda ancora, la finestra resta dov'è)
-      if (r.firma === prima && !pezzo) {
+    if (!r.firma) { prima = ""; perche = vuoti >= 3 ? "vuota" : ""; }
+    else {
+      if (r.firma !== prima) { prima = r.firma; dal = ponteOra(); }
+      if (r.pezzo) perche = "pezzo";
+      // fermo da abbastanza, e intero: la copia (che ricontrolla l'impronta, e se è una lastra)
+      else if (ponteOra() - dal >= PONTE_IMM_TEMPI.fermo) {
         const c = await ponteImmInietta(tab, { prendi: r.firma });
         if (c && c.d) conti.d = c.d;
         if (c && c.rw) conti.rit = [c.rw, c.rh];
-        conti.scarta = scarta = (c && c.scarta) || "";
-        if (c && c.jpeg) return fine({ ok: true, b: c.jpeg, w: c.w, h: c.h });
-        if (c && c.pezzo) pezzo = true;
-        if (c && c.grande) return fine({ ok: false, errore: PONTE_IMM_FRASI.grande });
-        if (!c || c.via) return fine({ ok: false, errore: PONTE_IMM_FRASI.aperto });
-        if (c.altro) return fine({ ok: false, errore: PONTE_IMM_FRASI.cambiato });
-        if (c.errore) return fine({ ok: false, errore: PONTE_IMM_FRASI.letta });
-      }
-      prima = r.firma;
-    } else { prima = ""; pezzo = false; scarta = ""; }
+        conti.scarta = (c && c.scarta) || "";
+        if (c && c.jpeg) return { ok: true, b: c.jpeg, w: c.w, h: c.h };
+        if (c && c.scarta) perche = c.scarta;
+        else if (c && c.pezzo) perche = "pezzo";
+        else if (c && c.cambiata) prima = "";
+        else if (c && c.grande) return { ok: false, errore: PONTE_IMM_FRASI.grande };
+        else if (!c || c.via) return { ok: false, errore: PONTE_IMM_FRASI.aperto };
+        else if (c.altro) return { ok: false, errore: PONTE_IMM_FRASI.cambiato };
+        else if (c.errore) return { ok: false, errore: PONTE_IMM_FRASI.letta };
+      } else perche = perche === "pezzo" ? "" : perche;
+    }
     await attendi(PONTE_IMM_TEMPI.guarda);
   }
 }
-// Il link della pagina, così com'è, in una finestra sua; l'immagine, o perché no. La finestra si chiude sempre.
+// Dove lavora il medico: l'ultima finestra normale col fuoco, la sua scheda attiva e le sue misure (per metterci
+// sotto la nostra, e per ridargli il fuoco dopo). Niente permessi nuovi: windows e tabs.query senza indirizzi.
+async function ponteImmDove() {
+  try {
+    const w = await chrome.windows.getLastFocused({ windowTypes: ["normal"] });
+    if (!w || !Number.isSafeInteger(w.id) || ![w.left, w.top, w.width, w.height].every(Number.isFinite)) return null;
+    const t = (await chrome.tabs.query({ active: true, windowId: w.id }).catch(() => []))[0];
+    return { win: w.id, tab: t && Number.isSafeInteger(t.id) ? t.id : null, b: { left: w.left, top: w.top, width: w.width, height: w.height } };
+  } catch { return null; }
+}
+// Per metà sotto il bordo basso della finestra del medico, in orizzontale al suo centro (più di metà fuori Chrome
+// non la lascia); e davanti, in mezzo a lei.
+function ponteImmFuori(b) {
+  const W = PONTE_IMM_FINESTRA_MISURE.width, H = PONTE_IMM_FINESTRA_MISURE.height;
+  return { left: Math.round(b.left + Math.max(0, (b.width - W) / 2)), top: Math.round(b.top + b.height - H / 2) };
+}
+function ponteImmCentro(b) {
+  const W = PONTE_IMM_FINESTRA_MISURE.width, H = PONTE_IMM_FINESTRA_MISURE.height;
+  return { left: Math.round(b.left + Math.max(0, (b.width - W) / 2)), top: Math.round(b.top + Math.max(0, (b.height - H) / 2)) };
+}
+// Una riga nel Registro del ponte e, se una registrazione è in corso, nel registro.txt del suo zip (è nostra, e
+// di soli numeri e parole fisse: niente nome, studio, indirizzo).
+function ponteImmRegistra(riga) {
+  // (come ponteNota, ma la riga è lunga: fino a 400 caratteri)
+  pt.registro.push({ ts: ponteOra(), testo: corto(riga, 400) });
+  if (pt.registro.length > 60) pt.registro.splice(0, pt.registro.length - 60);
+  try {
+    if (typeof regAccoda === "function" && typeof regCattura === "function" && typeof regPronto !== "undefined") {
+      regPronto.then(() => { if (regCattura()) regAccoda("registro", { ts: Date.now(), scheda: "ponte-immagine", righe: [riga] }); }).catch(() => {});
+    }
+  } catch { /* il registratore non c'è: basta il Registro del ponte */ }
+}
+const ponteImmIntero = (v) => Math.max(-99999, Math.min(99999, Math.round(Number(v) || 0)));
+// Il link della pagina, così com'è, in una finestra sua (fuori schermo, poi la riserva davanti); l'immagine, o
+// perché no. La finestra si chiude sempre, e il fuoco torna dov'era se l'abbiamo preso.
 async function ponteImmCopia(l, url, studio) {
   await ponteImmAvvio;
   l.acc = String(studio || "");
-  let w;
-  try { w = await chrome.windows.create({ url, type: "popup", focused: !!l.davanti, ...PONTE_IMM_FINESTRA_MISURE }); }
-  catch { return { ok: false, errore: PONTE_IMM_FRASI.aperto }; }
+  const dove = await ponteImmDove(), conti = { d: null, sguardi: 0 }, dal = ponteOra();
+  let pos = !l.davanti && dove ? ponteImmFuori(dove.b) : null, strada = l.davanti ? "davanti (chiesto)" : pos ? "fuori schermo" : "dietro", w;
+  const crea = (p) => chrome.windows.create({ url, type: "popup", focused: !!l.davanti, ...PONTE_IMM_FINESTRA_MISURE, ...(p || {}) });
+  try { w = await crea(pos); }
+  catch {
+    if (!pos) return { ok: false, errore: PONTE_IMM_FRASI.aperto };
+    pos = null; strada = "dietro (fuori schermo rifiutata)";   // (Chrome non l'ha voluta lì: dove la mette lui)
+    try { w = await crea(null); } catch { return { ok: false, errore: PONTE_IMM_FRASI.aperto }; }
+  }
   l.win = w && Number.isSafeInteger(w.id) ? w.id : null;
   l.tab = w && w.tabs && w.tabs[0] && Number.isSafeInteger(w.tabs[0].id) ? w.tabs[0].id : null;
+  let f = { ok: false, errore: PONTE_IMM_FRASI.aperto }, posto = null;
   try {
-    if (l.win == null) return { ok: false, errore: PONTE_IMM_FRASI.aperto };
+    if (l.win == null) return f;
     await chrome.storage.session.set({ [PONTE_IMM_FINESTRA]: { win: l.win, ts: ponteOra() } }).catch(() => {});
     const tab = l.tab;
-    if (tab == null) return { ok: false, errore: PONTE_IMM_FRASI.aperto };
+    if (tab == null) return f;
+    const g = await chrome.windows.get(l.win).catch(() => null);
+    if (g) posto = { left: g.left, top: g.top, width: g.width, height: g.height, spostata: !!pos && (g.left !== pos.left || g.top !== pos.top) };
     const a = await ponteImmArrivo(l, tab);
-    if (!a.ok) return a;
+    if (!a.ok) return (f = a);
     if (!l.fermo) ponteInvia(l.s, { evento: "immagine", fase: "aspetto" }).catch(() => {});   // (sul telefono: «Aspetto l'immagine…»)
-    return await ponteImmGuarda(l, tab);
+    f = await ponteImmGuarda(l, tab, l.inizio + (l.davanti ? PONTE_IMM_TEMPI.max : PONTE_IMM_TEMPI.primo), conti);
+    // la riserva: davanti per un attimo, in mezzo alla finestra del medico
+    if (!f.ok && f.riserva && !l.davanti && !l.fermo) {
+      l.riserva = true;
+      conti.perchePrima = f.perche;
+      strada += " → davanti per un attimo";
+      ponteInvia(l.s, { evento: "immagine", fase: "davanti" }).catch(() => {});   // (sul telefono: «Riprovo mostrando la finestra sul PC…»)
+      const c = dove ? ponteImmCentro(dove.b) : null;
+      await chrome.windows.update(l.win, { focused: true, ...(c || {}) }).catch(() => chrome.windows.update(l.win, { focused: true }).catch(() => {}));
+      f = await ponteImmGuarda(l, tab, ponteOra() + PONTE_IMM_TEMPI.attimo, conti);
+    }
+    if (!f.ok && f.riserva) f = { ok: false, errore: PONTE_IMM_FRASI.lastra, pezzo: true, perche: f.perche };
+    return f;
   } finally {
     await ponteImmChiudi(l.win);
+    // il fuoco torna dov'era il medico (solo se l'abbiamo preso noi)
+    if ((l.riserva || l.davanti) && dove) {
+      await chrome.windows.update(dove.win, { focused: true }).catch(() => {});
+      if (dove.tab != null) await chrome.tabs.update(dove.tab, { active: true }).catch(() => {});
+    }
+    const mi = ponteImmMisure({ ...conti, protesi: !!l.protesi, raf: l.raf || 0, davanti: !!(l.riserva || l.davanti), ms: ponteOra() - dal });
+    const n = ponteImmIntero, pz = posto ? `${n(posto.left)},${n(posto.top)} ${n(posto.width)}×${n(posto.height)}${posto.spostata ? " (spostata da Chrome)" : ""}` : "?";
+    const perche = ["pezzo", "nera", "uniforme", "proporzioni", "piccola", "vuota", "nessun disegno"];
+    const pp = perche.includes(conti.perchePrima) ? conti.perchePrima : "", pf = perche.includes(f.perche) ? f.perche : "";
+    const esito = f.ok ? "copiata" : "non copiata";
+    ponteImmRegistra(`iPhone · immagine ${esito} · strada ${strada}${pp ? ` (fuori schermo: ${pp})` : ""}${pf ? ` · ${pf}` : ""} · finestra ${pz} · misure: ${mi.testo}`);
+    if (!f.ok && typeof segnaErrore === "function") segnaErrore("immagine copia", { errore: corto(f.errore, 120), strada: corto(strada, 60), ...(pp ? { primo: pp } : {}), ...(pf ? { perche: pf } : {}), ...mi.dati });
   }
 }
 

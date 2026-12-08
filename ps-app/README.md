@@ -1595,15 +1595,20 @@ che non può leggere niente: cifrato da un capo all'altro, nessun dato su nessun
 - **Vedere la radiografia sul telefono («Vedi»)**, anche prima del referto: negli Esiti, sulla riga «RX · immagini
   pronte · referto non ancora» (e sul referto di una radiologia, se la sua fotocamera è nella stessa cella). Il PC
   **copia lo schermo**: rilegge la pagina di quel paziente, apre il link della sua fotocamera così com'è, in una
-  finestra a parte del visualizzatore, che **si vede per qualche secondo sullo schermo del PC** (prima senza
-  prendere il fuoco; se dopo 8 secondi non ha disegnato niente, viene davanti), copia l'immagine che il
-  visualizzatore ha disegnato e **chiude la finestra** — sempre, anche se qualcosa va storto (al più 40 secondi).
+  finestra a parte del visualizzatore, **senza fuoco e per metà fuori dallo schermo** (sotto il bordo basso: del
+  tutto fuori Chrome non la lascia), aspetta che il disegno sia **fermo** da un secondo e mezzo e che sia una
+  lastra (non una striscia, non nera, non tutta di un tono, non minuscola), la copia e **chiude la finestra**. Se
+  così non viene, la **riserva**: la stessa finestra **davanti per qualche secondo** (al più 7), poi chiusa, e il
+  fuoco torna dove lavoravi; il telefono intanto dice «Riprovo mostrando la finestra sul PC…». La finestra si
+  chiude sempre, anche se qualcosa va storto (al più una trentina di secondi). Nel Registro (e nel registro.txt
+  di una registrazione) una riga per «Vedi»: com'è andata, la strada, dove stava la finestra e i numeri del
+  disegno, mai il nome.
   Il PC non fa nessuna richiesta al visualizzatore e il telefono non sa né l'indirizzo né il numero dello studio
   (un gettone, che vale per quella sessione). L'immagine arriva a pezzi come un PDF e **non si salva da nessuna
   parte**: sta in memoria finché il foglio è aperto (sul PC al più un minuto e mezzo, solo per i pezzi). Limiti: è
   **la prima immagine dello studio**, com'è sullo schermo (JPEG, al più 1600 px, 3 MB) — «Non per la diagnosi».
-  Con il PC bloccato o la finestra coperta può non riuscire: lo dice, e «Riprova». Nel registro «immagine mandata
-  al telefono» o il perché, mai il nome. Un PC più vecchio: niente «Vedi», o «aggiorna PS Assist sul PC».
+  Se non riesce nemmeno davanti: «La lastra non si è lasciata copiare», con «Riprova» e «Riprova mostrando la
+  finestra sul PC» (davanti da subito). Nel registro «immagine mandata al telefono» o il perché, mai il nome. Un PC più vecchio: niente «Vedi», o «aggiorna PS Assist sul PC».
 - **Cartella dal telefono**: anamnesi, remota, farmaci, allergie ed esame obiettivo, scrivibili dove
   la pagina del paziente li lascia scrivere; «Salva» li scrive col «Conferma» della pagina, in una
   scheda di sottofondo, e rilegge. Mai sopra un testo cambiato sul PC o non ancora salvato in una
