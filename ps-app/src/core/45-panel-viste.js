@@ -32,11 +32,11 @@
         <button role="menuitemcheckbox" aria-checked="${on}" id="tabesmenu" class="mtab${on ? " on" : ""}" title="${on
         ? "Acceso: nella pagina del paziente, sotto i filtri del diario, il bottone «Tabella esami» con i valori e i referti. Tocca per spegnerlo"
         : "Spento: la pagina del gestionale resta com'è. Tocca per mettere nella pagina del paziente, sotto i filtri del diario, il bottone «Tabella esami» con i valori e i referti"}">
-        <span class="mtabt"><b>Tabella esami</b></span><span class="mtabsw" aria-hidden="true"><i></i></span></button>
+        <span class="mtabt"><b>Tabella esami</b><small>nella pagina del paziente</small></span><span class="mtabsw" aria-hidden="true"><i></i></span></button>
         <button role="menuitemcheckbox" aria-checked="${dp}" id="diagpagmenu" class="mtab${dp ? " on" : ""}" title="${dp
         ? "Acceso: nella pagina di dimissione, accanto a ogni casella della diagnosi, un campo «Cerca diagnosi…»: un clic sulla voce scrive lì il codice (salvi tu). Tocca per spegnerlo"
         : "Spento: la pagina di dimissione resta com'è. Tocca per mettere accanto a ogni casella della diagnosi un campo «Cerca diagnosi…» che scrive lì il codice scelto"}">
-        <span class="mtabt"><b>Ricerca diagnosi nella dimissione</b></span><span class="mtabsw" aria-hidden="true"><i></i></span></button></div>`;
+        <span class="mtabt"><b>Cerca diagnosi</b><small>nella pagina di dimissione</small></span><span class="mtabsw" aria-hidden="true"><i></i></span></button></div>`;
     }
 
     // Il distintivo della build mini (sola lettura): niente pannello, solo una

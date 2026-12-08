@@ -28,9 +28,9 @@ const codice = [
 ].join("\n");
 const memoria = {};
 const store = { get: (k, d) => (k in memoria ? JSON.parse(memoria[k]) : d), set: (k, v) => { memoria[k] = JSON.stringify(v); return true; } };
-const { puntoTabella, riassuntoTabella, apribileTabella, altezzaTabella, crescitaPrima, TAB_TETTO_PX, TAB_RICH_MIN,
+const { puntoTabella, riassuntoTabella, apribileTabella, altezzaTabella, altezzaIniziale, comandoLettura, TAB_TETTO_PX, TAB_RICH_MIN, TAB_RISERVA,
   bloccoRichiesta, frasiOrdine, ordineDaRiquadroSegna, ordineDaRiquadro } = new Function("store",
-  `${codice}\nreturn { puntoTabella, riassuntoTabella, apribileTabella, altezzaTabella, crescitaPrima, TAB_TETTO_PX, TAB_RICH_MIN, bloccoRichiesta, frasiOrdine, ordineDaRiquadroSegna, ordineDaRiquadro };`)(store);
+  `${codice}\nreturn { puntoTabella, riassuntoTabella, apribileTabella, altezzaTabella, altezzaIniziale, comandoLettura, TAB_TETTO_PX, TAB_RICH_MIN, TAB_RISERVA, bloccoRichiesta, frasiOrdine, ordineDaRiquadroSegna, ordineDaRiquadro };`)(store);
 
 // ---- un DOM piccolo: quanto basta a puntoTabella (tag, id, classi, attributi, testo, righe e celle)
 function el(tag, { id = "", parent = null, attr = {}, testo = "" } = {}) {
@@ -120,11 +120,16 @@ check(!/Tutti/.test(JSON.stringify([puntoTabella(pagina({ fra: [{ tag: "link" }]
   "nel Registro nessun testo della pagina: solo tag, id, classi e nomi");
 
 console.log("il riassunto della barra");
-check(riassuntoTabella({ fuori: 6, nuovi: 1, referti: 2, inCorso: 1 }) === "6 fuori norma · 1 nuovo · 2 referti · 1 in corso", "tutto");
-check(riassuntoTabella({ fuori: 0, nuovi: 3, referti: 1, inCorso: 0 }) === "3 nuovi · 1 referto", "gli zeri no, i plurali giusti");
-check(riassuntoTabella({}) === "nessun esame", "niente: «nessun esame»");
-check(/<b class="f">2 fuori norma<\/b>/.test(riassuntoTabella({ fuori: 2, nuovi: 1 }, true)) && /<span class="nw">1 nuovo<\/span>/.test(riassuntoTabella({ fuori: 2, nuovi: 1 }, true)),
-  "in HTML: i fuori norma e i nuovi marcati");
+check(riassuntoTabella({ fuori: 11, referti: 4, nuoviReferti: 2, inCorso: 1 }) === "11 fuori norma · 4 referti (2 nuovi) · 1 in corso", "«11 fuori norma · 4 referti (2 nuovi) · 1 in corso»");
+check(riassuntoTabella({ fuori: 11, nuoviValori: 3, referti: 1 }) === "11 fuori norma (3 nuovi) · 1 referto", "i nuovi valori accanto ai fuori norma");
+check(riassuntoTabella({ nuoviValori: 1, referti: 2, nuoviReferti: 1 }) === "1 valore nuovo · 2 referti (1 nuovo)", "niente fuori norma: «1 valore nuovo», e i plurali giusti");
+check(riassuntoTabella({}) === "", "niente: niente (la barra dice «Nessun esame né referto» o «Non ancora letti»)");
+check(/<b class="f">2 fuori norma<\/b> <span class="nw">\(1 nuovo\)<\/span>/.test(riassuntoTabella({ fuori: 2, nuoviValori: 1 }, true)), "in HTML: i fuori norma in rosso, i nuovi marcati");
+console.log("il comando della barra, con le parole del pannello");
+check(comandoLettura({ mai: true }) === "⭳ Carica i valori", "mai letti: «⭳ Carica i valori»");
+check(comandoLettura({}) === "↻ Rileggi", "poi «↻ Rileggi»");
+check(comandoLettura({ errore: true }) === "↻ Riprova", "dopo una lettura non riuscita: «↻ Riprova»");
+check(/…$/.test(comandoLettura({ legge: true })), "mentre legge, i puntini");
 
 console.log("«Apri» solo sul salvato");
 check(apribileTabella("r1", { r1: 4096 }, true) === true, "salvato, con l'estensione: sì");
@@ -137,26 +142,17 @@ check(altezzaTabella(300, 0, 900) === 300, "quella del contenuto");
 check(altezzaTabella(300, 480, 900) === 480, "mai sotto quella già avuta da questo episodio");
 check(altezzaTabella(1200, 0, 900) === 900, "mai sopra il tetto (il resto scorre dentro)");
 check(altezzaTabella(10, 0, 900) >= 64, "mai un corpo schiacciato");
-check(TAB_TETTO_PX >= 900, "il tetto è generoso");
+check(TAB_TETTO_PX >= 900, "il tetto è largo (e in pagina mai oltre lo schermo meno 120 px)");
 
-console.log("la prima apertura: una crescita sola");
+console.log("l'altezza al montaggio, poi ferma");
 {
-  // al montaggio niente dati: la lettura automatica parte, gira, finisce → una crescita; poi mai più
-  let s = { attesa: true, visto: false }, crescite = 0;
-  for (const auto of [false, false, true, true, true, false, false, true, false, false]) {
-    const r = crescitaPrima(s, auto);
-    s = r.s; if (r.cresci) crescite++;
-  }
-  check(crescite === 1, `senza dati al montaggio: una crescita, alla fine della prima lettura (got ${crescite})`);
-  // la crescita arriva proprio quando la lettura finisce, non prima
-  let t = { attesa: true, visto: false };
-  t = crescitaPrima(t, true).s;
-  check(crescitaPrima(t, true).cresci === false && crescitaPrima(t, false).cresci === true, "mentre legge no, appena finito sì");
-  // dati già in memoria al montaggio: niente crescita, mai
-  let u = { attesa: false, visto: false }, n = 0;
-  for (const auto of [true, false, true, false]) { const r = crescitaPrima(u, auto); u = r.s; if (r.cresci) n++; }
-  check(n === 0, "con i dati già in memoria: nessuna crescita");
-  check(crescitaPrima({ attesa: true, visto: false }, false).cresci === false, "una lettura mai partita non fa crescere niente");
+  const tetto = 648;   // (768 − 120)
+  check(altezzaIniziale({ naturale: 300, conDati: true, tetto }) === 300, "con i dati in memoria: quella dei dati");
+  check(altezzaIniziale({ naturale: 120, conDati: false, inArrivo: true, tetto }) === Math.min(tetto, TAB_RISERVA), "senza dati, con la lettura in arrivo: subito la riserva (min(tetto, 560))");
+  check(altezzaIniziale({ naturale: 120, conDati: false, inArrivo: true, tetto: 400 }) === 400, "…mai oltre il tetto");
+  check(altezzaIniziale({ naturale: 900, conDati: true, tetto }) === tetto, "tanti dati: il tetto, e dentro si scorre");
+  check(altezzaIniziale({ naturale: 200, ricordata: 350, conDati: true, tetto }) === 350, "mai sotto quella già avuta dall'episodio");
+  check(TAB_RISERVA === 560 && TAB_RICH_MIN === 460, "la riserva è 560, il minimo delle Richieste 460");
 }
 
 console.log("la scheda «Richieste»");

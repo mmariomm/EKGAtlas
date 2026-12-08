@@ -5606,7 +5606,7 @@ async function scenarioAggiornaTutti(browser) {
 // bookmarklet) né riquadro né voce nel menu. Spenta non c'è niente; accesa sta fra i filtri del diario e
 // la sua lista; alla prima apertura senza dati cresce UNA volta, quando finisce la lettura automatica del
 // pannello, poi l'altezza non cambia quando cambiano i dati; il bottone apre e chiude e si ricorda; dal
-// riquadro nessuna richiesta senza un clic su «Carica», e col clic quelle di ↻ Rileggi; «Apri» solo sul
+// riquadro nessuna richiesta senza un clic su «↻ Rileggi», e col clic quelle di ↻ Rileggi; «Apri» solo sul
 // referto salvato; il fuoco resta dove si scriveva; in stampa non c'è.
 const conDiario = (mock) => conPagina(mock, (html) => html.replace(/(<form name="AmbulatorioPSO"[\s\S]*?<\/form>)/,
   // (fra i filtri e la lista un <link> a un foglio di stile, come nella pagina vera: la 3.95.1 lì non montava)
@@ -5675,14 +5675,15 @@ async function scenarioTabellaEsami(browser) {
   await page.waitForTimeout(1500);
   o = await ospite();
   check(scen, risultati.length - r0 === 2, `la prima lettura è quella del pannello all'apertura, una per prelievo (got ${risultati.length - r0})`);
-  // (il corpo ha anche il minimo comodo della scheda Richieste: qui i dati ci stanno senza scorrere)
-  check(scen, o.valori && o.corpo >= hVuoto && !o.scorre, `prima apertura senza dati: finita la lettura i dati ci stanno, senza scorrere (${hVuoto} → ${o.corpo})`);
+  // senza dati e con la lettura in arrivo si riserva subito min(tetto, 560); finita la lettura l'altezza è quella:
+  // niente cresce da solo, e qui i dati ci stanno senza scorrere
+  check(scen, hVuoto >= 460 && o.valori && o.corpo === hVuoto && !o.scorre, `prima apertura senza dati: riservata subito (${hVuoto}), e finita la lettura ferma (${o.corpo}), senza scorrere`);
   check(scen, JSON.stringify(o.apri) === JSON.stringify([TC_SALVATA]), `«Apri» solo sul referto salvato (got ${JSON.stringify(o.apri)})`);
 
   // a pagina ferma, senza clic: niente
   const n0 = risultati.length + altre.length;
   await page.waitForTimeout(2500);
-  check(scen, risultati.length + altre.length === n0, "senza un clic su «Carica», dal riquadro non parte nessuna richiesta");
+  check(scen, risultati.length + altre.length === n0, "senza un clic su «↻ Rileggi», dal riquadro non parte nessuna richiesta");
 
   // dati nuovi dal pannello (↻ Rileggi negli Esiti): l'altezza resta quella
   const h0 = o.corpo;
@@ -5696,12 +5697,12 @@ async function scenarioTabellaEsami(browser) {
   check(scen, (await ospite()).corpo === h0, `dati nuovi a pagina ferma: l'altezza del corpo resta quella (${h0} → ${(await ospite()).corpo})`);
   await $panel(page, "#collapse").click();
 
-  // «Carica»: le stesse letture di ↻ Rileggi — un prelievo alla volta, ognuno una volta; la TC salvata no
-  await page.waitForFunction(() => document.getElementById("psassist-tabella")?.shadowRoot.getElementById("tbcar")?.textContent === "Carica", null, { timeout: 20000 }).catch(() => {});
+  // «↻ Rileggi» nel riquadro: le stesse letture di ↻ Rileggi del pannello — un prelievo alla volta, ognuno una volta; la TC salvata no
+  await page.waitForFunction(() => document.getElementById("psassist-tabella")?.shadowRoot.getElementById("tbcar")?.textContent === "↻ Rileggi", null, { timeout: 20000 }).catch(() => {});
   const r1 = risultati.length, a1 = altre.length;
   await page.locator("#psassist-tabella #tbcar").click();
-  check(scen, /Carico/.test((await ospite()).carica), "mentre legge: «Carico…»");
-  await page.waitForFunction(() => document.getElementById("psassist-tabella")?.shadowRoot.getElementById("tbcar")?.textContent === "Carica", null, { timeout: 20000 }).catch(() => {});
+  check(scen, /Rileggo…/.test((await ospite()).carica), "mentre legge: «Rileggo…»");
+  await page.waitForFunction(() => document.getElementById("psassist-tabella")?.shadowRoot.getElementById("tbcar")?.textContent === "↻ Rileggi", null, { timeout: 20000 }).catch(() => {});
   const lette = risultati.slice(r1);
   check(scen, lette.length === 2 && new Set(lette).size === 2 && altre.length === a1, `col clic: i due prelievi una volta ciascuno, il referto già salvato no (got ${lette.length} + ${altre.length - a1})`);
 
@@ -5727,6 +5728,11 @@ async function scenarioTabellaEsami(browser) {
   await page.locator("#psassist-tabella #tbtog").click();
   await page.keyboard.type("ok");
   check(scen, (await page.locator('textarea[name="DIARIO"]').inputValue()).endsWith("ok"), "dopo un clic nel riquadro si scrive ancora nel diario");
+  // …anche dopo un clic su una zona che non è un comando (il riassunto nella barra): il fuoco torna dov'era
+  await page.locator("#psassist-tabella .tbsum").first().click();
+  await page.keyboard.type("z");
+  check(scen, (await page.locator('textarea[name="DIARIO"]').inputValue()).endsWith("okz")
+    && await page.evaluate(() => document.activeElement?.getAttribute("name") === "DIARIO"), "un clic sul riassunto della barra: il tasto dopo arriva ancora al diario");
 
   // in stampa no
   await page.emulateMedia({ media: "print" });
