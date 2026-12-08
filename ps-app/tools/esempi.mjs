@@ -331,7 +331,9 @@ for (const p of PAGES) {
 
   // 6. assets: stylesheets are shared, icons are inlined by the simulator,
   //    logos are dropped
-  html = html.replace(/<link[^>]+rel="?stylesheet"?[^>]*>/gi, "");
+  //    (il <link> resta DOV'ERA, puntato al foglio condiviso: nella pagina del paziente ce n'è uno fra
+  //    i filtri del diario e la sua lista, e chi cerca «la tabella dopo i filtri» deve inciamparci anche qui)
+  html = html.replace(/<link[^>]+rel="?stylesheet"?[^>]*>/gi, '<link rel="stylesheet" href="_stile.css">');
   html = html.replace(/<img([^>]*)\ssrc="\.?\/?[^"]*?([^"/]+\.(?:gif|png|jpe?g|svg))"([^>]*)>/gi, (m, a, name, b) => {
     if (LOGOS.test(name)) return "";
     const f = assetFile(decodeURIComponent(name));
