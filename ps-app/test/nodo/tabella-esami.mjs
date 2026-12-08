@@ -26,8 +26,11 @@ const codice = [
   'const TAB_ID = "psassist-tabella";',
   pezzo("  const nomeNodo = ", "  // dove il riquadro può esserci"),
 ].join("\n");
-const { puntoTabella, riassuntoTabella, apribileTabella, altezzaTabella, crescitaPrima, TAB_TETTO_PX } = new Function(
-  `${codice}\nreturn { puntoTabella, riassuntoTabella, apribileTabella, altezzaTabella, crescitaPrima, TAB_TETTO_PX };`)();
+const memoria = {};
+const store = { get: (k, d) => (k in memoria ? JSON.parse(memoria[k]) : d), set: (k, v) => { memoria[k] = JSON.stringify(v); return true; } };
+const { puntoTabella, riassuntoTabella, apribileTabella, altezzaTabella, crescitaPrima, TAB_TETTO_PX, TAB_RICH_MIN,
+  bloccoRichiesta, frasiOrdine, ordineDaRiquadroSegna, ordineDaRiquadro } = new Function("store",
+  `${codice}\nreturn { puntoTabella, riassuntoTabella, apribileTabella, altezzaTabella, crescitaPrima, TAB_TETTO_PX, TAB_RICH_MIN, bloccoRichiesta, frasiOrdine, ordineDaRiquadroSegna, ordineDaRiquadro };`)(store);
 
 // ---- un DOM piccolo: quanto basta a puntoTabella (tag, id, classi, attributi, testo, righe e celle)
 function el(tag, { id = "", parent = null, attr = {}, testo = "" } = {}) {
@@ -154,6 +157,37 @@ console.log("la prima apertura: una crescita sola");
   for (const auto of [true, false, true, false]) { const r = crescitaPrima(u, auto); u = r.s; if (r.cresci) n++; }
   check(n === 0, "con i dati già in memoria: nessuna crescita");
   check(crescitaPrima({ attesa: true, visto: false }, false).cresci === false, "una lettura mai partita non fa crescere niente");
+}
+
+console.log("la scheda «Richieste»");
+{
+  const b = (o) => bloccoRichiesta({ epPagina: "700003", epPannello: "700003", epTabella: "700003", ...o });
+  check(b({}) === "", "la stessa pagina, lo stesso episodio, niente in corso: la Conferma si può");
+  check(/altro paziente/.test(b({ epPannello: "700009" })), "il pannello ha un altro episodio: spenta, col perché");
+  check(/altro paziente/.test(b({ epTabella: "700009" })), "la Tabella è nata per un altro episodio: spenta");
+  check(/Non riconosco/.test(b({ epPagina: "" })), "episodio della pagina non riconosciuto: spenta");
+  check(/sta mandando gli esami di ROSSI/.test(b({ gira: true, chi: "ROSSI" })), "il pannello sta mandando gli esami: spenta, e di chi");
+  check(TAB_RICH_MIN >= 400 && TAB_RICH_MIN <= TAB_TETTO_PX, "il minimo delle Richieste è comodo e sotto il tetto");
+}
+{
+  const f = (o, g) => frasiOrdine({ n: 3, ...o }, g);
+  check(f({ stato: "avvio" }).testo === "Invio 3 esami…", "«Invio 3 esami…» appena parte");
+  check(/^Invio 3 esami… · esame 2 di 3$/.test(f({ stato: "corre", vista: { badge: "esame 2 di 3", tono: "run" } }).testo), "…col passo, mentre manda");
+  check(f({ stato: "stampo" }).testo === "Etichette in stampa…", "«Etichette in stampa…»");
+  const fatto = f({ stato: "avviso", pubblico: { titolo: "Confermata", testo: "Stampato su Zebra", tono: "ok" },
+    fogli: [{ tipo: "etichette", stato: "stampato" }, { tipo: "etichette", stato: "stampato" }, { tipo: "lista", stato: "stampato" }] });
+  check(fatto.testo === "Fatto: 3 esami richiesti · 2 etichette · Stampato su Zebra" && fatto.tono === "ok", `«Fatto: 3 esami richiesti · 2 etichette» (${fatto.testo})`);
+  const err = f({ stato: "errore", pubblico: { titolo: "Non partita", testo: "rifai l'accesso, poi apri il carrello", tono: "err" } });
+  check(err.tono === "err" && err.testo === "Non partita · rifai l'accesso, poi apri il carrello" && err.azione === "carrello", "un errore: le parole del pannello, e «Apri il carrello»");
+  const pronte = f({ stato: "stampa" });
+  check(pronte.azione === "stampa" && /etichette pronte/.test(pronte.testo), "le etichette pronte aspettano un tocco su «Stampa»");
+  check(f({ stato: "avviso", pubblico: { titolo: "Confermata", tono: "ok" } }, { n: 5, pubblico: { titolo: "Confermata", tono: "ok" } }).testo.startsWith("Fatto: 5 esami"), "più richieste dello stesso tocco: un esito, coi loro esami");
+  check(frasiOrdine(null) === null, "nessun ordine: niente");
+}
+{
+  check(!ordineDaRiquadro("x1"), "un ordine qualunque non è «dalla pagina»");
+  ordineDaRiquadroSegna("x1", "700003");
+  check(ordineDaRiquadro("x1") && !ordineDaRiquadro("x2"), "segnato dalla Tabella: le sue etichette non aprono il dialogo da sole");
 }
 
 console.log(`\n${ok} ok, ${ko} rotte`);
