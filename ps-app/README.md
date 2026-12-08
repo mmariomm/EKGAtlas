@@ -1554,8 +1554,8 @@ che non può leggere niente: cifrato da un capo all'altro, nessun dato su nessun
 - **Una volta**: ⋯ → **iPhone** → **Associa l'iPhone**, e si inquadra il QR con la
   fotocamera (accanto, un codice di sei cifre: lo stesso compare sul telefono). **Non scade**: dura
   finché non la togli (**Scollega l'iPhone** sul PC, «Scollega» nel ⋯ del telefono); vale per un
-  telefono solo, il primo che entra; il QR si rivede solo nei primi due minuti e il suo link vale
-  pochi minuti, una volta sola. Regge il browser chiuso e riaperto, il logout e il rientro; una scheda del gestionale alla pagina d'accesso chiude la sessione, non
+  telefono solo, il primo che entra; il QR vale fino all'ora scritta accanto (due minuti), una volta
+  sola; dopo, «Nuovo QR» ne fa uno nuovo (pronto a confermare, in rosso: scollega l'iPhone di adesso). Regge il browser chiuso e riaperto, il logout e il rientro; una scheda del gestionale alla pagina d'accesso chiude la sessione, non
   l'associazione. Telefono perso sbloccato: **Scollega l'iPhone** sul PC.
   La pagina dell'iPhone si apre **dentro il pannello**, al posto del corpo (nessuna scheda nuova): ‹ o
   una scheda la lasciano, ridotto il pannello resta com'era, col QR davanti. È la pagina
@@ -1603,21 +1603,25 @@ che non può leggere niente: cifrato da un capo all'altro, nessun dato su nessun
   tutto fuori Chrome non la lascia), aspetta che il disegno sia **fermo** da un secondo e mezzo e che sia una
   lastra (non una striscia, non nera, non tutta di un tono, non minuscola), la copia e **chiude la finestra**. Se
   così non viene, la **riserva**: la stessa finestra **davanti per qualche secondo** (al più 7), poi chiusa, e il
-  fuoco torna dove lavoravi; il telefono intanto dice «Riprovo mostrando la finestra sul PC…». La finestra si
+  fuoco torna dove lavoravi; il telefono intanto dice «Riprovo mostrando la finestra sul PC…». Se al PC qualcuno ha
+  scritto o cliccato nel gestionale negli ultimi 15 secondi la riserva non scatta (non gli si rubano i tasti):
+  decide il telefono, con «Mostra sul PC e riprova». La finestra si
   chiude sempre, anche se qualcosa va storto (al più una trentina di secondi). Nel Registro (e nel registro.txt
   di una registrazione) una riga per «Vedi»: com'è andata, la strada, dove stava la finestra e i numeri del
   disegno, mai il nome. Mentre aspetti, il foglio dice **a che punto è** il PC («Apro il visualizzatore…», «Il
   visualizzatore carica lo studio…», «Aspetto che la lastra sia disegnata…», «Copio la lastra…», «Invio al
   telefono… 340 KB»), i secondi, e una barra che si muove finché il PC dà segni di vita (uno ogni 2 secondi). Se
-  il PC tace da più di 8 secondi: «Il PC non dà notizie da N s», con «Annulla» e «Riprova»; se cade la
-  connessione: «Connessione persa: riprendo appena torna» — la richiesta riparte da sola col suo numero e il PC
-  non la rifà. «Annulla» chiude il foglio e fa chiudere la finestra del visualizzatore sul PC.
+  il PC tace da più di 8 secondi: «Il PC non risponde da N s», con «Riprova»; se cade la connessione: «Connessione
+  persa · riprendo da solo appena torna» — la richiesta riparte da sola col suo numero e il PC non la rifà. In
+  testata, mentre aspetta, c'è «Annulla» al posto di «Chiudi»: chiudere il foglio in qualunque modo (anche
+  toccando fuori o cambiando paziente) fa chiudere la finestra del visualizzatore sul PC.
   Il PC non fa nessuna richiesta al visualizzatore e il telefono non sa né l'indirizzo né il numero dello studio
   (un gettone, che vale per quella sessione). L'immagine arriva a pezzi come un PDF e **non si salva da nessuna
   parte**: sta in memoria finché il foglio è aperto (sul PC al più un minuto e mezzo, solo per i pezzi). Limiti: è
   **la prima immagine dello studio**, com'è sullo schermo (JPEG, al più 1600 px, 3 MB) — «Non per la diagnosi».
-  Se non riesce nemmeno davanti: «La lastra non si è lasciata copiare», con «Riprova» e «Riprova mostrando la
-  finestra sul PC» (davanti da subito). Nel registro «immagine mandata al telefono» o il perché, mai il nome. Un PC più vecchio: niente «Vedi», o «aggiorna PS Assist sul PC».
+  Se con la finestra nascosta non viene: «Con la finestra nascosta la lastra non si copia.», con «Mostra sul PC e
+  riprova» (davanti da subito) e «Riprova»; se non viene nemmeno davanti: «La lastra non si è lasciata copiare,
+  nemmeno mostrandola sul PC.», con «Riprova». Nel registro «immagine mandata al telefono» o il perché, mai il nome. Un PC più vecchio: niente «Vedi», o «aggiorna PS Assist sul PC».
 - **Cartella dal telefono**: anamnesi, remota, farmaci, allergie ed esame obiettivo, scrivibili dove
   la pagina del paziente li lascia scrivere; «Salva» li scrive col «Conferma» della pagina, in una
   scheda di sottofondo, e rilegge. Mai sopra un testo cambiato sul PC o non ancora salvato in una

@@ -451,7 +451,7 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .foglio .pannello { position: relative; width: 100%; max-width: 760px; max-height: 78vh; overflow: auto; background: var(--fondo); border-radius: 18px 18px 0 0; box-shadow: 0 -10px 30px var(--ombra);
   padding: 8px var(--dx) calc(18px + env(safe-area-inset-bottom)) var(--sx); overscroll-behavior: contain; }
 .foglio .capo { display: flex; align-items: center; justify-content: space-between; font-size: 17px; margin: 0 4px 2px; }
-.foglio .capo .chiudi { min-height: 44px; min-width: 44px; border: 0; background: none; color: var(--azione); font-size: 16px; font-weight: 650; padding: 0 4px; }
+.foglio .capo .chiudi { min-height: 44px; min-width: 44px; border: 0; background: none; color: var(--blu); font-size: 16px; font-weight: 650; padding: 0 4px; }   /* (scuro: --blu, 7:1; --azione era 3,6:1) */
 .foglio input { display: block; width: 100%; min-height: 44px; margin: 4px 0 2px; border: 1px solid var(--campo); border-radius: 10px; background: var(--carta); padding: 8px 12px; font-size: 16px; }
 .foglio .voce { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; min-height: 52px; text-align: left; border: 0; background: none; padding: 9px 14px; }
 .foglio .voce + .voce { border-top: 1px solid var(--linea); }
@@ -618,10 +618,9 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .foglio.imm .pannello { max-height: 92vh; }
 .immvista { position: relative; overflow: hidden; touch-action: none; background: #000; border-radius: 12px; margin-top: 8px; }
 .immvista img { display: block; width: 100%; height: auto; transform-origin: 0 0; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-.immpasso { display: flex; align-items: center; gap: 12px; padding: 22px 6px; font-size: 15px; color: var(--testo2); }
-.immpasso .giro { width: 24px; height: 24px; margin: 0; flex: none; }
 /* «Vedi» in attesa (3.95.4): il passo del PC, i secondi, una barra che si muove solo finché il PC dà segni di vita */
-.immattesa { margin-top: 10px; padding: 26px 14px 16px; border-radius: 12px; background: var(--carta2); border: 1px solid var(--bordo); min-height: 180px; display: flex; flex-direction: column; justify-content: center; }
+/* (alta sempre uguale, anche per gli errori: il bordo del foglio non salta fra gli stati) */
+.immattesa { margin-top: 10px; padding: 26px 14px 16px; border-radius: 12px; background: var(--carta2); border: 1px solid var(--bordo); min-height: 230px; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; }
 .immbarra { position: relative; height: 4px; border-radius: 2px; background: var(--linea); overflow: hidden; }
 .immbarra i { position: absolute; top: 0; bottom: 0; width: 35%; border-radius: 2px; background: var(--blu); animation: immva 1.4s ease-in-out infinite; }
 @keyframes immva { 0% { left: -35%; } 100% { left: 100%; } }
@@ -631,10 +630,10 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .immpassoat { margin: 18px 0 4px; font-size: 16px; color: var(--testo); line-height: 1.35; }
 .immpassoat b { font-weight: 600; }
 .immattesa.muto .immpassoat b { color: var(--ambra); }
-.immpersa { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .immtornata { display: block; margin-top: 6px; font-size: 13px; color: var(--grigio); }
-.immsecbox { margin: 0; font-size: 13px; color: var(--grigio); font-variant-numeric: tabular-nums; }
-.immazioni { display: flex; gap: 10px; margin-top: 14px; }
+.immsecbox { margin: 0; min-height: 18px; font-size: 13px; color: var(--grigio); font-variant-numeric: tabular-nums; }
+.immattesa.errore .immpassoat b { color: var(--rosso); }
+.immazioni { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; min-height: 44px; }
 .immazioni .btnmini { min-height: 44px; padding: 0 18px; }
 @media (prefers-reduced-motion: reduce) { .immbarra i { animation-duration: 3s; } }
 .immnota { font-size: 13px; color: var(--grigio); margin: 8px 4px 2px; }

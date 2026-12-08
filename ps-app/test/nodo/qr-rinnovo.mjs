@@ -160,7 +160,7 @@ const T0 = 1_760_000_000_000;
   // un saluto con la chiave del QR, fuori dalla finestra e senza un telefono entrato: nessuna risposta
   const t = await telefono(sw, DEV);
   check(await t.saluta() === null && !sw.ev("pt.attesa"), "…e un saluto con la chiave del QR (chi l'ha fotografato): nessuna risposta, nessuna sessione");
-  check(!sw.registro().some((x) => /resta valido oltre la finestra/.test(x)), "…e nel registro nessuna riga sul QR tenuto aperto");
+  check(!sw.registro().some((x) => /resta valido solo per lui/.test(x)), "…e nel registro nessuna riga sul QR tenuto aperto");
 }
 
 // ---- 2. entrato nella finestra, in sottofondo prima del rinnovo: torna dopo un'ora, entra e rinnova
@@ -183,12 +183,12 @@ const T0 = 1_760_000_000_000;
   const a2 = telStanza(sw.ev("pt.presa.url"));
   check(sw.ev("__servite.length") > servite0 && a2.length === 1 && a2[0].c === kTel && a2[0].fino === T0 + 24 * ORA,
     "rinnovo non fatto nel tempo del saluto: il PC rientra, e la stanza tiene la chiave del QR per 24 ore dal QR (non per la finestra)");
-  const righe = sw.registro().filter((x) => /resta valido oltre la finestra/.test(x));
-  check(righe.length === 1 && /solo per lui/.test(righe[0]) && /fino a domani alle \d\d:\d\d\)$/.test(righe[0]) && !!sw.ev("pt.coppia.qrLungo"), `nel registro, una riga (intera): ${JSON.stringify(righe[0] || "")}`);
+  const righe = sw.registro().filter((x) => /resta valido solo per lui/.test(x));
+  check(righe.length === 1 && /solo per lui/.test(righe[0]) && /fino a domani alle \d\d:\d\d$/.test(righe[0]) && !!sw.ev("pt.coppia.qrLungo"), `nel registro, una riga (intera): ${JSON.stringify(righe[0] || "")}`);
   await sw.avanti(30 * MIN);
-  check(sw.registro().filter((x) => /resta valido oltre la finestra/.test(x)).length === 1, "…una volta sola (non a ogni battito)");
+  check(sw.registro().filter((x) => /resta valido solo per lui/.test(x)).length === 1, "…una volta sola (non a ogni battito)");
   await sw.ev("ponteControlla()");
-  check(sw.registro().filter((x) => /resta valido oltre la finestra/.test(x)).length === 1, "…nemmeno con il controllo delle scadenze");
+  check(sw.registro().filter((x) => /resta valido solo per lui/.test(x)).length === 1, "…nemmeno con il controllo delle scadenze");
   // un'ora dopo il QR: un altro telefono con la stessa chiave (chi ha fotografato il QR) — «altro telefono»
   await sw.avanti(30 * MIN);
   check(sw.ev("ponteFinestra()") === false && telStanza(sw.url())[0].fino === T0 + 24 * ORA, "un'ora dopo il QR: la finestra è finita, la chiave del QR c'è ancora per la stanza (24 ore)");
@@ -223,7 +223,7 @@ const T0 = 1_760_000_000_000;
   await calma();
   const a4 = telStanza(sw.url());
   check(a4.length === 1 && a4[0].c === kp && a4[0].fino === null, "…e la stanza non ha più la chiave del QR: solo quella di K'");
-  check(sw.registro().some((x) => /rinnovata in ritardo/.test(x) && /la chiave del QR non apre più niente/.test(x)), "nel registro: «Chiave dell'associazione rinnovata in ritardo…»");
+  check(sw.registro().some((x) => /Associazione finita in ritardo alle \d{1,2}:\d{2}: il QR non apre più niente/.test(x)), "nel registro: «Associazione finita in ritardo alle HH:MM: il QR non apre più niente»");
   check(!sw.registro().some((x) => /ROSSI|BIANCHI|EPISODIO|\b\d{6,}\b/.test(x)), "…e nel registro niente del paziente");
   // dopo il rinnovo, chi ha solo il QR: nessuna risposta
   check(await (await telefono(sw, DEV)).saluta() === null, "dopo il rinnovo, un saluto con la chiave del QR (anche col dev giusto): nessuna risposta");
@@ -247,7 +247,7 @@ const T0 = 1_760_000_000_000;
   await sw.avanti(10 * MIN);
   sw.ev("pt.presa.url = ''");
   await sw.ev("ponteControlla()");
-  check(sw.registro().filter((x) => /resta valido oltre la finestra/.test(x)).length === 1 && sw.ev("pt.presa.url") === "",
+  check(sw.registro().filter((x) => /resta valido solo per lui/.test(x)).length === 1 && sw.ev("pt.presa.url") === "",
     "service worker ripartito fuori dalla finestra: il controllo delle scadenze scrive la riga; la presa chiusa (PC non sul ponte) non si riapre per questo");
   sw.ev("pt.presa.url = 'ws://localhost:9/ponte/ws?r=x&ruolo=pc#c=y'");
   await sw.ev("ponteControlla()");

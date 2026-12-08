@@ -70,8 +70,9 @@ async function aggiorna() {
   // il QR di prima si rivede solo se si può ancora; se no, uno nuovo (e l'iPhone di prima esce)
   // «Nuovo QR» butta fuori l'iPhone di prima: quieto e a due tocchi, come «Scollega l'iPhone»
   const nuovo = s.accoppiato && !r.qr;
-  $("associa").className = nuovo ? "quiet" : "";
-  $("associa").textContent = !s.accoppiato ? "Associa l'iPhone" : r.qr ? "Mostra il QR" : armata === "nuovo" ? "Il QR nuovo prende il posto dell'iPhone associato adesso, anche se è lo stesso telefono. Tocca di nuovo" : "Nuovo QR";
+  // (pronto a confermare: rosso, come «Scollega l'iPhone» — scollega davvero l'iPhone di adesso)
+  $("associa").className = nuovo ? (armata === "nuovo" ? "via" : "quiet") : "";
+  $("associa").textContent = !s.accoppiato ? "Associa l'iPhone" : r.qr ? "Mostra il QR" : armata === "nuovo" ? "Scollego l'iPhone di adesso e faccio un QR nuovo? Tocca di nuovo" : "Nuovo QR";
   $("scollega").hidden = !s.sessione;
   $("revoca").hidden = !s.accoppiato;
   $("revoca").textContent = armata === "revoca" ? "Scollego l'iPhone da questo PC? Servirà un nuovo QR." : "Scollega l'iPhone";
@@ -133,7 +134,7 @@ $("associa").addEventListener("click", async () => {
   // un QR nuovo butta fuori l'iPhone di prima: due tocchi
   if (r0 && r0.ok && r0.stato.accoppiato && armata !== "nuovo") {
     armata = "nuovo"; clearTimeout(tArmata);
-    tArmata = setTimeout(() => { armata = ""; aggiorna(); }, 5000);
+    tArmata = setTimeout(() => { armata = ""; aggiorna(); }, 8000);   // (8 s per leggere e confermare)
     return aggiorna();
   }
   armata = ""; clearTimeout(tArmata);
