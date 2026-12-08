@@ -304,37 +304,40 @@
     icdRisHtml() {
       const q = this._icdQ || "", tue = store.get(DIAG_TUE, {}) || {};
       const sel = this._icdSel || 0;
-      // sulla pagina di dimissione: un bottone per casella del codice («1ª», «2ª»), che scrive lì anche se è piena
+      // sulla pagina di dimissione: un bottone per casella del codice («Princ.», «Sec.», o «1ª»), che scrive lì anche se è piena
       const cas = diagCaselleDom();
-      const bottoni = (i) => cas.map((c, k) => `<button type="button" class="icdcas" data-icdcas="${i}" data-cas="${k}" title="Scrivi il codice in «${esc(c.etichetta)}» (anche se c'è già un codice: lo sostituisce)">${c.n}ª</button>`).join("");
-      const tocco = cas.length ? "Copia il codice e scrivilo nella prima casella vuota della diagnosi" : "Copia il codice";
+      const bottoni = (i, codice) => cas.map((c, k) => `<button type="button" class="icdcas" data-icdcas="${i}" data-cas="${k}" aria-label="${esc(`Scrivi ${codice} in ${c.etichetta}`)}"
+        title="${esc(`Scrivi ${codice} in «${c.etichetta}» (se c'è già un codice, lo sostituisce)`)}">${esc(diagSigla(c.etichetta, c.n))}</button>`).join("");
+      const tocco = (c) => (cas.length ? `Copia ${c} e scrivilo nella prima casella vuota` : `Copia ${c}`);
       const riga = (x, i, { parole = [], inc = [], sopra = [], tua = false, via = false, etichetta = "" } = {}) => `
         <div class="icdr${i === sel ? " sel" : ""}${tua ? " tua" : ""}">
-          <button type="button" class="icdc" data-icdi="${i}" title="${esc(tocco)} ${esc(x.c)}">
+          <button type="button" class="icdc" data-icdi="${i}" title="${esc(tocco(x.c))}">
             <b class="icdcod">${esc(x.c)}</b><span class="icdt">${icdEvidenzia(x.t, parole)}</span>${
             etichetta ? `<span class="icdseg${/^fino/.test(etichetta) ? " fino" : ""}">${esc(etichetta)}</span>` : ""}${
             x.i9 ? `<span class="icd9">ICD-9 ${esc(icdNove(x.i9))}</span>` : ""}${
             inc.length ? `<span class="icdinc">${inc.map((r) => icdEvidenzia(r, parole)).join("<br>")}</span>` : ""}${
             sopra.length ? `<span class="icdinc"><i>dal livello sopra:</i> ${sopra.map((r) => icdEvidenzia(r, parole)).join("<br>")}</span>` : ""}
           </button>
-          ${bottoni(i)}<button type="button" class="icdtx" data-icdtesto="${i}" title="Copia codice e testo (solo negli appunti)">+ testo</button>${
+          ${bottoni(i, x.c)}<button type="button" class="icdtx" data-icdtesto="${i}" title="Copia codice e testo (solo negli appunti)">+ testo</button>${
           via ? `<button type="button" class="icdvia" data-icdvia="${esc(x.c)}" title="Togli dalle tue" aria-label="Togli ${esc(x.c)} dalle tue">✕</button>` : ""}
         </div>`;
+      // (sulla pagina di dimissione, sopra l'elenco: dove va un tocco)
+      const dove = cas.length ? `<div class="icddove">Tocca una voce: va nella prima casella vuota</div>` : "";
       if (!diagParole(q).length) {
         const l = diagChip(tue);
         this._icdRighe = l.map((v) => ({ c: v.c, t: v.d }));
-        return l.length ? `<div class="icdtit">Le tue</div>${l.map((v, i) => riga({ c: v.c, t: v.d }, i, { via: true })).join("")}` : "";
+        return l.length ? `${dove}<div class="icdtit">Le tue</div>${l.map((v, i) => riga({ c: v.c, t: v.d }, i, { via: true })).join("")}` : "";
       }
       this._icdRighe = [];
       if (!this._icd) {
         if (this._icdStato !== "assente") this.icdCarica();
-        return `<div class="hint">${this._icdStato === "assente" ? "Catalogo ICD-10 non installato." : "Carico il catalogo ICD-10…"}</div>`;
+        return `<div class="hint">${this._icdStato === "assente" ? ICD_MANCA : "Carico il catalogo ICD-10…"}</div>`;
       }
       const r = icdCerca(this._icd, q, tue);
       this._icdRighe = r.righe.map(({ k }) => ({ c: this._icd.voci[k].c, t: this._icd.voci[k].t }));
-      if (!r.totale) return `<div class="hint">Nessuna voce con tutte queste parole.</div>`;
+      if (!r.totale) return `<div class="hint">${ICD_NESSUNA}</div>`;
       const I = this._icd;
-      return r.righe.map(({ k, inc, sopra, tua, etichetta }, i) => riga(I.voci[k], i, { parole: r.parole, inc, sopra, tua, etichetta })).join("")
+      return dove + r.righe.map(({ k, inc, sopra, tua, etichetta }, i) => riga(I.voci[k], i, { parole: r.parole, inc, sopra, tua, etichetta })).join("")
         + (r.totale > r.righe.length ? `<div class="hint icdaltre">altre ${r.totale - r.righe.length}: aggiungi una parola</div>` : "")
         // la citazione breve e la licenza; il testo intero delle due citazioni nel title
         + `<div class="icdfonte" title="${esc([...I.citazioni, I.licenzaUrl].filter(Boolean).join("\n\n"))}">${esc(`${I.nome}, versione ${I.versione}`)} · Ministero della Salute e Regione Autonoma Friuli-Venezia Giulia${I.licenza ? ` · ${esc(I.licenza)}` : ""}</div>`;
@@ -735,7 +738,7 @@
           <input id="ricquesito" class="ricquesito" maxlength="256" autocomplete="off" value="${esc(this.ricQuesito())}" placeholder="(facoltativo)" aria-label="Quesito diagnostico">
           <button class="btn primary" id="ricprepara"${puo ? "" : " disabled"}>Prepara nel SISS</button>
           ${j && j.vista ? `<div class="ricstato ${esc(tono)}" id="ricstato" role="status">${esc(j.vista.testo)}${attiva ? ` <button class="ricbtn" id="ricferma">Ferma</button>` : ""}</div>` : ""}
-          ${j && !attiva && j.fine ? `<button class="ricbtn" id="riccopia" title="La traccia di questo giro, passo per passo, negli appunti: senza dati del paziente (anche in ⋯ → Registrazioni)">⧉ Copia il resoconto</button>` : ""}
+          ${j && !attiva && j.fine ? `<button class="ricreso" id="riccopia" title="La traccia di questo giro, passo per passo, negli appunti: senza dati del paziente (anche in ⋯ → Registrazioni)">Resoconto dell'ultimo giro ⧉</button>` : ""}
           <div class="ricnota">${visite ? "Con una visita si ferma prima dell'Anteprima: quesito, durata e Anteprima li fai tu nel SISS."
             : "Si ferma sull'Anteprima del SISS: Registra (e la stampa) li premi tu."}</div>
         </div>`;
@@ -824,7 +827,7 @@
     async copiaResoconto(tipo, btn) {
       const r = await ask({ t: "tracciaTesto", tipo });
       const ok = !!(r && r.ok && r.testo) && await copiaTesto(r.testo);
-      if (btn) btn.textContent = ok ? `⧉ Copiato${r.aperta ? " (il giro è ancora aperto: manca la fine)" : ""}` : "⧉ Il resoconto non c'è";
+      if (btn) btn.textContent = ok ? `✓ Copiato${r.aperta ? " (il giro è ancora aperto: manca la fine)" : ""}` : "Il resoconto non c'è";
       return ok;
     }
     ricNuovoId() { return "ric-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8); }
@@ -898,7 +901,7 @@
           <div class="ricvoci">${voci || `<span class="ricnota">Scegli un preferito, o cerca un farmaco.</span>`}</div>
           <button class="btn primary" id="terprepara" style="margin-top:10px"${link && t.voci.length && !this.giroQui() ? "" : " disabled"}>Prepara nel gestionale</button>
           <div class="ricnota">Apro la pagina Terapia del gestionale e scrivo un farmaco nella riga nuova: lo controlli e premi tu Conferma; dopo la Conferma preparo il successivo. Conferma non la premo mai.</div>
-          <button class="ricbtn" id="tercopia" style="margin-top:8px" title="La traccia dell'ultimo giro, passo per passo, negli appunti: senza dati del paziente (anche in ⋯ → Registrazioni)">⧉ Copia il resoconto dell'ultimo giro</button>
+          <button class="ricreso" id="tercopia"${this._terTraccia ? "" : " hidden"} title="La traccia dell'ultimo giro, passo per passo, negli appunti: senza dati del paziente (anche in ⋯ → Registrazioni)">Resoconto dell'ultimo giro ⧉</button>
         </div>`;
     }
     legaTerapia($) {
@@ -919,6 +922,12 @@
       this.root.querySelectorAll("[data-tervia]").forEach((b) => b.addEventListener("click", () => { t.voci.splice(Number(b.getAttribute("data-tervia")), 1); this.terRidisegna(); }));
       $("#terprepara")?.addEventListener("click", () => this.terPrepara());
       $("#tercopia")?.addEventListener("click", (e) => this.copiaResoconto("terapia", e.currentTarget));
+      // (il resoconto si offre solo se c'è una traccia: lo dice il service worker, e il bottone si mostra da sé)
+      const tc = $("#tercopia");
+      if (tc) ask({ t: "tracciaTesto", tipo: "terapia" }).then((r) => {
+        this._terTraccia = !!(r && r.ok && r.testo);
+        if (tc.isConnected) tc.hidden = !this._terTraccia;
+      }).catch(() => {});
     }
     // apre la pagina Terapia col suo pulsante; il resto lo fa terapiaQui, là
     async terPrepara() {
