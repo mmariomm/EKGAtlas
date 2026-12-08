@@ -218,7 +218,8 @@ check(!torna.fuori && torna.entrato && !!torna.risposta, `il telefono del medico
 check(!!torna.rinnova && torna.rinnova.ok && torna.rinnovata, `…«rinnova» fuori dalla finestra si fa, e il saluto con la chiave nuova ha risposta${torna.rinnova && !torna.rinnova.ok ? ` — NO: ${torna.rinnova.errore}` : ""}`);
 torna.ws.close();
 const dopoRinnovo = await finche(() => sw.evaluate(() => (pt.coppia && pt.coppia.suQr === false ? { reg: pt.registro.map((r) => r.testo), url: String(pt.presa.url || "") } : null)), 8000);
-check(!!dopoRinnovo && dopoRinnovo.reg.some((x) => /rinnovata in ritardo/.test(x)), "sul PC la chiave è quella nuova, e il registro dice «Chiave dell'associazione rinnovata in ritardo…»");
+// (le parole del registro sono quelle della revisione UX di «Vedi» e QR: «Associazione finita in ritardo alle HH:MM…»)
+check(!!dopoRinnovo && dopoRinnovo.reg.some((x) => /Associazione finita in ritardo/.test(x)), "sul PC la chiave è quella nuova, e il registro dice «Associazione finita in ritardo…»");
 await sospendi(800);
 const ladro2 = await telNode(kQr, P.b64u(P.casuale(16)));
 // (rinnovata fuori dalla finestra, il PC è passato alla stanza che nasce da K' — P2-1: in quella del QR non c'è più nessuno)
