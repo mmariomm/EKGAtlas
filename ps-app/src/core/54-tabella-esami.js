@@ -105,6 +105,55 @@
     return { s, cresci: false };
   }
 
+  // ---- la scheda «Richieste» ----
+  // Il minimo comodo per le Richieste (la casella, i profili, un po' di catalogo, il carrello e la
+  // Conferma): l'altezza del riquadro è il più alto fra questo e quello degli Esiti, così passare da
+  // una scheda all'altra non la cambia mai (il diario sotto non salta).
+  const TAB_RICH_MIN = 460;
+  // Gli ordini partiti dalla Tabella esami (per PC, poche ore): le loro etichette non aprono mai da
+  // sole il dialogo di stampa — aspettano un tocco su «Stampa» (stampaOrdine, 70).
+  const TAB_ORDINI = "tabEsami.ordini.v1";
+  function ordineDaRiquadroSegna(id, ep) {
+    if (!id) return;
+    const ora = Date.now();
+    const l = (store.get(TAB_ORDINI, []) || []).filter((x) => x && ora - (x.ts || 0) < 6 * 3600e3);
+    store.set(TAB_ORDINI, [...l, { id: String(id), ep: String(ep || ""), ts: ora }].slice(-30));
+  }
+  const ordineDaRiquadro = (id) => !!id && (store.get(TAB_ORDINI, []) || []).some((x) => x && x.id === String(id) && Date.now() - (x.ts || 0) < 6 * 3600e3);
+  // Il bottone di conferma della pagina si spegne, con il perché, se l'ordine non sarebbe di questa
+  // pagina: gli episodi della pagina, del pannello e della Tabella non sono lo stesso, o il pannello
+  // sta mandando degli esami (o li sta passando a una scheda di sottofondo). "" = si può.
+  function bloccoRichiesta({ epPagina = "", epPannello = "", epTabella = "", gira = false, delega = false, chi = "" } = {}) {
+    if (!epPagina || !epPannello || !epTabella) return "Non riconosco l'episodio di questa pagina: ordina dal pannello o dal gestionale.";
+    if (epPagina !== epPannello || epPagina !== epTabella) return "Il pannello ha in mano un altro paziente: ricarica la pagina prima di ordinare da qui.";
+    if (gira) return `Il pannello sta mandando gli esami${chi ? ` di ${chi}` : ""}: aspetta che finisca.`;
+    if (delega) return "Passo l'ordine alla scheda di sottofondo…";
+    return "";
+  }
+  // Una riga che dice a che punto è l'ordine (dal service worker, `ordini`): «Invio 3 esami…» →
+  // «Etichette in stampa…» → «Fatto: 3 esami richiesti · 2 etichette», o l'errore con le parole del
+  // pannello (pubblico: le scrive il service worker, le stesse della striscia e del telefono).
+  // `g`: più richieste dello stesso tocco, finite (gestoDi, con `n`): un esito solo. → { testo, tono, azione }
+  function frasiOrdine(o, g = null) {
+    if (!o) return null;
+    const n = (g && g.n) || Number(o.n) || 0, esami = n === 1 ? "1 esame" : `${n} esami`;
+    const p = (g ? g.pubblico : o.pubblico) || {}, v = o.vista || {};
+    if (o.stato === "coda") return { testo: `In coda: ${esami}, parte appena finisce l'ordine di prima`, tono: "run" };
+    if (o.stato === "avvio") return { testo: `Invio ${esami}…`, tono: "run" };
+    if (o.stato === "corre") {
+      if (v.tono === "err" || v.tono === "warn") return { testo: [v.tag, v.testo, v.quesito].filter(Boolean).join(" · ") || `Invio ${esami}…`, tono: v.tono };
+      return { testo: `Invio ${esami}…${v.badge ? ` · ${v.badge}` : ""}`, tono: "run" };
+    }
+    if (o.stato === "stampo") return { testo: "Etichette in stampa…", tono: "run" };
+    if (o.stato === "stampa") return { testo: `${n ? `Richiesti ${esami}` : "Richiesta confermata"} · etichette pronte: un tocco le stampa`, tono: "warn", azione: "stampa" };
+    const fogli = Array.isArray(o.fogli) ? o.fogli : [];
+    const et = fogli.filter((f) => f && f.tipo === "etichette" && (f.stato === "stampato" || f.stato === "mandato")).length;
+    if (p.tono === "ok" && p.titolo === "Confermata") {
+      return { testo: [`Fatto: ${esami} ${n === 1 ? "richiesto" : "richiesti"}`, et ? `${et} ${et === 1 ? "etichetta" : "etichette"}` : "", p.testo].filter(Boolean).join(" · "), tono: "ok" };
+    }
+    return { testo: [p.titolo, p.testo, p.dettaglio].filter(Boolean).join(" · ") || "Ordine finito: guarda la striscia del pannello", tono: p.tono || "warn", azione: "carrello" };
+  }
+
   // dove il riquadro può esserci: la pagina di un paziente (che ordina: non la
   // lista di un'area), la scheda del medico — non quella di un ordine o del ponte.
   // `tabellaPerche`: "" se può, se no quale pezzo manca (per il Registro).
@@ -184,7 +233,9 @@
     }
     const attese = richiesteInAttesa(document);
     // (un prelievo «parziale» ha già i suoi valori in tabella, in corsivo: qui solo il laboratorio che non ha ancora niente)
-    const attLab = attese.filter((x) => x.tipo === "lab" && !x.parziale), attAltre = attese.filter((x) => x.tipo !== "lab");
+    const nostre = ordiniInCorso(panel);
+    const attLab = [...nostre.filter((x) => x.tipo === "lab"), ...attese.filter((x) => x.tipo === "lab" && !x.parziale)];
+    const attAltre = [...nostre.filter((x) => x.tipo !== "lab"), ...attese.filter((x) => x.tipo !== "lab")];
     const referti = [...panel.refertiMostrati(), ...panel.refertiLab()];
     const visti = refertiVisti(panel.episodeId);
     const nRefNuovi = referti.filter((e) => !visti.has(e.id)).length;
@@ -200,8 +251,18 @@
   function tabellaBarra(panel, m, aperta) {
     const busy = (TB && TB.carica) || m.occupato;
     const esito = TB && TB.esito ? `<span class="tbko" role="status">${esc(TB.esito)}</span>` : "";
-    return `<button type="button" class="tbtog" id="tbtog" aria-expanded="${aperta}" aria-controls="tbcorpo" title="${aperta ? "Chiudi la tabella degli esami" : "Apri la tabella degli esami"}">`
-      + `<span class="tbsw" aria-hidden="true"><i></i></span>Tabella esami</button>`
+    const scheda = aperta && TB ? TB.scheda : "esami";
+    const tog = `<button type="button" class="tbtog" id="tbtog" aria-expanded="${aperta}" aria-controls="tbcorpo" title="${aperta ? "Chiudi la tabella degli esami" : "Apri la tabella degli esami"}">`
+      + `<span class="tbsw" aria-hidden="true"><i></i></span>Tabella esami</button>`;
+    // le due schede: solo da aperto; quella accesa sottolineata nel colore dei comandi
+    const tabs = aperta ? `<span class="tbtabs" role="tablist">${[["esami", "Esami"], ["richieste", "Richieste"]].map(([k, t]) =>
+      `<button type="button" role="tab" class="tbtab${scheda === k ? " on" : ""}" data-tbtab="${k}" aria-selected="${scheda === k}">${t}</button>`).join("")}</span>` : "";
+    // in «Richieste»: il carrello al posto del riassunto, di Carica e di «letti alle»
+    if (scheda === "richieste") {
+      const n = panel.selected.size;
+      return tog + tabs + `<span class="tbsum">${n ? `<span class="nw">${n} ${n === 1 ? "esame" : "esami"}</span> nel carrello` : "Carrello vuoto"}</span>`;
+    }
+    return tog + tabs
       + `<span class="tbsum" title="${esc(riassuntoTabella(m.conti))}">${riassuntoTabella(m.conti, true)}</span>`
       + `<span class="tbdx">${esito}<button type="button" class="tbcar" id="tbcar"${busy ? " disabled" : ""} title="Legge quello che manca: i valori del laboratorio e i referti non ancora salvati — come ↻ Rileggi negli Esiti del pannello">${busy ? "Carico…" : "Carica"}</button>`
       + `${m.lettiAlle ? `<span class="tbletti">letti alle ${hhmm(m.lettiAlle)}</span>` : ""}</span>`;
@@ -209,7 +270,7 @@
 
   function tabellaCorpo(panel, m) {
     const rigaAtt = (x) => `<div class="tbatt" title="${esc(`Chiesto ${x.when || "(ora ignota)"}: ${x.esami.join(", ")}`)}"><b>${
-      esc(x.tipo === "lab" && x.parziale ? "parziale" : attesaDa(x.ts) || "in attesa")}</b><span>${esc(x.esami.join(", "))}</span>${
+      esc(x.nostro ? "in corso" : x.tipo === "lab" && x.parziale ? "parziale" : attesaDa(x.ts) || "in attesa")}</b><span>${esc(x.esami.join(", "))}</span>${
       x.when ? `<small>richiesto ${esc(x.when.slice(-5))}</small>` : ""}</div>`;
     // ---- il laboratorio
     const fuori = m.chips.map((x) => `<span class="tbfv" title="${esc([`${x.sigla} ${x.v}${x.um ? " " + x.um : ""}`, x.range ? "range " + x.range : "",
@@ -263,6 +324,61 @@
     return lab + ref;
   }
 
+  // «Richieste»: LA vista Richieste del pannello (viewIdle: lo stesso HTML, lo stesso stato — la
+  // selezione, il quesito, il carrello —, legata dalla stessa legaRichieste), divisa in tre: in alto la
+  // casella «Quesito o esame…» coi quesiti, in mezzo (scorre) i profili e gli esami in colonne, in
+  // fondo, sempre in vista, la riga dell'ordine, il carrello e la Conferma.
+  function tabellaRichieste(panel) {
+    const t = document.createElement("template");
+    t.innerHTML = panel.viewIdle(nomeInPagina(), panel.epDiQuesta());
+    const via = (sel) => { const el = t.content.querySelector(sel); if (!el) return ""; const h = el.outerHTML; el.remove(); return h; };
+    const su = via(".sec.rq"), conferma = via(".commit");
+    const mezzo = t.innerHTML;
+    const carrello = panel.selbarHtml() || `<div class="tbvuoto tbcvuoto">Carrello vuoto: tocca gli esami da chiedere.</div>`;
+    return `<div class="tbrq"><div class="tbrqsu">${su}</div><div class="tbrqmezzo">${mezzo}</div>
+      <div class="tbrqgiu">${tabellaStato(panel)}${carrello}${conferma}</div></div>`;
+  }
+  // l'ordine di questa pagina, a che punto è: l'ultimo di questo episodio (gli ordini del service worker)
+  function tabellaStato(panel) {
+    const ep = String(panel.epDiQuesta() || "");
+    const suoi = (panel.ordini || []).filter((o) => String(o.ep || "") === ep && !o.visto && Date.now() - (o.agg || o.ts || 0) < 30 * 60e3);
+    const o = suoi.sort((a, b) => (b.ts || 0) - (a.ts || 0))[0];
+    let f = null;
+    if (o) {
+      const g = panel.gestoDi(o);
+      const n = g ? (panel.ordini || []).filter((x) => x.gesto === o.gesto).reduce((k, x) => k + (Number(x.n) || 0), 0) : 0;
+      f = frasiOrdine(o, g ? { ...g, n } : null);
+    } else if (panel._delegando) f = { testo: "Apro la scheda dell'ordine…", tono: "run" };
+    else if (typeof panel.message === "string" && panel.message) f = { testo: panel.message, tono: "warn" };
+    else if (panel.message && panel.message.head) f = { testo: [panel.message.head, panel.message.body].filter(Boolean).join(" — "), tono: "warn" };
+    if (!f) return "";
+    const az = f.azione === "stampa" ? `<button type="button" class="tbstaz" data-tbord="stampa" data-id="${esc(o.id)}" title="Stampa adesso le etichette">Stampa</button>`
+      : f.azione === "carrello" && o && (o.consegna || leggibilePagina(o.listUrl)) ? `<button type="button" class="tbstaz" data-tbord="carrello" data-id="${esc(o.id)}" title="Apre qui il carrello della richiesta (una lettura: niente si manda)">Apri il carrello</button>` : "";
+    return `<div class="tbstato ${esc(f.tono || "run")}" role="status"><i aria-hidden="true"></i><span>${esc(f.testo)}</span>${az}</div>`;
+  }
+  // la Conferma della pagina spenta, col perché (bloccoRichiesta): anche dopo ogni refreshCommit del pannello
+  function tabellaBlocca(panel) {
+    const r = tabellaRadiceRichieste();
+    if (!r) return;
+    const perche = bloccoRichiesta({ epPagina: String(findEpisodeId(document, location.href) || ""), epPannello: String(panel.epDiQuesta() || ""),
+      epTabella: String(TB.ep || ""), gira: panel.runState === "running", delega: !!panel._delegando, chi: panel.runPatient || "" });
+    if (!perche) return;
+    for (const b of r.querySelectorAll("#goconfirm, #go")) b.disabled = true;
+    const box = r.querySelector("#problems");
+    if (box) box.innerHTML = `<div class="problem">${esc(perche)}</div>`;
+  }
+  // la radice della Tabella, se mostra le Richieste (refreshCommit la tiene allineata al pannello)
+  function tabellaRadiceRichieste() { return TB && TB.scheda === "richieste" && tabellaAperta() && TB.host.isConnected ? TB.root : null; }
+  // le richieste partite da poco che la pagina non mostra ancora: «in corso», appena il pannello le vede
+  function ordiniInCorso(panel) {
+    const ep = String(panel.epDiQuesta() || "");
+    const inPagina = new Set(Object.keys(printModel(document, location.href)));
+    return (panel.ordini || []).filter((o) => String(o.ep || "") === ep && !o.visto && Array.isArray(o.nomi) && o.nomi.length
+      && !["errore", "interrotto", "chiusa"].includes(o.stato) && (o.pubblico || {}).tono !== "err" && !(o.rid && inPagina.has(String(o.rid)))
+      && Date.now() - (o.ts || 0) < 6 * 3600e3)
+      .map((o) => ({ tipo: o.kind === "radio" ? "rx" : "lab", esami: o.nomi.map(String), when: o.ts ? hhmm(o.ts) : "", ts: 0, nostro: true }));
+  }
+
   // In fondo a ogni render() del pannello: monta, aggiorna o toglie.
   function tabellaEsami(panel) {
     try {
@@ -289,7 +405,8 @@
         const root = host.attachShadow({ mode: "open" });
         root.innerHTML = `<style>${COLORS}${TAB_CSS}</style><div class="tb"><div class="tbbar"></div><div class="tbcorpo" id="tbcorpo"><div class="tbin"></div></div></div>`;
         TB = { host, root, box: root.querySelector(".tb"), bar: root.querySelector(".tbbar"), corpo: root.querySelector(".tbcorpo"), inn: root.querySelector(".tbin"),
-          ep, h: 0, html: "", barra: "", espansi: new Set(), cresci: false, carica: false, esito: "" };
+          ep, h: 0, html: "", barra: "", espansi: new Set(), cresci: false, carica: false, esito: "",
+          scheda: "esami" };   // (si parte sempre dagli Esiti: le Richieste sono un'azione, non uno stato da ricordare)
         tabellaLega(panel);
         p.dopo.parentNode.insertBefore(host, p.dopo);
         tabellaDice(panel, `montata — ${p.via}`);
@@ -316,34 +433,65 @@
     TB.box.classList.toggle("aperta", aperta);
     if (!aperta) { TB.corpo.hidden = true; if (misura) TB.h = 0; return; }   // (chiuso: si misura riaprendo)
     TB.corpo.hidden = false;
-    const html = tabellaCorpo(panel, m);
+    const esami = tabellaCorpo(panel, m);
+    const rich = TB.scheda === "richieste";
+    TB.corpo.classList.toggle("rq", rich);
+    const html = rich ? tabellaRichieste(panel) : esami;
     const nuovo = html !== TB.html;
     if (nuovo) {
-      const sc = TB.corpo.scrollTop;
+      // (il fuoco, se l'ha messo il medico nella nostra casella, resta lì; lo scorrimento pure)
+      const a = TB.root.activeElement, fid = a && a.id && /^(INPUT|TEXTAREA)$/.test(a.tagName) ? a.id : "";
+      const sel = fid ? [a.selectionStart, a.selectionEnd] : null;
+      const sc = TB.corpo.scrollTop, mz = TB.inn.querySelector(".tbrqmezzo"), scm = mz ? mz.scrollTop : 0;
       TB.inn.innerHTML = html;
       TB.html = html;
       // il passaggio del mouse della Compatta (data-spiega) qui è il title di sempre
       for (const el of TB.inn.querySelectorAll("[data-spiega]:not([title])")) el.setAttribute("title", el.getAttribute("data-spiega"));
       TB.corpo.scrollTop = sc;
-    }
-    // L'altezza: al primo disegno (e a ogni clic del medico) quella del contenuto, poi ferma.
-    if (!TB.h || misura || (TB.cresci && nuovo)) {
+      if (rich) {
+        const mz2 = TB.inn.querySelector(".tbrqmezzo");
+        if (mz2) mz2.scrollTop = scm;
+        panel.legaRichieste(TB.root, { pannello: false });   // gli stessi gesti del pannello, sulla stessa selezione
+        tabellaBlocca(panel);
+        const f = fid ? TB.root.getElementById(fid) : null;
+        if (f) { f.focus({ preventScroll: true }); try { f.setSelectionRange(sel[0], sel[1]); } catch { /* niente */ } }
+      }
+    } else if (rich) tabellaBlocca(panel);
+    // L'altezza: al primo disegno (e a ogni clic del medico) quella degli Esiti, poi ferma; le Richieste
+    // hanno il loro minimo, e il riquadro tiene il più alto dei due: cambiare scheda non la cambia.
+    if (!TB.h || misura || (TB.cresci && nuovo && !rich)) {
       const k = TAB_ALT + TB.ep;
       const ricordata = Math.max(Number(tabStore.get(k, 0)) || 0, TB.h || 0);
-      TB.corpo.style.height = "auto";
-      const naturale = TB.corpo.scrollHeight;
-      TB.h = altezzaTabella(naturale, ricordata, tabellaTetto());
+      TB.h = altezzaTabella(tabellaMisura(esami), ricordata, tabellaTetto());
       tabStore.set(k, TB.h);
     }
-    TB.corpo.style.height = TB.h + "px";
+    TB.corpo.style.height = Math.max(TB.h, Math.min(TAB_RICH_MIN, tabellaTetto())) + "px";
+  }
+  // l'altezza naturale degli Esiti, misurata fuori vista (anche mentre si mostrano le Richieste)
+  function tabellaMisura(html) {
+    const m = document.createElement("div");
+    m.className = "tbin tbmisura";
+    m.style.cssText = `position:absolute;visibility:hidden;left:0;top:0;width:${TB.corpo.clientWidth || TB.box.clientWidth}px`;
+    m.innerHTML = html;
+    TB.box.appendChild(m);
+    const h = Math.ceil(m.getBoundingClientRect().height);
+    m.remove();
+    return h;
   }
 
   function tabellaLega(panel) {
     const r = TB.root;
     // un clic qui non sposta il fuoco: chi scriveva nella pagina continua a scrivere
-    r.addEventListener("mousedown", (e) => { if (e.target.closest && e.target.closest("button, .tbref")) e.preventDefault(); });
+    r.addEventListener("mousedown", (e) => { if (e.target.closest && e.target.closest("button, .tbref, .selitem, .chip, .opt")) e.preventDefault(); });
     // i tasti premuti qui restano qui: mai un Invio o una scorciatoia che arriva al gestionale
     for (const t of ["keydown", "keypress", "keyup"]) r.addEventListener(t, (e) => e.stopPropagation());
+    // Ctrl+Invio nelle Richieste: la Conferma, come nel pannello (spenta, niente)
+    r.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey) || !TB || TB.scheda !== "richieste") return;
+      const b = r.querySelector("#goconfirm");
+      e.preventDefault();
+      if (b && !b.disabled) b.click();
+    });
     r.addEventListener("click", (e) => {
       if (extPersa() || !TB) return;
       const t = e.target;
@@ -352,6 +500,17 @@
         return tabellaDisegna(panel, { misura: true });
       }
       if (t.closest("#tbcar")) return tabellaCarica(panel);
+      // le schede: Esami | Richieste (l'altezza non cambia)
+      const tab = t.closest("[data-tbtab]");
+      if (tab) { const k = tab.getAttribute("data-tbtab"); if (k !== TB.scheda) { TB.scheda = k; tabellaDisegna(panel); } return; }
+      // la riga dell'ordine: «Stampa» (le etichette pronte: un tocco, è il medico che vuole il dialogo) e «Apri il carrello»
+      const az = t.closest("[data-tbord]");
+      if (az) {
+        const id = az.getAttribute("data-id"), o = (panel.ordini || []).find((x) => x.id === id);
+        if (az.getAttribute("data-tbord") === "stampa") ask({ t: "ordineStampaQui", id });
+        else if (o) panel.ordineCarrello(o);
+        return;
+      }
       const ap = t.closest("[data-tbapri]");
       if (ap) { e.stopPropagation(); return tabellaApri(panel, ap.getAttribute("data-tbapri")); }
       const rf = t.closest(".tbref.leggibile[data-tbref]");
@@ -473,4 +632,43 @@
     .tbapri { border: 1px solid #C4D0DC; border-radius: 6px; background: #fff; color: var(--azione); font-size: 11.5px; font-weight: 600;
               padding: 0 11px; line-height: 19px; cursor: pointer; }
     .tbapri:hover { border-color: var(--azione); background: #F4F8FB; }
+    /* le schede: due parole sottili, l'accesa sottolineata nel colore dei comandi */
+    .tbtabs { flex: none; display: flex; align-items: stretch; gap: 2px; align-self: stretch; margin-left: 2px; }
+    .tbtab { border: 0; background: none; padding: 0 10px; font-size: 13px; font-weight: 600; color: var(--neutro); cursor: pointer;
+             border-bottom: 2px solid transparent; margin-bottom: -7px; }
+    .tbtab:hover { color: var(--testo); }
+    .tbtab.on { color: var(--azione); border-bottom-color: var(--azione); }
+    .tbtab:focus-visible { outline: 2px solid var(--azione); outline-offset: -2px; }
+    .tbsum .nw { font-weight: 700; }
+    /* «Richieste»: in alto la casella, in mezzo il catalogo che scorre, in fondo carrello e Conferma */
+    .tbcorpo.rq { overflow: hidden; }
+    .tbcorpo.rq .tbin { height: 100%; padding: 0; }
+    .tbrq { display: flex; flex-direction: column; height: 100%; }
+    .tbrqsu { flex: none; position: relative; z-index: 3; padding: 12px 14px 10px; border-bottom: 1px solid #EEF2F6; }
+    .tbrqsu .sec { margin: 0; }
+    .tbrqmezzo { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 10px 14px 6px; scrollbar-width: thin; }
+    .tbrqmezzo .sec { margin-bottom: 8px; }
+    .tbrqmezzo .rcols { gap: 6px 22px; }
+    .tbrqmezzo .rcols .opt { min-height: 32px; padding: 4px 8px; font-size: 13px; }
+    .tbrqmezzo .rch { margin-bottom: 4px; }
+    .tbrqgiu { flex: none; border-top: 1px solid #E3E8EF; background: #FBFCFE; padding: 8px 14px 10px; display: flex; flex-direction: column; gap: 6px; }
+    .tbrqgiu .selbar { margin: 0; padding: 2px 0; background: none; border: 0; font-size: 12.5px; line-height: 1.7; }
+    .tbrqgiu .selitem .selx { display: inline-block; margin-left: 3px; width: 15px; height: 15px; line-height: 15px; font-size: 9px; padding: 0;
+                              background: #C9D3DD; vertical-align: 1px; cursor: pointer; }
+    .tbrqgiu .selitem .selx:hover { background: var(--err); }
+    .tbrqgiu .tbcvuoto { padding: 2px 0; }
+    .tbrqgiu .commit { position: static; margin: 0; padding: 0; border: 0; box-shadow: none; background: none; }
+    .tbrqgiu .commit .btnrow { margin: 0; }
+    .tbrqgiu .problem { margin-bottom: 6px; }
+    .tbstato { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: #35506B; min-height: 22px; }
+    .tbstato > i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--azione); }
+    .tbstato.run > i { animation: psaPulse 1.2s ease-in-out infinite; }
+    .tbstato.ok > i { background: var(--ok); }
+    .tbstato.warn > i { background: #E5A83B; }
+    .tbstato.err > i { background: var(--err); }
+    .tbstato.err > span { color: var(--err); font-weight: 600; }
+    .tbstato > span { flex: 1 1 auto; min-width: 0; }
+    .tbstaz { flex: none; border: 1px solid #C4D0DC; border-radius: 6px; background: #fff; color: var(--azione); font-size: 12px; font-weight: 600;
+              padding: 2px 11px; cursor: pointer; }
+    .tbstaz:hover { border-color: var(--azione); }
   `;

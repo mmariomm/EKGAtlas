@@ -1169,6 +1169,22 @@ anche dalle altre schede.
   vera fra le due c'è un `<link>` a un foglio di stile: la 3.95.1 lì si fermava). Fuori da ogni
   `<form>`. Il Registro dice, una riga per pagina, dove l'ha messa o perché no, coi soli nomi di
   tag, id e classi.
+- **Due schede, «Esami» e «Richieste»**, accanto al bottone (si parte sempre da Esami). «Richieste»
+  è la scheda Richieste del pannello, non una copia: lo stesso HTML (`viewIdle`), gli stessi gesti
+  (`legaRichieste`, la stessa per il pannello e per la pagina), la stessa selezione, lo stesso
+  quesito, la stessa Conferma (`launch` → l'ordine in sottofondo di sempre, con i suoi controlli).
+  Un esame scelto qui è scelto anche nel pannello. In alto la casella «Quesito o esame…», in mezzo
+  il catalogo che scorre, in fondo — sempre in vista — la riga dell'ordine («Invio 3 esami…» →
+  «Etichette in stampa…» → «Fatto: 3 esami richiesti · 2 etichette», o l'errore con le parole
+  della striscia), il carrello e la Conferma. Cambiare scheda non cambia l'altezza (le Richieste
+  hanno un minimo comodo, e il riquadro tiene il più alto dei due).
+- **Il fuoco resta al medico.** Solo la casella lo prende, e solo se ci clicca; voci, bottoni,
+  schede e carrello no. Alla Conferma la casella lo lascia, e non va da nessuna parte nostra:
+  l'ordine gira in una scheda di sottofondo che nasce dietro, e le etichette di un ordine partito
+  dalla pagina non aprono mai da sole il dialogo di stampa (con la stampa automatica escono e
+  basta; senza, aspettano un tocco su «Stampa», nella riga dell'ordine o nella striscia). I tasti
+  scritti nel riquadro non arrivano alla pagina, e Invio nella casella non invia moduli. La
+  Conferma si spegne, col perché, se il pannello ha in mano un altro episodio o sta già mandando.
 - Solo nell'estensione (nel bookmarklet né il riquadro né la voce del menu); non nella build di sola lettura, non nelle schede di un ordine o del ponte. Codice: `src/core/54-tabella-esami.js`.
 
 ### Chi c'è, e chi è stato dimesso

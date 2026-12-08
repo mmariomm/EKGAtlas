@@ -680,6 +680,47 @@
         ev.stopPropagation();   // Richieste sits inside the card, which is itself a [data-go]
         this.apriPaziente(b.getAttribute("data-ep"), b.getAttribute("data-go"));
       }));
+      // la stampa automatica: le impostazioni (anche dalla stampantina in
+      // intestazione, che si ridisegna da sola: l'ascolto sta sul suo posto) e l'interruttore
+      $("#stampanti")?.addEventListener("click", () => this.apriStampanti());
+      $("#regmenu")?.addEventListener("click", () => { this.menuAperto = false; this.apriRegistrazioni(); });
+      $("#recchip")?.addEventListener("click", () => this.apriRegistrazioni());
+      if (this.view === "registrazioni") this.legaRegistrazioni($);
+      $("#registro")?.addEventListener("toggle", (e) => { this.registroAperto = e.currentTarget.open; });
+      // la stampantina: un tocco apre la scelta (staPopHtml); una voce sceglie e chiude; «Stampanti e stazioni…» le impostazioni
+      $("#stautow")?.addEventListener("click", (e) => {
+        const w = this.root.querySelector("#stautow"), v = e.target.closest("[data-stsc]");
+        e.stopPropagation();
+        if (v) { this.staPop = false; this.staScegli(v.getAttribute("data-stsc")); this.render(); return; }
+        if (e.target.closest("[data-stimp]")) { this.staPop = false; if (w) w.innerHTML = this.chipStampa(); this.apriStampanti(); return; }
+        if (e.target.closest("#stauto")) { this.staPop = !this.staPop; this.staAvvisoVisto = true; if (w) w.innerHTML = this.chipStampa(); }
+      });
+      // la scheda Richieste: la casella «Quesito o esame…», i quesiti, i profili e gli esami, il carrello,
+      // la Conferma — legati da legaRichieste, la stessa per il pannello e per la Tabella esami nella pagina (54)
+      this.legaRichieste(this.root);
+      this.root.querySelectorAll("[data-print]").forEach((b) => b.addEventListener("click", () => {
+        const rid = b.getAttribute("data-print");
+        const jobs = printJobsFor(stampePaziente(this.epDiQuesta()), rid);
+        // doppio click (su stampa automatica partirebbe due volte): due tocchi nella stessa
+        // finestra di 2 s hanno lo stesso id e il service worker ne stampa uno solo; una
+        // ristampa voluta più tardi cade in un'altra finestra e riparte
+        avviaStampa(jobs, { panel: this, title: `Richiesta ${rid}.`, ep: this.episodeId, paziente: this.nomePaziente(), url: location.href,
+          jobId: `rist-${rid}-${Math.floor(Date.now() / 2000)}` });
+      }));
+      this.root.querySelectorAll("[data-esito]").forEach((b) => b.addEventListener("click", () =>
+        this.openEsito(b.getAttribute("data-esito"))));
+      $("#reflab")?.addEventListener("toggle", (e) => { this.labAperto = e.target.open; });
+      $("#copylog")?.addEventListener("click", (e) => { e.preventDefault(); this.copyLog(); });
+      this.bindStanza();
+      this.dfRiattacca();   // la lista «Da fare» rimasta aperta
+    }
+
+    // La scheda Richieste, legata dove si mostra: nel pannello (`root` = il suo Shadow DOM) e nella
+    // Tabella esami dentro la pagina del paziente (54: il suo contenitore). Gli stessi gesti, lo stesso
+    // stato (selected, _q, il carrello), la stessa launch. Nella pagina (`pannello` falso) il fuoco non si
+    // sposta mai da sé: lo prende solo la casella, e solo con un clic del medico.
+    legaRichieste(root, { pannello = true } = {}) {
+      const $ = (s) => root.querySelector(s);
       $("#goqueued")?.addEventListener("click", () => { if (this.pending) goToQueued(this.pending); });
       $("#confirmnow")?.addEventListener("click", () => {
         // native click → server confirm → print handoff (armed at boot); una volta sola per pagina
@@ -703,21 +744,6 @@
       // …e sul suo carrello, le sue due azioni (a due tocchi)
       $("#dcconferma")?.addEventListener("click", () => this.daConfTocco("conferma"));
       $("#dcsvuota")?.addEventListener("click", () => this.daConfTocco("svuota"));
-      // la stampa automatica: le impostazioni (anche dalla stampantina in
-      // intestazione, che si ridisegna da sola: l'ascolto sta sul suo posto) e l'interruttore
-      $("#stampanti")?.addEventListener("click", () => this.apriStampanti());
-      $("#regmenu")?.addEventListener("click", () => { this.menuAperto = false; this.apriRegistrazioni(); });
-      $("#recchip")?.addEventListener("click", () => this.apriRegistrazioni());
-      if (this.view === "registrazioni") this.legaRegistrazioni($);
-      $("#registro")?.addEventListener("toggle", (e) => { this.registroAperto = e.currentTarget.open; });
-      // la stampantina: un tocco apre la scelta (staPopHtml); una voce sceglie e chiude; «Stampanti e stazioni…» le impostazioni
-      $("#stautow")?.addEventListener("click", (e) => {
-        const w = this.root.querySelector("#stautow"), v = e.target.closest("[data-stsc]");
-        e.stopPropagation();
-        if (v) { this.staPop = false; this.staScegli(v.getAttribute("data-stsc")); this.render(); return; }
-        if (e.target.closest("[data-stimp]")) { this.staPop = false; if (w) w.innerHTML = this.chipStampa(); this.apriStampanti(); return; }
-        if (e.target.closest("#stauto")) { this.staPop = !this.staPop; this.staAvvisoVisto = true; if (w) w.innerHTML = this.chipStampa(); }
-      });
       const qEl = $("#q");
       // «Quesito o esame…». Scritto a mano nella casella è il quesito del
       // medico, e vale anche sopra quello del triage. Se somiglia a degli
@@ -730,39 +756,39 @@
           this._q = qEl.value; this.quesitoMio = true; this.persistUi();
           const ha = this.esamiDalQuesito(this._q, fullCatalog()).length > 0;
           if (!ha) this._qBase = this._q;   // non somiglia a un esame: è il quesito
-          const aperto = !!this.root.querySelector("#qdrop");
+          const aperto = !!root.querySelector("#qdrop");
           this._cerca = ha;
           if (ha || aperto) { this._qFocus = true; this.render(); } else this.refreshCommit();
         });
         qEl.addEventListener("keydown", (e) => {
-          if (e.key === "Enter" && !e.ctrlKey && !e.metaKey && this.root.querySelector("#qdrop")) { e.preventDefault(); this._qBase = this._q; this._qFocus = true; chiudi(this._q); }
-          else if (e.key === "Escape" && (this.root.querySelector("#qdrop") || qEl.value !== this._qBase)) { e.preventDefault(); e.stopPropagation(); this._qFocus = true; chiudi(this._qBase || ""); }
+          if (e.key === "Enter" && !e.ctrlKey && !e.metaKey && root.querySelector("#qdrop")) { e.preventDefault(); this._qBase = this._q; this._qFocus = true; chiudi(this._q); }
+          else if (e.key === "Escape" && (root.querySelector("#qdrop") || qEl.value !== this._qBase)) { e.preventDefault(); e.stopPropagation(); this._qFocus = true; chiudi(this._qBase || ""); }
         });
         qEl.addEventListener("blur", () => {
           if (!qEl.isConnected || this._staccando) return;   // (tolta da un ridisegno: non è il medico che se ne va)
           this._qFocus = false;
           setTimeout(() => {
-            if (this.root.activeElement?.id === "q" || !this._cerca) return;
+            if (root.activeElement?.id === "q" || !this._cerca) return;
             this._cerca = false; this._qBase = this._q;
-            if (this.root.querySelector("#qdrop")) this.render();
+            if (root.querySelector("#qdrop")) this.render();
           }, 200);
         });
         $("#usaq")?.addEventListener("click", () => { this._qBase = this._q; chiudi(this._q); });
-        if (this._qFocus && this.fuocoLibero()) { qEl.focus(); qEl.setSelectionRange(qEl.value.length, qEl.value.length); }
+        if (pannello && this._qFocus && this.fuocoLibero()) { qEl.focus(); qEl.setSelectionRange(qEl.value.length, qEl.value.length); }
       }
-      this.root.querySelectorAll("[data-espandi]").forEach((b) => b.addEventListener("click", () => {
+      root.querySelectorAll("[data-espandi]").forEach((b) => b.addEventListener("click", () => {
         const p = b.getAttribute("data-espandi"), s = this.profiliAperti || (this.profiliAperti = new Set());
         if (s.has(p)) s.delete(p); else s.add(p);
         this.render();
       }));
       // Ctrl+Invio: la Conferma (quando c'è qualcosa da confermare); nella
       // Ricetta SISS e nella Terapia, «Prepara» (Registra e Conferma restano del medico)
-      if (!this._ctrlInvio) {
+      if (pannello && !this._ctrlInvio) {
         this._ctrlInvio = true;
         this.root.addEventListener("keydown", (e) => {
           const id = { richieste: "#goconfirm", ricetta: "#ricprepara", terapia: "#terprepara" }[this.view];
           if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey) || !id || this.runState) return;
-          const b = this.root.querySelector(id);
+          const b = root.querySelector(id);
           if (!b || b.disabled) return;
           e.preventDefault();
           b.click();
@@ -770,70 +796,64 @@
       }
       const qrxEl = $("#qrx");
       qrxEl?.addEventListener("input", () => { this._qrx = qrxEl.value; this.persistUi(); this.refreshCommit(); });
-      this.root.querySelectorAll("[data-q]").forEach((b) => b.addEventListener("click", () => {
+      root.querySelectorAll("[data-q]").forEach((b) => b.addEventListener("click", () => {
         const q = b.getAttribute("data-q");
         // un pacchetto (o un pacchetto da lasciare) cambia anche gli esami: si ridisegna
-        if (this.pacchettoDi(q) || this.pacchetto) { this.scegliQuesito(q); this.root.querySelector("#q")?.focus(); return; }
-        qEl.value = q; this._q = qEl.value; this.quesitoMio = false; this.persistUi(); this.refreshCommit(); qEl.focus();
+        // (nella pagina il fuoco non si sposta: lo prende solo la casella, e solo se ci clicca il medico)
+        if (this.pacchettoDi(q) || this.pacchetto) { this.scegliQuesito(q); if (pannello) root.querySelector("#q")?.focus(); return; }
+        qEl.value = q; this._q = qEl.value; this.quesitoMio = false; this.persistUi(); this.refreshCommit(); if (pannello) qEl.focus();
       }));
-      this.root.querySelectorAll("[data-preset]").forEach((b) => b.addEventListener("click", () => this.togglePreset(PRESETS[+b.getAttribute("data-preset")])));
-      this.root.querySelectorAll(".chip[data-code], .opt[data-code]").forEach((b) => b.addEventListener("click", () => this.toggle(b.getAttribute("data-res"), b.getAttribute("data-code"))));
-      this.root.querySelectorAll(".acitem[data-code]").forEach((b) => b.addEventListener("click", () => {
+      root.querySelectorAll("[data-preset]").forEach((b) => b.addEventListener("click", () => this.togglePreset(PRESETS[+b.getAttribute("data-preset")])));
+      root.querySelectorAll(".chip[data-code], .opt[data-code]").forEach((b) => b.addEventListener("click", () => this.toggle(b.getAttribute("data-res"), b.getAttribute("data-code"))));
+      root.querySelectorAll(".acitem[data-code]").forEach((b) => b.addEventListener("click", () => {
         // dalla casella «Quesito o esame…»: scelto l'esame, torna il quesito di prima
         if (b.closest("#qdrop")) { this._q = this._qBase || ""; this._cerca = false; this._qFocus = false; this.persistUi(); }
         this.toggle(b.getAttribute("data-res"), b.getAttribute("data-code"));
       }));
-      this.root.querySelectorAll("[data-unsel]").forEach((b) => b.addEventListener("click", () => { this.selected.delete(b.getAttribute("data-unsel")); this.persistUi(); this.render(); }));
+      root.querySelectorAll("[data-unsel]").forEach((b) => b.addEventListener("click", () => { this.selected.delete(b.getAttribute("data-unsel")); this.persistUi(); this.render(); }));
       const ac = $("#acq");
       if (ac) {
         ac.addEventListener("input", () => { this.acq = ac.value; this.acFocus = true; this.render(); });
         ac.addEventListener("keydown", (e) => {
           if (e.key === "Enter") {
-            const first = this.root.querySelector(".acitem[data-code]");
+            const first = root.querySelector(".acitem[data-code]");
             if (first) { e.preventDefault(); this.toggle(first.getAttribute("data-res"), first.getAttribute("data-code")); }
           } else if (e.key === "Escape") { e.stopPropagation(); this.acq = ""; this.render(); }
         });
-        if (this.acFocus && this.fuocoLibero()) { ac.focus(); ac.setSelectionRange(ac.value.length, ac.value.length); }
+        if (pannello && this.acFocus && this.fuocoLibero()) { ac.focus(); ac.setSelectionRange(ac.value.length, ac.value.length); }
       }
-      $("#go")?.addEventListener("click", () => this.launch(false));
-      $("#goconfirm")?.addEventListener("click", () => this.launch(true));
-      this.root.querySelectorAll("[data-print]").forEach((b) => b.addEventListener("click", () => {
-        const rid = b.getAttribute("data-print");
-        const jobs = printJobsFor(stampePaziente(this.epDiQuesta()), rid);
-        // doppio click (su stampa automatica partirebbe due volte): due tocchi nella stessa
-        // finestra di 2 s hanno lo stesso id e il service worker ne stampa uno solo; una
-        // ristampa voluta più tardi cade in un'altra finestra e riparte
-        avviaStampa(jobs, { panel: this, title: `Richiesta ${rid}.`, ep: this.episodeId, paziente: this.nomePaziente(), url: location.href,
-          jobId: `rist-${rid}-${Math.floor(Date.now() / 2000)}` });
-      }));
+      // (dalla pagina: prima il fuoco esce dalla casella — e non va da nessuna parte nostra —, poi l'ordine, segnato «dalla pagina»)
+      const lancia = (conferma) => { if (!pannello) root.activeElement?.blur?.(); this.launch(conferma, pannello ? {} : { daRiquadro: true }); };
+      $("#go")?.addEventListener("click", () => lancia(false));
+      $("#goconfirm")?.addEventListener("click", () => lancia(true));
       $("#stultima")?.addEventListener("click", () => {
         const map = stampePaziente(this.epDiQuesta());
         const ids = ultimeRichieste(map, this.epDiQuesta());
         avviaStampa(fogliDi(map, ids), { panel: this, title: `${ids.length > 1 ? "Richieste" : "Richiesta"} ${ids.join(" e ")}.`,
           ep: this.episodeId, paziente: this.nomePaziente(), url: location.href, jobId: `rist-${ids.join("-")}-${Math.floor(Date.now() / 2000)}` });
       });
-      this.root.querySelectorAll("[data-esito]").forEach((b) => b.addEventListener("click", () =>
-        this.openEsito(b.getAttribute("data-esito"))));
-      $("#reflab")?.addEventListener("toggle", (e) => { this.labAperto = e.target.open; });
-      $("#copylog")?.addEventListener("click", (e) => { e.preventDefault(); this.copyLog(); });
-      this.bindStanza();
-      this.dfRiattacca();   // la lista «Da fare» rimasta aperta
     }
 
     // Patch only the commit zone while the doctor types (a full re-render
     // would steal the textarea focus at every keystroke).
     refreshCommit() {
       const problems = this.computeProblems();
-      const go = this.root.querySelector("#go");
-      const goc = this.root.querySelector("#goconfirm");
       const n = this.selected.size;
-      if (go) go.disabled = !n || !!problems.go.length;
-      if (goc) goc.disabled = !n || !!problems.confirm.length;
-      const box = this.root.querySelector("#problems");
-      if (box) box.innerHTML = problems.go[0] ? `<div class="problem">${esc(problems.go[0])}</div>` : "";
+      // (e la stessa zona nella Tabella esami della pagina, se mostra le Richieste)
+      for (const r of [this.root, tabellaRadiceRichieste()].filter(Boolean)) {
+        const go = r.querySelector("#go");
+        const goc = r.querySelector("#goconfirm");
+        if (go) go.disabled = !n || !!problems.go.length;
+        if (goc) goc.disabled = !n || !!problems.confirm.length;
+        const box = r.querySelector("#problems");
+        if (box) box.innerHTML = problems.go[0] ? `<div class="problem">${esc(problems.go[0])}</div>` : "";
+      }
+      tabellaBlocca(this);   // (nella pagina la Conferma resta spenta, col perché, se l'ordine non sarebbe di questa pagina)
     }
 
-    launch(autoConfirm) {
+    // (`daRiquadro`: dalla Tabella esami nella pagina — l'ordine si segna, e le sue etichette non aprono
+    // mai da sole un dialogo davanti a chi scrive: aspettano un tocco su «Stampa», vedi ordineDaRiquadro)
+    launch(autoConfirm, { daRiquadro = false } = {}) {
       if (this.pageType === "vista") return;   // da una pagina «altra» non si ordina
       // Belt over the live validation braces: recompute and refuse loudly.
       const problems = this.computeProblems();
@@ -842,7 +862,7 @@
       const items = [...this.selected.entries()].map(([k, i]) => ({ ...i, chiave: k }));   // copie (vedi startPlan)
       if (!items.length) return;
 
-      const base = { autoConfirm, quesitoMio: !!this.quesitoMio };
+      const base = { autoConfirm, quesitoMio: !!this.quesitoMio, ...(daRiquadro ? { daRiquadro: true } : {}) };
       if (this.pageType === "patient") {
         const lab = items.filter((i) => !RADIO_SET.includes(i.res));
         const radio = items.filter((i) => RADIO_SET.includes(i.res));
