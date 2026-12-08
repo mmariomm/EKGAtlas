@@ -37,6 +37,9 @@
   const DIAG_GIORNI_MAX = 400;           // giorni di conteggi tenuti
   const ICD_MAX = 40;                    // righe a schermo
   const DIAG_PERIODI = [["Oggi", 1], ["Ultimi 7 giorni", 7], ["Ultimi 30 giorni", 30]];
+  // le frasi della ricerca, uguali nel pannello e nella pagina
+  const ICD_NESSUNA = "Nessuna voce con tutte queste parole: togline una.";
+  const ICD_MANCA = "Manca il catalogo ICD-10: usa la lente del gestionale.";
 
   // maiuscolo, senza accenti (una lettera resta una lettera: diagPosizioni ci conta)
   const diagNorm = (t) => String(t ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
@@ -254,11 +257,25 @@
     return caselle.findIndex((c) => !c.valore.trim());
   }
   // quello che il medico legge dopo il tocco (mai dati del paziente: il codice di prima sì, è quello che ha sostituito)
+  // (sulla pill: corto, al più ~32–36 caratteri, mai troncato — «✓ I21.9 in Principale · era R07.4»; se non ci sta, senza «era»)
   function diagDetto(codice, casella, { prima = "", ok = true, piene = false } = {}) {
-    if (piene || !casella) return "caselle già piene: codice copiato";
-    if (!ok) return "non scritto: incollalo tu, è copiato";
+    if (piene || !casella) return "Caselle piene: codice copiato";
+    if (!ok) return "Non scritto: incolla (Ctrl+V)";
     const p = String(prima || "").trim();
-    return `${codice} → ${casella.etichetta}${p && p !== codice ? ` al posto di ${p}` : ""} · salva tu la pagina`;
+    const base = `✓ ${codice} in ${diagNomeBreve(casella.etichetta, casella.n)}`;
+    const era = p && p !== codice ? ` · era ${p}` : "";
+    return (base + era).length <= 36 ? base + era : base;
+  }
+  // il nome corto della casella: «Diagnosi principale» → «Principale» (se resta lungo: «1ª»)
+  function diagNomeBreve(etichetta, n) {
+    const t = String(etichetta || "").replace(/^diagnosi\s+/i, "").trim();
+    return t && t.length <= 12 && !/ª/.test(t) ? t.charAt(0).toUpperCase() + t.slice(1) : `${n || 1}ª`;
+  }
+  // la sigla del bottone di una casella nella vista Diagnosi: «Princ.», «Sec.», o «1ª»/«2ª»
+  function diagSigla(etichetta, n) {
+    if (/princip/i.test(etichetta || "")) return "Princ.";
+    if (/second/i.test(etichetta || "")) return "Sec.";
+    return `${n || 1}ª`;
   }
 
   // ---- la ricerca DENTRO la pagina di dimissione (79-diagnosi-pagina.js): un campo nostro su ogni riga di diagnosi
@@ -280,9 +297,11 @@
     return { sel, azione: "" };
   }
   // la riga che resta accanto al campo dopo la scelta (il _DESCR del gestionale arriva solo al salvataggio)
-  function diagPagNota(codice, titolo, ok) {
-    if (!ok) return "non scritto: incollalo tu, è copiato";
-    return `${codice}${titolo ? ` · ${titolo}` : ""} — salva tu la pagina`;
+  // (corta: non si tronca mai; il titolo della voce va nel title)
+  function diagPagNota(codice, { ok = true, copiato = true, prima = "" } = {}) {
+    if (!ok) return copiato ? "Non scritto: incolla con Ctrl+V (il codice è negli appunti)" : `Non scritto né copiato: scrivi ${codice} a mano`;
+    const p = String(prima || "").trim();
+    return `✓ ${codice} scritto${p && p !== codice ? ` (era ${p})` : ""} — premi Salva`;
   }
   // ------------------------------------------- fine delle funzioni pure
 
