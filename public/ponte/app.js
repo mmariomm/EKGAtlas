@@ -1838,6 +1838,21 @@
   const IMM_MAX = 3 * 1024 * 1024;   // come il PC (immagine-sw.js, PONTE_IMM_BYTE)
   const IMM_ATTESA = 100e3;          // il PC: la pagina del paziente (25 s), il visualizzatore (al più 40 s), e la rete
   const IMM_VECCHIO = "Il PC non sa ancora mandare le immagini al telefono: aggiorna PS Assist sul PC";
+  // Le misure di un JPEG (il suo SOF), o null; e se NON è una lastra: oltre 5:1, o il lato corto sotto 200 px
+  // (come il PC, PONTE_IMM_LASTRA). Una striscia — mandata da un PC di prima, o tenuta nella copia — non si mostra.
+  const IMM_DIETRO = "L'immagine non si è lasciata copiare con la finestra dietro";
+  function jpegMisure(u) {
+    for (let i = 2; i + 9 < u.length;) {
+      if (u[i] !== 0xff) return null;
+      const m = u[i + 1];
+      if (m === 0xff) { i++; continue; }
+      if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { i += 2; continue; }
+      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { h: (u[i + 5] << 8) | u[i + 6], w: (u[i + 7] << 8) | u[i + 8] };
+      i += 2 + ((u[i + 2] << 8) | u[i + 3]);
+    }
+    return null;
+  }
+  const nonLastra = (u) => { const m = jpegMisure(u); return !!m && m.w > 0 && m.h > 0 && (Math.max(m.w, m.h) > 5 * Math.min(m.w, m.h) || Math.min(m.w, m.h) < 200); };
   const IMM_PASSI = { apro: "Apro il visualizzatore sul PC…", aspetto: "Aspetto l'immagine…", scarico: "La mando al telefono…" };
   // (3.95: senza la risposta del PC, quelle della copia che il telefono ha già visto — `copia`, con `cid`, senza gettone)
   const immDi = (ep) => {
@@ -1875,7 +1890,7 @@
       if (!nuova && pc) {
         const c = await fileLeggi(pc, x.ep, "i", x.cid);
         if (!qui()) return;
-        if (c && c.bytes[0] === 0xff && c.bytes[1] === 0xd8 && c.bytes[2] === 0xff) {
+        if (c && c.bytes[0] === 0xff && c.bytes[1] === 0xd8 && c.bytes[2] === 0xff && !nonLastra(c.bytes)) {
           x.url = URL.createObjectURL(new Blob([c.bytes], { type: "image/jpeg" }));
           x.quando = c.q || c.ts; x.copia = c.ts; x.stato = "pronta";
           return;
@@ -1887,6 +1902,8 @@
       if (!qui()) return;
       if (!d || !Number.isSafeInteger(d.size) || d.size < 1 || !Number.isSafeInteger(d.n) || d.n < 1 || d.n > 16) throw new Error("Immagine non arrivata bene: riprova");
       if (d.size > IMM_MAX) throw new Error("Immagine troppo grande");
+      // (le misure che il PC dice: una striscia non si scarica nemmeno)
+      if (d.w > 0 && d.h > 0 && (Math.max(d.w, d.h) > 5 * Math.min(d.w, d.h) || Math.min(d.w, d.h) < 200)) throw Object.assign(new Error(IMM_DIETRO), { dati: { pezzo: true } });
       x.stato = "scarico"; render();
       const parti = [], entro = Date.now() + 60e3 + perRete(d.size * 4 / 3);
       let tot = 0;
@@ -1899,6 +1916,8 @@
         tot += u.length; parti.push(u);
       }
       if (tot !== d.size || parti[0][0] !== 0xff || parti[0][1] !== 0xd8 || parti[0][2] !== 0xff) throw new Error("Immagine non arrivata bene: riprova");
+      // (una striscia da un PC di prima: non si mostra né si tiene, e si offre di mostrare la finestra sul PC)
+      if (nonLastra(parti[0])) throw Object.assign(new Error(IMM_DIETRO), { dati: { pezzo: true } });
       if (!qui()) return;
       x.url = URL.createObjectURL(new Blob(parti, { type: "image/jpeg" }));
       // quando il PC l'ha copiata (l'ora del PC, riportata a quella del telefono); un PC che non lo dice: adesso
