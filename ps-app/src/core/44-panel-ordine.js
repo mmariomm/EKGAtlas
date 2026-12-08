@@ -253,6 +253,7 @@
     // (true: l'ordine è dato; `ripiego`: che cosa fare qui se nessuna scheda di sottofondo lo prende)
     async delega(plan, url, ripiego = () => runPlan(plan, this)) {
       const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+      if (plan.daRiquadro) ordineDaRiquadroSegna(id, plan.episodeId);   // (dalla Tabella esami: le etichette aspettano un tocco)
       const pulito = (i) => ({ res: i.res, code: i.code, label: i.label, display: i.display || i.label,
         ...(i.chiave ? { chiave: i.chiave } : {}), ...(i.resCat ? { resCat: i.resCat } : {}), ...(i.alPostoDi ? { alPostoDi: i.alPostoDi } : {}),
         ...(i.soloVerifica ? { soloVerifica: true } : {}), ...(i.giaFatto ? { giaFatto: true } : {}) });

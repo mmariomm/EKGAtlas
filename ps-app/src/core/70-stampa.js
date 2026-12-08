@@ -927,6 +927,9 @@
     // (un motore che lavora qui: i PDF sono pagine della stessa sessione — dopo)
     if (motoreQui()) return { ok: false, why: "motore" };
     if (!m.forza) {
+      // un ordine partito dalla Tabella esami nella pagina: mai un dialogo da solo davanti a chi scrive
+      // nel diario — le etichette aspettano un tocco su «Stampa» (nella Tabella e nella striscia)
+      if (ordineDaRiquadro(m.id)) return { ok: false, why: "dalla pagina" };
       if (staScrivendo(true)) return { ok: false, why: "scrive" };
       // il dialogo da solo solo se dalla Conferma non hai toccato niente: se no
       // le etichette restano al service worker, e la striscia ha «Stampa»
