@@ -1304,7 +1304,7 @@ const esitiDi = async (ep, re = /./) => {
   const detto = await aspettaTel(tel, /Fatto sul telefono/, 15000);
   check(/^Scollego\? Tocca di nuovo$/.test(armato) && ids1 === [c0.id, "ZZclone0001"].join() && await finche(async () => await idsTel() === c0.id, 5000),
     `«Scollega» di un PC non in uso: il primo tocco arma («${armato}»), un doppio tocco non toglie niente, il secondo tocco sì (${ids1} → ${await idsTel()})`);
-  check(/Fatto sul telefono\. Su «Box 9» resta «iPhone associato» finché non premi Revoca lì/.test(detto) && /BIANCHI ANNA|PC di questo iPhone/i.test(await testoTel(tel)),
+  check(/Fatto sul telefono\. Su «Box 9» resta «iPhone associato» finché non premi «Scollega l'iPhone» lì/.test(detto) && /BIANCHI ANNA|PC di questo iPhone/i.test(await testoTel(tel)),
     "…quel PC non risponde: tolto dal telefono lo stesso, e lo si dice («Fatto sul telefono. Su «Box 9» resta «iPhone associato»…»); il PC in uso resta");
   await tocca(tel, '[data-a="indietro"]');
   // com'era: un PC solo in lista
@@ -3148,7 +3148,7 @@ const ponte2 = await ctx.newPage();
 await ponte2.goto(EXTURL("ponte.html"));
 await ponte2.waitForSelector("#revoca:not([hidden])");
 await ponte2.locator("#revoca").click();
-check(await finche(async () => /Scollego l'iPhone/.test(await ponte2.locator("#revoca").innerText()), 5000), "«Revoca» chiede conferma");
+check(await finche(async () => /Scollego l'iPhone/.test(await ponte2.locator("#revoca").innerText()), 5000), "«Scollega l'iPhone» chiede conferma");
 await ponte2.locator("#revoca").click();
 check(/revocat/.test(await aspettaTel(tel, /revocat/, 10000)), "revocata: il telefono lo dice");
 check(await tel.evaluate(() => localStorage.length) === 0, "e dimentica la chiave");

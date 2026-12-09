@@ -230,8 +230,8 @@ function presaFinta(kPc, { risponde = true } = {}) {
   const t0 = Date.now();
   await F3.dimenticaPcId("B");
   check(m.S.pcs.map((p) => p.id).join() === "A" && m.T.tolti.join() === "B" && Date.now() - t0 < 3000
-    && m.T.avvisi.some(([t]) => t === "Fatto sul telefono. Su «Box 3» resta «iPhone associato» finché non premi Revoca lì"),
-    "il PC non risponde: tolto lo stesso dal telefono, e «Fatto sul telefono. Su «Box 3» resta «iPhone associato» finché non premi Revoca lì»");
+    && m.T.avvisi.some(([t]) => t === "Fatto sul telefono. Su «Box 3» resta «iPhone associato» finché non premi «Scollega l'iPhone» lì"),
+    "il PC non risponde: tolto lo stesso dal telefono, e «Fatto sul telefono. Su «Box 3» resta «iPhone associato» finché non premi «Scollega l'iPhone» lì»");
   check(/const SCOLLEGA_MS = 8e3;/.test(APP), "(nell'app l'attesa è di 8 secondi)");
 }
 {

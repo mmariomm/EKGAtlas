@@ -23,12 +23,12 @@ con accanto un **codice di sei cifre** («482 913»): lo inquadri dall'app PS As
 solo se l'app non è sulla Home) e
 si apre il pannello, già collegato, e per un momento lo stesso codice («Associato · codice 482 913»: dopo
 non serve, e non si vede più). L'associazione
-**non scade**: dura finché non la togli (**Revoca** sul PC, **«Scollega»** nel ⋯ del telefono — due tocchi: il primo
+**non scade**: dura finché non la togli (**«Scollega l'iPhone»** sul PC, ⋯ → iPhone; **«Scollega»** nel ⋯ del telefono — due tocchi: il primo
 arma, «Scollego? Tocca di nuovo: servirà un QR nuovo», e un doppio tocco per sbaglio non vale —, o un QR nuovo), e vale per **quel telefono solo**: il
 primo che entra. Un altro telefono che inquadra lo stesso QR si sente dire «Il PC è associato a un
 altro telefono», con **«Usa questo telefono»**: due tocchi (il primo arma, «Usa questo telefono? Tocca
 di nuovo»; un doppio tocco per sbaglio non vale) e quel telefono diventa l'associato (il primo esce,
-come con «Revoca» e un'associazione nuova; resta senza scadenza). Niente codice da ricordare: lo può
+come con «Scollega l'iPhone» e un'associazione nuova; resta senza scadenza). Niente codice da ricordare: lo può
 chiedere solo un telefono che ha la chiave del QR. Capita soprattutto col proprio telefono: il QR
 aperto con la Fotocamera (Safari) e poi l'icona della Home, che ha una memoria sua. Sul PC la pagina ⋯ → iPhone dice
 «iPhone cambiato alle 14:32». Il QR si rivede con «Mostra il QR» solo nei primi due minuti e solo finché nessun
@@ -263,7 +263,7 @@ paziente, si riapre lì, sulla stessa scheda: del paziente resta in memoria (mai
 scheda, e si riapre solo dopo che il PC ha risposto e se è ancora nel suo elenco — da sé, non un tocco: la sua
 pagina sul PC non si apre per questo (niente «apri»), e i 10 minuti fra una lettura da sé e l'altra valgono
 anche dopo il ricollegamento. L'associazione resta: rientrato nel gestionale, o riaperto il browser del PC,
-il telefono riprende con la stessa chiave. **Revoca l'iPhone** (sulla pagina ⋯ → iPhone, due tocchi)
+il telefono riprende con la stessa chiave. **«Scollega l'iPhone»** (sulla pagina ⋯ → iPhone, due tocchi)
 e la chiave di quel telefono non apre più niente: per rientrare serve un QR nuovo.
 
 Il pannello aperto su un altro telefono o in un'altra scheda prende il posto di questo, che si ferma
@@ -415,13 +415,13 @@ compare-and-set). Il telefono prende la chiave (e la generazione) che il PC gli 
 «pin: chiavi riunite, N pin». Ripetitore non raggiungibile in quel momento: niente cambia, ognuno tiene la
 sua, si riprova alla sessione dopo.
 
-**«Revoca», il cambio di telefono** («Usa questo telefono») **e un «Nuovo QR» al posto di
+**«Scollega l'iPhone», il cambio di telefono** («Usa questo telefono») **e un «Nuovo QR» al posto di
 un'associazione che un telefono ha usato cambiano anche la chiave dei pin** (il primo QR di un PC che non
 ha mai avuto un telefono, e «Scollega», no): il telefono di prima la ha, e con lei leggerebbe i pin (nome,
 codice fiscale, nascita, note, anche quelli futuri) da ovunque, e li potrebbe togliere. Il PC fa una chiave
 nuova della generazione dopo, scrive i pin sotto il suo id lassù, li rilegge, e solo allora toglie l'id di
 prima; il prossimo telefono che si associa la riceve. Registro: «pin: chiave cambiata, N pin». **Che cosa
-garantisce la Revoca**: l'associazione si toglie sempre, subito — lo spostamento dei pin ha al più 8
+garantisce «Scollega l'iPhone»**: l'associazione si toglie sempre, subito — lo spostamento dei pin ha al più 8
 secondi; oltre, o senza ripetitore, l'associazione si toglie lo stesso e lo spostamento resta da fare (la
 chiave nuova aspetta nella cassa: Registro «pin: chiave da cambiare, ponte non raggiungibile») e si fa alla
 prima occasione con un'associazione — una lettura dei pin, o il prossimo telefono che si associa, prima di
@@ -891,7 +891,7 @@ un capo all'altro (AES-256-GCM): il ripetitore non li legge né li tiene. Con «
 **Che cosa resta**: K nella cassa dei due PC (IndexedDB del service worker, non estraibile; la chiave
 privata dell'offerta del QR anche lei, finché vale), finché non si scollega (un PC fisso: niente
 scadenza). Una stazione già collegata non si sostituisce dal telefono: il PC chiede conferma (la
-pagina iPhone); «Revoca l'iPhone» chiede se scollegare anche la stazione che l'iPhone aveva
+pagina iPhone); «Scollega l'iPhone» chiede se scollegare anche la stazione che l'iPhone aveva
 collegato; un «riparti» della stazione vale solo per la sessione di cui porta il numero. Sulla stazione, del foglio, il numero e com'è andata, e per la sua pagina («Ultimi fogli»,
 30) l'ora, il tipo, le pagine, le copie, la stampante — mai un nome; il PDF solo in memoria finché il
 suo aiutante non l'ha stampato (e il suo file temporaneo, come per ogni foglio).
@@ -906,16 +906,16 @@ suo aiutante non l'ha stampato (e il suo file temporaneo, come per ogni foglio).
 - **Telefono perso o rubato sbloccato**: l'associazione **non scade** (scelta del medico: un telefono
   solo suo, e nessun Face ID nell'app), quindi chi lo ha in mano e sbloccato può usare il pannello finché
   non lo si revoca. Lo limitano lo sblocco del telefono stesso, la sessione che si chiude dopo 3 minuti
-  senza comandi (l'app da sola non la tiene aperta), la spia sul PC, il Registro, e **Revoca
-  l'iPhone** dal PC (la chiave di quel telefono non apre più niente, e i pin «Da rivedere» passano a una
+  senza comandi (l'app da sola non la tiene aperta), la spia sul PC, il Registro, e **«Scollega
+  l'iPhone»** dal PC (la chiave di quel telefono non apre più niente, e i pin «Da rivedere» passano a una
   chiave che lui non ha — [i pin](#i-pin-da-rivedere): senza ripetitore in quel momento, appena si può):
-  se il telefono si perde sbloccato, la prima cosa è **Revoca** sul PC (su ogni PC a cui era associato).
+  se il telefono si perde sbloccato, la prima cosa è **«Scollega l'iPhone»** sul PC, ⋯ → iPhone (su ogni PC a cui era associato).
   Dalla 3.94.3 sul telefono resta anche la copia dell'ultimo elenco, e dalla 3.95 i PDF e le radiografie aperti
-  (al più 12 ore, cifrati con una chiave non estraibile, ma leggibili da chi apre l'app sul telefono sbloccato): la Revoca la cancella solo quando
+  (al più 12 ore, cifrati con una chiave non estraibile, ma leggibili da chi apre l'app sul telefono sbloccato): «Scollega l'iPhone» la cancella solo quando
   il telefono riprova a collegarsi (4403); prima, **⋯ → Cancella i dati salvati** sul telefono.
 - **Il QR sullo schermo** vale quanto la chiave, ma per poco e per uno: si rivede solo nei primi due
   minuti, si toglie da solo appena l'iPhone entra, dopo il primo telefono non apre a nessun altro, e
-  finita la sua finestra non apre più niente (la chiave si è rinnovata). Nel dubbio, Revoca. Sul
+  finita la sua finestra non apre più niente (la chiave si è rinnovata). Nel dubbio, «Scollega l'iPhone». Sul
   telefono, un QR che dice di valere più di 11 minuti (i 5 del QR, fino a 5 di orologio del PC avanti,
   e un margine) non si usa («QR non valido»: un adesivo, un link
   mandato), e uno nuovo che sostituirebbe un PC che c'è chiede prima, col codice da guardare sul PC. Nel pannello (⋯ → iPhone) il QR sta nella pagina dell'estensione, in una
@@ -930,7 +930,7 @@ suo aiutante non l'ha stampato (e il suo file temporaneo, come per ogni foglio).
   finché non la si revoca, anche col browser chiuso e riaperto. **Il cambio turno** (3.87): l'associazione
   ricorda chi era entrato nel gestionale (il nome nella testata); se entra un altro utente, il telefono
   è in pausa — niente letture né scritture, «Sul PC è entrato un altro utente: riconferma sul PC» —
-  finché il medico non lo riconferma sulla pagina iPhone (o un QR nuovo). Se il PC cambia mano, **Revoca l'iPhone**.
+  finché il medico non lo riconferma sulla pagina iPhone (o un QR nuovo). Se il PC cambia mano, **«Scollega l'iPhone»**.
 - **L'app del telefono divide l'origine con EKG Atlas**: chi può cambiare il sito (l'account Cloudflare, il repository, una sua dipendenza) può usare la chiave e leggere i dati decifrati; il medico lo accetta. Dalla 3.87 la chiave non si copia (CryptoKey non estraibile), e le pagine del sito hanno una CSP stretta (`public/_headers`: solo i loro script).
 - **Niente segretezza «in avanti»**: le chiavi di sessione vengono da K e da numeri che viaggiano
   cifrati con chiavi derivate da K. Chi registrasse il traffico di un giorno *e* poi rubasse K di

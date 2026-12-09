@@ -636,7 +636,7 @@
     S.pcs = S.pcs.filter((x) => x.id !== id);
     cassaTogli(id); discoTogli(id); DISP.delete(id);
     salvaPcs();
-    avviso(detto ? `«${nomePc(p)}» scollegato` : `Fatto sul telefono. Su «${nomePc(p)}» resta «iPhone associato» finché non premi Revoca lì`, detto ? "ok" : "warn", !detto);
+    avviso(detto ? `«${nomePc(p)}» scollegato` : `Fatto sul telefono. Su «${nomePc(p)}» resta «iPhone associato» finché non premi «Scollega l'iPhone» lì`, detto ? "ok" : "warn", !detto);
     render();
   }
   // «Scollega» (il ⋯, o il 🗑️ di un PC della lista) non si disfa — serve un QR nuovo —: due tocchi, come un
