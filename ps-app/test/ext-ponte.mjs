@@ -1245,8 +1245,15 @@ const esitiDi = async (ep, re = /./) => {
   await finche(async () => await dietroSu("999002") === 0, 30000);
   await tocca(tel, '[data-a="indietro"]'); await aspettaTel(tel, /BIANCHI ANNA/);
   await resetB();
-  await tocca(tel, '[data-a="menu"]');
-  await tocca(tel, '[data-a="pc"][data-id="ZZclone0001"]');
+  // (3.96.4: i PC si scelgono in ⋯ → Dispositivi, «Usa questo»; il ⋯ non li elenca più)
+  const usaPc = async (id) => {
+    await tocca(tel, '[data-a="menu"]');
+    check(!(await tel.locator('.menu [data-a="pc"], .menu [data-a="pcvia"]').count()), "(nel ⋯ nessun elenco dei PC: sta in Dispositivi)");
+    await tocca(tel, '.menu [data-a="dispositivi"]');
+    await tel.locator(`.dsp [data-a="pc"][data-id="${id}"]`).waitFor({ timeout: 15000 });
+    await tocca(tel, `.dsp [data-a="pc"][data-id="${id}"]`);
+  };
+  await usaPc("ZZclone0001");
   await aspettaTel(tel, /BIANCHI ANNA/, 30000);
   const n1 = aperteB();
   await tocca(tel, '.paz[data-ep="999002"]');
@@ -1259,8 +1266,7 @@ const esitiDi = async (ep, re = /./) => {
   // la lettura va a buon fine. (Una pagina lenta ma in arrivo, più su, non si richiede.)
   await tocca(tel, '[data-a="indietro"]'); await aspettaTel(tel, /BIANCHI ANNA/);
   await resetB();
-  await tocca(tel, '[data-a="menu"]');
-  await tocca(tel, `[data-a="pc"][data-id="${c0.id}"]`);   // (di nuovo l'altro PC)
+  await usaPc(c0.id);   // (di nuovo l'altro PC)
   await aspettaTel(tel, /BIANCHI ANNA/, 30000);
   await sw.evaluate(() => {
     const vero = chrome.tabs.update.bind(chrome.tabs);
@@ -1277,17 +1283,30 @@ const esitiDi = async (ep, re = /./) => {
   await sospendi(8000);
   check(perso && rifatta && aperteB() === n2 + 1, `una navigazione davvero persa: dopo qualche secondo la pagina del paziente si chiede di nuovo, una volta sola (${aperteB() - n2} richieste, dopo ${dopo2} ms)`);
   check(await finche(async () => await dietroSu("999002") === 0, 60000), "…e la lettura finisce lo stesso: la scheda dietro si chiude");
-  // il 🗑️ di un PC della lista non si disfa (serve un QR nuovo): due tocchi, come «Scollega il PC»
+  // «Scollega» di un PC non in uso (Dispositivi): non si disfa (serve un QR nuovo), due tocchi. Qui l'«altro PC» ha una
+  // chiave sua che nessun PC ha (la stessa del PC vero lo scollegherebbe davvero): nessuno risponde nella sua stanza —
+  // tolto dal telefono lo stesso, e lo si dice.
   const idsTel = () => tel.evaluate(() => JSON.parse(localStorage.getItem("psassist.ponte.pcs.v1")).v.map((p) => p.id).join());
+  const lontano = { ...clone, k: P.b64u(P.casuale(32)), nome: "Box 9" };
+  delete lontano.stanza;
+  await tel.evaluate((v) => localStorage.setItem("psassist.ponte.pcs.v1", JSON.stringify({ v, attivo: v[0].id })), [c0, lontano]);
+  await riapriApp(tel);
+  await aspettaTel(tel, /BIANCHI ANNA/, 20000);
   await tocca(tel, '[data-a="menu"]');
+  await tocca(tel, '.menu [data-a="dispositivi"]');
+  await tel.locator('.dsp [data-a="pcvia"][data-id="ZZclone0001"]').waitFor({ timeout: 15000 });
   await tocca(tel, '[data-a="pcvia"][data-id="ZZclone0001"]');
   await tocca(tel, '[data-a="pcvia"][data-id="ZZclone0001"]');   // (un doppio tocco per sbaglio: conta uno)
   const armato = (await tel.locator('[data-a="pcvia"][data-id="ZZclone0001"]').innerText().catch(() => "")).trim();
   await sospendi(900);
   const ids1 = await idsTel();
   await tocca(tel, '[data-a="pcvia"][data-id="ZZclone0001"]');
+  const detto = await aspettaTel(tel, /Fatto sul telefono/, 15000);
   check(/^Scollego\? Tocca di nuovo$/.test(armato) && ids1 === [c0.id, "ZZclone0001"].join() && await finche(async () => await idsTel() === c0.id, 5000),
-    `il 🗑️ di un PC della lista: il primo tocco arma («${armato}»), un doppio tocco non toglie niente, il secondo tocco sì (${ids1} → ${await idsTel()})`);
+    `«Scollega» di un PC non in uso: il primo tocco arma («${armato}»), un doppio tocco non toglie niente, il secondo tocco sì (${ids1} → ${await idsTel()})`);
+  check(/Fatto sul telefono\. Su «Box 9» resta «iPhone associato» finché non premi Revoca lì/.test(detto) && /BIANCHI ANNA|PC di questo iPhone/.test(await testoTel(tel)),
+    "…quel PC non risponde: tolto dal telefono lo stesso, e lo si dice («Fatto sul telefono. Su «Box 9» resta «iPhone associato»…»); il PC in uso resta");
+  await tocca(tel, '[data-a="indietro"]');
   // com'era: un PC solo in lista
   await tel.evaluate((c) => localStorage.setItem("psassist.ponte.pcs.v1", JSON.stringify({ v: [c], attivo: c.id })), c0);
   await riapriApp(tel);
@@ -3490,15 +3509,22 @@ sezione("⋯ → Dispositivi: i PC associati, chi c'è, chi è collegato a quest
   await tocca(tel, '[data-a="menu"]');
   check(await tel.locator('.menu [data-a="dispositivi"]').count() === 1 && /Dispositivi$/.test((await tel.locator('.menu [data-a="dispositivi"]').innerText()).trim()), "nel ⋯ c'è «Dispositivi»");
   await tocca(tel, '[data-a="dispositivi"]');
-  const pronta = await finche(async () => { const t = await testoTel(tel); return /Collegato a questo iPhone/.test(t) && /Disponibile/.test(t) && /PC non raggiungibile/.test(t) && /stampato alle/.test(t); }, 15000);
+  const pronta = await finche(async () => { const t = await testoTel(tel); return /Collegato a questo iPhone/.test(t) && /Disponibile/.test(t) && /PC non raggiungibile/.test(t) && /stampato alle/.test(t) && !/Controllo…/.test(t); }, 15000);
   const righe = await tel.locator(".dsp[data-pc]").evaluateAll((l) => l.map((x) => ({ id: x.dataset.pc, t: x.innerText.replace(/\s+/g, " ").trim() })));
   check(pronta && /Dispositivi/.test(await tel.locator("header").innerText()) && righe.map((r) => r.id).join() === [vero.id, mini.id, spento.id].join(),
     `una riga per PC associato, l'attivo in cima (${righe.map((r) => r.t).join(" | ")})`);
   const [r0 = "", r1 = "", r2 = ""] = righe.map((r) => r.t);
-  check(new RegExp(`^💻 PC v${versionePc.replace(/\./g, "\\.")} Associato a questo iPhone Collegato a questo iPhone .{1,3} Infermeria · risponde · ultimo foglio stampato alle \\d\\d:\\d\\d$`).test(r0),
-    `il PC attivo: «PC», la sua versione, «Collegato a questo iPhone», e la sua stazione con l'ultimo foglio (${r0})`);
-  check(/^💻 Infermeria PC v3\.85\.3 Associato a questo iPhone Disponibile$/.test(r1), `l'altro PC acceso: il suo nome, «PC», la versione che dice adesso, «Disponibile» (${r1})`);
-  check(/^💻 Studio medici PC v3\.84\.0 Associato a questo iPhone PC non raggiungibile · visto ieri alle 18:40$/.test(r2), `quello spento: «PC non raggiungibile», e quando si è fatto sentire (${r2})`);
+  // (3.96.4) tre sezioni: i PC di questo iPhone (con «in uso», l'ultimo contatto, «Usa questo» e «Scollega»), le postazioni
+  // infermiere (le stazioni installate, per PC), le stampanti del PC in uso; il registro in fondo
+  check(new RegExp(`^💻 PC in uso v${versionePc.replace(/\./g, "\\.")} Associato a questo iPhone Collegato a questo iPhone Scollega$`).test(r0),
+    `il PC attivo: «PC», «in uso», la sua versione, «Collegato a questo iPhone», e solo «Scollega» (${r0})`);
+  check(/^💻 Infermeria PC v3\.85\.3 Associato a questo iPhone Disponibile ultimo contatto alle \d\d:\d\d Usa questo Scollega$/.test(r1), `l'altro PC acceso: il suo nome, «PC», la versione che dice adesso, «Disponibile», l'ultimo contatto, «Usa questo» (${r1})`);
+  check(/^💻 Studio medici PC v3\.84\.0 Associato a questo iPhone PC non raggiungibile ultimo contatto ieri alle 18:40 Usa questo Scollega$/.test(r2), `quello spento: «PC non raggiungibile», e quando si è fatto sentire (${r2})`);
+  const sezioni = await tel.evaluate(() => [...document.querySelectorAll(".dgruppo")].map((x) => x.textContent.trim().toUpperCase()));
+  const tutto = await testoTel(tel);
+  check(sezioni.slice(0, 3).join("|") === "PC DI QUESTO IPHONE|POSTAZIONI INFERMIERE|STAMPANTI" && /Infermeria\s+connessa\s+ultimo foglio stampato alle \d\d:\d\d/.test(tutto) && !/[Dd]isinstall/.test(tutto),
+    `tre sezioni in quest'ordine — PC, Postazioni infermiere (la stazione installata: connessa, l'ultimo foglio), Stampanti —; nessun comando di disinstallazione (${sezioni.join(" · ")})`);
+  check(/in uso: PC/.test(await tel.locator("header").innerText()), "nella testata di Dispositivi, il PC in uso");
   check(!/Lettura e stampa|Sola lettura|👁/.test(righe.map((r) => r.t).join(" ")), "nessuna riga dice «sola lettura»");
   check(await finche(async () => relay.entrate().tel - e0 === 2 && relay.prese().tel === aperte0, 10000),
     `una presa breve per ognuno degli altri due PC, chiusa subito: resta aperta solo quella della sessione (${relay.entrate().tel - e0} nuove, ${relay.prese().tel} aperte)`);

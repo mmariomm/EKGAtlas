@@ -320,8 +320,10 @@ const o2 = JSON.parse(await tel.evaluate(() => localStorage.getItem("psassist.po
 check(/QR non valido/.test(no) && !finto.saluti.length && o2.v.length === 1 && o2.v[0].id === o.v[0].id, "un QR che vale 30 giorni: «QR non valido», niente collegato, il PC vero resta");
 // un QR vero di un altro PC completo: prima di sostituire si chiede
 await tel.goto(nuovo.link(Date.now() + 5 * 60e3));
-const chiede = await aspetta(/Sostituisco/, 15000);
-check(/Sostituisco «PC reparto»/.test(chiede) && !/VERDI LUCA/.test(chiede), "un QR nuovo che prenderebbe il posto del PC di prima: «Sostituisco «PC reparto»?», col codice da controllare — e niente dati intanto");
+const chiede = await aspetta(/Aggiungo/, 15000);
+const codiceNuovo = await P.codice(nuovo.kQr);
+check(/Aggiungo «PC nuovo»\?/.test(chiede) && chiede.includes(codiceNuovo) && /Controlla che il codice sia lo stesso sul PC/.test(chiede) && !/VERDI LUCA/.test(chiede),
+  `un QR di un altro PC, con un PC già associato (3.96.4: si aggiunge, non si sostituisce): «Aggiungo «PC nuovo»?», col codice da controllare (${codiceNuovo}) — e niente dati intanto`);
 await tel.locator('[data-a="tieni"]').click();
 check(/ROSSI MARIO/.test(await aspetta(/ROSSI MARIO/)) && JSON.parse(await tel.evaluate(() => localStorage.getItem("psassist.ponte.pcs.v1"))).v.length === 1, "«No, tieni»: si torna al PC di prima, e il nuovo non resta in lista");
 // in sottofondo l'app si copre (l'istantanea di iOS)
@@ -348,7 +350,7 @@ await sc.click();
 check(await finche(() => vero.comandi.slice(primi).includes("scollega"), 8000), "«Scollega» sul telefono: il PC riceve «scollega» (e chiude l'associazione anche lui)");
 
 sezione("il telefono: il rinnovo, la cassa, il QR nuovo (rev-s2)");
-// P2-7: mentre chiede «Sostituisco?», niente del PC nuovo è salvato (né la riga, né la chiave)
+// P2-7: mentre chiede «Aggiungo?», niente del PC nuovo è salvato (né la riga, né la chiave)
 {
   const t2 = await tctx.newPage();
   const vero2 = pcFinto("vero2", RISPOSTE("PC reparto", "ROSSI MARIO")), nuovo2 = pcFinto("nuovo2", RISPOSTE("PC nuovo", "VERDI LUCA"));
@@ -356,19 +358,19 @@ sezione("il telefono: il rinnovo, la cassa, il QR nuovo (rev-s2)");
   await t2.goto(vero2.link(Date.now() + 5 * 60e3));
   await finche(async () => /ROSSI MARIO/.test(await t2.locator("#app").innerText().catch(() => "")), 20000);
   await t2.goto(nuovo2.link(Date.now() + 5 * 60e3));
-  await finche(async () => /Sostituisco/.test(await t2.locator("#app").innerText().catch(() => "")), 15000);
+  await finche(async () => /Aggiungo/.test(await t2.locator("#app").innerText().catch(() => "")), 15000);
   const sul = await t2.evaluate(async () => {
     const o = JSON.parse(localStorage.getItem("psassist.ponte.pcs.v1") || "null");
     const db = await new Promise((ok) => { const r = indexedDB.open("psassist-ponte"); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); });
     const n = db ? (await new Promise((ok) => { const st = db.transaction("chiavi").objectStore("chiavi"), ks = st.getAllKeys(), vs = st.getAll(); vs.onsuccess = () => ok(vs.result.filter((_, i) => !/^copia[:.]/.test(String(ks.result[i])))); vs.onerror = () => ok([]); })).length : -1;   // (le chiavi delle associazioni: non la copia su disco, 3.95)
     return { righe: o ? o.v.length : 0, chiavi: n };
   });
-  check(sul.righe === 1 && sul.chiavi === 1, `P2-7. mentre il telefono chiede «Sostituisco?», il PC nuovo non è salvato (righe ${sul.righe}, chiavi ${sul.chiavi}: solo quello di prima)`);
+  check(sul.righe === 1 && sul.chiavi === 1, `P2-7. mentre il telefono chiede «Aggiungo?», il PC nuovo non è salvato (righe ${sul.righe}, chiavi ${sul.chiavi}: solo quello di prima)`);
   await t2.close();
 }
 // P3: un QR del PC con l'orologio 4 minuti avanti (scade fra 9 minuti, sul telefono): vale
 {
-  // (un telefono a parte: su quello di prima un QR nuovo chiederebbe «Sostituisco?»)
+  // (un telefono a parte: su quello di prima un QR nuovo chiederebbe «Aggiungo?»)
   const c3 = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: "it-IT" });
   const t3 = await c3.newPage();
   const avanti = pcFinto("avanti", RISPOSTE("PC avanti", "BIANCHI ANNA"));
