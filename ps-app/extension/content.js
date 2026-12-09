@@ -69,7 +69,7 @@
 
   // ================================================================ CONFIG
   const APP = "PS Assist";
-  const VERSION = "3.96.1";
+  const VERSION = "3.96.2";
   const NS = "psassist:"; // storage namespace
   // La build «mini» (PS Assist · Lettura e stampa): sola lettura. La bandiera
   // la mette sola-lettura.js, caricato prima di content.js (vedi manifest). Qui
@@ -5925,15 +5925,16 @@
     const c0 = Math.min(...rett.map((q) => q.c)), r0 = Math.min(...rett.map((q) => q.r));
     return { c0, r0, cols: Math.max(...rett.map((q) => q.c + q.w)) - c0, rows: Math.max(...rett.map((q) => q.r + q.h)) - r0 };
   };
-  // La stanza di partenza, dallo schizzo del PS: OBI, OSS e la sala
+  // La stanza di partenza, dallo schizzo del PS: OBI (da sinistra OBI 1, 2,
+  // 3, 4: così sono nel PS, dicembre 2026), OSS e la sala
   // d'attesa, da sinistra a destra, con due celle vuote fra l'una e l'altra;
   // la seconda sala d'attesa sotto l'OBI. Si vede finché non c'è una stanza
   // salvata, e si salva al primo cambiamento. Gli id sono fissi: un paziente
   // messo in «OBI 1» ci resta anche prima che la stanza sia salvata.
   const STANZA_PS = {
     letti: [
-      { id: "obi4", c: 0, r: 0, nome: "OBI 4" }, { id: "obi3", c: 5, r: 0, nome: "OBI 3" },
-      { id: "obi2", c: 10, r: 0, nome: "OBI 2" }, { id: "obi1", c: 15, r: 0, nome: "OBI 1" },
+      { id: "obi1", c: 0, r: 0, nome: "OBI 1" }, { id: "obi2", c: 5, r: 0, nome: "OBI 2" },
+      { id: "obi3", c: 10, r: 0, nome: "OBI 3" }, { id: "obi4", c: 15, r: 0, nome: "OBI 4" },
       { id: "oss1", c: 22, r: 0, nome: "OSS 1" }, { id: "oss2", c: 27, r: 0, nome: "OSS 2" },
       { id: "oss3", c: 27, r: 4, nome: "OSS 3" }, { id: "oss4", c: 22, r: 4, nome: "OSS 4" },
     ],
@@ -5964,6 +5965,21 @@
     alta: { k: "alta", vista: "alta", sala: "stanza.alta.v1", posti: "stanza.alta.posti.v1", base: STANZA_ALTA, nome: "dell'Alta", rimette: "Rimette Box, letti, Rossa, sedie e barelle" },
   };
   const TUTTI_I_POSTI = () => Object.values(MAPPE).map((m) => m.posti);
+  // Fino alla 3.96 l'OBI di partenza era al contrario (OBI 4 a sinistra, OBI 1 a
+  // destra). Una stanza del PS salvata coi quattro letti dell'OBI ancora tutti
+  // dove li metteva la pianta di allora si raddrizza: si scambiano solo le loro
+  // colonne (chi ci sta resta nel suo letto, che è lo stesso). Se il medico li
+  // ha spostati o ne manca uno, la sua stanza non si tocca. Senza effetto una
+  // seconda volta (dopo, i letti non sono più dove stavano allora).
+  const OBI_ROVESCIO = { obi4: 0, obi3: 5, obi2: 10, obi1: 15 };
+  function obiInOrdine(sala) {
+    const letti = sala && Array.isArray(sala.letti) ? sala.letti : null;
+    if (!letti) return null;
+    const obi = Object.keys(OBI_ROVESCIO).map((id) => letti.find((l) => l && l.id === id));
+    if (obi.some((l) => !l || l.r !== 0 || l.c !== OBI_ROVESCIO[l.id] || l.forma)) return null;
+    const giusto = { obi1: 0, obi2: 5, obi3: 10, obi4: 15 };
+    return { ...sala, letti: letti.map((l) => (l && giusto[l.id] != null ? { ...l, c: giusto[l.id] } : l)) };
+  }
   function migraStanza() {
     const c = (k) => { try { return localStorage.getItem(NS + k); } catch { return null; } };
     for (const [vec, nuo] of [["stanza.v1", MAPPE.ps.sala], ["stanza.posti.v1", MAPPE.ps.posti]]) {
@@ -5972,6 +5988,8 @@
       if (c(nuo) == null) { try { localStorage.setItem(NS + nuo, v); } catch { continue; } }
       store.del(vec);
     }
+    const dritta = obiInOrdine(store.get(MAPPE.ps.sala, null));
+    if (dritta) store.set(MAPPE.ps.sala, dritta);
   }
 
   // ============================================================== UI (panel)
@@ -13405,7 +13423,7 @@
           const d = Number(a) - Number(b), cifre = Math.max(dec(a), dec(b));
           if (Math.abs(d) >= Math.pow(10, -cifre) / 2) delta = (d > 0 ? "+" : "−") + Math.abs(d).toFixed(cifre);
         }
-        per.set(nuda, { sigla: s, nuda, v: v.v, stato: v.stato, ega, i, pos: x ? Math.min(x.pos, pos) : pos, delta,
+        per.set(nuda, { sigla: s, nuda, nome: r.nome, v: v.v, stato: v.stato, ega, i, pos: x ? Math.min(x.pos, pos) : pos, delta,
           um: unitaChiara(v.um || "", r.nome), range: v.range || "", prima: prima ? prima.v : "", d: st.date[i], dp: k >= 0 ? st.date[k] : null });
       });
       const ord = (x) => { const j = ORDINE.indexOf(x.nuda); return j < 0 ? 100 + x.pos : j; };
@@ -17140,8 +17158,18 @@
   // ricarica (il gestionale ricarica a ogni salvataggio) si riadatta, mai
   // sotto l'altezza che lo stesso episodio aveva in questa scheda. Cambiano
   // l'altezza a pagina ferma solo i suoi clic: «Tabella esami» e «Carica».
+  //
+  // Ridotta (di default): resta la barra — il bottone, i fuori norma in una riga («K 3.2↓ · Hb 118↓ … +4»),
+  // i referti nuovi e quelli in corso, «↻ Rileggi». Il corpo si apre SOPRA la pagina (il diario non si
+  // muove) se il puntatore si ferma sul bottone o sulla riga dei fuori norma, e si richiude quando esce;
+  // un clic sul bottone (o «📌 Tieni aperta») la tiene aperta dentro la pagina, come prima, e lo si ricorda.
   const TAB_ON = "tabEsami.v1";              // store (questo PC): acceso? (spento di default)
-  const TAB_APERTA = "tabEsami.aperta.v1";   // store: il riquadro aperto o chiuso (la prima volta aperto)
+  const TAB_FISSA = "tabEsami.fissa.v1";     // store: tenuta aperta dentro la pagina? (di default no: ridotta)
+  const TAB_SUGG = "tabEsami.suggerimento.v1";   // store: quante volte si è aperta al passaggio (il suggerimento, le prime 3)
+  // il passaggio del mouse (decisi con la revisione UX)
+  const TAB_FERMO_MS = 400, TAB_LENTO = 0.1, TAB_VERO_PX = 3, TAB_TASTO_MS = 1500;   // aprire: fermo 400 ms, dopo un movimento vero, non subito dopo un tasto
+  const TAB_FUORI_MS = 300, TAB_TOLLERA_PX = 12, TAB_RIENTRO_MS = 500;              // chiudere: fuori (con 12 px di tolleranza) per 300 ms; riaprire: fuori 500 ms prima
+  const TAB_SOVRA_PX = 560, TAB_SOVRA_MARGINE = 200;   // l'altezza del corpo sovrapposto: min(560, innerHeight − 200)
   const TAB_ALT = "tabEsami.alt.";           // tabStore + episodio: l'altezza più alta avuta in questa scheda
   const TAB_ID = "psassist-tabella";
   // il tetto: largo (deciso dal medico: tutti i valori senza scorrere), ma mai oltre lo schermo — così anche in
@@ -17190,17 +17218,50 @@
     return { filtri, dopo, via: `${dove}${fra}, lista ${nomeNodo(dopo)}` };
   }
 
-  // La riga della barra: «11 fuori norma · 4 referti (2 nuovi) · 1 in corso» (gli zeri no). I «nuovi» stanno
-  // accanto a ciò a cui si riferiscono: «11 fuori norma (3 nuovi)» per i valori, «4 referti (2 nuovi)».
-  // (`html`: i fuori norma in rosso, i nuovi nel colore dei comandi)
-  function riassuntoTabella({ fuori = 0, nuoviValori = 0, referti = 0, nuoviReferti = 0, inCorso = 0 } = {}, html = false) {
-    const nuovi = (k) => (k ? ` ${html ? `<span class="nw">(${k} ${k === 1 ? "nuovo" : "nuovi"})</span>` : `(${k} ${k === 1 ? "nuovo" : "nuovi"})`}` : "");
-    const p = [];
-    if (fuori) p.push(`${html ? `<b class="f">${fuori} fuori norma</b>` : `${fuori} fuori norma`}${nuovi(nuoviValori)}`);
-    else if (nuoviValori) p.push(html ? `<span class="nw">${nuoviValori} ${nuoviValori === 1 ? "valore nuovo" : "valori nuovi"}</span>` : `${nuoviValori} ${nuoviValori === 1 ? "valore nuovo" : "valori nuovi"}`);
-    if (referti) p.push(`${referti} ${referti === 1 ? "referto" : "referti"}${nuovi(nuoviReferti)}`);
-    if (inCorso) p.push(`${inCorso} in corso`);
-    return p.length ? p.join(" · ") : "";
+  // ---- la riga dei fuori norma, nella barra
+  // Una voce: sigla, valore e freccia — «K 3.2↓» (niente «prima»: sta nel corpo).
+  const voceFuori = (x) => `${x.sigla} ${x.v}${x.stato < 0 ? "↓" : "↑"}`;
+  // Quanto è fuori, in proporzione all'intervallo (lo stesso modo di leggerlo di outOfRange): 0 se non si sa.
+  function distanzaFuori(v, range) {
+    const num = (s) => { const m = /-?\d+(?:[.,]\d+)?/.exec(String(s)); return m ? parseFloat(m[0].replace(",", ".")) : NaN; };
+    const raw = String(range || "").replace(/\s+/g, " ").trim(), x = num(v);
+    if (!raw || !isFinite(x)) return 0;
+    let lo = NaN, hi = NaN;
+    const due = /^(-?[\d.,]+)\s*[-–]\s*([+-]?[\d.,]+)/.exec(raw);
+    if (due) { lo = num(due[1]); hi = num(due[2]); }
+    else if (/^[<≤]|^inf\.?\s*a\b|^fino a\b|^minore\b/i.test(raw)) hi = num(raw);
+    else if (/^[>≥]|^sup\.?\s*a\b|^maggiore\b|^oltre\b/i.test(raw)) lo = num(raw);
+    const w = isFinite(lo) && isFinite(hi) && hi > lo ? hi - lo : 0;
+    if (isFinite(lo) && x < lo) return (lo - x) / (w || Math.abs(lo) || 1);
+    if (isFinite(hi) && x > hi) return (x - hi) / (w || Math.abs(hi) || 1);
+    return 0;
+  }
+  // L'ordine della riga: prima i valori oltre i limiti critici (`critico`, se il modello li conosce: oggi
+  // no — analitaCritico è una lista di analiti, non una soglia — e il gradino si salta), poi i nuovi
+  // (`nuovo(x)`: lo stesso «nuovo» del corpo della tabella — nuovo o cambiato dall'ultimo sguardo, novita()),
+  // poi gli altri, dal più lontano dall'intervallo in proporzione. A pari merito, l'ordine di prima (chipCompatti).
+  function ordinaFuori(chips, { nuovo = () => false } = {}) {
+    return (chips || []).map((x, k) => ({ ...x, nuovo: !!nuovo(x), dist: distanzaFuori(x.v, x.range), k }))
+      .sort((a, b) => (b.critico === true) - (a.critico === true) || b.nuovo - a.nuovo || b.dist - a.dist || a.k - b.k);
+  }
+  // Quante voci intere ci stanno (`larghezze`: ognuna col suo separatore), lasciando posto a «+N»
+  // (`piu`: la sua larghezza) se non ci stanno tutte. Mai una voce tagliata a metà.
+  function quanteVoci(larghezze, disponibile, piu = 0) {
+    const l = larghezze || [], tot = l.reduce((a, b) => a + b, 0);
+    if (tot <= disponibile + 0.5) return l.length;
+    let k = 0, usato = piu;
+    while (k < l.length && usato + l[k] <= disponibile + 0.5) usato += l[k++];
+    return k;
+  }
+  // I referti nella barra, solo se c'è qualcosa: «2 referti nuovi · 1 in corso», ognuno solo se non è zero.
+  function refertiBreve({ nuovi = 0, inCorso = 0 } = {}) {
+    return [nuovi ? `${nuovi} ${nuovi === 1 ? "referto nuovo" : "referti nuovi"}` : "", inCorso ? `${inCorso} in corso` : ""].filter(Boolean).join(" · ");
+  }
+  // Il corpo sovrapposto: sotto la barra se ci sta; se no, sopra quando sopra c'è più posto; mai fuori dallo
+  // schermo (l'altezza si accorcia). `sotto`/`sopra`: lo spazio libero; `testa`: l'intestazione del corpo.
+  function versoSovra({ h = 0, sotto = 0, sopra = 0, testa = 0, minimo = 64 } = {}) {
+    const su = sotto < h + testa && sopra > sotto;
+    return { su, h: Math.round(Math.max(minimo, Math.min(h, (su ? sopra : sotto) - testa))) };
   }
   // Il comando della barra, con le parole del pannello: «⭳ Carica i valori» la prima volta (mai letti),
   // poi «↻ Rileggi»; «↻ Riprova» dopo una lettura non riuscita; mentre legge, i puntini.
@@ -17297,9 +17358,12 @@
   }
   const tabellaPossibile = (panel) => !tabellaPerche(panel);
   const tabellaAccesa = () => store.get(TAB_ON, false) === true;
-  const tabellaAperta = () => store.get(TAB_APERTA, true) !== false;
+  const tabellaFissa = () => store.get(TAB_FISSA, false) === true;
+  // il corpo è in vista: tenuto aperto, o aperto al passaggio
+  const tabellaCorpoSu = () => !!TB && (tabellaFissa() || !!TB.sovra);
 
   function tabellaTogli() {
+    if (TB) { clearTimeout(TB.tAp); clearTimeout(TB.tCh); }
     if (TB && TB.host) TB.host.remove();
     TB = null;
   }
@@ -17317,8 +17381,9 @@
     Promise.resolve(pronto).catch(() => {}).then(via);
     setTimeout(via, 1500);
     window.addEventListener("storage", (ev) => {
-      if (ev.key === NS + TAB_ON || ev.key === NS + TAB_APERTA) tabellaEsami(panel);
+      if (ev.key === NS + TAB_ON || ev.key === NS + TAB_FISSA) tabellaEsami(panel);
     });
+    tabellaPassaggio();
   }
 
   const TIPO_BREVE = (e) => {
@@ -17372,41 +17437,55 @@
     // in arrivo: il pannello sta leggendo da sé (o sta per farlo, all'apertura) — la riserva d'altezza
     const inArrivo = !!(panel._auto || legge || (hasExt() && !panel._tabPronta));
     const vuoto = !st && !referti.length && !attLab.length && !attAltre.length;
-    return { st, tab, chips, nNov, attLab, attAltre, referti, visti, nRefNuovi, lettiAlle, legge, occupato, inArrivo, vuoto, mai: !st && !lettiAlle,
+    return { st, tab, chips, nNov, nov, attLab, attAltre, referti, visti, nRefNuovi, lettiAlle, legge, occupato, inArrivo, vuoto, mai: !st && !lettiAlle,
       conti: { fuori: chips.length, nuoviValori: nNov, referti: referti.length, nuoviReferti: nRefNuovi, inCorso: attLab.length + attAltre.length } };
   }
 
-  function tabellaBarra(panel, m, aperta) {
+  // La barra, sempre in vista, su una riga: il bottone (la freccia ▾ ruota quando il corpo è aperto), i
+  // fuori norma (la zona del passaggio, insieme al bottone), i referti solo se c'è qualcosa, «↻ Rileggi»
+  // e, piccolo accanto, quando si è letto (ambra oltre i 60 minuti). Le schede stanno nel corpo.
+  function tabellaBarra(panel, m, su) {
     const busy = (TB && TB.carica) || m.occupato;
-    const scheda = aperta && TB ? TB.scheda : "esami";
-    const tog = `<button type="button" class="tbtog" id="tbtog" aria-expanded="${aperta}" aria-controls="tbcorpo" title="${aperta ? "Chiudi la tabella degli esami" : "Apri la tabella degli esami"}">`
-      + `<span class="tbsw" aria-hidden="true"><i></i></span>Tabella esami</button>`;
-    // le due schede: solo da aperto; quella accesa sottolineata nel colore dei comandi
-    const tabs = aperta ? `<span class="tbtabs" role="tablist">${[["esami", "Esami"], ["richieste", "Richieste"]].map(([k, t]) =>
-      `<button type="button" role="tab" class="tbtab${scheda === k ? " on" : ""}" data-tbtab="${k}" aria-selected="${scheda === k}">${t}</button>`).join("")}</span>` : "";
-    // in «Richieste»: il carrello al posto del riassunto, di «↻ Rileggi» e di «letti alle»
-    if (scheda === "richieste") {
-      const n = panel.selected.size;
-      return tog + tabs + `<span class="tbsum">${n ? `<span class="nw">${n} ${n === 1 ? "esame" : "esami"}</span> nel carrello` : "Carrello vuoto"}</span>`;
-    }
-    // Il riassunto, poi SUBITO il comando (a destra la pill del pannello lo coprirebbe), poi quando si è letto.
+    const fissa = tabellaFissa();
+    const tog = `<button type="button" class="tbtog" id="tbtog" aria-expanded="${su}" aria-controls="tbpan" title="${
+      fissa ? "Riduci la tabella degli esami (resta la barra)" : "Passa sopra per vedere · clic per tenerla aperta"}">`
+      + `<span class="tbfrc" aria-hidden="true">▾</span>Tabella esami</button>`;
+    // i fuori norma: tutte le voci; quelle che non ci stanno intere le nasconde tabellaAdatta, e «+N» le dice
+    // (nuovo: come la cella nel corpo — la stessa colonna, lo stesso esame, la stessa novita())
+    const voci = ordinaFuori(m.chips, { nuovo: (x) => !!(x.d && x.nome && m.nov.get(chiaveCol(x.d))?.get(valKey(x.nome))) });
+    const fuori = voci.length
+      ? `<span class="tbfuori" id="tbfuori" title="${esc(voci.map(voceFuori).join(" · "))}">${voci.map((x, k) =>
+        `<span class="tbfv${x.nuovo ? " nw" : ""}">${k ? `<i class="tbsp">·</i>` : ""}${x.nuovo ? `<i class="tbpt" title="Nuovo dall'ultimo sguardo"></i>` : ""}${esc(voceFuori(x))}</span>`).join("")
+        }<button type="button" class="tbpiu" id="tbpiu" hidden title="Apri la tabella: tutti i valori">+${voci.length}</button></span>`
+      : `<span class="tbfuori tbnessuno" id="tbfuori">${m.mai ? "Non ancora letti" : m.st ? "Nessun valore fuori norma"
+        : busy ? "Leggo i valori…" : m.vuoto ? "Nessun esame né referto" : "Nessun valore di laboratorio"}</span>`;
+    const rb = refertiBreve({ nuovi: m.nRefNuovi, inCorso: m.conti.inCorso });
+    const ref = rb ? `<span class="tbrb">${esc(rb)}</span>` : "";
     // Con un errore: l'errore e «↻ Riprova», con l'ultima lettura riuscita se c'è — mai «letti alle» accanto a un errore.
     const errore = !busy && !!(TB && TB.esito);
     const pdf = errore && TB.esitoPdf;   // (una copia sparita: «PDF non più su questo PC: ↻ Rileggi»)
     const cmd = pdf ? "↻ Rileggi" : comandoLettura({ mai: m.mai, errore, legge: busy });
     const titolo = m.mai ? "Legge i valori del laboratorio e i referti di questo paziente — come «⭳ Carica i valori» negli Esiti del pannello"
       : "Rilegge i valori del laboratorio e i referti non ancora salvati — come ↻ Rileggi negli Esiti del pannello";
-    const sum = m.vuoto && !m.inArrivo ? (m.mai ? "Non ancora letti" : "Nessun esame né referto") : riassuntoTabella(m.conti, true);
+    const bottone = `<button type="button" class="tbcar" id="tbcar"${busy ? " disabled" : ""} title="${esc(titolo)}">${esc(cmd)}</button>`;
+    if (errore) return tog + fuori + ref + `<span class="tbko" role="status">${esc(TB.esito)}${pdf ? ":" : " —"}</span>` + bottone
+      + (m.lettiAlle ? `<span class="tbletti">ultima lettura riuscita alle ${hhmm(m.lettiAlle)}</span>` : "");
     const vecchia = m.lettiAlle && Date.now() - m.lettiAlle > 3600e3;
     const letti = m.lettiAlle ? `<span class="tbletti${vecchia ? " vecchia" : ""}" title="${vecchia ? "Letti più di un'ora fa" : "Quando il pannello ha letto questi valori"}">letti alle ${hhmm(m.lettiAlle)}</span>` : "";
-    const bottone = `<button type="button" class="tbcar" id="tbcar"${busy ? " disabled" : ""} title="${esc(titolo)}">${esc(cmd)}</button>`;
-    const riass = `<span class="tbsum" title="${esc(sum.replace(/<[^>]+>/g, ""))}">${sum}</span>`;
-    // «Valori non letti · 1 referto non letto — ↻ Riprova · ultima lettura riuscita alle HH:MM»
-    if (errore) return tog + tabs + riass + `<span class="tbko" role="status">${esc(TB.esito)}${pdf ? ":" : " —"}</span>` + bottone
-      + (m.lettiAlle ? `<span class="tbletti">ultima lettura riuscita alle ${hhmm(m.lettiAlle)}</span>` : "");
-    // vuoto: «Nessun esame né referto · letti alle HH:MM · ↻ Rileggi»
-    if (m.vuoto && !m.inArrivo) return tog + tabs + riass + (letti ? `<span class="tbsep">·</span>${letti}` : "") + bottone;
-    return tog + tabs + riass + bottone + letti;
+    return tog + fuori + ref + bottone + letti;
+  }
+  // L'intestazione del corpo: le schede Esami | Richieste, il suggerimento (le prime volte al passaggio) e
+  // il comando che dice in che modo si è: «📌 Tieni aperta» (fa quello che fa il clic sul bottone) o «Riduci».
+  function tabellaTesta(panel, fissa) {
+    const scheda = TB.scheda;
+    const tabs = `<span class="tbtabs" role="tablist">${[["esami", "Esami"], ["richieste", "Richieste"]].map(([k, t]) =>
+      `<button type="button" role="tab" class="tbtab${scheda === k ? " on" : ""}" data-tbtab="${k}" aria-selected="${scheda === k}">${t}</button>`).join("")}</span>`;
+    const n = panel.selected ? panel.selected.size : 0;
+    const carrello = scheda === "richieste" && n ? `<span class="tbcarr"><b>${n} ${n === 1 ? "esame" : "esami"}</b> nel carrello</span>` : "";
+    const sugg = !fissa && TB.suggerisci ? `<span class="tbsugg" role="note">Passa sopra per vedere · clic per tenerla aperta</span>` : "";
+    const cmd = `<button type="button" class="tbfissa" id="tbfissa" title="${fissa ? "Riduci: resta la barra, il corpo si apre passandoci sopra" : "Tienila aperta dentro la pagina (come un clic su «Tabella esami»)"}">${
+      fissa ? "Riduci" : "📌 Tieni aperta"}</button>`;
+    return tabs + carrello + sugg + cmd;
   }
 
   function tabellaCorpo(panel, m) {
@@ -17506,7 +17585,7 @@
     if (box) box.innerHTML = `<div class="problem">${esc(perche)}</div>`;
   }
   // la radice della Tabella, se mostra le Richieste (refreshCommit la tiene allineata al pannello)
-  function tabellaRadiceRichieste() { return TB && TB.scheda === "richieste" && tabellaAperta() && TB.host.isConnected ? TB.root : null; }
+  function tabellaRadiceRichieste() { return TB && TB.scheda === "richieste" && tabellaCorpoSu() && TB.host.isConnected ? TB.root : null; }
   // le richieste partite da poco che la pagina non mostra ancora: «in corso», appena il pannello le vede
   function ordiniInCorso(panel) {
     const ep = String(panel.epDiQuesta() || "");
@@ -17539,15 +17618,21 @@
         const host = document.createElement("div");
         host.id = TAB_ID;
         host.setAttribute("data-psassist", "tabella");
-        host.style.cssText = "display:block;margin:0;padding:0;border:0";
+        // (sopra il diario: il corpo sovrapposto ci galleggia sopra — sotto la pill del pannello)
+        host.style.cssText = "display:block;margin:0;padding:0;border:0;position:relative;z-index:2147483000";
         const root = host.attachShadow({ mode: "open" });
-        root.innerHTML = `<style>${COLORS}${TAB_CSS}</style><div class="tb"><div class="tbbar"></div><div class="tbcorpo" id="tbcorpo"><div class="tbin"></div></div></div>`;
-        TB = { host, root, box: root.querySelector(".tb"), bar: root.querySelector(".tbbar"), corpo: root.querySelector(".tbcorpo"), inn: root.querySelector(".tbin"),
-          ep, h: 0, html: "", barra: "", espansi: new Set(), cresci: false, carica: false, esito: "",
-          scheda: "esami" };   // (si parte sempre dagli Esiti: le Richieste sono un'azione, non uno stato da ricordare)
+        root.innerHTML = `<style>${COLORS}${TAB_CSS}</style><div class="tb"><div class="tbbar"></div><div class="tbpan" id="tbpan" hidden>`
+          + `<div class="tbtesta"></div><div class="tbcorpo" id="tbcorpo"><div class="tbin"></div></div></div></div>`;
+        TB = { host, root, box: root.querySelector(".tb"), bar: root.querySelector(".tbbar"), pan: root.querySelector(".tbpan"), testaEl: root.querySelector(".tbtesta"),
+          corpo: root.querySelector(".tbcorpo"), inn: root.querySelector(".tbin"), panel,
+          ep, h: 0, html: "", barra: "", testa: "", espansi: new Set(), cresci: false, carica: false, esito: "",
+          scheda: "esami",
+          // il passaggio: aperto sovrapposto? (verso: sopra/sotto, deciso all'apertura); i due tempi; il blocco dopo una chiusura
+          sovra: false, verso: null, suggerisci: false, tAp: 0, tCh: 0, blocco: false, fuoriDa: null };   // (si parte sempre dagli Esiti: le Richieste sono un'azione, non uno stato da ricordare)
         tabellaLega(panel);
         p.dopo.parentNode.insertBefore(host, p.dopo);
         tabellaDice(panel, `montata — ${p.via}`);
+        if (typeof ResizeObserver === "function") { try { new ResizeObserver(() => tabellaAdatta()).observe(TB.bar); } catch { /* niente */ } }
       }
       tabellaDisegna(panel);
     } catch (e) {
@@ -17559,19 +17644,21 @@
 
   function tabellaDisegna(panel, { misura: misura0 = false } = {}) {
     let misura = misura0;
-    const aperta = tabellaAperta();
+    TB.panel = panel;
+    const fissa = tabellaFissa();
+    if (fissa && TB.sovra) { TB.sovra = false; TB.verso = null; }   // (tenuta aperta: il passaggio non fa niente)
+    const su = fissa || TB.sovra;
     const m = tabellaModello(panel);
-    const barra = tabellaBarra(panel, m, aperta);
-    if (barra !== TB.barra) { TB.bar.innerHTML = barra; TB.barra = barra; }
-    TB.box.classList.toggle("aperta", aperta);
-    if (!aperta) { TB.corpo.hidden = true; if (misura) TB.h = 0; return; }   // (chiuso: si misura riaprendo)
+    const barra = tabellaBarra(panel, m, su);
+    if (barra !== TB.barra) { TB.bar.innerHTML = barra; TB.barra = barra; tabellaAdatta(); }
+    TB.box.classList.toggle("fissa", fissa);
+    TB.box.classList.toggle("sovra", !!TB.sovra);
+    TB.box.classList.toggle("corposu", su);
+    if (!su) { TB.pan.hidden = true; TB.box.classList.remove("su"); if (misura) TB.h = 0; return; }
+    TB.pan.hidden = false;
+    const testa = tabellaTesta(panel, fissa);
+    if (testa !== TB.testa) { TB.testaEl.innerHTML = testa; TB.testa = testa; }
     const rich = TB.scheda === "richieste";
-    // vuoto (letto, niente; o mai letto e niente in arrivo): negli Esiti il corpo non c'è, resta la barra.
-    // Le Richieste invece restano usabili: lì il corpo c'è sempre.
-    const nascosto = !rich && m.vuoto && !m.inArrivo;
-    TB.box.classList.toggle("vuota", nascosto);
-    if (nascosto) { TB.corpo.hidden = true; return; }
-    TB.corpo.hidden = false;
     const esami = tabellaCorpo(panel, m);
     TB.corpo.classList.toggle("rq", rich);
     const html = rich ? tabellaRichieste(panel) : esami;
@@ -17604,7 +17691,16 @@
       TB.h = altezzaIniziale({ naturale: tabellaMisura(esami), ricordata, conDati: !m.vuoto, inArrivo: m.inArrivo, tetto: tabellaTetto() });
       tabStore.set(k, TB.h);
     }
-    TB.corpo.style.height = Math.max(TB.h, Math.min(TAB_RICH_MIN, tabellaTetto())) + "px";
+    const hFissa = Math.max(TB.h, Math.min(TAB_RICH_MIN, tabellaTetto()));
+    if (fissa) { TB.box.classList.remove("su"); TB.corpo.style.height = hFissa + "px"; return; }
+    // sovrapposto: più basso (min(560, innerHeight − 200)), sotto la barra o sopra, mai fuori dallo schermo
+    // (il verso si decide all'apertura e non cambia finché resta aperto; l'altezza sta sempre nello schermo)
+    const r = TB.box.getBoundingClientRect(), testaH = (TB.testaEl.offsetHeight || 40) + 2;
+    const sotto = innerHeight - r.bottom - 8, sopra = r.top - 8, h0 = Math.min(hFissa, TAB_SOVRA_PX, innerHeight - TAB_SOVRA_MARGINE);
+    if (TB.verso == null) TB.verso = versoSovra({ h: h0, sotto, sopra, testa: testaH, minimo: TAB_MIN_PX }).su ? "su" : "giu";
+    TB.box.classList.toggle("su", TB.verso === "su");
+    TB.corpo.style.height = Math.round(Math.max(TAB_MIN_PX, Math.min(h0, (TB.verso === "su" ? sopra : sotto) - testaH))) + "px";
+    tabellaRivedi();
   }
   // l'altezza naturale degli Esiti, misurata fuori vista (anche mentre si mostrano le Richieste)
   function tabellaMisura(html) {
@@ -17655,6 +17751,30 @@
       tabellaDisegna(panel);
       TB.root.querySelector(`.tbref[data-tbref="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
     });
+    // La tastiera: il Tab che arriva sul bottone non apre niente; Invio o ↓ aprono il corpo sovrapposto
+    // (Invio, aperto, lo richiude); Esc lo chiude da qualunque punto della Tabella. Tenuta aperta, Invio
+    // è il clic di sempre (Riduci).
+    r.addEventListener("keydown", (e) => {
+      if (!TB) return;
+      if (e.key === "Escape" && TB.sovra) {
+        e.preventDefault();
+        const dentro = !!TB.root.activeElement;
+        tabellaChiudiSovra();
+        if (dentro) TB.root.getElementById("tbtog")?.focus({ preventScroll: true });
+        return;
+      }
+      if (!e.target.closest || !e.target.closest("#tbtog") || tabellaFissa() || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === "ArrowDown" || e.key === "Enter") {
+        e.preventDefault();
+        if (!TB.sovra) tabellaApriSovra(panel, { come: "tasto" });
+        else if (e.key === "Enter") tabellaChiudiSovra();
+      }
+    });
+    // il fuoco esce dalla Tabella (Tab oltre, o un clic nella pagina): il corpo sovrapposto si chiude, se il puntatore non è lì
+    r.addEventListener("focusout", (e) => {
+      if (!TB || !TB.sovra || (e.relatedTarget && TB.root.contains(e.relatedTarget))) return;
+      setTimeout(() => { if (TB && TB.sovra && !TB.root.activeElement && !tabellaPuntoDentro()) tabellaChiudiSovra(); }, 0);
+    });
     // Ctrl+Invio nelle Richieste: la Conferma, come nel pannello (spenta, niente)
     r.addEventListener("keydown", (e) => {
       if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey) || !TB || TB.scheda !== "richieste") return;
@@ -17665,10 +17785,18 @@
     r.addEventListener("click", (e) => {
       if (extPersa() || !TB) return;
       const t = e.target;
-      if (t.closest("#tbtog")) {
-        store.set(TAB_APERTA, !tabellaAperta());
+      // il clic sul bottone (o «📌 Tieni aperta» / «Riduci»): tenuta aperta dentro la pagina, o di nuovo ridotta
+      if (t.closest("#tbtog, #tbfissa")) {
+        const fissa = !tabellaFissa();
+        store.set(TAB_FISSA, fissa);
+        clearTimeout(TB.tAp); clearTimeout(TB.tCh); TB.tAp = TB.tCh = 0;
+        TB.sovra = false; TB.verso = null;
+        // (ridotta col puntatore ancora lì: non si riapre finché non esce)
+        if (!fissa) { TB.blocco = true; TB.fuoriDa = null; }
         return tabellaDisegna(panel, { misura: true });
       }
+      // «+N»: apre il corpo (i valori ci sono tutti)
+      if (t.closest("#tbpiu")) { if (!tabellaFissa() && !TB.sovra) tabellaApriSovra(panel, { come: "piu" }); return; }
       if (t.closest("#tbcar")) return tabellaCarica(panel);
       // le schede: Esami | Richieste (l'altezza non cambia)
       const tab = t.closest("[data-tbtab]");
@@ -17690,6 +17818,137 @@
         tabellaDisegna(panel);
       }
     });
+  }
+
+  // ---- la riga dei fuori norma: le voci che ci stanno intere, poi «+N»
+  function tabellaAdatta() {
+    const f = TB && TB.bar.querySelector(".tbfuori:not(.tbnessuno)");
+    if (!f) return;
+    const voci = [...f.querySelectorAll(".tbfv")], piu = f.querySelector(".tbpiu");
+    for (const v of voci) v.hidden = false;
+    piu.hidden = true;
+    if (f.scrollWidth <= f.clientWidth + 0.5) return;
+    piu.hidden = false;
+    piu.textContent = "+" + voci.length;
+    const k = quanteVoci(voci.map((v) => v.getBoundingClientRect().width), f.clientWidth, piu.getBoundingClientRect().width + 6);
+    voci.forEach((v, i) => { v.hidden = i >= k; });
+    piu.textContent = "+" + (voci.length - k);
+  }
+
+  // ---- il passaggio del mouse
+  // Si apre se il puntatore resta fermo (sotto ~0,1 px/ms) 400 ms sul bottone o sulla riga dei fuori norma —
+  // mai senza un movimento vero (≥ 3 px) dopo il caricamento o uno scorrimento (il gestionale ricarica a ogni
+  // salvataggio: la barra può finire sotto un mouse fermo), mai entro 1,5 s da un tasto, mai col tasto del
+  // mouse premuto, mai subito dopo una chiusura (prima il puntatore esce del tutto e resta fuori 500 ms).
+  // Si chiude se il puntatore resta fuori da barra e corpo (12 px di tolleranza) 300 ms — non col fuoco
+  // dentro, una richiesta in corso o del testo selezionato —, con un clic fuori (il clic arriva alla pagina),
+  // con Esc, o se la barra esce dallo schermo. La rotella scorre il corpo e a fine corsa la pagina.
+  const tabPunto = { x: -1, y: -1, t: 0, ancora: null, vero: false, tasti: 0, tasto: 0 };
+  const rettangoloDentro = (el, x, y, pad = 0) => {
+    if (!el || el.hidden) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad;
+  };
+  const tabellaZona = (x, y) => !!TB && (rettangoloDentro(TB.root.getElementById("tbtog"), x, y) || rettangoloDentro(TB.root.getElementById("tbfuori"), x, y));
+  // dentro barra + corpo, con la tolleranza (fra i due nessuno spazio vuoto)
+  const tabellaPuntoDentro = (x = tabPunto.x, y = tabPunto.y) => !!TB && (rettangoloDentro(TB.bar, x, y, TAB_TOLLERA_PX) || (TB.sovra && rettangoloDentro(TB.pan, x, y, TAB_TOLLERA_PX)));
+  // le eccezioni alla chiusura: il fuoco dentro, una richiesta in corso, del testo selezionato nella Tabella
+  function tabellaTrattiene() {
+    if (!TB) return false;
+    if (TB.root.activeElement) return true;
+    const p = TB.panel;
+    if (p && (p.runState === "running" || p._delegando)) return true;
+    const ep = String((p && p.epDiQuesta && p.epDiQuesta()) || "");
+    if (p && (p.ordini || []).some((o) => String(o.ep || "") === ep && ["coda", "avvio", "corre", "stampo"].includes(o.stato) && Date.now() - (o.agg || o.ts || 0) < 120e3)) return true;
+    const sel = typeof TB.root.getSelection === "function" ? TB.root.getSelection() : document.getSelection();
+    return !!(sel && String(sel) && sel.anchorNode && TB.root.contains(sel.anchorNode));
+  }
+  function tabellaApriSovra(panel, { come = "passaggio" } = {}) {
+    if (!TB || TB.sovra || tabellaFissa()) return;
+    clearTimeout(TB.tAp); clearTimeout(TB.tCh); TB.tAp = TB.tCh = 0;
+    TB.sovra = true; TB.verso = null;
+    // il suggerimento: le prime 3 volte che si apre al passaggio (contate su questo PC)
+    const n = Number(store.get(TAB_SUGG, 0)) || 0;
+    TB.suggerisci = come === "passaggio" && n < 3;
+    if (come === "passaggio") store.set(TAB_SUGG, n + 1);
+    tabellaDisegna(panel);
+  }
+  function tabellaChiudiSovra() {
+    if (!TB || !TB.sovra) return;
+    clearTimeout(TB.tAp); clearTimeout(TB.tCh); TB.tAp = TB.tCh = 0;
+    TB.sovra = false; TB.verso = null;
+    TB.blocco = true;
+    TB.fuoriDa = tabPunto.t && !rettangoloDentro(TB.bar, tabPunto.x, tabPunto.y, TAB_TOLLERA_PX) ? Date.now() : null;
+    tabellaDisegna(TB.panel);
+  }
+  // fuori da 300 ms: si chiude, se niente lo trattiene (se no ci si riprova al prossimo movimento o disegno)
+  function tabellaArmaChiusura() {
+    if (!TB || !TB.sovra || TB.tCh) return;
+    TB.tCh = setTimeout(() => {
+      TB && (TB.tCh = 0);
+      if (!TB || !TB.sovra || tabellaPuntoDentro() || tabellaTrattiene()) return;
+      tabellaChiudiSovra();
+    }, TAB_FUORI_MS);
+  }
+  // dopo un disegno (un ordine finito, il fuoco uscito…): se il puntatore era fuori, si riprova a chiudere
+  function tabellaRivedi() { if (TB && TB.sovra && tabPunto.t && !tabellaPuntoDentro()) tabellaArmaChiusura(); }
+  function tabellaProvaApri() {
+    if (!TB) return;
+    TB.tAp = 0;
+    if (TB.sovra || tabellaFissa() || !TB.host.isConnected) return;
+    if (!tabPunto.vero || tabPunto.tasti || Date.now() - tabPunto.tasto < TAB_TASTO_MS || TB.blocco) return;
+    if (!tabellaZona(tabPunto.x, tabPunto.y)) return;
+    tabellaApriSovra(TB.panel, { come: "passaggio" });
+  }
+  function tabellaMosso(e) {
+    const x = e.clientX, y = e.clientY, t = e.timeStamp || performance.now();
+    const P = tabPunto;
+    const v = P.t && t > P.t ? Math.hypot(x - P.x, y - P.y) / (t - P.t) : Infinity;
+    if (!P.ancora) P.ancora = { x, y };
+    else if (!P.vero && Math.hypot(x - P.ancora.x, y - P.ancora.y) >= TAB_VERO_PX) P.vero = true;
+    P.x = x; P.y = y; P.t = t; P.tasti = e.buttons || 0;
+    if (!TB || !TB.host.isConnected || tabellaFissa()) return;
+    if (TB.sovra) {
+      if (tabellaPuntoDentro(x, y)) { clearTimeout(TB.tCh); TB.tCh = 0; } else tabellaArmaChiusura();
+      return;
+    }
+    // ridotta: il blocco dopo una chiusura cade solo se il puntatore è stato fuori (del tutto) 500 ms
+    if (!rettangoloDentro(TB.bar, x, y, TAB_TOLLERA_PX)) { if (TB.fuoriDa == null) TB.fuoriDa = Date.now(); }
+    else { if (TB.blocco && TB.fuoriDa != null && Date.now() - TB.fuoriDa >= TAB_RIENTRO_MS) TB.blocco = false; TB.fuoriDa = null; }
+    if (!tabellaZona(x, y)) { clearTimeout(TB.tAp); TB.tAp = 0; return; }
+    // fermo: il tempo riparte a ogni movimento svelto; un movimento lento non lo ferma
+    if (v >= TAB_LENTO || !TB.tAp) { clearTimeout(TB.tAp); TB.tAp = setTimeout(tabellaProvaApri, TAB_FERMO_MS); }
+  }
+  // una volta per pagina (dall'avvio): gli ascoltatori della pagina, che guardano TB quando c'è
+  function tabellaPassaggio() {
+    if (tabellaPassaggio.fatto) return;
+    tabellaPassaggio.fatto = true;
+    const fuoriDaNoi = (e) => !TB || !(e.composedPath ? e.composedPath() : []).includes(TB.host);
+    addEventListener("mousemove", tabellaMosso, { capture: true, passive: true });
+    addEventListener("mousedown", (e) => {
+      tabPunto.tasti = e.buttons || 1;
+      if (TB) { clearTimeout(TB.tAp); TB.tAp = 0; }
+      if (TB && TB.sovra && fuoriDaNoi(e)) tabellaChiudiSovra();   // un clic fuori: chiude subito, e il clic va alla pagina
+    }, true);
+    addEventListener("mouseup", (e) => { tabPunto.tasti = e.buttons || 0; }, true);
+    addEventListener("keydown", (e) => {
+      tabPunto.tasto = Date.now();
+      if (!TB) return;
+      clearTimeout(TB.tAp); TB.tAp = 0;
+      if (e.key === "Escape" && TB.sovra && fuoriDaNoi(e)) tabellaChiudiSovra();
+    }, true);
+    // uno scorrimento della pagina: serve di nuovo un movimento vero; e se la barra esce dallo schermo, si chiude
+    addEventListener("scroll", () => {
+      tabPunto.ancora = null; tabPunto.vero = false;
+      if (!TB) return;
+      clearTimeout(TB.tAp); TB.tAp = 0;
+      if (TB.sovra) {
+        const r = TB.bar.getBoundingClientRect();
+        if (r.bottom < 0 || r.top > innerHeight) tabellaChiudiSovra();
+      }
+    }, { passive: true });
+    // il puntatore esce dalla finestra: come fuori
+    document.documentElement.addEventListener("mouseleave", () => { tabPunto.x = tabPunto.y = -9999; if (TB) { clearTimeout(TB.tAp); TB.tAp = 0; tabellaArmaChiusura(); } });
   }
 
   // «↻ Rileggi» (la prima volta «⭳ Carica i valori»): quello che fa ↻ Rileggi negli Esiti del pannello, né più né
@@ -17747,33 +18006,60 @@
 
   // Lo stile del riquadro (sopra quello del pannello, COLORS, da cui prende la vista Compatta dei valori)
   const TAB_CSS = `
-    :host { display: block !important; margin: 10px 0 12px !important; }
+    /* (contain: la riga sola della barra non deve allargare la cella del gestionale che ci contiene) */
+    :host { display: block !important; margin: 10px 0 12px !important; contain: inline-size; }
     @media print { :host { display: none !important; } }
     table { font-size: inherit; }   /* la pagina è in quirks mode: le tabelle non erediterebbero la misura */
-    .tb { border: 1px solid #D5DEE8; border-radius: 8px; background: #fff; color: var(--testo); font-size: 12.5px; line-height: 1.35;
-          overflow: hidden; font-variant-numeric: tabular-nums; text-align: left; }
-    .tbbar { display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 6px 14px 6px 6px; background: #F6F8FB; }
-    .tb.aperta .tbbar { border-bottom: 1px solid #E3E8EF; }
-    .tbtog { flex: none; display: inline-flex; align-items: center; gap: 10px; height: 40px; padding: 0 18px 0 12px; border: 0; border-radius: 7px;
+    [hidden] { display: none !important; }
+    .tb { position: relative; border: 1px solid #D5DEE8; border-radius: 8px; background: #fff; color: var(--testo); font-size: 12.5px; line-height: 1.35;
+          font-variant-numeric: tabular-nums; text-align: left; }
+    /* la barra: una riga sola, mai a capo */
+    /* (flex-wrap e bordo: il pannello ha anche lui una .tbbar, nello stile che qui si eredita — COLORS) */
+    .tbbar { display: flex; flex-wrap: nowrap; align-items: center; gap: 14px; min-height: 52px; padding: 6px 14px 6px 6px; background: #F6F8FB;
+             border: 0; border-radius: 7px; white-space: nowrap; overflow: hidden; }
+    .tb.fissa .tbbar { border-bottom: 1px solid #E3E8EF; border-radius: 7px 7px 0 0; }
+    .tb.sovra:not(.su), .tb.sovra:not(.su) .tbbar { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+    .tb.sovra.su, .tb.sovra.su .tbbar { border-top-left-radius: 0; border-top-right-radius: 0; }
+    .tbtog { flex: none; display: inline-flex; align-items: center; gap: 9px; height: 40px; padding: 0 18px 0 12px; border: 0; border-radius: 7px;
              background: #16232E; color: #fff; font-size: 14px; font-weight: 700; letter-spacing: .01em; cursor: pointer; }
     .tbtog:hover { background: #26394A; }
-    .tbtog:focus-visible, .tbcar:focus-visible, .tbapri:focus-visible { outline: 2px solid var(--azione); outline-offset: 2px; }
-    .tbsw { position: relative; flex: none; width: 30px; height: 18px; border-radius: 999px; background: #5B6B7A; }
-    .tbsw i { position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: left .15s; }
-    .tb.aperta .tbsw { background: #4C9BE8; }
-    .tb.aperta .tbsw i { left: 14px; }
-    .tbsum { flex: 0 1 auto; min-width: 0; color: #35506B; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .tbsum b.f { color: var(--err); font-weight: 700; }
-    .tbsum .nw { color: var(--azione); font-weight: 700; }
-    .tbdx { flex: none; display: flex; align-items: baseline; gap: 14px; font-size: 12px; color: var(--neutro); white-space: nowrap; }
-    /* «↻ Rileggi»: un bottone vero, alto 28 px, subito dopo il riassunto */
+    .tbtog:focus-visible, .tbcar:focus-visible, .tbapri:focus-visible, .tbpiu:focus-visible, .tbfissa:focus-visible { outline: 2px solid var(--azione); outline-offset: 2px; }
+    .tbfrc { display: inline-block; font-size: 13px; line-height: 1; color: #B9C7D4; transition: transform .1s; }
+    .tb.corposu .tbfrc { transform: rotate(180deg); color: #fff; }
+    /* i fuori norma: rossi, con la freccia; i nuovi (come «nuovo» nel corpo) in grassetto col puntino blu */
+    .tbfuori { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; overflow: hidden; font-size: 13px; color: var(--err); cursor: default; }
+    .tbfuori.tbnessuno { color: #35506B; }
+    .tbfv { flex: none; display: inline-flex; align-items: center; }
+    .tbfv.nw { font-weight: 700; }
+    .tbsp { font-style: normal; color: #9AA9B8; margin: 0 7px; font-weight: 400; }
+    .tbpt { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--azione); margin-right: 4px; }
+    .tbpiu { flex: none; margin-left: 8px; height: 22px; padding: 0 7px; border: 1px solid #C4D0DC; border-radius: 999px; background: #fff;
+             color: #35506B; font-size: 12px; font-weight: 700; cursor: pointer; }
+    .tbpiu:hover { border-color: var(--azione); color: var(--azione); }
+    .tbrb { flex: none; color: #35506B; font-size: 12.5px; }
+    /* «↻ Rileggi»: un bottone vero, alto 28 px; accanto, piccolo, quando si è letto */
     .tbcar { flex: none; height: 28px; padding: 5px 10px; border: 1px solid #C4D0DC; border-radius: 6px; background: #fff; color: var(--azione);
              font-size: 12.5px; font-weight: 600; line-height: 16px; cursor: pointer; white-space: nowrap; }
     .tbcar:hover:enabled { border-color: var(--azione); background: #F4F8FB; }
     .tbcar:disabled { color: var(--neutro); background: #F6F8FB; cursor: default; }
-    .tbletti { flex: none; font-size: 12px; color: var(--neutro); white-space: nowrap; }
+    .tbletti { flex: none; font-size: 11px; color: var(--neutro); white-space: nowrap; margin-left: -8px; }
     .tbletti.vecchia { color: #8A5A00; font-weight: 600; }   /* più di un'ora fa: ambra, come nel pannello */
-    .tbsep { flex: none; color: var(--neutro); margin: 0 -8px; }
+    /* il corpo: dentro la pagina (tenuta aperta) o sovrapposto, sotto la barra (o sopra, se sotto non c'è posto) */
+    .tbpan { background: #fff; }
+    .tb.fissa .tbpan { border-radius: 0 0 8px 8px; overflow: hidden; }
+    .tb.sovra .tbpan { position: absolute; left: -1px; right: -1px; top: 100%; border: 1px solid #D5DEE8; border-radius: 0 0 8px 8px;
+                       box-shadow: 0 10px 26px rgba(16, 24, 40, .16), 0 2px 6px rgba(16, 24, 40, .08); overflow: hidden; animation: tbGiu .1s ease-out; }
+    .tb.sovra.su .tbpan { top: auto; bottom: 100%; border-radius: 8px 8px 0 0; box-shadow: 0 -10px 26px rgba(16, 24, 40, .16), 0 -2px 6px rgba(16, 24, 40, .08); animation-name: tbSu; }
+    @keyframes tbGiu { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+    @keyframes tbSu { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+    @media (prefers-reduced-motion: reduce) { .tb.sovra .tbpan { animation: none; } .tbfrc { transition: none; } }
+    .tbtesta { display: flex; align-items: center; gap: 14px; min-height: 38px; padding: 0 10px 0 6px; border-bottom: 1px solid #E3E8EF; background: #FBFCFE; white-space: nowrap; }
+    .tbcarr { font-size: 12.5px; color: #35506B; }
+    .tbcarr b { color: var(--azione); }
+    .tbsugg { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--neutro); }
+    .tbfissa { flex: none; margin-left: auto; height: 26px; padding: 0 11px; border: 1px solid #C4D0DC; border-radius: 6px; background: #fff;
+               color: #16232E; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+    .tbfissa:hover { border-color: var(--azione); color: var(--azione); }
     .tbko { color: var(--att); font-weight: 600; }
     .tbcorpo { overflow: auto; overscroll-behavior: auto; scrollbar-width: thin; }
     .tbin { padding: 12px 14px 10px; }
@@ -17813,13 +18099,12 @@
               padding: 0 12px; line-height: 26px; cursor: pointer; }
     .tbapri:hover { border-color: var(--azione); background: #F4F8FB; }
     /* le schede: due parole sottili, l'accesa sottolineata nel colore dei comandi */
-    .tbtabs { flex: none; display: flex; align-items: stretch; gap: 2px; align-self: stretch; margin-left: 2px; }
+    .tbtabs { flex: none; display: flex; align-items: stretch; gap: 2px; align-self: stretch; }
     .tbtab { border: 0; background: none; padding: 0 10px; font-size: 13px; font-weight: 600; color: var(--neutro); cursor: pointer;
-             border-bottom: 2px solid transparent; margin-bottom: -7px; }
+             border-bottom: 2px solid transparent; margin-bottom: -1px; }
     .tbtab:hover { color: var(--testo); }
     .tbtab.on { color: var(--azione); border-bottom-color: var(--azione); }
     .tbtab:focus-visible { outline: 2px solid var(--azione); outline-offset: -2px; }
-    .tbsum .nw { font-weight: 700; }
     /* «Richieste»: in alto la casella, in mezzo il catalogo che scorre, in fondo carrello e Conferma */
     .tbcorpo.rq { overflow: hidden; }
     .tbcorpo.rq .tbin { height: 100%; padding: 0; }
