@@ -205,6 +205,55 @@
     return { testo: [p.titolo, p.testo, p.dettaglio].filter(Boolean).join(" · ") || "Ordine finito: guarda la striscia del pannello", tono: p.tono || "warn", azione: "carrello" };
   }
 
+  // ---- la scheda «Farmaci»: le parti pure (test/nodo/tabella-farmaci.mjs) ----
+  // La Terapia del telefono, dal PC: le stesse parole e gli stessi oggetti di public/ponte/app.js.
+  // Il farmaco scelto, come scegliFarmaco del telefono: un preferito com'è stato confermato, o una voce della
+  // tendina (solo la scritta).
+  function farmacoScelto(v) {
+    return { descr: v.descr, codice: v.codice || "", qta: v.qta || "", um: v.um || null, via: v.via || null, dil: v.dil || null,
+      continua: !!v.continua, bisogno: !!v.bisogno, freq: v.freq || "", durata: v.durata || "" };
+  }
+  // Il comando di «Conferma per …», lo stesso che il telefono manda (confermaFarmaco): farmaco e dose (mai note,
+  // mai l'ora), le terapie che il medico ha visto (`visti`: i TERAPIA_PROG della lettura mostrata) e il numero
+  // della richiesta (`rq`: il PC la fa una volta sola, anche se arriva due volte).
+  function farmacoComando(ep, v, l, rq) {
+    const voce = { descr: v.descr, codice: v.codice, qta: v.qta.trim(), um: v.um, via: v.via, dil: v.dil, continua: v.continua, bisogno: v.bisogno,
+      ...(v.freq.trim() ? { freq: v.freq.trim() } : {}), ...(v.durata.trim() ? { durata: v.durata.trim() } : {}) };
+    return { cmd: "terapiaAggiungi", ep, voce, visti: l.righe.map((r) => r.prog).filter(Boolean), rq };
+  }
+  // la dose in una riga, come sul telefono (doseTer): «1 cpr · os · al bisogno»
+  const testoOpzTer = (x) => (x && typeof x === "object" ? x.t : x) || "";
+  const farmacoDose = (v) => [v.qta && `${v.qta}${testoOpzTer(v.um) ? " " + testoOpzTer(v.um) : ""}`, !v.qta && testoOpzTer(v.um), testoOpzTer(v.via), testoOpzTer(v.dil),
+    v.freq && `freq. ${v.freq}`, v.durata && `durata ${v.durata}`, v.continua && "continua", v.bisogno && "al bisogno"].filter(Boolean).join(" · ");
+  // chi è, come sul telefono: «ROSSI MARIO · 77 anni · OBI 2»
+  const farmaciChiTesto = (p) => [p.nome, Number.isInteger(p.eta) ? (p.eta === 1 ? "1 anno" : `${p.eta} anni`) : "", p.posto].filter(Boolean).join(" · ");
+  // Da qui si legge e si prescrive solo per il paziente di QUESTA pagina, e solo se è certo: l'episodio
+  // dell'indirizzo, del pannello e del riquadro uguali; il paziente nell'elenco del PC (quello a cui il telefono
+  // prescrive), non dimesso, con l'indirizzo della sua pagina; il nome in testa alla pagina uguale a quello
+  // dell'elenco (la scheda dietro controlla lo stesso nome). "" = certo, se no il perché, e niente parte.
+  function farmaciIncerto({ epPagina = "", epPannello = "", epTabella = "", trovato = false, dimesso = false, pagina = false, nomePagina = "", nomeElenco = "",
+    uguale = (a, b) => a === b } = {}) {
+    if (!epPagina || !epPannello || !epTabella) return "Non riconosco l'episodio di questa pagina: da qui non si prescrive.";
+    if (epPagina !== epPannello || epPagina !== epTabella) return "Il pannello ha in mano un altro paziente: ricarica la pagina prima di prescrivere da qui.";
+    if (dimesso) return "Dimesso sul PC: da qui non si prescrive.";
+    if (!trovato) return "Questo paziente non è nell'elenco del PC: ricarica la pagina prima di prescrivere da qui.";
+    if (!pagina) return "Il PC non ha l'indirizzo della pagina di questo paziente: ricarica la pagina prima di prescrivere da qui.";
+    if (!nomePagina || !nomeElenco || !uguale(nomePagina, nomeElenco)) return "Il nome in testa alla pagina non è quello che il PC conosce per questo episodio: ricarica la pagina prima di prescrivere da qui.";
+    return "";
+  }
+  // La frase del PC quando la risposta non arriva (la stessa del telefono, nonSo, e del service worker, ponteNonSo)
+  const FARM_NON_SO = "Non so se la terapia è andata a buon fine: il PC non ha risposto. Guardala sul PC prima di rifarla.";
+  // Com'è andata, dalla risposta: il tono del telefono (ok; warn = non si sa, tocca al medico guardare; err =
+  // non confermata, col perché) e la fine della traccia del giro (85-terapia.js: confermata, tocca al medico,
+  // fermo, errore). `perso`: il service worker non ha risposto (sparito a metà, o il tempo del telefono).
+  function farmaciEsito(r) {
+    if (r && r.ok) return { tono: "ok", testo: "Confermata", fine: "confermata" };
+    if (!r || r.perso) return { tono: "warn", testo: FARM_NON_SO, fine: "tocca al medico", incerto: true };
+    const testo = String(r.errore || "Non riuscito sul PC");
+    if (r.incerto) return { tono: "warn", testo, fine: "tocca al medico", incerto: true };
+    return { tono: "err", testo, fine: /^Errore grave/.test(testo) ? "errore" : "fermo" };
+  }
+
   // dove il riquadro può esserci: la pagina di un paziente (che ordina: non la
   // lista di un'area), la scheda del medico — non quella di un ordine o del ponte.
   // `tabellaPerche`: "" se può, se no quale pezzo manca (per il Registro).
@@ -339,11 +388,11 @@
     const letti = m.lettiAlle ? `<span class="tbletti${vecchia ? " vecchia" : ""}" title="${vecchia ? "Letti più di un'ora fa" : "Quando il pannello ha letto questi valori"}">letti alle ${hhmm(m.lettiAlle)}</span>` : "";
     return tog + fuori + ref + bottone + letti;
   }
-  // L'intestazione del corpo: le schede Esami | Richieste, il suggerimento (le prime volte al passaggio) e
+  // L'intestazione del corpo: le schede Esami | Richieste | Farmaci, il suggerimento (le prime volte al passaggio) e
   // il comando che dice in che modo si è: «📌 Tieni aperta» (fa quello che fa il clic sul bottone) o «Riduci».
   function tabellaTesta(panel, fissa) {
     const scheda = TB.scheda;
-    const tabs = `<span class="tbtabs" role="tablist">${[["esami", "Esami"], ["richieste", "Richieste"]].map(([k, t]) =>
+    const tabs = `<span class="tbtabs" role="tablist">${[["esami", "Esami"], ["richieste", "Richieste"], ["farmaci", "Farmaci"]].map(([k, t]) =>
       `<button type="button" role="tab" class="tbtab${scheda === k ? " on" : ""}" data-tbtab="${k}" aria-selected="${scheda === k}">${t}</button>`).join("")}</span>`;
     const n = panel.selected ? panel.selected.size : 0;
     const carrello = scheda === "richieste" && n ? `<span class="tbcarr"><b>${n} ${n === 1 ? "esame" : "esami"}</b> nel carrello</span>` : "";
@@ -461,6 +510,300 @@
       .map((o) => ({ tipo: o.kind === "radio" ? "rx" : "lab", esami: o.nomi.map(String), when: o.ts ? hhmm(o.ts) : "", ts: 0, nostro: true }));
   }
 
+  // ---- «Farmaci»: la Terapia del telefono, dal PC ----
+  // Deciso dal medico: provare dal PC, nel riquadro, quello che fa la Terapia del telefono, ESATTAMENTE come se
+  // venisse dal telefono. Lo stesso schermo — le terapie confermate («Letto sul PC alle …», ↻ Rileggi), «＋
+  // Farmaco» coi preferiti e la tendina del gestionale, poi dose, unità e via e «Altro», il riepilogo col nome e
+  // le allergie, «Conferma per …» — e gli stessi comandi del telefono (terapie, terapiaCerca, terapiaAggiungi col
+  // suo numero, terapiaFine), che il service worker riceve per la sua strada di sempre (ponteTerapiaDalPc →
+  // ponteRisposta): il paziente controllato, la scheda dietro sulla pagina del paziente, il SUO pulsante
+  // «Terapia», riempiTerapia, ogni campo riletto, «inviato» annotato prima del «Conferma» della pagina, e il
+  // controllo dopo. Niente iPhone: non serve associato né collegato. Questa scheda non si muove, non si ricarica,
+  // non prende il fuoco (la casella lo prende solo se ci clicca il medico; dopo l'invio resta dov'è).
+  // Lo stato vive con la pagina (`FARM`, per episodio): il corpo che si chiude e si riapre lo ritrova.
+  const FARM_LEGGI_MS = 110e3, FARM_AGGIUNGI_MS = 130e3, FARM_CERCA_MS = 700;   // come il telefono: ATTESA_TERAPIE, ATTESA_TERAPIA, cercaPresto
+  let FARM = null;   // { ep, l (l'ultima lettura), legge, errore, tf (il foglio «＋ Farmaco»), tCerca }
+  function farmaciStato(ep = TB && TB.ep) {
+    if (!FARM || (ep && FARM.ep !== ep)) FARM = { ep, l: null, legge: false, errore: "", tf: null, tCerca: 0 };
+    return FARM;
+  }
+  // un invio in corso (o il suo esito non ancora visto: arrivato col puntatore fuori) tiene aperto il corpo
+  const farmaciInvio = () => !!(FARM && FARM.tf && FARM.tf.stato);
+  const farmaciTiene = () => !!(FARM && FARM.tf && (FARM.tf.stato || FARM.tf.nuovo));
+  // (anche dalle risposte che arrivano dopo, fuori dal giro di tabellaEsami: un errore qui finisce nel Registro, non oltre)
+  function farmaciRidisegna() {
+    try { if (TB && TB.panel && TB.host.isConnected) tabellaDisegna(TB.panel); }
+    catch (e) { try { TB.panel.log(`${now()}  Tabella esami · Farmaci: ${e && e.message}`); } catch { /* niente */ } }
+  }
+  // Un comando come quello del telefono, al service worker. Niente risposta entro il tempo del telefono (o il
+  // service worker sparito a metà: `ask` dà { perso }): «perso» — mai un secondo invio da qui.
+  function farmaciChiedi(d, ms) {
+    return Promise.race([ask({ t: "ponteTerapiaDalPc", d }), new Promise((r) => setTimeout(() => r({ ok: false, perso: true }), ms))]);
+  }
+  // il numero della richiesta, come quello del telefono: 12 byte a caso, base64url
+  function farmacoRq() {
+    const b = crypto.getRandomValues(new Uint8Array(12));
+    return btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+  // il paziente di questa pagina, come lo vede il telefono (pontePazienti: nome, età, posto, allergie, omonimo,
+  // episodio precedente), e se è certo (farmaciIncerto)
+  function farmaciChi(panel) {
+    const ep = String((TB && TB.ep) || "");
+    let p = null, grezzo = null;
+    try { if (pannelloPonte()) { grezzo = pontePaziente(ep); p = pontePazienti().find((x) => x.ep === ep) || null; } } catch { p = null; }
+    const perche = farmaciIncerto({ epPagina: String(param(location.href, "EPISODIO_ID") || ""), epPannello: String(panel.epDiQuesta() || ""), epTabella: ep,
+      trovato: !!p && !!grezzo, dimesso: !!(grezzo && grezzo.arch), pagina: !!grezzo && !!ponteUrlPaziente(grezzo), nomePagina: nomeInPagina() || "",
+      nomeElenco: (grezzo && grezzo.name) || "", uguale: ugualeTer });
+    return { ep, p: perche ? null : p, perche };
+  }
+  // una lettura nuova (terapieDalPc del telefono): una senza i preferiti tiene quelli di prima
+  function farmaciLettura(f, l) {
+    if (!l || !Array.isArray(l.righe) || !l.opz || l.ep !== f.ep) return false;
+    f.l = { ...l, pref: Array.isArray(l.pref) ? l.pref : (f.l && f.l.pref) || [] };
+    return true;
+  }
+  // Leggere (caricaTerapie): come il telefono, quando il medico apre «Farmaci» o tocca ↻ Rileggi. Senza un iPhone
+  // associato il PC non tiene l'ultima lettura: la scheda dietro apre la pagina Terapia, legge, e si chiude.
+  async function farmaciLeggi(panel, auto = false, rileggi = false) {
+    const f = farmaciStato(), chi = farmaciChi(panel);
+    if (f.legge || chi.perche) return;
+    f.legge = true;
+    if (!auto) f.errore = "";
+    farmaciRidisegna();
+    const r = await farmaciChiedi({ cmd: "terapie", ep: chi.ep, ...(rileggi ? { rileggi: true } : {}), ...(auto ? { auto: true } : {}) }, FARM_LEGGI_MS);
+    if (FARM !== f) return;
+    f.legge = false;
+    if (!(r && r.ok && farmaciLettura(f, r.dati)) && !auto) {
+      f.errore = r && r.ok ? "La lettura non è di questo episodio: niente mostrato" : r && r.perso ? "Il PC non ha risposto: riprova" : (r && r.errore) || "Terapie non lette";
+    }
+    farmaciRidisegna();
+  }
+  // «＋ Farmaco»: il foglio (apriFarmaco)
+  function farmaciNuovo(panel) {
+    const f = farmaciStato(), chi = farmaciChi(panel);
+    if (chi.perche || !chi.p || chi.p.prec || !f.l) return;
+    f.tf = { ep: chi.ep, passo: "scegli", q: "", voci: null, qVoci: "", cerca: "", errVoci: "", v: null, altro: false, rq: "", stato: "", esito: null, copia: "", nuovo: false };
+    f.inCima = true;
+    farmaciRidisegna();
+  }
+  // un preferito, o una voce della tendina: poi la dose (scegliFarmaco)
+  function farmaciScegli(v) {
+    const s = FARM && FARM.tf;
+    if (!s || !v || s.stato) return;
+    s.v = farmacoScelto(v);
+    s.altro = !!(s.v.dil || s.v.freq || s.v.durata || s.v.continua || s.v.bisogno);
+    s.passo = "dose"; s.rq = ""; s.esito = null; s.copia = "";
+    FARM.inCima = true;
+    farmaciRidisegna();
+  }
+  // Chiudi (e «Fatto»): la scheda della Terapia che il PC teneva per la ricerca non serve più (terapiaFine)
+  function farmaciChiudi() {
+    const f = FARM;
+    if (!f || !f.tf || f.tf.stato) return;
+    f.tf = null;
+    f.inCima = true;
+    clearTimeout(f.tCerca);
+    farmaciChiedi({ cmd: "terapiaFine" }, 10e3);
+    farmaciRidisegna();
+  }
+  // Cercare nella tendina della pagina Terapia (cercaFarmaco): la cerca la scheda dietro, come una persona. Da 3
+  // lettere, quando il medico smette di scrivere (o Invio); una alla volta, e alla fine l'ultima scritta.
+  function farmaciCercaPresto() { const f = FARM; if (!f) return; clearTimeout(f.tCerca); f.tCerca = setTimeout(farmaciCerca, FARM_CERCA_MS); }
+  async function farmaciCerca() {
+    const f = FARM, s = f && f.tf;
+    if (!s) return;
+    clearTimeout(f.tCerca);
+    const q = s.q.replace(/\s+/g, " ").trim();
+    if (s.passo !== "scegli" || q.length < 3 || q.toLowerCase() === s.qVoci.toLowerCase()) return;
+    if (s.cerca) { s.ancora = true; return; }
+    s.cerca = q; s.errVoci = "";
+    farmaciRidisegna();
+    const r = await farmaciChiedi({ cmd: "terapiaCerca", ep: s.ep, q }, FARM_LEGGI_MS);
+    if (r && r.ok) { s.voci = Array.isArray(r.dati && r.dati.voci) ? r.dati.voci : []; s.qVoci = q; }
+    else s.errVoci = r && r.perso ? "Il PC non ha risposto" : (r && r.errore) || "Tendina non letta";
+    s.cerca = "";
+    if (FARM !== f || f.tf !== s) return;
+    farmaciRidisegna();
+    if (s.ancora) { s.ancora = false; farmaciCerca(); }
+  }
+  // «Conferma per ROSSI M.» (confermaFarmaco): una terapia, una volta. Il numero (rq) resta finché non si sa
+  // com'è andata: rimandato, il PC risponde com'è andata e non la rifà. Il paziente si ricontrolla qui, adesso.
+  async function farmaciConferma(panel) {
+    const f = farmaciStato(), s = f.tf, l = f.l;
+    if (!s || s.ep !== f.ep || !s.v || !l || s.stato || (s.esito && s.esito.tono !== "err")) return;
+    const chi = farmaciChi(panel);
+    if (chi.perche || !chi.p || chi.p.prec || chi.ep !== s.ep || l.ep !== s.ep) {
+      s.esito = { tono: "err", testo: chi.perche || "Episodio precedente: per prescrivere apri quello di oggi." };
+      return farmaciRidisegna();
+    }
+    if (!s.rq) s.rq = farmacoRq();
+    const d = farmacoComando(s.ep, s.v, l, s.rq);
+    s.stato = "invio"; s.esito = null; s.copia = ""; s.nuovo = false;
+    farmaciRidisegna();
+    const nomi = await farmaciTracciaInizia(d, chi.p);
+    const r = await farmaciChiedi(d, FARM_AGGIUNGI_MS);
+    const e = farmaciEsito(r);
+    if (r && r.dati) farmaciLettura(f, r.dati);
+    farmaciTracciaFine(d.rq, e, nomi);
+    s.stato = "";
+    s.esito = { tono: e.tono, testo: e.testo };
+    if (e.tono === "err") s.rq = "";   // non è partita: un nuovo «Conferma» è una richiesta nuova
+    if (FARM !== f || f.tf !== s) return;
+    s.nuovo = !!(TB && TB.sovra && TB.scheda === "farmaci");
+    farmaciRidisegna();
+    if (e.tono === "ok" && !(r.dati && Array.isArray(r.dati.righe))) farmaciLeggi(panel, true);
+  }
+  // La traccia del giro (85-terapia.js, traccia-sw.js): la apre questa scheda col numero della richiesta, prima
+  // dell'invio; i passi della scheda dietro ci finiscono dentro (riempiTerapia, la pagina, «Conferma», il
+  // controllo); l'esito lo scrive questa scheda. Mai il nome del paziente. Una traccia che non si scrive non ferma niente.
+  async function farmaciTracciaInizia(d, p) {
+    try {
+      const P = trTer();
+      if (!P) return [];
+      const nomi = [...P.nomiDa(p.nome || ""), ...P.nomiDa(nomeInPagina() || "")];
+      const passo = P.passo("tocco", "il medico preme «Conferma per …» in «Farmaci» (Tabella esami, sulla pagina del paziente): il comando del telefono (terapiaAggiungi), dal PC — la scheda dietro fa il giro",
+        { farmaco: d.voce.descr, dose: farmacoDose(d.voce) || "senza dose", codice: d.voce.codice || "—", visti: d.visti.length }, nomi);
+      await Promise.race([ask({ t: "tracciaInizia", tipo: "terapia", id: d.rq, passi: [passo] }), sleep(2000)]);
+      return nomi;
+    } catch { return []; }
+  }
+  function farmaciTracciaFine(rq, e, nomi) {
+    try {
+      const P = trTer();
+      if (P) ask({ t: "tracciaFine", tipo: "terapia", id: rq, esito: e.fine, frase: P.pulisci(e.testo, nomi, 300) });
+    } catch { /* niente */ }
+  }
+  // ⧉ Copia il resoconto (solo su un esito non riuscito: fermo, errore, tocca al medico): la traccia, già senza il paziente
+  async function farmaciCopia() {
+    const s = FARM && FARM.tf;
+    if (!s) return;
+    const r = await ask({ t: "tracciaTesto", tipo: "terapia" });
+    const ok = !!(r && r.ok && r.testo) && await copiaTesto(r.testo);
+    s.copia = ok ? "✓ Copiato" : "Resoconto non copiato";
+    farmaciRidisegna();
+  }
+  // le parole del telefono: «Letto sul PC alle 14:32» (ieri, o la data, se non è oggi)
+  function farmaciAlle(t) {
+    const d = new Date(t), o = new Date(), g = (x) => Math.round(new Date(x.getFullYear(), x.getMonth(), x.getDate()) / 864e5), n = g(d) - g(o);
+    return `${n === 0 ? "" : n === -1 ? "ieri " : `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")} `}alle ${hhmm(t)}`;
+  }
+  // le allergie, con le parole del PC (allergieHtml del telefono): in rosso se c'è un testo
+  const farmaciAllergie = (p, cl = "tfalle") => (p && p.allergie && typeof p.allergie.t === "string" && p.allergie.t
+    ? `<div class="${cl}${p.allergie.k === "ros" ? " ros" : ""}">${esc(p.allergie.t)}</div>` : "");
+  const farmaciChiHtml = (p) => `<div class="tfchi">${p.omonimo ? '<span class="tfom">⚠ </span>' : ""}${esc(farmaciChiTesto(p))}</div>`;
+  function tabellaFarmaci(panel) {
+    const f = farmaciStato(), chi = farmaciChi(panel), p = chi.p;
+    if (!p) return `<div class="tf"><div class="tfno" role="alert">${esc(chi.perche)}</div></div>`;
+    return `<div class="tf">${farmaciChiHtml(p)}${farmaciAllergie(p)}${f.tf && f.tf.ep === chi.ep && f.l ? farmaciFoglio(p, f) : farmaciLista(p, f)}</div>`;
+  }
+  // le terapie confermate, le più recenti in cima (vistaTerapia): una riga ciascuna — farmaco, dose, l'ora
+  function farmaciLista(p, f) {
+    const l = f.l, ko = f.errore ? `<div class="tfko" role="alert">${esc(f.errore)}</div>` : "";
+    if (!l) return f.legge ? `<div class="tfcarica" role="status"><i></i>Leggo sul PC…</div>`
+      : `${ko}<div class="tfvuoto"><button type="button" class="tfagg" data-tf="leggi">Tocca per leggere la terapia</button></div>`;
+    const vecchia = Date.now() - l.letto > 60 * 60e3;
+    const righe = l.righe.map((r, i) => ({ r, i })).sort((a, b) => (Number(b.r.prog) || 0) - (Number(a.r.prog) || 0) || b.i - a.i).map(({ r }) =>
+      `<div class="tfter"><span class="tftt"><b>${esc(r.descr)}</b>${farmacoDose(r) ? ` <span>${esc(farmacoDose(r))}</span>` : ""}</span>${r.ora ? `<span class="tfto">${esc(r.ora)}</span>` : ""}</div>`).join("");
+    return `${ko}<div class="tfcarta"><div class="tfsezt"><small class="tfletti${vecchia ? " amb" : ""}">Letto sul PC ${esc(farmaciAlle(l.letto))}</small>
+        <button type="button" class="tfagg" data-tf="rileggi"${f.legge ? " disabled" : ""}>${f.legge ? "Leggo sul PC…" : "↻ Rileggi"}</button></div>
+        ${righe || `<div class="tfvuoto">Nessuna terapia confermata.</div>`}</div>
+      ${p.prec ? `<p class="tfpiede">Episodio precedente: per prescrivere apri quello di oggi.</p>` : `<div class="tfcta"><button type="button" class="tfgrande" data-tf="nuovo">＋ Farmaco</button></div>`}`;
+  }
+  // «＋ Farmaco»: prima il farmaco (i preferiti, poi la tendina del gestionale), poi la dose e il riepilogo
+  function farmaciFoglio(p, f) {
+    return `<div class="tffoglio" role="group" aria-label="Aggiungi un farmaco">${f.tf.passo === "dose" && f.tf.v ? farmaciDoseHtml(p, f) : farmaciSceltaHtml(f)}</div>`;
+  }
+  function farmaciSceltaHtml(f) {
+    const s = f.tf, q = s.q.replace(/\s+/g, " ").trim().toLowerCase();
+    const pref = (f.l.pref || []).map((v, i) => ({ v, i })).filter(({ v }) => !q || v.descr.toLowerCase().includes(q)).slice(0, 30);
+    const voce = (dati, b, sotto) => `<button type="button" class="tfvoce" ${dati}><b>${esc(b)}</b>${sotto ? `<span>${esc(sotto)}</span>` : ""}</button>`;
+    // due voci con la stessa scritta: da qui non si scelgono, come dal telefono (le sceglie il medico nella pagina)
+    const conta = new Map();
+    for (const t of s.voci || []) conta.set(t.toLowerCase(), (conta.get(t.toLowerCase()) || 0) + 1);
+    const voci = [...new Set(s.voci || [])].map((t) => conta.get(t.toLowerCase()) > 1
+      ? `<div class="tfvoce no"><b>${esc(t)}</b><span>Più voci uguali nella tendina: si sceglie sul PC</span></div>`
+      : voce(`data-tf="voce" data-t="${esc(t)}"`, t, "")).join("");
+    const tendina = s.cerca ? `<div class="tfcarica" role="status"><i></i>Cerco nella tendina…</div>`
+      : s.errVoci ? `<div class="tfvuoto">${esc(s.errVoci)}</div>`
+      : s.voci && s.qVoci ? (voci ? `<div class="tfcarta">${voci}</div>` : `<div class="tfvuoto">Niente nella tendina per «${esc(s.qVoci)}».</div>`)
+      : `<div class="tfvuoto">Da 3 lettere cerco nella tendina della pagina Terapia sul PC.</div>`;
+    return `<div class="tfcapo"><b>Farmaco</b><button type="button" class="tfchiudi" data-tf="chiudi">Chiudi</button></div>
+      <input id="tfq" class="tfq" type="search" autocomplete="off" spellcheck="false" placeholder="Cerca un farmaco" aria-label="Cerca un farmaco" value="${esc(s.q)}">
+      ${pref.length ? `<div class="tflbl">Preferiti</div><div class="tfcarta">${pref.map(({ v, i }) => voce(`data-tf="pref" data-i="${i}"`, v.descr, farmacoDose(v) || "senza dose")).join("")}</div>` : ""}
+      ${q.length >= 3 || s.voci || s.cerca ? `<div class="tflbl">Tendina del gestionale</div>${tendina}` : !pref.length ? tendina : ""}`;
+  }
+  const farmaciOpzioni = (lista, x, vuota) => `<option value="">${vuota}</option>` + (lista || []).map((o, i) => `<option value="${i}"${x && x.v === o.v ? " selected" : ""}>${esc(o.t)}</option>`).join("");
+  function farmaciDoseHtml(p, f) {
+    const s = f.tf, v = s.v, l = f.l, chiuso = !!s.stato || !!(s.esito && s.esito.tono !== "err"), dis = chiuso ? " disabled" : "";
+    // (i testi chiusi restano campi in sola lettura, non spenti: il fuoco che il medico ci aveva lasciato non se ne va)
+    const sola = chiuso ? ' readonly aria-disabled="true"' : "";
+    const altro = s.altro ? `<label class="tfc"><span>Diluizione</span><select id="tfdil"${dis}>${farmaciOpzioni(l.opz.dil, v.dil, "—")}</select></label>
+      <label class="tfc"><span>Frequenza</span><input id="tffreq" inputmode="numeric" maxlength="4" autocomplete="off" value="${esc(v.freq)}"${sola}></label>
+      <label class="tfc"><span>Durata</span><input id="tfdur" inputmode="numeric" maxlength="1" autocomplete="off" value="${esc(v.durata)}"${sola}></label>
+      <label class="tfc sp"><span>Continua</span><input id="tfcont" type="checkbox"${v.continua ? " checked" : ""}${dis}></label>
+      <label class="tfc sp"><span>Al bisogno</span><input id="tfbis" type="checkbox"${v.bisogno ? " checked" : ""}${dis}></label>`
+      : chiuso ? "" : `<button type="button" class="tfpiu" data-tf="altro">Altro: diluizione, frequenza, durata…</button>`;
+    // (mentre il PC lavora, e dopo, niente da cambiare: né «‹ Farmaco» né «Altro»; e il foglio non si chiude a metà)
+    return `<div class="tfcapo">${chiuso ? "<span></span>" : `<button type="button" class="tfchiudi" data-tf="scegli">‹ Farmaco</button>`}<button type="button" class="tfchiudi" data-tf="chiudi"${s.stato ? " disabled" : ""}>Chiudi</button></div>
+      <div class="tfnome">${esc(v.descr)}</div>
+      <div class="tfcarta tfdose"><label class="tfc"><span>Dose</span><input id="tfqta" inputmode="decimal" maxlength="10" autocomplete="off" value="${esc(v.qta)}"${sola}></label>
+        <label class="tfc"><span>Unità</span><select id="tfum"${dis}>${farmaciOpzioni(l.opz.um, v.um, "—")}</select></label>
+        <label class="tfc"><span>Via</span><select id="tfvia"${dis}>${farmaciOpzioni(l.opz.via, v.via, "—")}</select></label>${altro}</div>
+      ${farmaciRiepilogo(p, f)}`;
+  }
+  // il riepilogo, l'esito (in corso · fatto · fermo col perché · tocca al medico) e il bottone (riepilogoHtml)
+  function farmaciRiepilogo(p, f) {
+    const s = f.tf, v = s.v, e = s.esito;
+    const stato = s.stato ? `<div class="tfesito run" role="status"><i></i><span>In corso: il PC apre la pagina Terapia in una scheda dietro e preme «Conferma»</span></div>`
+      : e ? `<div class="tfesito ${e.tono}" role="${e.tono === "ok" ? "status" : "alert"}">${e.tono === "ok" ? "✓ " : ""}${esc(e.testo)}</div>` : "";
+    // (lo stesso id in ogni stato, e mentre parte aria-disabled, non disabled: chi ci era col fuoco, da tastiera, ci resta)
+    const bottoni = s.stato ? `<button type="button" id="tfvai" class="tfgrande" aria-disabled="true">Confermo sul PC…</button>`
+      : e && e.tono === "ok" ? `<button type="button" id="tfvai" class="tfgrande" data-tf="fatto">Fatto</button>`
+      : e && e.tono === "warn" ? `<button type="button" id="tfvai" class="tfgrande quiet" data-tf="rileggiT">↻ Rileggi la Terapia</button>`
+      : `<button type="button" id="tfvai" class="tfgrande" data-tf="conferma">Conferma per ${p.omonimo ? "⚠ " : ""}${esc(p.breve || p.nome)}</button>`;
+    // «⧉ Copia il resoconto» solo quando non è andata liscia: fermo, errore, o tocca al medico — come la striscia della Terapia
+    const copia = e && e.tono !== "ok" && !s.stato && trTer() ? `<button type="button" class="tfcopia" data-tf="copia">${esc(s.copia || "⧉ Copia il resoconto")}</button>` : "";
+    return `<div class="tfriep"><div class="tflbl">Riepilogo</div><div class="tfcarta">${farmaciChiHtml(p)}<b>${esc(v.descr)}</b><div>${esc(farmacoDose(v) || "senza dose")}</div>${farmaciAllergie(p, "tfall")}</div>
+      ${stato}${bottoni}${copia}${e && e.tono !== "err" ? "" : `<p class="tfpiede">Il PC preme «Conferma» nella pagina Terapia del gestionale.</p>`}</div>`;
+  }
+  // i gesti del medico nella scheda «Farmaci» (dal clic della Tabella)
+  function farmaciAzione(panel, el) {
+    const a = el.getAttribute("data-tf"), f = farmaciStato();
+    if (a === "leggi") return farmaciLeggi(panel);
+    if (a === "rileggi") return farmaciLeggi(panel, false, true);
+    if (a === "nuovo") return farmaciNuovo(panel);
+    if (a === "chiudi" || a === "fatto") return farmaciChiudi();
+    if (a === "pref") return farmaciScegli(((f.l && f.l.pref) || [])[Number(el.getAttribute("data-i"))]);
+    if (a === "voce") return farmaciScegli({ descr: el.getAttribute("data-t") || "" });
+    if (a === "scegli") { if (f.tf && !f.tf.stato) { f.tf.passo = "scegli"; f.tf.esito = null; f.inCima = true; farmaciRidisegna(); } return; }
+    if (a === "altro") { if (f.tf) { f.tf.altro = true; farmaciRidisegna(); } return; }
+    if (a === "conferma") return farmaciConferma(panel);
+    // (non si sa com'è andata: via il foglio, e la Terapia riletta)
+    if (a === "rileggiT") { if (f.tf && !f.tf.stato) f.tf = null; return farmaciLeggi(panel, false, true); }
+    if (a === "copia") return farmaciCopia();
+  }
+  // quello che il medico scrive: la casella (la ricerca, da 3 lettere) e la dose (le spunte e le tendine al loro «change»)
+  const FARM_CAMPI = { tfqta: "qta", tffreq: "freq", tfdur: "durata", tfum: "um", tfvia: "via", tfdil: "dil", tfcont: "continua", tfbis: "bisogno" };
+  function farmaciScrive(e) {
+    const t = e.target, f = FARM, s = f && f.tf;
+    if (!s || !TB || TB.scheda !== "farmaci" || !t || !t.id) return;
+    if (t.id === "tfq") {
+      if (e.type !== "input") return;
+      s.q = t.value;
+      if (t.value.trim().length < 3) Object.assign(s, { voci: null, qVoci: "", errVoci: "" });   // (le voci di prima non sono di queste lettere)
+      farmaciRidisegna();
+      farmaciCercaPresto();
+      return;
+    }
+    const k = FARM_CAMPI[t.id];
+    if (!k || !s.v || s.stato || (s.esito && s.esito.tono !== "err") || (t.type === "checkbox" || t.tagName === "SELECT") !== (e.type === "change")) return;
+    if (t.type === "checkbox") s.v[k] = t.checked;
+    else if (t.tagName === "SELECT") s.v[k] = (t.value !== "" && f.l && f.l.opz[k][Number(t.value)]) || null;
+    else s.v[k] = t.value;
+    if (s.esito && s.esito.tono === "err") s.esito = null;
+    farmaciRidisegna();
+  }
+
   // In fondo a ogni render() del pannello: monta, aggiorna o toglie.
   function tabellaEsami(panel) {
     try {
@@ -523,21 +866,25 @@
     TB.pan.hidden = false;
     const testa = tabellaTesta(panel, fissa);
     if (testa !== TB.testa) { TB.testaEl.innerHTML = testa; TB.testa = testa; }
-    const rich = TB.scheda === "richieste";
+    const rich = TB.scheda === "richieste", farm = TB.scheda === "farmaci";
     const esami = tabellaCorpo(panel, m);
     TB.corpo.classList.toggle("rq", rich);
-    const html = rich ? tabellaRichieste(panel) : esami;
+    TB.corpo.classList.toggle("tfcorpo", farm);
+    const html = rich ? tabellaRichieste(panel) : farm ? tabellaFarmaci(panel) : esami;
     const nuovo = html !== TB.html;
     if (nuovo) {
       // (il fuoco, se l'ha messo il medico nella nostra casella, resta lì; lo scorrimento pure)
-      const a = TB.root.activeElement, fid = a && a.id && /^(INPUT|TEXTAREA)$/.test(a.tagName) ? a.id : "";
-      const sel = fid ? [a.selectionStart, a.selectionEnd] : null;
+      // (in «Farmaci» anche le tendine e le spunte della dose: il medico ci sta scrivendo)
+      const a = TB.root.activeElement, fid = a && a.id && (farm ? /^(INPUT|TEXTAREA|SELECT|BUTTON)$/ : /^(INPUT|TEXTAREA)$/).test(a.tagName) ? a.id : "";
+      let sel = null;
+      try { sel = fid && typeof a.selectionStart === "number" ? [a.selectionStart, a.selectionEnd] : null; } catch { sel = null; }
       const sc = TB.corpo.scrollTop, mz = TB.inn.querySelector(".tbrqmezzo"), scm = mz ? mz.scrollTop : 0;
       TB.inn.innerHTML = html;
       TB.html = html;
       // il passaggio del mouse della Compatta (data-spiega) qui è il title di sempre
       for (const el of TB.inn.querySelectorAll("[data-spiega]:not([title])")) el.setAttribute("title", el.getAttribute("data-spiega"));
-      TB.corpo.scrollTop = sc;
+      TB.corpo.scrollTop = farm && FARM && FARM.inCima ? 0 : sc;
+      if (farm && FARM) FARM.inCima = false;
       if (rich) {
         const mz2 = TB.inn.querySelector(".tbrqmezzo");
         if (mz2) mz2.scrollTop = scm;
@@ -545,6 +892,9 @@
         tabellaBlocca(panel);
         const f = fid ? TB.root.getElementById(fid) : null;
         if (f) { f.focus({ preventScroll: true }); try { f.setSelectionRange(sel[0], sel[1]); } catch { /* niente */ } }
+      } else if (farm && fid) {
+        const f = TB.root.getElementById(fid);
+        if (f && !f.disabled) { f.focus({ preventScroll: true }); try { if (sel) f.setSelectionRange(sel[0], sel[1]); } catch { /* niente */ } }
       }
     } else if (rich) tabellaBlocca(panel);
     // L'altezza: al primo disegno (e a ogni clic del medico) quella degli Esiti, poi ferma; le Richieste
@@ -623,6 +973,7 @@
       if (!TB) return;
       if (e.key === "Escape" && TB.sovra) {
         e.preventDefault();
+        if (farmaciInvio()) return;   // (una terapia che parte: il corpo resta aperto finché non si sa com'è andata)
         const dentro = !!TB.root.activeElement;
         tabellaChiudiSovra();
         if (dentro) TB.root.getElementById("tbtog")?.focus({ preventScroll: true });
@@ -638,7 +989,15 @@
     // il fuoco esce dalla Tabella (Tab oltre, o un clic nella pagina): il corpo sovrapposto si chiude, se il puntatore non è lì
     r.addEventListener("focusout", (e) => {
       if (!TB || !TB.sovra || (e.relatedTarget && TB.root.contains(e.relatedTarget))) return;
-      setTimeout(() => { if (TB && TB.sovra && !TB.root.activeElement && !tabellaPuntoDentro()) tabellaChiudiSovra(); }, 0);
+      setTimeout(() => { if (TB && TB.sovra && !TB.root.activeElement && !tabellaPuntoDentro() && !tabellaTrattiene()) tabellaChiudiSovra(); }, 0);
+    });
+    // «Farmaci»: la casella e la dose; Invio nella casella cerca subito
+    r.addEventListener("input", farmaciScrive);
+    r.addEventListener("change", farmaciScrive);
+    r.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" || !e.target || e.target.id !== "tfq") return;
+      e.preventDefault();
+      farmaciCerca();
     });
     // Ctrl+Invio nelle Richieste: la Conferma, come nel pannello (spenta, niente)
     r.addEventListener("keydown", (e) => {
@@ -663,9 +1022,21 @@
       // «+N»: apre il corpo (i valori ci sono tutti)
       if (t.closest("#tbpiu")) { if (!tabellaFissa() && !TB.sovra) tabellaApriSovra(panel, { come: "piu" }); return; }
       if (t.closest("#tbcar")) return tabellaCarica(panel);
-      // le schede: Esami | Richieste (l'altezza non cambia)
+      // le schede: Esami | Richieste | Farmaci (l'altezza non cambia). Aprire «Farmaci» è il tocco sulla scheda
+      // Terapia del telefono: si legge (la prima volta; poi da sé, senza errori) — non col foglio «＋ Farmaco» aperto
       const tab = t.closest("[data-tbtab]");
-      if (tab) { const k = tab.getAttribute("data-tbtab"); if (k !== TB.scheda) { TB.scheda = k; tabellaDisegna(panel); } return; }
+      if (tab) {
+        const k = tab.getAttribute("data-tbtab");
+        if (k !== TB.scheda) {
+          TB.scheda = k;
+          tabellaDisegna(panel);
+          if (k === "farmaci") { const f = farmaciStato(); if (!f.tf) farmaciLeggi(panel, !!f.l); }
+        }
+        return;
+      }
+      // «Farmaci»: leggere, «＋ Farmaco», un preferito o una voce, «Conferma per …»
+      const tf = t.closest("[data-tf]");
+      if (tf) { if (!tf.disabled) farmaciAzione(panel, tf); return; }
       // la riga dell'ordine: «Stampa» (le etichette pronte: un tocco, è il medico che vuole il dialogo) e «Apri il carrello»
       const az = t.closest("[data-tbord]");
       if (az) {
@@ -717,9 +1088,11 @@
   const tabellaZona = (x, y) => !!TB && (rettangoloDentro(TB.root.getElementById("tbtog"), x, y) || rettangoloDentro(TB.root.getElementById("tbfuori"), x, y));
   // dentro barra + corpo, con la tolleranza (fra i due nessuno spazio vuoto)
   const tabellaPuntoDentro = (x = tabPunto.x, y = tabPunto.y) => !!TB && (rettangoloDentro(TB.bar, x, y, TAB_TOLLERA_PX) || (TB.sovra && rettangoloDentro(TB.pan, x, y, TAB_TOLLERA_PX)));
-  // le eccezioni alla chiusura: il fuoco dentro, una richiesta in corso, del testo selezionato nella Tabella
+  // le eccezioni alla chiusura: il fuoco dentro (il medico scrive), una richiesta in corso, una terapia che parte da
+  // «Farmaci» (o il suo esito, finché il puntatore non ci è tornato sopra), del testo selezionato nella Tabella
   function tabellaTrattiene() {
     if (!TB) return false;
+    if (farmaciTiene()) return true;
     if (TB.root.activeElement) return true;
     const p = TB.panel;
     if (p && (p.runState === "running" || p._delegando)) return true;
@@ -774,7 +1147,8 @@
     P.x = x; P.y = y; P.t = t; P.tasti = e.buttons || 0;
     if (!TB || !TB.host.isConnected || tabellaFissa()) return;
     if (TB.sovra) {
-      if (tabellaPuntoDentro(x, y)) { clearTimeout(TB.tCh); TB.tCh = 0; } else tabellaArmaChiusura();
+      if (tabellaPuntoDentro(x, y)) { clearTimeout(TB.tCh); TB.tCh = 0; if (FARM && FARM.tf && FARM.tf.nuovo && !FARM.tf.stato) FARM.tf.nuovo = false; }
+      else tabellaArmaChiusura();
       return;
     }
     // ridotta: il blocco dopo una chiusura cade solo se il puntatore è stato fuori (del tutto) 500 ms
@@ -793,14 +1167,15 @@
     addEventListener("mousedown", (e) => {
       tabPunto.tasti = e.buttons || 1;
       if (TB) { clearTimeout(TB.tAp); TB.tAp = 0; }
-      if (TB && TB.sovra && fuoriDaNoi(e)) tabellaChiudiSovra();   // un clic fuori: chiude subito, e il clic va alla pagina
+      // un clic fuori: chiude subito, e il clic va alla pagina (non mentre parte una terapia da «Farmaci»)
+      if (TB && TB.sovra && fuoriDaNoi(e) && !farmaciInvio()) tabellaChiudiSovra();
     }, true);
     addEventListener("mouseup", (e) => { tabPunto.tasti = e.buttons || 0; }, true);
     addEventListener("keydown", (e) => {
       tabPunto.tasto = Date.now();
       if (!TB) return;
       clearTimeout(TB.tAp); TB.tAp = 0;
-      if (e.key === "Escape" && TB.sovra && fuoriDaNoi(e)) tabellaChiudiSovra();
+      if (e.key === "Escape" && TB.sovra && fuoriDaNoi(e) && !farmaciInvio()) tabellaChiudiSovra();
     }, true);
     // uno scorrimento della pagina: serve di nuovo un movimento vero; e se la barra esce dallo schermo, si chiude
     addEventListener("scroll", () => {
@@ -809,7 +1184,7 @@
       clearTimeout(TB.tAp); TB.tAp = 0;
       if (TB.sovra) {
         const r = TB.bar.getBoundingClientRect();
-        if (r.bottom < 0 || r.top > innerHeight) tabellaChiudiSovra();
+        if ((r.bottom < 0 || r.top > innerHeight) && !tabellaTrattiene()) tabellaChiudiSovra();
       }
     }, { passive: true });
     // il puntatore esce dalla finestra: come fuori
@@ -1001,4 +1376,82 @@
     .tbstaz { flex: none; border: 1px solid #C4D0DC; border-radius: 6px; background: #fff; color: var(--azione); font-size: 12px; font-weight: 600;
               padding: 2px 11px; cursor: pointer; }
     .tbstaz:hover { border-color: var(--azione); }
+    /* «Farmaci»: la Terapia del telefono, in una colonna sola, stretta e compatta */
+    .tf { max-width: 560px; display: flex; flex-direction: column; gap: 8px; }
+    .tf button, .tf input, .tf select { font-family: inherit; }
+    .tfchi { font-size: 12.5px; font-weight: 600; color: #35506B; overflow-wrap: anywhere; }
+    .tfom { color: var(--att); }
+    .tfalle, .tfall { font-size: 12.5px; font-weight: 600; color: var(--neutro); overflow-wrap: anywhere; }
+    .tfalle { margin-top: -6px; }
+    .tfalle.ros, .tfall.ros { color: var(--err); font-weight: 700; }
+    .tfno { padding: 8px 10px; border-radius: 7px; background: var(--att-f); color: var(--att); font-weight: 600; }
+    .tfko { color: var(--err); font-weight: 600; }
+    .tfcarta { border: 1px solid #E3E8EF; border-radius: 8px; background: #fff; overflow: hidden; }
+    .tfsezt { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 34px; padding: 3px 5px 3px 10px; background: #F6F8FB; border-bottom: 1px solid #E3E8EF; }
+    .tfletti { font-size: 11.5px; color: var(--neutro); }
+    .tfletti.amb { color: #8A5A00; font-weight: 600; }   /* più di un'ora fa: ambra, come sul telefono */
+    .tfagg, .tfchiudi, .tfcopia { flex: none; height: 26px; padding: 0 10px; border: 1px solid #C4D0DC; border-radius: 6px; background: #fff; color: var(--azione);
+                                  font-size: 12px; font-weight: 600; cursor: pointer; }
+    .tfagg:hover:enabled, .tfchiudi:hover:enabled, .tfcopia:hover:enabled { border-color: var(--azione); background: #F4F8FB; }
+    .tfagg:disabled, .tfchiudi:disabled { color: var(--neutro); background: #F6F8FB; cursor: default; }
+    .tfcopia { align-self: flex-start; }
+    .tfter { display: flex; align-items: baseline; gap: 10px; padding: 5px 10px; border-top: 1px solid #F0F3F7; }
+    .tfsezt + .tfter { border-top: 0; }
+    .tftt { flex: 1 1 auto; min-width: 0; line-height: 1.35; overflow-wrap: anywhere; }
+    .tftt b { font-weight: 650; }
+    .tftt span { color: #35506B; }
+    .tfto { flex: none; font-size: 11.5px; color: var(--neutro); white-space: nowrap; }
+    .tfvuoto { font-size: 12px; color: var(--neutro); padding: 6px 10px; }
+    .tfcarica { display: flex; align-items: center; gap: 8px; padding: 6px 10px; color: #35506B; }
+    .tfcarica > i, .tfesito.run > i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--azione); animation: psaPulse 1.2s ease-in-out infinite; }
+    .tfcta { position: sticky; bottom: 0; padding: 4px 0 2px; background: #fff; }   /* «＋ Farmaco» sempre in vista, anche con tante terapie */
+    .tfgrande { display: block; width: 100%; min-height: 34px; padding: 4px 12px; border: 1px solid var(--azione); border-radius: 7px; background: var(--azione); color: #fff;
+                font-size: 13px; font-weight: 700; cursor: pointer; overflow-wrap: anywhere; }
+    .tfgrande:not(.quiet):not([aria-disabled="true"]):hover:enabled { background: #094C8F; }
+    .tfgrande:disabled, .tfgrande[aria-disabled="true"] { background: #DCE3EA; border-color: #DCE3EA; color: var(--neutro); cursor: default; }
+    .tfgrande.quiet { background: #fff; color: var(--azione); border-color: #C4D0DC; }
+    .tfgrande.quiet:hover { background: #F4F8FB; border-color: var(--azione); }
+    .tfgrande:focus-visible, .tfagg:focus-visible, .tfchiudi:focus-visible, .tfcopia:focus-visible, .tfvoce:focus-visible, .tfpiu:focus-visible { outline: 2px solid var(--azione); outline-offset: 2px; }
+    .tffoglio { display: flex; flex-direction: column; gap: 8px; }
+    .tfcapo { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 28px; }
+    .tfcapo b { font-size: 13px; }
+    .tfq { box-sizing: border-box; width: 100%; height: 32px; padding: 0 10px; border: 1px solid #C4D0DC; border-radius: 7px; background: #fff; color: var(--testo); font-size: 13px; }
+    .tfq:focus, .tfc input:focus, .tfc select:focus { outline: 2px solid var(--azione); outline-offset: -1px; border-color: transparent; }
+    .tflbl { font-size: 11px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: #35506B; margin-bottom: -4px; }
+    .tfvoce { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; min-height: 32px; padding: 5px 10px; border: 0; background: none;
+              color: var(--testo); text-align: left; cursor: pointer; }
+    .tfvoce + .tfvoce { border-top: 1px solid #F0F3F7; }
+    .tfvoce:hover { background: #F4F8FB; }
+    .tfvoce b { font-size: 12.5px; font-weight: 650; overflow-wrap: anywhere; }
+    .tfvoce span { max-width: 100%; font-size: 11.5px; color: var(--neutro); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tfvoce.no { cursor: default; opacity: .6; }
+    .tfvoce.no:hover { background: none; }
+    .tfvoce.no span { white-space: normal; }
+    .tfnome { font-size: 14px; font-weight: 700; overflow-wrap: anywhere; }
+    .tfc { display: flex; align-items: center; gap: 10px; min-height: 30px; padding: 2px 10px; }
+    .tfc + .tfc, .tfdose .tfpiu { border-top: 1px solid #F0F3F7; }
+    .tfc > span { flex: 0 0 84px; font-size: 12px; font-weight: 600; color: var(--neutro); }
+    .tfc input:not([type="checkbox"]), .tfc select { flex: 1 1 auto; min-width: 0; height: 26px; padding: 0 6px; border: 1px solid #C4D0DC; border-radius: 6px;
+                                                     background: #fff; color: var(--testo); font-size: 12.5px; }
+    .tfc input[type="checkbox"] { width: 16px; height: 16px; margin: 0; }
+    .tfc input:disabled, .tfc input[readonly], .tfc select:disabled { color: #35506B; background: #F6F8FB; }
+    .tfpiu { display: block; width: 100%; padding: 5px 10px; border: 0; background: none; color: var(--azione); font-size: 12.5px; font-weight: 600; text-align: left; cursor: pointer; }
+    .tfriep { display: flex; flex-direction: column; gap: 6px; }
+    /* (il corpo dei Farmaci è un contenitore: alto abbastanza, il riepilogo e il suo bottone restano in vista in fondo,
+       e i campi della dose scorrono sopra; basso, scorre tutto insieme) */
+    .tbcorpo.tfcorpo { container-type: size; container-name: tfcorpo; }
+    @container tfcorpo (min-height: 380px) {
+      .tfriep { position: sticky; bottom: -10px; margin-bottom: -10px; padding: 6px 0 10px; background: #fff; box-shadow: 0 -10px 10px -10px rgba(16, 24, 40, .18); }
+    }
+    .tfriep > .tfcarta { padding: 6px 10px; }
+    .tfriep > .tfcarta .tfchi { margin-bottom: 2px; }
+    .tfriep > .tfcarta b { display: block; font-size: 13.5px; overflow-wrap: anywhere; }
+    .tfriep > .tfcarta > div:not(.tfchi):not(.tfall) { color: #35506B; }
+    .tfall { margin-top: 4px; }
+    .tfesito { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 1px solid; border-radius: 7px; font-weight: 600; overflow-wrap: anywhere; }
+    .tfesito.ok { background: var(--ok-f); color: var(--ok); border-color: #BFE0CB; }
+    .tfesito.warn { background: var(--att-f); color: var(--att); border-color: #EFD9A8; }
+    .tfesito.err { background: var(--err-f); color: var(--err); border-color: #F2C3BF; }
+    .tfesito.run { background: var(--info-f); color: #0B4A8B; border-color: #C9DCEF; font-weight: 500; }
+    .tfpiede { margin: 0; font-size: 11.5px; color: var(--neutro); }
   `;

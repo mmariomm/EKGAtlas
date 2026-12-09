@@ -251,11 +251,17 @@
   // (o si ricarica) si guarda e basta.
   async function ponteTerapiaQui() {
     const c = PONTE_TERAPIA;
+    // Partita da «Farmaci» nella Tabella esami del PC (non dal telefono): i passi di questa scheda — questi, e quelli
+    // di riempiTerapia — vanno nella traccia che la scheda del medico ha aperto col numero della richiesta
+    // (`traccia`). Dal telefono la traccia non c'è, e terT non scrive niente: la strada è la stessa.
+    if (c && c.traccia && c.cosa === "aggiungi" && trTer()) { TR_TER.id = String(c.traccia); TR_TER.nomi = trTer().nomiDa(c.nome || ""); }
     // (finito il lavoro, la scheda tenuta per il telefono aspetta il prossimo: il suo PONTE_TERAPIA è «fermo»)
     // (…o, se il service worker l'aveva già lasciata a metà lavoro — finita per tempo, col medico entrato —, da
     // adesso è una pagina come le altre, qui com'è: come «ponteTerapiaLasciata»)
     const fine = (esito) => {
       PONTE_TERAPIA = c ? { ep: c.ep, fase: "fermo" } : null;
+      terT("scheda", `la scheda dietro ha finito: ${esito.ok ? "fatto" : esito.incerto ? "non si sa se è confermata" : "niente confermato"}${
+        esito.grave ? ` — errore grave: ${esito.grave}` : esito.testo ? ` — ${esito.testo}` : ""}`, esito.perche ? { perche: esito.perche } : null);
       return ask({ t: "ponteTerapiaFatto", ...esito }).then((r) => {
         if (r && r.lasciata && PONTE_TERAPIA && PONTE_TERAPIA.fase === "fermo") {
           PONTE_TERAPIA = null;
@@ -276,12 +282,14 @@
       if (!a) return fine({ ok: false, testo: "nella pagina del paziente sul PC non c'è il pulsante «Terapia»" });
       if (!(await terapiaAspetta())) return fine({ ok: false, testo: ordine });
       const via = await ask({ t: "ponteTerapiaPagina" });
+      terT("pagina", via && via.ok ? "la scheda dietro, sulla pagina del paziente (episodio e nome uguali): premo il suo pulsante «Terapia»" : "il service worker non dà il via alla pagina Terapia");
       if (via && via.ok) a.click();   // il SUO pulsante: mai un indirizzo fatto qui
       return;
     }
     const form = formTerapia();
     if (!form) return fine({ ok: false, incerto: dopo, testo: "non è la pagina della prescrizione" });
     const altro = terapiaDiChi(form, c.ep, c.nome);
+    terT("controllo", "di chi è la pagina Terapia nella scheda dietro: l'episodio dell'indirizzo e del modulo, il nome in testa", { esito: altro || "è del paziente" });
     if (altro) return fine({ ok: false, incerto: dopo, grave: altro });
     if (form.querySelector('table[id^="TerapiaTable"]')?.id !== "TerapiaTable" + c.ep) return fine({ ok: false, incerto: dopo, testo: "non riconosco la tabella delle terapie" });
     // la scheda tenuta, prima di leggere o di scrivere: la pagina di adesso, col SUO pulsante «Prescrizione» (una
@@ -291,15 +299,20 @@
       if (!a) return fine({ ok: false, testo: "nella pagina Terapia non c'è il pulsante «Prescrizione»" });
       if (!(await terapiaAspetta())) return fine({ ok: false, testo: ordine });
       const via = await ask({ t: "ponteTerapiaPagina" });
+      terT("pagina", via && via.ok ? "la scheda tenuta dalla ricerca: rileggo la pagina col suo pulsante «Prescrizione»" : "il service worker non dà il via alla rilettura");
       if (via && via.ok) a.click();
       return;
     }
     const lettura = terapieLette(form, c.ep), v = c.voce;
+    terapiaFormaT(form);
+    terapiaLetturaT(form, dopo ? "la pagina tornata dopo «Conferma», nella scheda dietro" : "la pagina Terapia nella scheda dietro");
     // dopo «Conferma»: la terapia è fra le confermate, con un TERAPIA_PROG che prima non c'era?
     if (dopo) {
       const prima = new Set(c.prima || []);
       const riga = lettura.righe.find((r) => r.prog && !prima.has(r.prog) && ugualeTer(r.descr, v.descr) && r.qta === normTer(v.qta)
         && ugualeTer(r.um, v.um ? v.um.t : "") && ugualeTer(r.via, v.via ? v.via.t : ""));
+      terT("controllo", riga ? "dopo «Conferma»: la terapia è fra le confermate, con un TERAPIA_PROG nuovo — farmaco, dose, unità e via uguali"
+        : "dopo «Conferma»: fra le confermate non c'è una riga nuova con farmaco, dose, unità e via uguali", { prima: prima.size, ora: lettura.righe.length });
       return fine(riga ? { ok: true, riga, lettura } : { ok: false, incerto: true, testo: "dopo «Conferma» la terapia non si vede fra le confermate", lettura });
     }
     if (c.cosa === "leggi") return fine({ ok: true, lettura });
@@ -315,6 +328,8 @@
     // (una risposta persa): mai una seconda alla cieca
     if (SOLA_LETTURA) return fine({ ok: false, testo: "questo PC è in sola lettura" });   // secondo muro: il mini legge e cerca i farmaci, ma non conferma
     const visti = new Set(c.visti || []);
+    terT("controllo", "lo stesso farmaco confermato dopo la lettura che il medico ha visto?", { visti: visti.size, confermate: lettura.righe.length,
+      dopo: lettura.righe.filter((r) => r.prog && !visti.has(r.prog) && ugualeTer(r.descr, v.descr)).length });
     if (lettura.righe.some((r) => r.prog && !visti.has(r.prog) && ugualeTer(r.descr, v.descr))) {
       return fine({ ok: false, gia: true, testo: `«${v.descr}» c'è già fra le terapie confermate, dopo la tua lettura: rileggi e controlla`, lettura });
     }
@@ -323,10 +338,13 @@
     const r = await riempiTerapia(form, v, Date.now()).catch(() => ({ stop: "errore nel riempire la riga" }));
     if (!r.ok) { segnaVoceTer(r, "telefono"); return fine({ ok: false, testo: r.stop || r.breve || r.tocca, perche: r.perche || "riga non scritta", lettura }); }
     const diverso = rilettaTer(form, nuove[0].n, v);
+    terT("riletto", "la riga nuova riletta campo per campo (quello non scritto com'era, le note e l'ora vuote)", { esito: diverso ? `${diverso} non è quella scelta` : "è quella scelta" });
     if (diverso) return fine({ ok: false, testo: `riletta la riga, ${diverso} non è quella scelta`, perche: "rilettura diversa", lettura });
     if (!(await terapiaAspetta())) return fine({ ok: false, testo: ordine, lettura });
     // il service worker lo annota PRIMA del clic: la pagina che torna si guarda, non si riscrive
     const via = await ask({ t: "ponteTerapiaInvio", prima: lettura.righe.map((x) => x.prog) });
+    terT("conferma", via && via.ok ? "il service worker ha annotato «inviato» (il numero della richiesta): premo il «Conferma» della pagina, una volta"
+      : "il service worker non ha annotato «inviato»: niente premuto");
     if (!via || !via.ok) return;
     try { imparaTerapia([rigaTerapia(form, nuove[0].n)]); } catch { /* memoria piena: nessun preferito */ }
     btn.click();   // il «Conferma» della pagina: TERAPIA_SERIALIZED lo compone lei, il modulo lo manda il browser

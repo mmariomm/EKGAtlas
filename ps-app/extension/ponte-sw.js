@@ -143,6 +143,7 @@ const pt = {
   cartelle: new Map(), // scheda → { ep, fase, campi, risolvi }: una cartella da salvare (i testi solo qui, in memoria)
   terapie: new Map(),  // scheda → { ep, nome, fase, job, prima, risolvi }: la pagina Terapia (leggere, cercare, aggiungere)
   terapiaRq: new Map(), // rq → la terapia dal telefono che sta andando (la stessa risposta a chi la rimanda)
+  terapiaDalPc: new Map(), // rq → ts: le terapie partite da «Farmaci» nella Tabella esami del PC (la traccia, e le parole del Registro)
   accette: new Map(),  // scheda → { ep, k, nome, area, rq, fase, risolvi }: «Accetta in ambulatorio» (la lista del triage, la freccia)
   accettaRq: new Map(), // rq → l'accettazione dal telefono che sta andando
   liste: new Map(),    // scheda → { ep, k, nome, nato, risolvi, visto }: la lista dell'area, per chi il PC conosce solo dalla smart
@@ -2083,6 +2084,8 @@ const ponteTerapieTutte = async () => (await chrome.storage.session.get(PONTE_TE
 // (il registro dei numeri: archivio.js — la sua fila, 14 ore, i 60 più recenti)
 const ponteTerapiaRq = PsaArchivio.registro({ area: "session", chiave: PONTE_TERAPIA_RQ, n: 60, ms: PONTE_REGISTRO, ora: () => ponteOra() });
 const ponteTerapiaRqTutti = ponteTerapiaRq.tutti;
+// i comandi della Terapia che «Farmaci» (la Tabella esami del PC) manda come il telefono (ponteTerapiaDalPc)
+const PONTE_TERAPIA_DAL_PC = new Set(["terapie", "terapiaCerca", "terapiaAggiungi", "terapiaFine"]);
 const ponteTerapiaOpz = (o) => (o && typeof o.v === "string" && o.v && o.v.length <= 40 && typeof o.t === "string" && o.t.length <= 80 ? { v: o.v, t: o.t } : null);
 // una lettura della pagina: le righe confermate (quello che la pagina ne mostra) e le voci delle tendine, niente altro
 function ponteTerapiaPulita(l) {
@@ -2153,8 +2156,9 @@ async function ponteDimentica() {
 // (questa può fallire: chi annota «inviato» non deve credere di averlo fatto)
 const ponteTerapiaRqScrivi = (rq, x) => ponteTerapiaRq.scrivi(rq, x);
 // nel registro degli errori (e la registrazione automatica: registra.js): il perché, mai un nome
-function ponteTerapiaErrore(perche, grave = false) {
-  if (typeof segnaErrore === "function") segnaErrore("terapia telefono", { perche: corto(perche, 60) || "?", ...(grave ? { grave: true } : {}) });
+// (`dalPc`: partita da «Farmaci» nella Tabella esami del PC, non dal telefono — la stessa strada)
+function ponteTerapiaErrore(perche, grave = false, dalPc = false) {
+  if (typeof segnaErrore === "function") segnaErrore("terapia telefono", { perche: corto(perche, 60) || "?", ...(grave ? { grave: true } : {}), ...(dalPc ? { da: "pc" } : {}) });
 }
 // Le frasi del PC per il telefono (le stesse di nonSo in public/ponte/app.js e di PONTE_ERRORE in 75-ponte.js): solo parole.
 const ponteNonSo = (cosa, f = false) => `Non so se ${cosa} è andat${f ? "a" : "o"} a buon fine: il PC non ha risposto. Guarda${f ? "la" : "lo"} sul PC prima di rifar${f ? "la" : "lo"}.`;
@@ -2214,10 +2218,10 @@ async function ponteTerapiaAggiungiOra(ep, rq, v, visti) {
   // il paziente (in elenco, non dimesso, non un episodio precedente) e la sua pagina
   const r = await ponteSuScheda("terapiaAggiungi", { ep });
   if (!r.ok) return r;
-  const paz = corto(r.dati.paziente, 40) || "un paziente";
+  const paz = corto(r.dati.paziente, 40) || "un paziente", dalPc = pt.terapiaDalPc.has(rq);
   const fatto = async (esito, perche = "", grave = false) => {
-    if (perche) ponteTerapiaErrore(perche, grave);
-    ponteNota(`Terapia di ${paz} dal telefono: ${esito.ok ? `confermata ${corto(v.descr, 60)}` : esito.errore}`);
+    if (perche) ponteTerapiaErrore(perche, grave, dalPc);
+    ponteNota(`Terapia di ${paz} ${dalPc ? "da «Farmaci» sul PC" : "dal telefono"}: ${esito.ok ? `confermata ${corto(v.descr, 60)}` : esito.errore}`);
     await ponteScriviStato();
     // (il numero ricorda com'è andata, senza la lettura: chi lo rimanda ha la stessa risposta)
     await ponteTerapiaRqScrivi(rq, { ep, fase: "fatto", esito: esito.ok ? { ok: true, dati: { riga: esito.dati.riga } } : { ...esito, dati: undefined } }).catch(() => {});
@@ -2226,7 +2230,8 @@ async function ponteTerapiaAggiungiOra(ep, rq, v, visti) {
   // la Terapia di questo paziente è del medico, in una scheda del PC (il suo giro, la sua riga scritta): no
   if (await ponteTerapiaSporche(ep)) return fatto({ ok: false, errore: "Non confermata: sul PC la Terapia di questo paziente è aperta e già toccata" }, "pagina del medico");
   await ponteTerapiaRqScrivi(rq, { ep, fase: "corso" });
-  const e = await ponteTerapiaSotto(r.dati.url, ep, r.dati.paziente, { cosa: "aggiungi", voce: v, visti, rq });
+  // (da «Farmaci» del PC: la scheda dietro scrive i suoi passi nella traccia che la scheda del medico ha aperto, col numero)
+  const e = await ponteTerapiaSotto(r.dati.url, ep, r.dati.paziente, { cosa: "aggiungi", voce: v, visti, rq, ...(dalPc ? { traccia: rq } : {}) });
   if (e.lettura) await ponteTerapiaMemoScrivi(ep, e.lettura);
   const dati = e.lettura ? { dati: e.lettura } : {};
   if (e.ok && e.riga) {
@@ -2271,7 +2276,8 @@ function ponteTerapiaSotto(url, ep, nome, job) {
   return p;
 }
 // che cosa deve fare la scheda (quello che risponde a «chi sono?», e il lavoro nuovo di una scheda tenuta)
-const ponteTerapiaLavoro = (w) => ({ ep: w.ep, nome: w.nome, fase: w.fase, cosa: w.job.cosa, q: w.job.q, voce: w.job.voce, visti: w.job.visti, prima: w.prima });
+const ponteTerapiaLavoro = (w) => ({ ep: w.ep, nome: w.nome, fase: w.fase, cosa: w.job.cosa, q: w.job.q, voce: w.job.voce, visti: w.job.visti, prima: w.prima,
+  ...(w.job.traccia ? { traccia: w.job.traccia } : {}) });
 // la scheda tenuta per questo paziente: ferma, ancora sulla sua pagina Terapia, e il medico non la sta guardando
 async function ponteTerapiaTenuta(ep) {
   for (const [id, w] of pt.terapie) {
@@ -2992,6 +2998,28 @@ function ponteDaPagina(msg, sender, reply) {
       // c'era entrato. La «Lasciata» le è arrivata a metà lavoro, e lì non conta: glielo si dice adesso.
       if (!fatto && !w) return { ok: false, lasciata: true };
       return { ok: fatto };
+    });
+  }
+  // «Farmaci» nella Tabella esami (54-tabella-esami.js): la Terapia del telefono, partita dalla scheda del
+  // medico sul PC. Lo stesso comando che manda il telefono — terapie, terapiaCerca, terapiaAggiungi (col suo
+  // numero rq), terapiaFine — per la stessa strada, ponteRisposta: la sola lettura, la pausa, il paziente
+  // controllato nella scheda (ponteEsegui), la scheda dietro (ponteTerapiaSotto), «inviato» annotato prima
+  // del clic, una volta sola per numero. Non serve un iPhone, né associato né collegato. Solo per l'episodio
+  // della pagina che lo chiede: un'altra pagina non prescrive per un altro paziente.
+  if (msg.t === "ponteTerapiaDalPc" && gestionale) {
+    return fai(async () => {
+      const d = msg.d && typeof msg.d === "object" && !Array.isArray(msg.d) ? msg.d : null;
+      if (!d || !PONTE_TERAPIA_DAL_PC.has(d.cmd)) return { ok: false, errore: "Comando sconosciuto" };
+      let epScheda = "";
+      try { epScheda = new URL(sender.url).searchParams.get("EPISODIO_ID") || ""; } catch { /* niente */ }
+      if (d.cmd !== "terapiaFine" && (!epScheda || d.ep !== epScheda)) return { ok: false, errore: "Non riconosco l'episodio di questa pagina: niente fatto" };
+      if (d.cmd === "terapiaAggiungi" && typeof d.rq === "string" && /^[\w-]{8,40}$/.test(d.rq)) {
+        const ora = ponteOra();
+        for (const [k, ts] of pt.terapiaDalPc) if (ora - ts > PONTE_REGISTRO) pt.terapiaDalPc.delete(k);
+        if (!pt.terapiaDalPc.has(d.rq)) pt.terapiaDalPc.set(d.rq, ora);
+        while (pt.terapiaDalPc.size > 60) pt.terapiaDalPc.delete(pt.terapiaDalPc.keys().next().value);
+      }
+      return ponteRisposta(null, d);
     });
   }
   // la scheda di «Accetta in ambulatorio» ha la riga, e sta per cliccare la sua freccia:
