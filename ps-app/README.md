@@ -1140,8 +1140,8 @@ Un interruttore in cima al menu ⋯ — **Nel gestionale · Tabella esami**, per
 di default** — mette gli Esiti anche nella pagina del gestionale: dopo la fascia dei filtri del
 diario (Tutti · Valutazioni · … · Prestazioni PS) e prima della lista «Data · Descrizione ·
 Utente», una barra sempre in vista, su una riga sola: il bottone scuro **▾ Tabella esami**, i
-fuori norma («Hb 118↓ · K 3.2↓ · PCR 68↑ … +7»: sigla, valore e freccia; prima quelli
-dell'ultimo prelievo, in grassetto col puntino blu, poi gli altri dal più lontano dall'intervallo;
+fuori norma («Hb 118↓ · K 3.2↓ · PCR 68↑ … +7»: sigla, valore e freccia; prima i nuovi — lo
+stesso «nuovo» del corpo, dall'ultimo sguardo — in grassetto col puntino blu, poi gli altri dal più lontano dall'intervallo;
 solo voci intere, poi «+N», che apre), i referti solo se c'è qualcosa («2 referti nuovi · 1 in
 corso»), **↻ Rileggi** e, piccolo accanto, «letti alle HH:MM» (ambra oltre un'ora). Aperto: il
 laboratorio a tutta larghezza — i fuori norma per primi col valore di prima, poi i gruppi come

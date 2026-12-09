@@ -126,17 +126,21 @@ check(voceFuori({ sigla: "K", v: "3.2", stato: -1, prima: "3.6" }) === "K 3.2↓
 check(Math.abs(distanzaFuori("3.2", "3.5 - 5.1") - 0.3 / 1.6) < 1e-9 && Math.abs(distanzaFuori("68", "0 - 5") - 63 / 5) < 1e-9, "quanto è fuori, in proporzione all'intervallo");
 check(distanzaFuori("12", "< 10") === 0.2 && distanzaFuori("NEGATIVO", "0 - 5") === 0 && distanzaFuori("4", "3.5 - 5.1") === 0, "un limite solo; un valore che non è un numero; dentro: 0");
 {
-  // K e Hb dell'ultimo prelievo (colonna 2), PCR e Cr di prima (colonna 1): PCR è il più lontano, ma i nuovi vengono prima
+  // K e Hb nuovi dall'ultimo sguardo, PCR e Cr no: PCR è il più lontano, ma i nuovi vengono prima
   const chips = [
     { sigla: "K", v: "3.2", stato: -1, range: "3.5 - 5.1", i: 2 },
     { sigla: "Hb", v: "118", stato: -1, range: "135 - 180", i: 2 },
     { sigla: "Cr", v: "1.42", stato: 1, range: "0.7 - 1.2", i: 1 },
     { sigla: "PCR", v: "68", stato: 1, range: "0 - 5", i: 1 },
   ];
-  const o = ordinaFuori(chips, { ultima: 2 });
-  check(o.map((x) => x.sigla).join(" ") === "Hb K PCR Cr", `prima i nuovi (dell'ultimo prelievo), poi gli altri, dal più lontano in proporzione (${o.map((x) => x.sigla).join(" ")})`);
+  const nuovi = new Set(["K", "Hb"]), nuovo = (x) => nuovi.has(x.sigla);
+  const o = ordinaFuori(chips, { nuovo });
+  check(o.map((x) => x.sigla).join(" ") === "Hb K PCR Cr", `prima i nuovi (dall'ultimo sguardo), poi gli altri, dal più lontano in proporzione (${o.map((x) => x.sigla).join(" ")})`);
   check(o[0].nuovo && o[1].nuovo && !o[2].nuovo, "i nuovi sono segnati");
-  const c = ordinaFuori([...chips, { sigla: "Lac", v: "4.1", stato: 1, range: "0.5 - 2.2", i: 1, critico: true }], { ultima: 2 });
+  const tutti = ordinaFuori(chips);
+  check(tutti.every((x) => !x.nuovo) && tutti.map((x) => x.sigla).join(" ") === "PCR Cr Hb K",
+    `tutti dall'ultimo prelievo ma già visti: nessuno segnato, solo dal più lontano (${tutti.map((x) => x.sigla).join(" ")})`);
+  const c = ordinaFuori([...chips, { sigla: "Lac", v: "4.1", stato: 1, range: "0.5 - 2.2", i: 1, critico: true }], { nuovo });
   check(c[0].sigla === "Lac", "oltre un limite critico (se il modello lo sa): per primo");
   check(ordinaFuori([{ sigla: "A", v: "9", stato: 1, range: "", i: 0 }, { sigla: "B", v: "9", stato: 1, range: "", i: 0 }]).map((x) => x.sigla).join("") === "AB", "a pari merito, l'ordine di prima");
 }

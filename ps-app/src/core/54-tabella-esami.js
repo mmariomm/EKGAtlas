@@ -102,11 +102,11 @@
     return 0;
   }
   // L'ordine della riga: prima i valori oltre i limiti critici (`critico`, se il modello li conosce: oggi
-  // no — analitaCritico è una lista di analiti, non una soglia — e il gradino si salta), poi i fuori norma
-  // dell'ultimo prelievo (`ultima`: l'indice della sua colonna), segnati come nuovi, poi gli altri, dal
-  // più lontano dall'intervallo in proporzione. A pari merito, l'ordine di prima (chipCompatti).
-  function ordinaFuori(chips, { ultima = -1 } = {}) {
-    return (chips || []).map((x, k) => ({ ...x, nuovo: ultima >= 0 && x.i === ultima, dist: distanzaFuori(x.v, x.range), k }))
+  // no — analitaCritico è una lista di analiti, non una soglia — e il gradino si salta), poi i nuovi
+  // (`nuovo(x)`: lo stesso «nuovo» del corpo della tabella — nuovo o cambiato dall'ultimo sguardo, novita()),
+  // poi gli altri, dal più lontano dall'intervallo in proporzione. A pari merito, l'ordine di prima (chipCompatti).
+  function ordinaFuori(chips, { nuovo = () => false } = {}) {
+    return (chips || []).map((x, k) => ({ ...x, nuovo: !!nuovo(x), dist: distanzaFuori(x.v, x.range), k }))
       .sort((a, b) => (b.critico === true) - (a.critico === true) || b.nuovo - a.nuovo || b.dist - a.dist || a.k - b.k);
   }
   // Quante voci intere ci stanno (`larghezze`: ognuna col suo separatore), lasciando posto a «+N»
@@ -302,7 +302,7 @@
     // in arrivo: il pannello sta leggendo da sé (o sta per farlo, all'apertura) — la riserva d'altezza
     const inArrivo = !!(panel._auto || legge || (hasExt() && !panel._tabPronta));
     const vuoto = !st && !referti.length && !attLab.length && !attAltre.length;
-    return { st, tab, chips, nNov, attLab, attAltre, referti, visti, nRefNuovi, lettiAlle, legge, occupato, inArrivo, vuoto, mai: !st && !lettiAlle,
+    return { st, tab, chips, nNov, nov, attLab, attAltre, referti, visti, nRefNuovi, lettiAlle, legge, occupato, inArrivo, vuoto, mai: !st && !lettiAlle,
       conti: { fuori: chips.length, nuoviValori: nNov, referti: referti.length, nuoviReferti: nRefNuovi, inCorso: attLab.length + attAltre.length } };
   }
 
@@ -316,11 +316,11 @@
       fissa ? "Riduci la tabella degli esami (resta la barra)" : "Passa sopra per vedere · clic per tenerla aperta"}">`
       + `<span class="tbfrc" aria-hidden="true">▾</span>Tabella esami</button>`;
     // i fuori norma: tutte le voci; quelle che non ci stanno intere le nasconde tabellaAdatta, e «+N» le dice
-    const ultima = m.st && m.st.date ? m.st.date.length - 1 : -1;
-    const voci = ordinaFuori(m.chips, { ultima });
+    // (nuovo: come la cella nel corpo — la stessa colonna, lo stesso esame, la stessa novita())
+    const voci = ordinaFuori(m.chips, { nuovo: (x) => !!(x.d && x.nome && m.nov.get(chiaveCol(x.d))?.get(valKey(x.nome))) });
     const fuori = voci.length
       ? `<span class="tbfuori" id="tbfuori" title="${esc(voci.map(voceFuori).join(" · "))}">${voci.map((x, k) =>
-        `<span class="tbfv${x.nuovo ? " nw" : ""}">${k ? `<i class="tbsp">·</i>` : ""}${x.nuovo ? `<i class="tbpt" title="Dall'ultimo prelievo"></i>` : ""}${esc(voceFuori(x))}</span>`).join("")
+        `<span class="tbfv${x.nuovo ? " nw" : ""}">${k ? `<i class="tbsp">·</i>` : ""}${x.nuovo ? `<i class="tbpt" title="Nuovo dall'ultimo sguardo"></i>` : ""}${esc(voceFuori(x))}</span>`).join("")
         }<button type="button" class="tbpiu" id="tbpiu" hidden title="Apri la tabella: tutti i valori">+${voci.length}</button></span>`
       : `<span class="tbfuori tbnessuno" id="tbfuori">${m.mai ? "Non ancora letti" : m.st ? "Nessun valore fuori norma"
         : busy ? "Leggo i valori…" : m.vuoto ? "Nessun esame né referto" : "Nessun valore di laboratorio"}</span>`;
@@ -891,7 +891,7 @@
     .tbtog:focus-visible, .tbcar:focus-visible, .tbapri:focus-visible, .tbpiu:focus-visible, .tbfissa:focus-visible { outline: 2px solid var(--azione); outline-offset: 2px; }
     .tbfrc { display: inline-block; font-size: 13px; line-height: 1; color: #B9C7D4; transition: transform .1s; }
     .tb.corposu .tbfrc { transform: rotate(180deg); color: #fff; }
-    /* i fuori norma: rossi, con la freccia; quelli dell'ultimo prelievo in grassetto col puntino blu */
+    /* i fuori norma: rossi, con la freccia; i nuovi (come «nuovo» nel corpo) in grassetto col puntino blu */
     .tbfuori { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; overflow: hidden; font-size: 13px; color: var(--err); cursor: default; }
     .tbfuori.tbnessuno { color: #35506B; }
     .tbfv { flex: none; display: inline-flex; align-items: center; }

@@ -138,7 +138,7 @@
           const d = Number(a) - Number(b), cifre = Math.max(dec(a), dec(b));
           if (Math.abs(d) >= Math.pow(10, -cifre) / 2) delta = (d > 0 ? "+" : "−") + Math.abs(d).toFixed(cifre);
         }
-        per.set(nuda, { sigla: s, nuda, v: v.v, stato: v.stato, ega, i, pos: x ? Math.min(x.pos, pos) : pos, delta,
+        per.set(nuda, { sigla: s, nuda, nome: r.nome, v: v.v, stato: v.stato, ega, i, pos: x ? Math.min(x.pos, pos) : pos, delta,
           um: unitaChiara(v.um || "", r.nome), range: v.range || "", prima: prima ? prima.v : "", d: st.date[i], dp: k >= 0 ? st.date[k] : null });
       });
       const ord = (x) => { const j = ORDINE.indexOf(x.nuda); return j < 0 ? 100 + x.pos : j; };
