@@ -5607,7 +5607,9 @@ async function scenarioAggiornaTutti(browser) {
 // la sua lista; alla prima apertura senza dati cresce UNA volta, quando finisce la lettura automatica del
 // pannello, poi l'altezza non cambia quando cambiano i dati; il bottone apre e chiude e si ricorda; dal
 // riquadro nessuna richiesta senza un clic su «↻ Rileggi», e col clic quelle di ↻ Rileggi; «Apri» solo sul
-// referto salvato; il fuoco resta dove si scriveva; in stampa non c'è.
+// referto salvato; il fuoco resta dove si scriveva; in stampa non c'è. Ridotta (di default): la barra coi
+// fuori norma in una riga; il corpo si apre sopra la pagina passandoci sopra (il diario non si muove) e si
+// richiude uscendo, non col fuoco nella casella; un clic la tiene aperta dentro la pagina, e lo ricorda.
 const conDiario = (mock) => conPagina(mock, (html) => html.replace(/(<form name="AmbulatorioPSO"[\s\S]*?<\/form>)/,
   // (fra i filtri e la lista un <link> a un foglio di stile, come nella pagina vera: la 3.95.1 lì non montava)
   `$1<table class="AFCFormTABLE"><form id="ConsegneFiltro" name="ConsegneFiltro"></form><tbody><tr><td>Tutti · Valutazioni · Diario</td></tr></tbody></table>`
@@ -5630,7 +5632,8 @@ async function scenarioTabellaEsami(browser) {
     let p = h.previousElementSibling;
     while (p && p.tagName === "LINK") p = p.previousElementSibling;   // (il <link> fra le due tabelle resta dov'è)
     return { prima: !!p?.querySelector("#ConsegneFiltro"), dopo: h.nextElementSibling?.id || "", inForm: !!h.closest("form"),
-      corpo: c.hidden ? 0 : c.offsetHeight, scorre: !c.hidden && c.scrollHeight > c.clientHeight + 1, aperta: h.shadowRoot.querySelector(".tb").classList.contains("aperta"),
+      corpo: c.offsetHeight, scorre: c.offsetHeight > 0 && c.scrollHeight > c.clientHeight + 1, fissa: h.shadowRoot.querySelector(".tb").classList.contains("fissa"),
+      sovra: h.shadowRoot.querySelector(".tb").classList.contains("sovra"),
       carica: h.shadowRoot.getElementById("tbcar")?.textContent || "", apri: [...h.shadowRoot.querySelectorAll("[data-tbapri]")].map((b) => b.getAttribute("data-tbapri")),
       valori: !!h.shadowRoot.querySelector(".sttab") };
   });
@@ -5662,14 +5665,14 @@ async function scenarioTabellaEsami(browser) {
   await page.waitForTimeout(4000);   // (l'apertura legge da sé, come sempre: autoCarica)
   check(scen, (await ospite()) === null, "spenta (com'è di default): nella pagina non c'è niente");
 
-  // accesa, prima apertura di un altro episodio in una scheda nuova: niente in memoria
-  await page.evaluate(() => { localStorage.setItem("psassist:tabEsami.v1", "true"); localStorage.removeItem("psassist:autoCarica.v1"); sessionStorage.clear(); });
+  // accesa (e tenuta aperta), prima apertura di un altro episodio in una scheda nuova: niente in memoria
+  await page.evaluate(() => { localStorage.setItem("psassist:tabEsami.v1", "true"); localStorage.setItem("psassist:tabEsami.fissa.v1", "true"); localStorage.removeItem("psassist:autoCarica.v1"); sessionStorage.clear(); });
   const r0 = risultati.length;
   await page.reload();
   await page.waitForSelector("#psassist-tabella", { state: "attached", timeout: 8000 }).catch(() => {});
   let o = await ospite();
   check(scen, !!o && o.prima && o.dopo === "listadiario" && !o.inForm, `accesa: fra i filtri del diario e la sua lista (saltato il <link> fra le due), fuori da ogni modulo (got: ${JSON.stringify(o)})`);
-  check(scen, !!o && o.aperta, "la prima volta è aperta");
+  check(scen, !!o && o.fissa, "tenuta aperta: il corpo dentro la pagina");
   const hVuoto = o ? o.corpo : 0;
   await page.waitForFunction(() => /Hb|GB/.test(document.getElementById("psassist-tabella")?.shadowRoot.querySelector(".sttab")?.textContent || ""), null, { timeout: 25000 }).catch(() => {});
   await page.waitForTimeout(1500);
@@ -5714,25 +5717,105 @@ async function scenarioTabellaEsami(browser) {
   await page.waitForTimeout(2500);
   check(scen, (await ospite()).corpo === h2, "con i dati già in memoria al montaggio: l'altezza non si muove");
 
-  // il bottone chiude e apre, e lo ricorda
-  await page.locator("#psassist-tabella #tbtog").click();
-  check(scen, (await ospite()).corpo === 0, "«Tabella esami» chiude il riquadro");
-  await page.reload();
-  await page.waitForSelector("#psassist-tabella", { state: "attached", timeout: 8000 });
-  check(scen, !(await ospite()).aperta, "chiuso resta chiuso alla pagina dopo");
-  await page.locator("#psassist-tabella #tbtog").click();
-  check(scen, (await ospite()).corpo > 0, "e si riapre");
-
   // il fuoco: un clic nel riquadro, e si scrive ancora nella pagina
   await page.locator('textarea[name="DIARIO"]').click();
-  await page.locator("#psassist-tabella #tbtog").click();
+  await page.locator("#psassist-tabella #tbfissa").click();   // («Riduci»: ridotta)
   await page.keyboard.type("ok");
   check(scen, (await page.locator('textarea[name="DIARIO"]').inputValue()).endsWith("ok"), "dopo un clic nel riquadro si scrive ancora nel diario");
-  // …anche dopo un clic su una zona che non è un comando (il riassunto nella barra): il fuoco torna dov'era
-  await page.locator("#psassist-tabella .tbsum").first().click();
+  check(scen, (await ospite()).corpo === 0 && !(await ospite()).fissa, "«Riduci»: resta la barra");
+  // …anche dopo un clic su una zona che non è un comando (i fuori norma nella barra): il fuoco torna dov'era
+  await page.locator("#psassist-tabella .tbrb").first().click();
   await page.keyboard.type("z");
   check(scen, (await page.locator('textarea[name="DIARIO"]').inputValue()).endsWith("okz")
-    && await page.evaluate(() => document.activeElement?.getAttribute("name") === "DIARIO"), "un clic sul riassunto della barra: il tasto dopo arriva ancora al diario");
+    && await page.evaluate(() => document.activeElement?.getAttribute("name") === "DIARIO"), "un clic sulla barra: il tasto dopo arriva ancora al diario");
+
+  // ---- ridotta, di default: la barra, e il corpo al passaggio del mouse
+  await page.evaluate(() => localStorage.removeItem("psassist:tabEsami.fissa.v1"));
+  await page.reload();
+  await page.waitForSelector("#psassist-tabella", { state: "attached", timeout: 8000 });
+  await page.waitForTimeout(1500);
+  const S = (sel) => page.evaluate((sel) => { const r = document.getElementById("psassist-tabella").shadowRoot.querySelector(sel)?.getBoundingClientRect();
+    return r ? { x: r.left, y: r.top, w: r.width, h: r.height, b: r.bottom } : null; }, sel);
+  const diarioY = () => page.evaluate(() => Math.round(document.getElementById("listadiario").getBoundingClientRect().top));
+  const barra = await page.evaluate(() => { const r = document.getElementById("psassist-tabella").shadowRoot; return { voci: [...r.querySelectorAll(".tbfv")].map((x) => x.textContent), h: r.querySelector(".tbbar").offsetHeight }; });
+  check(scen, (await ospite()).corpo === 0 && !(await ospite()).fissa, "di default è ridotta: resta la barra");
+  check(scen, barra.voci.length > 0 && barra.voci.every((v) => /^·?\S+ [\d.,<>]+[↑↓]$/.test(v)) && barra.h < 70, `nella barra i fuori norma in una riga: «sigla valore freccia» (${barra.voci.join(" ")}, ${barra.h} px)`);
+  const tog = await S("#tbtog"), cx = tog.x + tog.w / 2, cy = tog.y + tog.h / 2;
+  const d0 = await diarioY();
+  // senza un movimento vero (la pagina ricaricata sotto un mouse fermo): niente
+  await page.mouse.move(cx, cy);
+  await page.waitForTimeout(800);
+  check(scen, !(await ospite()).sovra, "il puntatore già lì, senza un movimento vero: non si apre");
+  // un movimento vero, poi fermo sul bottone: dopo 400 ms
+  await page.mouse.move(cx + 300, cy + 250, { steps: 6 });
+  await page.mouse.move(cx, cy, { steps: 6 });
+  await page.waitForTimeout(200);
+  check(scen, !(await ospite()).sovra, "fermo da 200 ms: ancora niente");
+  await page.waitForTimeout(400);
+  let o2 = await ospite();
+  const pan = await S(".tbpan"), bar = await S(".tbbar");
+  check(scen, o2.sovra && o2.corpo > 0 && (await diarioY()) === d0, `fermo sul bottone: il corpo si apre sopra la pagina, e il diario non si muove (${d0} → ${await diarioY()})`);
+  check(scen, !!pan && !!bar && pan.y <= bar.b + 2 && pan.y >= bar.b - 2 && pan.b <= 900, `sotto la barra, senza spazi fra i due, dentro lo schermo (barra ${Math.round(bar.b)}, corpo ${Math.round(pan.y)}–${Math.round(pan.b)})`);
+  check(scen, await page.evaluate(() => /Passa sopra per vedere/.test(document.getElementById("psassist-tabella").shadowRoot.querySelector(".tbsugg")?.textContent || "")), "le prime volte, il suggerimento «Passa sopra per vedere · clic per tenerla aperta»");
+  // dentro il corpo resta; fuori si chiude
+  await page.mouse.move(pan.x + 200, pan.y + 80, { steps: 5 });
+  await page.waitForTimeout(600);
+  check(scen, (await ospite()).sovra, "col puntatore nel corpo resta aperto");
+  await page.mouse.move(pan.x + 200, Math.min(890, pan.b + 60), { steps: 3 });
+  await page.mouse.move(pan.x + pan.w + 40, Math.min(890, pan.b + 60), { steps: 3 });
+  await page.waitForTimeout(700);
+  check(scen, !(await ospite()).sovra && (await diarioY()) === d0, "fuori dal corpo e dalla barra: si richiude");
+  // col fuoco nella casella delle Richieste non si chiude; Esc sì
+  await page.mouse.move(cx + 300, cy + 250, { steps: 4 });
+  await page.waitForTimeout(600);
+  await page.mouse.move(cx, cy, { steps: 6 });
+  await page.waitForTimeout(650);
+  check(scen, (await ospite()).sovra, "uscito e rimasto fuori: si riapre");
+  await page.locator('#psassist-tabella [data-tbtab="richieste"]').click();
+  await page.locator("#psassist-tabella #q").click();
+  await page.mouse.move(cx + 700, cy - 120, { steps: 4 });
+  await page.waitForTimeout(800);
+  check(scen, (await ospite()).sovra, "col fuoco nella casella di ricerca, il puntatore fuori non lo chiude");
+  await page.keyboard.press("Escape");
+  check(scen, !(await ospite()).sovra, "Esc lo chiude");
+  // un clic fuori: chiude subito, e il clic arriva alla pagina
+  await page.mouse.move(cx, cy, { steps: 6 });
+  await page.waitForTimeout(650);
+  await page.locator('textarea[name="DIARIO"]').click();
+  check(scen, !(await ospite()).sovra && await page.evaluate(() => document.activeElement?.getAttribute("name") === "DIARIO"), "un clic nel diario: si chiude, e il clic arriva al diario");
+  // un tasto battuto nella pagina: per 1,5 s il passaggio non apre
+  await page.mouse.move(cx + 300, cy + 250, { steps: 4 });
+  await page.waitForTimeout(600);
+  await page.keyboard.type("a");
+  await page.mouse.move(cx, cy, { steps: 6 });
+  await page.waitForTimeout(700);
+  check(scen, !(await ospite()).sovra, "subito dopo un tasto battuto nel diario: non si apre");
+  // la tastiera: il Tab sul bottone non apre; ↓ sì, Esc chiude
+  await page.mouse.move(cx + 300, cy + 250, { steps: 4 });
+  await page.waitForTimeout(400);
+  await page.evaluate(() => document.getElementById("psassist-tabella").shadowRoot.getElementById("tbtog").focus());
+  await page.waitForTimeout(500);
+  check(scen, !(await ospite()).sovra, "il fuoco sul bottone (Tab) non apre niente");
+  await page.keyboard.press("ArrowDown");
+  check(scen, (await ospite()).sovra, "↓ sul bottone lo apre");
+  await page.keyboard.press("Escape");
+  check(scen, !(await ospite()).sovra, "Esc lo richiude");
+
+  // un clic sul bottone: tenuta aperta, dentro la pagina (il diario scende), e lo si ricorda
+  await page.locator('textarea[name="DIARIO"]').click();
+  const testo = await page.locator('textarea[name="DIARIO"]').inputValue();
+  await page.locator("#psassist-tabella #tbtog").click();
+  await page.keyboard.type("q");
+  o2 = await ospite();
+  check(scen, o2.fissa && !o2.sovra && o2.corpo > 0 && (await diarioY()) > d0 + 100, `un clic su «Tabella esami»: tenuta aperta, il diario scende (${d0} → ${await diarioY()})`);
+  check(scen, (await page.locator('textarea[name="DIARIO"]').inputValue()) === testo + "q", "e il tasto dopo il clic arriva ancora al diario");
+  await page.mouse.move(cx + 700, cy - 120, { steps: 4 });
+  await page.waitForTimeout(700);
+  check(scen, (await ospite()).fissa && (await ospite()).corpo > 0, "tenuta aperta, il puntatore fuori non la chiude");
+  await page.reload();
+  await page.waitForSelector("#psassist-tabella", { state: "attached", timeout: 8000 });
+  await page.waitForTimeout(800);
+  check(scen, (await ospite()).fissa && (await ospite()).corpo > 0, "e alla pagina dopo è ancora aperta");
 
   // in stampa no
   await page.emulateMedia({ media: "print" });
@@ -5785,7 +5868,7 @@ async function scenarioTabellaRichieste(browser) {
   const mock = conDiario(createMock({ withResults: true }));
   const { context, page } = await newPage(browser, mock, { pill: true });
   await estensioneConOrdini(context);
-  await context.addInitScript(() => { try { localStorage.setItem("psassist:tabEsami.v1", "true"); } catch { /* niente */ } });
+  await context.addInitScript(() => { try { localStorage.setItem("psassist:tabEsami.v1", "true"); localStorage.setItem("psassist:tabEsami.fissa.v1", "true"); } catch { /* niente */ } });
   const moduli = [];
   page.on("request", (r) => { if (r.method() === "POST") moduli.push(r.url()); });
   await page.goto(mock.patientUrl);
