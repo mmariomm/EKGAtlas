@@ -584,10 +584,11 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 /* (3.87) in sottofondo l'app è coperta: l'istantanea di iOS (il selettore delle app) non mostra pazienti */
 .coperto #app, .coperto #pdfin { visibility: hidden !important; }
 
-/* --- i pin «Da rivedere»: discreti — 📌 nella testata del paziente, una riga piccola sopra l'elenco --- */
-.top .pinb { font-size: 17px; opacity: .45; filter: grayscale(1); }
-.top .pinb.on { opacity: 1; filter: none; }
-.rivedi { display: block; margin: 2px 4px 8px; border: 0; background: none; color: var(--testo2); font-size: 14px; padding: 6px 2px; text-align: left; }
+/* --- «Da fare» nella testata (in ogni schermata con l'elenco): la lista con le spunte, e il pallino con le voci aperte --- */
+.top .dfb { position: relative; }
+.top .dfb .conta { position: absolute; top: 2px; right: 0; min-width: 20px; height: 20px; padding: 0 5px; box-sizing: border-box; border-radius: 10px;
+                   background: var(--azione); color: #fff; font-size: 13px; font-weight: 700; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; }
+/* --- i pin «Da rivedere»: nel ⋯ (sulla pagina del paziente il suo 📌; altrove l'elenco dei segnati) --- */
 .pinr { display: flex; align-items: stretch; border-top: 1px solid var(--linea); }
 .pinr:first-child { border-top: 0; }
 .pinr.evid { background: var(--blu-chiaro); }

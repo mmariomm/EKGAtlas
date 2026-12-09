@@ -74,6 +74,8 @@
     croce: '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
     pc: '<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>',
     lucchetto: '<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
+    // «Da fare» nella testata: una lista con le spunte
+    dafare: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 6.5l1.5 1.5 3-3M3.5 13.5l1.5 1.5 3-3M4 20h3M11 6.5h9.5M11 13.5h9.5M11 20h9.5"/></svg>',
   };
 
   // --------------------------------------------------------------- lo stato
@@ -110,7 +112,7 @@
     zipStato: new Map(), // id → la percentuale, mentre arriva
     zipArma: null,       // «Cancella»: { id, ts } dopo il primo tocco
     mappa: null,         // la mappa del PC (sola lettura): { vista, mappe: [{ k, nome, letti, aree, posti }] }; null = un PC che non la dà
-    modo: "lista",       // «Lista · Mappa · Da fare · Triage» (si ricorda sul telefono: nessun dato di pazienti)
+    modo: "lista",       // «Lista · Mappa · Triage» (si ricorda sul telefono: nessun dato di pazienti; «Da fare» sta nella testata)
     mappaSel: "",        // «Alta · Bassa»: la mappa che si guarda (vuoto: quella che il PC guarda)
     zoom: 1,             // il pizzico dentro la mappa
     eo: null, eoVecchio: false, // gli EO salvati sul PC: [{ k, nome, gruppo: "base" | "casi" | "frasi", testo }]; eoVecchio = un PC che non li dà
@@ -127,7 +129,8 @@
     chiaviProssima: null, entra: [], sostituisci: null, pausa: "", rinnovo: null, rinnovaNo: "", rinnovando: false,
   };
   const MODO = "psassist.ponte.modo";
-  try { const m = localStorage.getItem(MODO); if (m === "mappa" || m === "dafare" || m === "triage") S.modo = m; } catch { /* solo in memoria */ }
+  // (un «dafare» ricordato da prima: Da fare non è più una scelta della testa — si torna alla Lista)
+  try { const m = localStorage.getItem(MODO); if (m === "mappa" || m === "triage") S.modo = m; } catch { /* solo in memoria */ }
   // Le copie degli esiti: quello che il PC ha mandato, tenuto dopo una sessione chiusa per i 3 minuti o per
   // l'estensione riavviata — al più COPIA_MS, come la copia su disco (più sotto) —, da mostrare subito come copia
   // («Copia delle HH:MM · controllo sul PC…») finché il PC non risponde. La risposta la SOSTITUISCE (mai fusa);
@@ -2815,11 +2818,13 @@
   function testata() {
     if (!vedeDati()) return "";
     const suPaz = S.vista.nome === "paziente", p = suPaz ? paziente(S.vista.ep) : null;
-    const suZip = { registrazioni: "Registrazioni", dispositivi: "Dispositivi", etichetta: "Etichetta", rivedere: "Da rivedere" }[S.vista.nome] || "";   // (una pagina del ⋯: il suo titolo, e «‹»)
-    const sx = suPaz || suZip ? `<button class="ico" data-a="indietro" aria-label="Tutti i pazienti">${ICO.indietro}</button>` : "";
+    const suZip = { registrazioni: "Registrazioni", dispositivi: "Dispositivi", etichetta: "Etichetta", rivedere: "Da rivedere", dafare: "Da fare" }[S.vista.nome] || "";   // (una pagina del ⋯: il suo titolo, e «‹»)
+    // (da «Da fare» «‹» torna dov'eri: il paziente, la lista, la pagina del ⋯)
+    const sx = S.vista.nome === "dafare" ? `<button class="ico" data-a="dfindietro" aria-label="Indietro">${ICO.indietro}</button>`
+      : suPaz || suZip ? `<button class="ico" data-a="indietro" aria-label="Tutti i pazienti">${ICO.indietro}</button>` : "";
     const tit = p ? `<b>${p.omonimo ? '<span class="om">⚠ </span>' : ""}${esc(chi(p))}</b>${p.prec ? "<small>Episodio precedente</small>" : ""}`
       : suZip ? `<b>${suZip}</b>` : suPaz ? "" : S.aggiornato && !S.daCopia ? `<small>Aggiornato alle ${hhmm(S.aggiornato)}</small>` : "";
-    const nome = suPaz ? `<button type="button" class="tit" data-a="indietro" aria-label="Torna alla ${S.modo === "mappa" && S.mappa ? "mappa" : "lista"}">${tit}</button>` : `<div class="tit">${tit}</div>`;
+    const nome = suPaz ? `<button type="button" class="tit" data-a="indietro" aria-label="Torna ${S.vista.df ? "al Da fare" : `alla ${S.modo === "mappa" && S.mappa ? "mappa" : "lista"}`}">${tit}</button>` : `<div class="tit">${tit}</div>`;
     // più PC in lista (un QR di un PC associato a un altro telefono, rimasto qui): si
     // scelgono dal menu. Con un PC solo niente lista: meno è meglio. L'attivo in cima.
     const ordinati = S.pcs.slice().sort((a, b) => (a.id === S.attivo ? -1 : b.id === S.attivo ? 1 : 0));
@@ -2833,15 +2838,21 @@
     }).join("")}<div class="sep"></div>` : "";
     // (l'elenco si rilegge da solo a ogni ritorno; la sessione finisce da sola; la stampante è quella toccata
     // l'ultima volta in «Stampa: PC · Infermeria»: nel ⋯ resta quello che non c'è altrove)
-    const pinBtn = p && S.appunti ? `<button class="ico pinb${pinDi(p) ? " on" : ""}" data-a="pin" aria-label="${pinDi(p) ? "Da rivedere: la nota" : "Da rivedere"}" aria-pressed="${!!pinDi(p)}">📌</button>` : "";
-    return `<header class="top">${sx}${nome}${statoPc()}${pinBtn}<button class="ico" data-a="menu" aria-label="Altro" aria-expanded="${S.menu}">${ICO.altro}</button>
+    // «Da fare» in ogni schermata con l'elenco (le voci aperte di tutti i pazienti: il pallino, se ce n'è); il 📌 sta nel ⋯
+    const ndf = nDafare();
+    const dfBtn = S.pazienti && S.vista.nome !== "dafare" ? `<button class="ico dfb" data-a="dafare" aria-label="Da fare (${ndf})">${ICO.dafare}${
+      ndf ? `<span class="conta" aria-hidden="true">${ndf > 99 ? "99+" : ndf}</span>` : ""}</button>` : "";
+    // (nel ⋯: sulla pagina del paziente il suo 📌 — metterlo, o cambiarne la nota; altrove l'elenco dei segnati)
+    const pinMenu = p && S.appunti ? `<button data-a="pin">${em("📌")}${pinDi(p) ? "Da rivedere: modifica o togli" : "Segna da rivedere…"}</button>`
+      : `<button data-a="rivedere">${em("📌")}Da rivedere${nPin() ? ` (${nPin()})` : ""}</button>`;
+    return `<header class="top">${sx}${nome}${statoPc()}${dfBtn}<button class="ico" data-a="menu" aria-label="Altro" aria-expanded="${S.menu}">${ICO.altro}</button>
       ${S.menu ? `<div class="menu" role="menu">
         ${listaPc}
         <button data-a="stampaPdf" ${stampaNo() ? "disabled" : ""}>${em("📄")}Stampa PDF${staDi() ? ` · ${esc(doveTel() === "stazione" ? staDi() : "PC · locale")}` : ""}${stampaNo() ? ` <small>${esc(stampaNo())}</small>` : ""}</button>
         <button data-a="etichetta">${em("🏷️")}Etichetta</button>
         <button data-a="scansiona">${em("📷")}Scansiona il QR</button>
         <button data-a="dispositivi">${em("🖥️")}Dispositivi</button>
-        <button data-a="rivedere">${em("📌")}Da rivedere${nPin() ? ` (${nPin()})` : ""}</button>
+        ${pinMenu}
         <button data-a="registrazioni"><span class="em rec" aria-hidden="true">●</span> Registrazioni</button>
         <button class="via${S.viaArma && S.viaArma.id === "copia" ? " arma" : ""}" data-a="copiavia">${em("🗑️")}${
           S.viaArma && S.viaArma.id === "copia" ? "Cancello i dati salvati? Tocca di nuovo" : "Cancella i dati salvati"}</button>
@@ -3228,7 +3239,7 @@
     const b = (m, t) => `<button class="${mv === m ? "on" : ""}" data-a="modo" data-m="${m}" role="tab" aria-selected="${mv === m}">${t}</button>`;
     const cur = S.modo === "mappa" && S.mappa ? mappaScelta() : null;
     const nt = nTriage();
-    return `<div class="seg" role="tablist">${b("lista", "Lista")}${S.mappa ? b("mappa", "Mappa") : ""}${b("dafare", "Da fare")}${S.triage ? b("triage", nt ? `Triage ${nt}` : "Triage") : ""}</div>${cur && S.mappa.mappe.length > 1
+    return `<div class="seg" role="tablist">${b("lista", "Lista")}${S.mappa ? b("mappa", "Mappa") : ""}${S.triage ? b("triage", nt ? `Triage ${nt}` : "Triage") : ""}</div>${cur && S.mappa.mappe.length > 1
       ? `<div class="seg pic" role="tablist" aria-label="Mappa">${S.mappa.mappe.map((m) => `<button class="${m === cur ? "on" : ""}" data-a="mappasel" data-k="${esc(m.k)}" role="tab" aria-selected="${m === cur}">${esc(m.nome)}</button>`).join("")}</div>` : ""}`;
   }
   // il cognome (il «breve» del PC: «ROSSI M.»): la parola più lunga decide la misura del carattere, a capo solo fra le parole
@@ -3428,14 +3439,11 @@
       const inStanza = vivi.filter((p) => p.posto).sort((a, b) => a.posto.localeCompare(b.posto, "it", { numeric: true }));
       corpo = carta([...vivi.filter((p) => !p.posto), ...inStanza]);
     }
-    if (S.modo === "dafare") corpo = dafareHtml(vivi);
-    else if (S.mappa && S.modo === "mappa" && S.pazienti.length) {
+    if (S.mappa && S.modo === "mappa" && S.pazienti.length) {
       const senza = vivi.filter((p) => !postoSuMappa(p.ep));
       corpo = mappaHtml(vivi) + (senza.length ? `<div class="lbl">Senza posto</div>${carta(senza)}` : "");
     }
-    if (S.modo === "dafare") return `<main>${stampaHtml()}${codaDi("")}${commutatore()}${corpo}${S.avviso && !S.avviso.alto ? "" : barraOrdini()}</main>`;
-    const rivedi = nPin() ? `<button class="rivedi" data-a="rivedere">📌 Da rivedere (${nPin()})</button>` : "";
-    return `<main>${stampaHtml()}${codaDi("")}${commutatore()}${rivedi}${nTriage() ? `<button class="rimando" data-a="modo" data-m="triage">Al triage: ${nTriage()} in attesa ›</button>` : ""}${S.pazienti.length ? corpo + (prec.length ? `<button class="prec" data-a="precapri" aria-expanded="${S.precAperti}">Episodi precedenti (${prec.length})</button>${S.precAperti ? carta(prec) : ""}` : "")
+    return `<main>${stampaHtml()}${codaDi("")}${commutatore()}${nTriage() ? `<button class="rimando" data-a="modo" data-m="triage">Al triage: ${nTriage()} in attesa ›</button>` : ""}${S.pazienti.length ? corpo + (prec.length ? `<button class="prec" data-a="precapri" aria-expanded="${S.precAperti}">Episodi precedenti (${prec.length})</button>${S.precAperti ? carta(prec) : ""}` : "")
       : `<div class="vuoto">Nessun paziente nell'elenco del PC.<br>Si riempie da solo col gestionale aperto sul PC: la lista dell'area, e la lista smart con tutto il PS.</div>`}
       ${S.avviso && !S.avviso.alto ? "" : barraOrdini()}</main>`;
   }
@@ -3731,6 +3739,27 @@
     if (!gruppi.length) return `<div class="vuoto">Niente da fare.</div>`;
     return gruppi.map(({ p, l }) => `<div class="carta dfg"><button class="dfhd" data-a="paz" data-ep="${esc(p.ep)}"><b>${p.omonimo ? "⚠ " : ""}${esc(cognome(p))}</b>${p.posto ? `<span class="posto">${esc(p.posto)}</span>` : ""}</button><div class="proms">${l.map((x) => rigaDf(x, p.ep)).join("")}</div></div>`).join("");
   }
+  // le voci aperte (non spuntate) di tutti i pazienti in elenco: il pallino del bottone «Da fare»
+  const nDafare = () => (S.pazienti || []).filter((p) => !p.prec).reduce((n, p) => n + vociDf(p).filter((x) => !x.fatto).length, 0);
+  // «Da fare» dalla testata: la vista, e «‹» torna dove si era (la vista e la scheda del paziente)
+  function apriDafare() {
+    if (S.vista.nome !== "dafare") S.dafareDa = { vista: { ...S.vista }, scheda: S.scheda };
+    S.vista = { nome: "dafare", ep: "" };
+    S.menu = false; S.dfFoglio = false; S.pinFoglio = ""; S.arma = null;
+    render();
+  }
+  function chiudiDafare() {
+    const da = S.dafareDa;
+    S.dafareDa = null;
+    if (da && da.vista.nome === "paziente" && paziente(da.vista.ep)) { S.vista = da.vista; S.scheda = da.scheda; }
+    else if (da && da.vista.nome !== "paziente" && da.vista.nome !== "dafare") S.vista = da.vista;
+    else S.vista = { nome: "lista", ep: "" };
+    render();
+  }
+  function vistaDafare() {
+    if (!S.pazienti) return `<main><div class="carica"><div class="giro"></div></div></main>`;
+    return `<main>${stampaHtml()}${codaDi("")}${dafareHtml(S.pazienti.filter((p) => !p.prec))}${S.avviso && !S.avviso.alto ? "" : barraOrdini()}</main>`;
+  }
   function vistaPaziente() {
     const p = paziente(S.vista.ep);
     if (!p) return `<main><div class="vuoto">Questo paziente non è più nell'elenco del PC.</div></main>`;
@@ -3886,7 +3915,7 @@
     const fuoco = att ? { id: att.id, a: att.selectionStart, b: att.selectionEnd } : null;
     const mp = $app.querySelector(".mappa"), scorri = mp ? { x: mp.scrollLeft, y: mp.scrollTop } : null;
     const fg = $app.querySelector(".foglio .pannello"), fgy = fg ? { k: fg.dataset.k, y: fg.scrollTop } : null;   // (un foglio aperto resta dov'era)
-    const corpo = vedeDati() ? (S.vista.nome === "paziente" ? vistaPaziente() : S.vista.nome === "registrazioni" ? vistaRegistrazioni() : S.vista.nome === "dispositivi" ? vistaDispositivi() : S.vista.nome === "etichetta" && S.eti ? vistaEtichetta() : S.vista.nome === "rivedere" ? vistaRivedere() : vistaLista()) : S.vista.nome === "dispositivi" ? vistaDispositivi() : schermata();
+    const corpo = vedeDati() ? (S.vista.nome === "paziente" ? vistaPaziente() : S.vista.nome === "registrazioni" ? vistaRegistrazioni() : S.vista.nome === "dispositivi" ? vistaDispositivi() : S.vista.nome === "etichetta" && S.eti ? vistaEtichetta() : S.vista.nome === "rivedere" ? vistaRivedere() : S.vista.nome === "dafare" ? vistaDafare() : vistaLista()) : S.vista.nome === "dispositivi" ? vistaDispositivi() : schermata();
     const tutto = testata() + corpo + foglioStazione() + (S.avviso ? `<div class="avviso ${esc(S.avviso.tono)}${S.avviso.alto ? " alto" : ""}" role="alert"><span>${esc(S.avviso.testo)}</span>${S.avviso.azione ? `<button type="button" data-a="avvisoAz">${esc(S.avviso.azione.testo)}</button>` : ""}</div>` : "");
     // Le schermate senza sessione («Mi collego al PC…», «PC non raggiungibile»…) uguali a prima non si ridisegnano:
     // il PC che non c'è fa rifare la presa ogni 4–60 secondi (presenza, GIRO_MS), e ogni volta la schermata tornava
@@ -4114,6 +4143,8 @@
     else if (a === "registrazioni") apriRegistrazioni();
     else if (a === "dispositivi") apriDispositivi();
     else if (a === "rivedere") apriRivedere();
+    else if (a === "dafare") apriDafare();
+    else if (a === "dfindietro") chiudiDafare();
     else if (a === "pin") { S.pinFoglio = ep; S.pinBozza = null; render(); }
     else if (a === "pinchiudi") { S.pinFoglio = ""; S.pinBozza = null; render(); }
     else if (a === "pinsalva") pinSalva(ep);
@@ -4129,7 +4160,8 @@
     else if (a === "zipManda") condividiZip(b.dataset.id);
     else if (a === "zipVia") cancellaZip(b.dataset.id);
     else if (a === "zipTutte") cancellaTutte();
-    else if (a === "paz") apriPaziente(b.dataset.ep);
+    // (dal «Da fare»: il paziente, e il suo «‹» torna al Da fare)
+    else if (a === "paz") { const df = S.vista.nome === "dafare"; apriPaziente(b.dataset.ep); if (df && S.vista.nome === "paziente") { S.vista.df = true; render(); } }
     else if (a === "dfapri") { S.dfFoglio = true; render(); }
     else if (a === "dfchiudi") { S.dfFoglio = false; render(); }
     else if (a === "precapri") { S.precAperti = !S.precAperti; render(); }
@@ -4137,14 +4169,14 @@
     else if (a === "accetta") accetta(b.dataset.id);
     else if (a === "areaApri") areaApri(b.dataset.ep);
     else if (a === "modo") {
-      S.modo = b.dataset.m === "mappa" ? "mappa" : b.dataset.m === "dafare" ? "dafare" : b.dataset.m === "triage" && S.triage ? "triage" : "lista";
+      S.modo = b.dataset.m === "mappa" ? "mappa" : b.dataset.m === "triage" && S.triage ? "triage" : "lista";
       try { localStorage.setItem(MODO, S.modo); } catch { /* solo in memoria */ }
       render();
       // aperta la scheda con l'elenco vecchio (o mai letto): una rilettura, da sé, una volta per apertura
       if (S.modo === "triage" && !triageFresco() && !S.occupato.has("lista")) aggiornaLista(true, true);
     }
     else if (a === "mappasel") { S.mappaSel = b.dataset.k; render(); }
-    else if (a === "indietro") { S.vista = { nome: "lista", ep: "" }; S.arma = null; S.eti = null; S.riprendi = null; render(); if (S.canale) aggiornaLista(); }
+    else if (a === "indietro") { S.vista = S.vista.df ? { nome: "dafare", ep: "" } : { nome: "lista", ep: "" }; S.arma = null; S.eti = null; S.riprendi = null; render(); if (S.canale) aggiornaLista(); }
     else if (a === "aggiornaLista") aggiornaLista(false, true);
     else if (a === "dimentica") { if (armaVia("*")) scollegaAttivo(); }   // «Scollega il PC» (due tocchi)
     else if (a === "sostituisci") sostituisci(true);

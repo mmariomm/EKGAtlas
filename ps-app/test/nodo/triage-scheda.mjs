@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /*
  * La scheda «Triage» del telefono (public/ponte/app.js): chi aspetta non sta più in fondo alla Lista,
- * ma in una quarta scheda del commutatore «Lista · Mappa · Da fare · Triage», con il numero se è fresco.
+ * ma in una scheda del commutatore «Lista · Mappa · Triage» (Da fare sta nella testata), con il numero se è fresco.
  * Senza browser: le funzioni VERE (triageHtml, accBtn, accEsito, commutatore, vistaLista) lette da app.js
  * e fatte girare con uno stato inventato. La vecchia triageHtml è tenuta qui sotto come fotografia: le
  * righe devono uscire uguali. (npm run test:nodo)
@@ -65,7 +65,7 @@ const senzaNumero = (h) => /data-m="triage"[^>]*>Triage</.test(h) && !/Triage \d
 console.log("\nscheda Triage: il commutatore");
 imposta(fresco(righe5));
 check(/data-m="triage"[^>]*>Triage 5</.test(N.commutatore()), "righe fresche: «Triage 5»");
-check(/Lista[\s\S]*Da fare[\s\S]*Triage/.test(N.commutatore()), "le altre schede restano, Triage per ultima");
+check(/Lista[\s\S]*Triage/.test(N.commutatore()) && !/Da fare|dafare/.test(N.commutatore()), "le altre schede restano, Triage per ultima (e «Da fare» non è più una scheda: sta nella testata)");
 imposta(fresco([])); check(senzaNumero(N.commutatore()), "fresco ma vuoto: «Triage» senza numero");
 imposta({ ts: NOW - 31 * 60e3, righe: righe5 }); check(senzaNumero(N.commutatore()), "vecchio: «Triage» senza numero");
 imposta({ ts: 0, righe: [] }); check(senzaNumero(N.commutatore()), "mai letto: «Triage» senza numero");
@@ -135,7 +135,7 @@ check(N.modoVivo() === "lista" && !N.vistaLista().includes("Nessuno al triage") 
 check(S.modo === "triage", "…senza buttare via il salvato (un errore di rete non lo cancella)");
 imposta(fresco(righe5), { modo: "triage" });
 check(N.modoVivo() === "triage", "PC che lo conosce: resta «triage»");
-check(/m === "dafare" \|\| m === "triage"\) S\.modo = m/.test(APP), "all'avvio il modo «triage» si legge dal salvato");
+check(/m === "mappa" \|\| m === "triage"\) S\.modo = m/.test(APP) && !/m === "dafare"/.test(APP), "all'avvio il modo «triage» si legge dal salvato (un «dafare» di prima no: si torna alla Lista)");
 check(/b\.dataset\.m === "triage" && S\.triage \? "triage"/.test(APP), "il tocco sulla scheda: «triage» solo se il PC lo sa");
 check(/S\.modo === "triage" && !triageFresco\(\) && !S\.occupato\.has\("lista"\)\) aggiornaLista\(true, true\)/.test(APP), "scheda aperta con l'elenco vecchio: una rilettura, una per apertura");
 
