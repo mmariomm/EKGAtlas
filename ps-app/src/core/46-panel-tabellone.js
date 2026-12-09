@@ -44,7 +44,7 @@
         <div class="tdhd"><button type="button" class="tdtog" id="tdtog" aria-expanded="${!chiusa}" title="${chiusa ? "Mostra il Da fare" : "Riduci il Da fare a una barra"}">${
           ICO.dafare}<b>Da fare</b><span class="tdn">${aperte || ""}</span></button>${chiusa ? "" : `
           <input type="text" class="dfin tdin" id="tdin" maxlength="160" autocomplete="off" spellcheck="false" placeholder="Da fare generale…" value="${esc(this._tdTesto || "")}"
-            aria-label="Aggiungi al Da fare generale (di nessun paziente)" title="Una cosa da fare di nessun paziente: Invio la aggiunge">`}</div>
+            aria-label="Aggiungi al Da fare generale (di nessun paziente)" title="Una cosa da fare di nessun paziente: Invio la aggiunge (con «per» e il cognome, «… per Rossi», va a quel paziente)"><span class="perbox tdper" aria-live="polite" hidden></span>`}</div>
         ${chiusa ? "" : `<div class="tdcorpo"><ul class="dfl tdl" data-tdl="gen" aria-label="Da fare generale">${gen}</ul><ul class="dfl tdl" data-tdl="paz" aria-label="Da fare dei pazienti">${paz}</ul></div>`}
       </aside>`;
     }
@@ -61,7 +61,7 @@
         <div class="tdhd"><button type="button" class="tdtog" id="tdtog" aria-expanded="${!chiusa}" title="${chiusa ? "Mostra il Da fare" : "Riduci il Da fare a una barra"}">${
           ICO.dafare}<b>Da fare</b><span class="tdn">${aperte || ""}</span></button>${chiusa ? "" : `
           <input type="text" class="dfin tdin" id="tdin" maxlength="160" autocomplete="off" spellcheck="false" placeholder="+ nota per ${esc(chi.replace(/\.$/, ""))}…" value="${esc(this._tdTesto || "")}"
-            aria-label="Nuova nota per ${esc(chi)}" title="Una cosa da fare per ${esc(chi)}: Invio la aggiunge (con un'ora, «16:30 …» o «tra 30 min …»)">`}</div>
+            aria-label="Nuova nota per ${esc(chi)}" title="Una cosa da fare per ${esc(chi)}: Invio la aggiunge (con un'ora, «16:30 …» o «tra 30 min …»)"><span class="perbox tdper" aria-live="polite" hidden></span>`}</div>
         ${chiusa ? "" : `<div class="tdcorpo"><ul class="dfl tdl" data-tdl="paz" aria-label="Da fare di ${esc(chi)}">${paz}</ul></div>`}
       </aside>`;
     }
@@ -99,14 +99,17 @@
       if (inp && this._tdFuoco) { inp.focus({ preventScroll: true }); inp.setSelectionRange(...this._tdFuoco); }
       this._tdFuoco = null;
       inp?.addEventListener("input", () => { this._tdTesto = inp.value; inp.classList.remove("ko"); });
+      this.perLega(inp, c.querySelector(".perbox"), () => this._tdSolo || this._tdPer || null);
       inp?.addEventListener("keydown", (e) => {
-        if (e.key === "Escape" && inp.value) { e.preventDefault(); e.stopPropagation(); inp.value = this._tdTesto = ""; return; }
+        if (e.key === "Escape" && inp.value) { e.preventDefault(); e.stopPropagation(); inp.value = this._tdTesto = ""; this.perAggiorna(inp, c.querySelector(".perbox"), null); return; }
         if (e.key !== "Enter" || !inp.value.trim()) return;
         e.preventDefault();
-        const solo = this._tdSolo || this._tdPer;
+        // «… per <paziente>» (perAggiorna): va nel Da fare di quel paziente
+        const campo = this._tdSolo || this._tdPer || null, solo = this.perAggiorna(inp, null, campo) || campo;
         if (!(solo ? dfAggiungi(solo, inp.value) : genAggiungi(inp.value))) { inp.classList.add("ko"); return; }
         inp.value = this._tdTesto = "";
         if (this._tdPer) { this._tdPer = null; inp.placeholder = "Da fare generale…"; }
+        this.perAggiorna(inp, c.querySelector(".perbox"), null);
         this.tdMetti();
         if (solo) this.dfMetti(solo);
       });

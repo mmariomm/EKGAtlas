@@ -859,6 +859,22 @@
     .dfhint:empty { display: none; }
     .dfhint.ko { color: var(--err); }
     .dfsr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    /* «… per <paziente>» (perAggiorna): sotto il campo, a chi va la voce — «→ ROSSI M.» e ✕, o la scelta fra due Rossi */
+    .perbox { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 5px 2px 0; font-size: 12px; color: #35506B; }
+    .perbox[hidden] { display: none; }
+    .perbox .perva { color: var(--azione); }
+    .perbox .perva b { font-weight: 700; }
+    .perbox .perq { color: var(--neutro); }
+    .perbox button { border: 1px solid #D9E2EC; border-radius: 999px; background: #fff; color: var(--testo); font: inherit; font-size: 12px;
+                     padding: 1px 9px; cursor: pointer; }
+    .perbox button:hover { border-color: #9DBFDE; background: #F4F8FC; }
+    .perbox button:focus-visible { outline: 2px solid var(--azione); outline-offset: 1px; }
+    .perbox .perp b, .perbox .perp { font-weight: 600; }
+    .perbox .perp small { margin-left: 6px; font-weight: 400; color: var(--neutro); }
+    .perbox .perx { padding: 1px 7px; color: var(--neutro); }
+    .perbox .perch { color: var(--azione); }
+    .tdhd { flex-wrap: wrap; }
+    .tdhd > .tdper { flex: 1 0 100%; padding: 0 0 2px 2px; }
     /* ✕ cancella; un tocco sul testo lo modifica (la lista di un paziente e il Da fare del tabellone) */
     .dfx { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: none; cursor: pointer; font-size: 12px; color: var(--neutro); }
     .dfx:hover { background: var(--err-f); color: var(--err); }

@@ -308,6 +308,45 @@
   const genTesto = (id, testo) => genCambia(id, (x) => { x.testo = String(testo).slice(0, 500); });
   const genTogli = (id) => store.set(DF_GEN, genTutte().filter((x) => x.id !== id));
 
+  // ---- perChi: UGUALE in ps-app/src/core/28-note-dafare.js e in public/ponte/app.js (lo controlla test/nodo/dafare-per.mjs)
+  // Un promemoria «… per <paziente>» è di quel paziente: «Richiamare radiologia per Rossi», «ECG di controllo per
+  // rossi mario», «Per Bianchi: emocromo». Il nome è quello dopo l'ULTIMO «per» (una parola intera: «perfusione» non
+  // conta), senza badare a maiuscole, accenti e apostrofi («D'Angelo» = «DANGELO» = «D ANGELO»), e si confronta coi
+  // pazienti dell'elenco ({ ep, nome }, cognome per primo): basta il cognome («De Luca» intero), cognome e nome (o
+  // l'iniziale: «rossi m») restringono; due parole o più si riconoscono anche col nome davanti («Mario Rossi»). Dopo il
+  // nome possono venire altre parole («per Rossi domattina»): vale il nome più lungo che torna con qualcuno.
+  // Restituisce { chi: le parole riconosciute, candidati: [ep, …] } — uno, o più (due Rossi: si sceglie) —, o null.
+  function perChi(testo, pazienti) {
+    const pulisci = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
+      .replace(/['’‘`´]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+    const parole = pulisci(testo).split(" ").filter(Boolean);
+    const i = parole.lastIndexOf("per");
+    if (i < 0 || i === parole.length - 1) return null;
+    const dopo = parole.slice(i + 1, i + 7);
+    // le parole scritte (q) contro quelle del nome (p), attaccate e ai confini delle parole del nome
+    const torna = (q, p) => {
+      const qs = q.join(""), ps = p.join("");
+      if (!ps.startsWith(qs)) return false;
+      const fini = [];
+      let n = 0;
+      for (const w of p) { n += w.length; fini.push(n); }
+      if (fini.includes(qs.length)) return true;
+      // l'ultima scritta è un'iniziale, all'inizio di una parola del nome: «rossi m»
+      const ult = q[q.length - 1];
+      return q.length >= 2 && ult.length === 1 && [0, ...fini].includes(qs.length - 1);
+    };
+    const elenco = (Array.isArray(pazienti) ? pazienti : []).filter((x) => x && x.ep)
+      .map((x) => ({ ep: String(x.ep), p: pulisci(x.nome).split(" ").filter(Boolean) })).filter((x) => x.p.length);
+    for (let k = dopo.length; k >= 1; k--) {
+      const q = dopo.slice(0, k);
+      const c = elenco.filter(({ p }) => torna(q, p) || (q.length >= 2 && p.some((_, r) => r > 0 && torna(q, [...p.slice(r), ...p.slice(0, r)]))));
+      const eps = [...new Set(c.map((x) => x.ep))];
+      if (eps.length) return { chi: q.join(" "), candidati: eps };
+    }
+    return null;
+  }
+  // ---- fine perChi
+
   // I promemoria sono le voci aperte con un'ora: le stesse funzioni di prima,
   // così la sveglia sulla pill, il +15′ e il telefono restano quelli.
   function promTutti(tutti = dfTutti()) {

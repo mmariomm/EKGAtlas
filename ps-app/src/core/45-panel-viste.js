@@ -255,6 +255,7 @@
                 ${sub ? `<span class="sub" title="${esc(who)} — episodio ${esc(ep || "?")}">${sub}</span>` : ""}
                 ${idp ? this.avvisiPaz(idp.ep || ep) : ""}
                 ${idp && this.epDiQuesta() ? `<span class="hdpaz">${this.cuoreHtml(this.epDiQuesta())}${this.dfSlot(this.epDiQuesta(), undefined, "testa")}${this.braccialeHtml()}</span>` : ""}
+                ${!(idp && this.epDiQuesta()) && !inStanza && !TABELLONE ? `<span class="hdpaz" id="dftuttiw">${this.dfTuttiIcona()}</span>` : ""}
                 <span class="hsp"></span>
                 <span id="girow">${this.chipGiro()}</span>
                 ${TABELLONE ? "" : ponteSpia()}
