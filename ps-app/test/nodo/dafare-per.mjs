@@ -40,8 +40,11 @@ check(r("chiamare Perrone") === "-" && r("chiamare per Perrone") === "7", "«Per
 check(r("consulenza per D'Angelo") === "4" && r("consulenza per dangelo") === "4" && r("consulenza per d angelo") === "4", "apostrofi: «D'Angelo» = «dangelo» = «d angelo»");
 check(r("rx per De Luca") === "5" && r("rx per Luca") === "-", "cognome composto: «De Luca» sì, «Luca» da solo no");
 check(r("prelievo per verdi lucia") === "6", "senza badare agli accenti («LUCÌA»)");
-check(r("tropo per Neri") === "-" && r("tropo di controllo") === "-" && r("tropo per") === "-", "nessuna corrispondenza, nessun «per», «per» in fondo: niente");
-check(r("chiamare per Rossi per le 14") === "-", "vale l'ultimo «per» («per le 14»: nessuno)");
+check(r("tropo per Neri") === "-" && r("tropo di controllo") === "-" && r("tropo per") === "-" && r("per le 14 per Neri") === "-", "nessuna corrispondenza, nessun «per», «per» in fondo: niente");
+check(r("chiamare per Bianchi per le 14") === "3", "«per le 14» non è nessuno: vale il «per» prima («… per Bianchi per le 14»)");
+check(r("chiamare per Rossi mario per le 14") === "1" && r("chiamare per Rossi per le 14") === "1,2", "…anche con due Rossi: la scelta, come senza «per le 14»");
+check(r("per le 14 per Bianchi") === "3", "«per le 14 per Bianchi»: l'ultimo «per» è il paziente");
+check(r("per Bianchi per Verdi lucia") === "6", "due pazienti nominati: vale l'ultimo che torna");
 check(r("ECG per Ros") === "-", "un pezzo di cognome non basta («Ros»)");
 check(perChi("ECG per Rossi", [{ ep: "1", nome: "ROSSI MARIO" }, { ep: "1", nome: "ROSSI MARIO" }]).candidati.length === 1, "lo stesso episodio due volte: uno");
 check(perChi("ECG per rossi mario", PAZ).chi === "rossi mario", "dice quali parole ha riconosciuto");
