@@ -873,7 +873,8 @@
     .perbox .perp small { margin-left: 6px; font-weight: 400; color: var(--neutro); }
     .perbox .perx { padding: 1px 7px; color: var(--neutro); }
     .perbox .perch { color: var(--azione); }
-    .tdhd { flex-wrap: wrap; }
+    /* (va a capo solo col riquadro in vista: senza, l'intestazione del Da fare resta com'era — accanto alla barra) */
+    .tdhd:has(> .tdper:not([hidden])) { flex-wrap: wrap; }
     .tdhd > .tdper { flex: 1 0 100%; padding: 0 0 2px 2px; }
     /* ✕ cancella; un tocco sul testo lo modifica (la lista di un paziente e il Da fare del tabellone) */
     .dfx { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: none; cursor: pointer; font-size: 12px; color: var(--neutro); }
