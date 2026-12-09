@@ -681,6 +681,18 @@ check(/Aggiornato alle \d\d:\d\d/.test(lista) && !/Dal PC del pronto soccorso/.t
 const nomi = await tel.locator(".paz .nome").evaluateAll((l) => l.map((x) => { const s = getComputedStyle(x); return { taglia: s.textOverflow === "ellipsis" || s.whiteSpace === "nowrap", pieno: x.scrollWidth <= x.clientWidth + 1 }; }));
 check(nomi.length >= 3 && nomi.every((x) => !x.taglia && x.pieno), `i nomi non si troncano mai (il posto e il promemoria vanno a capo) ${JSON.stringify(nomi)}`);
 check(!(await piccoli(tel)).length, `ogni bottone almeno 44 px (${JSON.stringify(await piccoli(tel))})`);
+// (3.96.x) «Da fare» è il bottone della testata (la lista con le spunte, il pallino con le voci aperte); in testa
+// all'elenco la scelta è «Lista · Mappa · Triage», senza Da fare
+const testaDf = await tel.evaluate(() => {
+  const b = document.querySelector('.top [data-a="dafare"]'), r = b && b.getBoundingClientRect(), c = b && b.querySelector(".conta");
+  return { c: !!b, label: b ? b.getAttribute("aria-label") : "", conta: c ? c.textContent : "", w: r ? Math.round(r.width) : 0, h: r ? Math.round(r.height) : 0, svg: !!(b && b.querySelector("svg")),
+    pin: document.querySelectorAll('.top [data-a="pin"], .top .pinb, .rivedi').length, seg: [...document.querySelectorAll("main > .seg button")].map((x) => x.textContent.replace(/\s*\d+$/, "")) };
+});
+const nDf = Number((/\((\d+)\)/.exec(testaDf.label) || [])[1]);
+check(testaDf.c && testaDf.svg && /^Da fare \(\d+\)$/.test(testaDf.label) && (nDf ? testaDf.conta === String(nDf) : testaDf.conta === "") && testaDf.w >= 44 && testaDf.h >= 44 && !testaDf.pin,
+  `in testata «Da fare»: un'icona, aria-label «Da fare (N)», il pallino col numero (niente se zero), 44 pt; nessun 📌 in testata (${JSON.stringify(testaDf)})`);
+check(!testaDf.seg.includes("Da fare") && testaDf.seg[0] === "Lista", `la scelta in testa all'elenco senza Da fare: ${testaDf.seg.join(" · ")}`);
+await shot(tel, "tel-lista-dafare");
 await tocca(tel, '[data-a="menu"]');
 // (le voci, senza il perché in piccolo di una voce spenta: «Sul PC la stampa automatica non è impostata»)
 const vociMenu = await tel.locator(".menu button").evaluateAll((l) => l.map((b) => [...b.childNodes].filter((n) => n.nodeName !== "SMALL").map((n) => n.textContent).join("").replace(/\s+/g, " ").trim()));
@@ -930,11 +942,13 @@ await aspettaTel(tel, /BIANCHI ANNA/);
 // (1) il promemoria in lista: l'ora vera, mai una durata che si legge come un orario
 const pillTxt = await tel.locator('.paz[data-ep="999001"] .prom').innerText();
 check(/^(domani |\d\d\/\d\d |ieri )?\d\d:\d\d .+/.test(pillTxt) && !/\d+h\d\d|\d+m\b/.test(pillTxt.split(" ")[0]), `(1) promemoria in lista: l'ora d'orologio, non «14h40» (${pillTxt})`);
-await tocca(tel, '[data-a="modo"][data-m="dafare"]');
-const dfg = await tel.evaluate(() => ({ seg: [...document.querySelectorAll("main > .seg button")].map((b) => b.textContent + (b.classList.contains("on") ? "*" : "")).join("|"),
-  gruppi: [...document.querySelectorAll(".dfg .dfhd b")].map((b) => b.textContent), righe: [...document.querySelectorAll(".dfg .dfr .cosa")].map((e) => e.textContent), chiave: localStorage.getItem("psassist.ponte.modo") }));
-check(/^Lista\|Mappa\|Da fare\*(\|Triage)?$/.test(dfg.seg) && dfg.gruppi.join() === "ROSSI" && dfg.righe.join("|") === "ecg di controllo|dolore dalle 6, allergico a PCN|ECG" && dfg.chiave === "dafare",
-  `Lista · Mappa · Da fare: chi ha qualcosa da fare, col cognome; i promemoria prima, poi le altre; la scelta si ricorda (${JSON.stringify(dfg)})`);
+const contaDf = await tel.locator('.top [data-a="dafare"]').getAttribute("aria-label");
+await tocca(tel, '.top [data-a="dafare"]');
+const dfg = await tel.evaluate(() => ({ seg: document.querySelectorAll("main > .seg").length, tit: document.querySelector(".top .tit")?.textContent || "", dietro: !!document.querySelector('.top [data-a="dfindietro"]'),
+  gruppi: [...document.querySelectorAll(".dfg .dfhd b")].map((b) => b.textContent), righe: [...document.querySelectorAll(".dfg .dfr .cosa")].map((e) => e.textContent), chiave: localStorage.getItem("psassist.ponte.modo"),
+  aperte: document.querySelectorAll(".dfg .dfr:not(.fatta)").length }));
+check(contaDf === `Da fare (${dfg.aperte})` && dfg.aperte > 0 && !dfg.seg && dfg.tit === "Da fare" && dfg.dietro && dfg.gruppi.join() === "ROSSI" && dfg.righe.join("|") === "ecg di controllo|dolore dalle 6, allergico a PCN|ECG" && dfg.chiave !== "dafare",
+  `«Da fare (N)» dalla testata (N: le voci aperte): la sua pagina con «‹», chi ha qualcosa da fare, col cognome; i promemoria prima, poi le altre; nessuna scelta ricordata (${JSON.stringify({ contaDf, ...dfg })})`);
 await shot(tel, "dafare-generale");
 await tel.locator('.dfg .dfr:has(.cosa:text-is("ECG")) .dfck').first().click();
 check(await finche(async () => (await tel.locator('.dfg .dfr.fatta').count()) === 1, 8000), "la stessa spunta e lo stesso cestino anche qui");
@@ -944,22 +958,52 @@ await tocca(tel, ".dfg .dfhd");
 check(await finche(async () => (await tel.locator(".top button.tit").count()) === 1, 8000), "un tocco sul paziente apre la sua schermata");
 await tocca(tel, '[data-a="indietro"]');
 await aspettaTel(tel, /ROSSI/);
-check(await tel.locator(".dfg").count() === 1, "e tornando si è ancora nel Da fare");
-await tocca(tel, '[data-a="modo"][data-m="lista"]');
+check(await tel.locator(".dfg").count() === 1, "e col «‹» del paziente si torna al Da fare");
+// «‹» del Da fare: dove si era (qui la lista); e dal paziente, di nuovo al paziente
+await tocca(tel, '[data-a="dfindietro"]');
+check(await finche(async () => (await tel.locator(".paz").count()) > 0 && (await tel.locator(".dfg").count()) === 0, 8000), "«‹» del Da fare: di nuovo la lista, dove si era");
+await tocca(tel, '.paz[data-ep="999001"]');
+await aspettaTel(tel, /ROSSI MARIO/, 10000);
+await tocca(tel, '.top [data-a="dafare"]');
+await finche(async () => (await tel.locator(".dfg").count()) === 1, 8000);
+await tocca(tel, '[data-a="dfindietro"]');
+check(await finche(async () => (await tel.locator(".top button.tit").count()) === 1 && /ROSSI MARIO/.test(await tel.locator(".top .tit").innerText()), 8000), "dal paziente: «Da fare», poi «‹» — di nuovo sul paziente");
+// (prima, «Da fare» era una scelta ricordata: chi l'aveva torna alla Lista)
+await tel.evaluate(() => localStorage.setItem("psassist.ponte.modo", "dafare"));
+await riapriApp(tel);
+await aspettaTel(tel, /BIANCHI ANNA/, 20000);
+check(await tel.locator(".paz").count() > 0 && await tel.locator(".dfg").count() === 0 && /^Lista/.test(await tel.locator("main > .seg .on").innerText().catch(() => "")),
+  "«Da fare» ricordato come scelta (da prima): si riapre sulla Lista");
 await tel.evaluate(() => localStorage.removeItem("psassist.ponte.modo"));
 await tocca(tel, '.paz[data-ep="999001"]');   // (le prove dopo cominciano dal paziente)
 
 // ===========================================================================
 sezione("i pin «Da rivedere»: dal telefono e dal PC, cifrati sul ponte");
 {
-  // (il telefono è sulla pagina di ROSSI: la chiave degli appunti c'è quando compare 📌)
-  check(await finche(async () => (await tel.locator(".top .pinb").count()) === 1, 15000), "sulla pagina del paziente, 📌 nella testata (la chiave degli appunti: creata dal telefono, data al PC)");
+  // (il telefono è sulla pagina di ROSSI: la chiave degli appunti c'è quando nel ⋯ compare «📌 Segna da rivedere…»)
+  // (3.96.x: il 📌 sta nel ⋯ — in testata c'è «Da fare»)
+  const voceMenuPin = async () => {
+    for (const t0 = Date.now(); Date.now() - t0 < 15000; await sospendi(400)) {
+      if (!(await tel.locator(".menu").count())) await tocca(tel, '[data-a="menu"]');
+      const v = await tel.locator('.menu [data-a="pin"]').innerText().catch(() => "");
+      if (v) return v.replace(/\s+/g, " ").trim();
+      await tocca(tel, '[data-a="menu"]');
+    }
+    return "";
+  };
+  const menuPin = async () => { await voceMenuPin(); await tocca(tel, '.menu [data-a="pin"]'); };
+  const v0 = await voceMenuPin();
+  check(v0 === "📌 Segna da rivedere…" && !(await tel.locator('.menu [data-a="rivedere"]').count()) && !(await tel.locator(".top .pinb").count()),
+    `sulla pagina del paziente: ⋯ → «📌 Segna da rivedere…» (la chiave degli appunti: creata dal telefono, data al PC), niente 📌 in testata (${v0})`);
+  await shot(tel, "tel-menu-paziente-pin");
   check(!!(await sw.evaluate(async () => !!(await cassaLeggi("appunti")))), "il PC tiene la chiave degli appunti nella cassa");
-  await tocca(tel, '.top [data-a="pin"]');
+  await tocca(tel, '.menu [data-a="pin"]');
   await tel.locator("#pinnota").fill("rivedere la troponina fra tre giorni");
   await tocca(tel, '[data-a="pinsalva"]');
   check(!!(await aspettaTel(tel, /Da rivedere: salvato/, 15000)), "📌 + nota sul telefono: salvato (chi è lo dice il PC, il pin va sul ponte)");
-  check(await finche(async () => (await tel.locator('.top .pinb.on').count()) === 1, 8000), "il 📌 resta acceso su quel paziente");
+  const v1 = await voceMenuPin();
+  await tocca(tel, '[data-a="menu"]');
+  check(v1 === "📌 Da rivedere: modifica o togli", `segnato: nel ⋯ di quel paziente «📌 Da rivedere: modifica o togli» (${v1})`);
   const tenuto = JSON.stringify(relay.appuntiTenuti());
   check(Object.keys(relay.appuntiTenuti()).length === 1 && !/ROSSI|MARIO|troponina|999001|RSSMRA|menuPsoEpisodio/.test(tenuto),
     "sul ripetitore: un valore solo, cifrato — niente nome, nota, episodio, CF o indirizzo");
@@ -1020,7 +1064,7 @@ sezione("i pin «Da rivedere»: dal telefono e dal PC, cifrati sul ponte");
   await tocca(tel, '[data-a="pinapri"]');
   check(await finche(async () => (await tel.locator(".top button.tit").count()) === 1 && /ROSSI MARIO/.test(await tel.locator(".top .tit").innerText()), 10000), "un tocco su un pin che il PC conosce: si apre il paziente");
   // il telefono lo toglie: sul PC non c'è più
-  await tocca(tel, '.top [data-a="pin"]');
+  await menuPin();
   await tocca(tel, '.foglio [data-a="pintogli"]');
   await aspettaTel(tel, /Tolto dal da rivedere/, 10000);
   const dopoTel = await apriPinPc();
@@ -1030,7 +1074,7 @@ sezione("i pin «Da rivedere»: dal telefono e dal PC, cifrati sul ponte");
   await tocca(tel, '[data-a="indietro"]');
   await tocca(tel, '.paz[data-ep="999001"]');
   await aspettaTel(tel, /ROSSI MARIO/, 10000);
-  await tocca(tel, '.top [data-a="pin"]');
+  await menuPin();
   await tel.locator("#pinnota").fill("ECG domani");
   await tocca(tel, '[data-a="pinsalva"]');
   await aspettaTel(tel, /Da rivedere: salvato/, 15000);
@@ -2431,10 +2475,10 @@ sezione("la mappa sul telefono: sola lettura, Lista · Mappa, Alta · Bassa");
     pic: [...document.querySelectorAll("main > .seg.pic button")].map((b) => b.textContent + (b.classList.contains("on") ? "*" : "")).join("|"), mappa: !!document.querySelector(".mappa"),
     chiave: localStorage.getItem("psassist.ponte.modo"), tutte: Object.keys(localStorage).sort().join() }));
   const m0 = await modoTel();
-  check(m0.seg === "Lista*|Mappa|Da fare" && !m0.pic && !m0.mappa && m0.chiave === null, `in testa, quieto: «Lista · Mappa», si parte dalla Lista; scelta niente finché non si tocca (${JSON.stringify(m0)})`);
+  check(m0.seg === "Lista*|Mappa" && !m0.pic && !m0.mappa && m0.chiave === null, `in testa, quieto: «Lista · Mappa», si parte dalla Lista; scelta niente finché non si tocca (${JSON.stringify(m0)})`);
   await tocca(tel, '[data-a="modo"][data-m="mappa"]');
   const m1 = await modoTel();
-  check(m1.seg === "Lista|Mappa*|Da fare" && m1.pic === "Alta|Bassa*" && m1.mappa && m1.chiave === "mappa" && m1.tutte === "psassist.ponte.modo,psassist.ponte.pcs.v1",
+  check(m1.seg === "Lista|Mappa*" && m1.pic === "Alta|Bassa*" && m1.mappa && m1.chiave === "mappa" && m1.tutte === "psassist.ponte.modo,psassist.ponte.pcs.v1",
     `Mappa: sotto, «Alta · Bassa» (come il PC: la vista è Bassa); la scelta resta sul telefono, senza dati di pazienti (${JSON.stringify(m1)})`);
   const bassa = await tel.evaluate(() => ({
     occ: [...document.querySelectorAll(".mappa .letto.occ")].map((b) => `${b.dataset.ep}:${b.querySelector(".lb")?.textContent}:${b.querySelector(".ln").textContent}:${b.querySelector(".le")?.textContent || ""}:${[...b.classList].find((c) => /^t-/.test(c))}`).sort(),
@@ -2597,13 +2641,13 @@ sezione("la mappa sul telefono: sola lettura, Lista · Mappa, Alta · Bassa");
   await tocca(tel, '[data-a="indietro"]');
   await aspettaTel(tel, /Alta/, 10000);
   const torna = await modoTel();
-  check(torna.mappa && torna.seg === "Lista|Mappa*|Da fare", "«indietro»: di nuovo la mappa");
+  check(torna.mappa && torna.seg === "Lista|Mappa*", "«indietro»: di nuovo la mappa");
   // ricordata: ricaricata la pagina, ancora la Mappa
   await riapriApp(tel);
   await aspettaTel(tel, /Lista\s*Mappa/, 20000);
   await finche(async () => (await modoTel()).mappa, 10000);
   const m2 = await modoTel();
-  check(m2.mappa && m2.seg === "Lista|Mappa*|Da fare",
+  check(m2.mappa && m2.seg === "Lista|Mappa*",
     `ricaricata la pagina: ancora la Mappa (${JSON.stringify(m2)})`);
 
   // le foto: verticale e orizzontale, Alta e Bassa
@@ -2628,7 +2672,7 @@ sezione("la mappa sul telefono: sola lettura, Lista · Mappa, Alta · Bassa");
   await riapriApp(tel);
   await aspettaTel(tel, /ROSSI MARIO/, 20000);
   const vecchia = await tel.evaluate(() => ({ prova: window.__mappaVecchia === true, seg: [...document.querySelectorAll("main > .seg button")].map((b) => b.textContent).join("|"), mappa: !!document.querySelector(".mappa"), righe: document.querySelectorAll(".paz[data-ep]").length, err: document.querySelectorAll(".avviso, [role=alert]").length }));   // (l'ordine finito male di prima, che sta su ogni pagina, non è un errore di questa)
-  check(vecchia.prova && vecchia.seg === "Lista|Da fare" && !vecchia.mappa && vecchia.righe >= 8 && !vecchia.err, `con un PC che non conosce «mappa» («Comando sconosciuto»): niente «Mappa» nella scelta, la lista com'è, nessun errore (${JSON.stringify(vecchia)})`);
+  check(vecchia.prova && vecchia.seg === "Lista" && !vecchia.mappa && vecchia.righe >= 8 && !vecchia.err, `con un PC che non conosce «mappa» («Comando sconosciuto»): niente «Mappa» nella scelta, la lista com'è, nessun errore (${JSON.stringify(vecchia)})`);
   await tel.unroute(/\/app\.js/);
 
   // via la prova
