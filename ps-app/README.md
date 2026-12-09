@@ -1717,11 +1717,11 @@ che non può leggere niente: cifrato da un capo all'altro, nessun dato su nessun
   Dispositivi** ogni PC ha **Usa questo** e **Scollega**, e sotto le **Postazioni infermiere** (solo quelle
   installate, connesse o no, con l'ultimo foglio) e le **Stampanti** del PC in uso (etichette e A4, e se
   l'aiutante di stampa le vede). Con un invio in corso il PC non si cambia («Finisce l'invio in corso, poi
-  puoi cambiare PC»). **Se perdi il telefono, fai «Revoca» (⋯ → iPhone) su ognuno dei PC associati.**
+  puoi cambiare PC»). **Se perdi il telefono, premi «Scollega l'iPhone» (⋯ → iPhone sul PC) su ognuno dei PC associati.**
 - **«Scollega»** (⋯ sul telefono, o in Dispositivi per ogni PC): due tocchi, come ogni cosa che non si disfa
   (servirà un QR nuovo); un doppio tocco per sbaglio non vale. Un PC non in uso lo sa subito, se risponde
   entro 8 secondi; se no, sul telefono è tolto lo stesso e su quel PC resta «iPhone associato» finché non
-  premi Revoca lì.
+  premi «Scollega l'iPhone» lì (⋯ → iPhone sul PC).
 - **Prova la rete** (⋯ → iPhone): dal PC dell'ospedale, sulla presa vera del ponte, in pochi secondi
   dice se si raggiunge e quanto ci mette; «Tieni aperto 15 minuti» dice se e perché cade; il testo da
   copiare ha un blocco «Per l'IT». Si apre in una scheda sua: un quarto d'ora deve reggere i cambi di
@@ -2719,7 +2719,7 @@ nella tendina del gestionale») — poi **Prepara nel gestionale** (o Ctrl+Invio
    sito vede byte; si tolgono con «Elimina tutti i pin…»), e un **registro dei PC** senza pazienti
    (nome, tipo, versione, impronte opache; 7 giorni): [`ponte/README.md`](ponte/README.md#che-cosa-resta-su-cloudflare). Le richieste al gestionale
    restano quelle di sempre, fatte dalle sue schede. La chiave sta in `storage.local` finché
-   non la revochi (nessuna scadenza), e vale per un telefono solo. Revoca, sessione che si
+   non la revochi (nessuna scadenza), e vale per un telefono solo. «Scollega l'iPhone», sessione che si
    chiude dopo 3 minuti senza comandi, la spia «iPhone collegato» e il Registro:
    [`ponte/README.md`](ponte/README.md). Lo stesso host e la stessa cifratura per la **stazione
    di stampa** (un'altra stanza del ripetitore, regola 21): i fogli di un ordine, PDF con nomi di
