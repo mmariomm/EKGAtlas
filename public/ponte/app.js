@@ -3859,8 +3859,9 @@
   }
   // ---- perChi: UGUALE in ps-app/src/core/28-note-dafare.js e in public/ponte/app.js (lo controlla test/nodo/dafare-per.mjs)
   // Un promemoria «… per <paziente>» è di quel paziente: «Richiamare radiologia per Rossi», «ECG di controllo per
-  // rossi mario», «Per Bianchi: emocromo». Il nome è quello dopo l'ULTIMO «per» (una parola intera: «perfusione» non
-  // conta), senza badare a maiuscole, accenti e apostrofi («D'Angelo» = «DANGELO» = «D ANGELO»), e si confronta coi
+  // rossi mario», «Per Bianchi: emocromo». Il nome è quello dopo un «per» (una parola intera: «perfusione» non conta):
+  // si provano dall'ultimo al primo, e vale il primo che torna con un paziente («chiamare per Rossi per le 14»: Rossi).
+  // Senza badare a maiuscole, accenti e apostrofi («D'Angelo» = «DANGELO» = «D ANGELO»), si confronta coi
   // pazienti dell'elenco ({ ep, nome }, cognome per primo): basta il cognome («De Luca» intero), cognome e nome (o
   // l'iniziale: «rossi m») restringono; due parole o più si riconoscono anche col nome davanti («Mario Rossi»). Dopo il
   // nome possono venire altre parole («per Rossi domattina»): vale il nome più lungo che torna con qualcuno.
@@ -3869,9 +3870,6 @@
     const pulisci = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
       .replace(/['’‘`´]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
     const parole = pulisci(testo).split(" ").filter(Boolean);
-    const i = parole.lastIndexOf("per");
-    if (i < 0 || i === parole.length - 1) return null;
-    const dopo = parole.slice(i + 1, i + 7);
     // le parole scritte (q) contro quelle del nome (p), attaccate e ai confini delle parole del nome
     const torna = (q, p) => {
       const qs = q.join(""), ps = p.join("");
@@ -3886,11 +3884,15 @@
     };
     const elenco = (Array.isArray(pazienti) ? pazienti : []).filter((x) => x && x.ep)
       .map((x) => ({ ep: String(x.ep), p: pulisci(x.nome).split(" ").filter(Boolean) })).filter((x) => x.p.length);
-    for (let k = dopo.length; k >= 1; k--) {
-      const q = dopo.slice(0, k);
-      const c = elenco.filter(({ p }) => torna(q, p) || (q.length >= 2 && p.some((_, r) => r > 0 && torna(q, [...p.slice(r), ...p.slice(0, r)]))));
-      const eps = [...new Set(c.map((x) => x.ep))];
-      if (eps.length) return { chi: q.join(" "), candidati: eps };
+    for (let i = parole.length - 2; i >= 0; i--) {
+      if (parole[i] !== "per") continue;
+      const dopo = parole.slice(i + 1, i + 7);
+      for (let k = dopo.length; k >= 1; k--) {
+        const q = dopo.slice(0, k);
+        const c = elenco.filter(({ p }) => torna(q, p) || (q.length >= 2 && p.some((_, r) => r > 0 && torna(q, [...p.slice(r), ...p.slice(0, r)]))));
+        const eps = [...new Set(c.map((x) => x.ep))];
+        if (eps.length) return { chi: q.join(" "), candidati: eps };
+      }
     }
     return null;
   }
