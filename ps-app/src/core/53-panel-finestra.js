@@ -425,6 +425,8 @@
       const filtra = () => { this.soloAlterati = !this.soloAlterati; this.render(); };
       $("#storfiltro")?.addEventListener("click", filtra);
       this.legaVistaEsiti();   // «Classica | Compatta», e quanti fuori range stanno nella barra (48b)
+      // il Da fare di tutti nell'intestazione (dove non c'è quello di un paziente né il tabellone): Pazienti · Da fare
+      this.root.querySelector("#dftuttiw")?.addEventListener("click", (e) => { if (e.target.closest("#dftutti")) { store.set(MODO, "dafare"); this.setView("home"); } });
       this.root.querySelectorAll("[data-dcopy]").forEach((b) => b.addEventListener("click", async () => {
         const d = dimissioni()[b.getAttribute("data-dcopy")];
         if (!d) return;

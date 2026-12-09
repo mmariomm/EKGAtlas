@@ -120,7 +120,8 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .paz .cor { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; justify-content: center; }
 /* il nome tutto intero; il posto e il promemoria vanno a capo, sotto */
 .paz .r1 { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
-.paz .tl { flex: none; font-size: 13px; font-weight: 700; color: var(--testo2); }
+/* il codice colore a parole, solo per chi legge con la voce: a vista lo dice la striscia */
+.paz .tl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .paz .nome { font-weight: 650; font-size: 16.5px; overflow-wrap: anywhere; }
 .paz .eta { flex: none; font-size: 14px; color: var(--grigio); font-variant-numeric: tabular-nums; }
 .paz .posto { flex: none; font-size: 13px; font-weight: 650; color: var(--blu); background: var(--blu-chiaro); border-radius: 6px; padding: 1px 7px; }
@@ -547,6 +548,14 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .tall.ros { color: var(--rosso); font-weight: 700; }
 .dfriga { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; margin: 0 0 10px; padding: 0 12px; border: 1px solid var(--postitb); border-radius: 12px;
           background: var(--postit); color: var(--testo); font-size: 14.5px; text-align: left; }
+/* «… per <paziente>» sotto «+ nota»: a chi va la voce, o la scelta fra due Rossi */
+.addprom { flex-wrap: wrap; }
+.perbox { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 2px 2px 0; font-size: 14px; color: var(--testo2); }
+.perbox:empty { display: none; }
+.perbox .perva { color: var(--blu); }
+.perbox .perva small, .perbox .perp small { margin-left: 6px; font-size: 13px; font-weight: 400; color: var(--grigio); }
+.addprom .perbox button { min-height: 36px; padding: 0 12px; border: 1px solid var(--bordo); border-radius: 18px; background: var(--carta); color: var(--testo); font: inherit; font-size: 14px; font-weight: 600; }
+.addprom .perbox .perx { color: var(--grigio); }
 .dfriga .t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dfriga .q { font-weight: 700; font-variant-numeric: tabular-nums; } .dfriga .q.amb { color: var(--ambra); } .dfriga .q.ros { color: var(--rosso); }
 .dfriga .pi { flex: none; font-weight: 700; }

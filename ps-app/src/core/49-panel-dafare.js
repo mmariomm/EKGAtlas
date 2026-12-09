@@ -236,6 +236,20 @@
     dfSlot(ep, tutti, dove) {
       return `<span class="dfslot" data-dfslot="${esc(ep)}" data-dove="${esc(dove)}">${this.dfIcona(ep, tutti, dove)}</span>`;
     }
+    // Il Da fare in ogni schermata. Dove l'intestazione non ha quello di un paziente e non c'è quello del
+    // tabellone (le schermate del ⋯ senza un paziente — Registrazioni, Consegne, Diagnosi, Etichetta, iPhone —,
+    // la Stampa, un ordine che gira): l'icona di tutti, generale e dei pazienti in elenco, col numero delle voci
+    // aperte e — nel passaggio del mouse — quali; un tocco apre Pazienti · Da fare. Si rifà da solo (promTick).
+    dfTuttiIcona(ora = Date.now()) {
+      const tutti = dfTutti(ora), noti = knownPatients();
+      const gen = genTutte(ora).filter((x) => !x.fatto).map((x) => x.testo);
+      const paz = noti.flatMap((p) => dfAperte(p.ep, tutti).map((x) => `${nomeBreve(p.name) || "ep. " + p.ep}: ${x.t != null ? promRiga(x, ora) : x.testo}`));
+      const righe = [...paz, ...gen], n = righe.length;
+      const urge = noti.some((p) => dfAperte(p.ep, tutti).some((x) => x.t != null && promBanda(x.t, ora) === "ros"));
+      const tit = n ? `Da fare (${n}):\n${righe.slice(0, 12).join("\n")}${n > 12 ? `\n… e altre ${n - 12}` : ""}\nUn tocco: Pazienti · Da fare` : "Da fare: niente da fare. Un tocco: Pazienti · Da fare";
+      return `<button type="button" class="dfic${n ? "" : " vuota"}${urge ? " ros" : ""}" id="dftutti" title="${esc(tit)}" aria-label="${esc(`Da fare di tutti: ${n} ${n === 1 ? "voce aperta" : "voci aperte"}`)}">${
+        urge ? ICO.sveglia : ICO.dafare}${n ? `<b>${n}</b>` : ""}</button>`;
+    }
     dfPostSlot(ep, tutti) {
       return `<span class="dfpslot" data-dfp="${esc(ep)}">${this.dfPost(ep, tutti)}</span>`;
     }
@@ -399,6 +413,8 @@
       for (const ep of eps) if (ep) this.dfMetti(ep, tutti, ora);
       if (this._df?.pop?.isConnected) this.dfLista(tutti, ora);
       this.tdMetti(tutti, ora);
+      const tw = this.root.querySelector("#dftuttiw");
+      if (tw) { const h = this.dfTuttiIcona(ora); if (tw._h !== h) { tw.innerHTML = h; tw._h = h; } }
       this.promSegno(ora);
     }
     // Il Da fare della testata: se nemmeno la prima parola sta intera, solo icona e numero
@@ -471,7 +487,7 @@
         <ul class="dfl" aria-label="Voci: Alt+↑ e Alt+↓ le spostano"></ul>
         <div class="dfadd"><input type="text" class="dfin" id="dfin" maxlength="160" autocomplete="off" spellcheck="false" value="${esc(testo)}"
           placeholder="+ nota" title="Con un'ora (11:30 tropo, tra 2h ECG) è un promemoria" aria-label="Nuova nota: una cosa da fare; con un'ora (11:30 tropo, tra 2h ECG) è un promemoria" aria-describedby="dfhint">
-          <span class="dfhint" id="dfhint" aria-live="polite"></span></div>
+          <span class="dfhint" id="dfhint" aria-live="polite"></span><span class="perbox" aria-live="polite" hidden></span></div>
         <span class="dfsr" aria-live="polite"></span>
       </div>`);
       const pop = wrap.lastElementChild;
@@ -535,17 +551,22 @@
         if (ev.key !== "Enter") return;
         ev.preventDefault();
         if (!inp.value.trim()) return;
-        const x = dfAggiungi(ep, inp.value);
+        // «… per <un altro paziente>»: va nel Da fare di quello (perAggiorna)
+        const dest = this.perAggiorna(inp, null, ep) || ep;
+        const x = dfAggiungi(dest, inp.value);
         const h = pop.querySelector(".dfhint");
         if (!x) {
-          h.textContent = dfAperte(ep).length >= PROM_MAX ? `Al massimo ${PROM_MAX} voci aperte per paziente` : "Non salvata: la memoria del browser è piena o bloccata";
+          h.textContent = dfAperte(dest).length >= PROM_MAX ? `Al massimo ${PROM_MAX} voci aperte per paziente` : "Non salvata: la memoria del browser è piena o bloccata";
           h.classList.add("ko");
           return;
         }
         inp.value = ""; this._df.testo = "";
-        this.dfDopo(null, x.t != null ? `Aggiunta, alle ${promOra(x.t, Date.now())}` : "Aggiunta");
+        this.perAggiorna(inp, pop.querySelector(".perbox"), ep);
+        if (dest !== ep) { this.dfMetti(dest); this.tdMetti(); }
+        this.dfDopo(null, dest !== ep ? `Aggiunta a ${this.perEtichetta(dest).breve}` : x.t != null ? `Aggiunta, alle ${promOra(x.t, Date.now())}` : "Aggiunta");
       });
       this.dfSuggerisci(inp);
+      this.perLega(inp, pop.querySelector(".perbox"), ep);
       if (fuoco) { inp.focus({ preventScroll: true }); inp.setSelectionRange(inp.value.length, inp.value.length); }
     }
     // sotto il campo, mentre si scrive: se c'è un'ora, quando sarà
@@ -555,6 +576,56 @@
       const p = inp.value.trim() ? leggiPromemoria(inp.value, Date.now(), DF_LUNGO) : null;
       h.classList.remove("ko");
       h.textContent = p ? `promemoria: ${promRiga({ t: p.t, testo: "" }, Date.now())}` : "";
+    }
+    // ---- «… per <paziente>» (perChi, 28): mentre si scrive, sotto il campo, a chi andrà la voce.
+    // Un paziente solo: «→ ROSSI M.», e ✕ la lascia dov'era (il Da fare generale, o il paziente del
+    // campo); due o più: la scelta a tocchi, col posto e l'area; nessuno: niente, come prima. Il testo
+    // resta quello scritto. `ep`: di chi è il campo (null: il Da fare generale). Lo stato sta sul campo.
+    perCandidati(testo, ep) {
+      const r = perChi(testo, knownPatients().map((p) => ({ ep: p.ep, nome: p.name || "" })));
+      return r ? r.candidati.filter((x) => x !== ep) : [];
+    }
+    perEtichetta(e) {
+      const p = tuttiPazienti().find((x) => x.ep === e), m = areeLeggi().membri[e];
+      const area = m?.k ? titoloArea(m.k, m.label) : "", posto = this.postoDi(e);
+      return { breve: nomeBreve(p?.name || "") || "ep. " + e, nome: p?.name || "ep. " + e, dove: [posto, area && !posto.toLowerCase().includes(area.toLowerCase()) ? area : ""].filter(Boolean).join(" · ") };
+    }
+    // ricalcola (il testo è cambiato) e ridisegna il riquadro; restituisce l'episodio a cui andrà, o null
+    perAggiorna(inp, box, ep) {
+      const cand = this.perCandidati(inp.value, ep), chiave = cand.join(",");
+      const s = inp._per && inp._per.chiave === chiave ? inp._per : (inp._per = { chiave, scelto: null, no: false });
+      const dest = s.no ? null : s.scelto && cand.includes(s.scelto) ? s.scelto : cand.length === 1 ? cand[0] : null;
+      if (!box) return dest;
+      if (!cand.length || s.no) { box.innerHTML = ""; box.hidden = true; return dest; }
+      box.hidden = false;
+      if (dest) {
+        const e = this.perEtichetta(dest);
+        box.innerHTML = `<span class="perva" title="${esc(`Va nel Da fare di ${e.nome}${e.dove ? " (" + e.dove + ")" : ""}`)}">→ <b>${esc(e.breve)}</b></span>${
+          cand.length > 1 ? `<button type="button" class="perch" data-perscegli="">cambia</button>` : ""}<button type="button" class="perx" data-perno title="Non associarla: resta ${ep ? "dov'era" : "nel Da fare generale"}" aria-label="Togli l'associazione a ${esc(e.breve)}">✕</button>`;
+      } else {
+        box.innerHTML = `<span class="perq">Per chi?</span>${cand.map((x) => {
+          const e = this.perEtichetta(x);
+          return `<button type="button" class="perp" data-perscegli="${esc(x)}" title="${esc(e.nome)}">${esc(e.breve)}${e.dove ? `<small>${esc(e.dove)}</small>` : ""}</button>`;
+        }).join("")}<button type="button" class="perx" data-perno title="Nessuno dei due: resta ${ep ? "dov'era" : "nel Da fare generale"}" aria-label="Non associarla">✕</button>`;
+      }
+      return dest;
+    }
+    // il campo e il suo riquadro, una volta per campo: i tocchi sulla scelta non tolgono il fuoco al campo
+    // (`ep` può essere una funzione: il campo del tabellone cambia paziente col «+»)
+    perLega(inp, box, ep) {
+      if (!inp || !box) return;
+      const rifai = () => this.perAggiorna(inp, box, typeof ep === "function" ? ep() : ep);
+      inp.addEventListener("input", rifai);
+      box.addEventListener("pointerdown", (ev) => { if (ev.target.closest("button")) ev.preventDefault(); });
+      box.addEventListener("click", (ev) => {
+        const b = ev.target.closest("button");
+        if (!b || !inp._per) return;
+        if (b.hasAttribute("data-perno")) inp._per.no = true;
+        else if (b.hasAttribute("data-perscegli")) inp._per.scelto = b.getAttribute("data-perscegli") || null;
+        rifai();
+        inp.focus({ preventScroll: true });
+      });
+      rifai();
     }
     // L'ora di una voce, davanti al testo: piccola, ambra 15 minuti prima, rossa passata
     dfOra(x, ora) {

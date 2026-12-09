@@ -46,9 +46,10 @@
   const CARTELLA = [["ANAMNESI", "Anamnesi"], ["MALATTIE_PREGRESSE", "Anamnesi remota"], ["FARMACI_ASSUNTI", "Farmaci"], ["ALLERGIE", "Allergie"], ["ESAME_OBIETTIVO", "Esame obiettivo"]];
   const uguale = (a, b) => String(a ?? "").replace(/\s+/g, " ").trim() === String(b ?? "").replace(/\s+/g, " ").trim();
   const TRIAGE = { ROSSO: "rosso", ARANCIONE: "arancione", AZZURRO: "azzurro", VERDE: "verde", BIANCO: "bianco" };
-  // il colore del triage non sta solo nella striscia: una lettera accanto (R, A, Z per azzurro, V, B) e la parola intera per chi non vede i colori
-  const TRIAGE_LETTERA = { rosso: "R", arancione: "A", azzurro: "Z", verde: "V", bianco: "B" };
-  const triLettera = (t) => { const c = TRIAGE[t]; return c ? `<span class="tl" role="img" aria-label="Triage ${c}">${TRIAGE_LETTERA[c]}</span>` : ""; };
+  // il colore del triage lo dice la striscia della riga (deciso dal medico: niente lettera accanto); per chi non
+  // vede i colori, la parola: nel title della riga («codice arancione») e letta prima del nome (nascosta alla vista)
+  const triTitolo = (t) => { const c = TRIAGE[t]; return c ? ` title="codice ${c}"` : ""; };
+  const triParola = (t) => { const c = TRIAGE[t]; return c ? `<span class="tl">codice ${c}, </span>` : ""; };
   // Le chiusure decise qui; quelle del PC portano la loro frase.
   const PERCHE = { inattivo: "3 minuti senza comandi" };
   // dopo queste la chiave di questo telefono non apre più niente
@@ -98,7 +99,7 @@
     imm: null,           // «Vedi», il foglio dell'immagine: { ep, tok, titolo, stato, errore, url (blob:, solo in memoria), z: { s, x, y } }
     sel: new Map(), bloccati: new Map(), aperti: new Set(),
     riprendi: null,      // dopo i 3 minuti (o il riavvio del PC): { ep, scheda } dell'ultimo paziente — solo in memoria, mai su disco, e solo finché il PC non risponde
-    occupato: new Set(), vitAperti: "", promTesto: "", menu: false, arma: null, viaArma: null, avviso: null, forse: new Map(), forseArma: null,
+    occupato: new Set(), vitAperti: "", promTesto: "", perTel: null, menu: false, arma: null, viaArma: null, avviso: null, forse: new Map(), forseArma: null,
     inviati: new Map(),  // ep → oid dell'ordine che sta andando al PC (il bottone aspetta)
     cartelle: new Map(), // ep → la cartella letta sul PC: { ep, letto, campi: [{ nome, v, ro }] }
     cbozze: new Map(),   // ep → Map(nome → { base, testo }): quello che il medico ha scritto, e su che cosa
@@ -2783,9 +2784,11 @@
   async function aggiungiProm(ep) {
     const testo = S.promTesto.trim();
     if (!testo) return;
+    // «… per <un altro paziente>» (perChi): va nel Da fare di quello, e il foglio lo dice
+    const dest = perDest(ep) || ep, altro = dest !== ep ? paziente(dest) : null;
     S.occupato.add("prom" + ep); render();
-    const salvato = (riga) => { aggiornaRiga(riga); if (S.promTesto.trim() === testo) S.promTesto = ""; };
-    try { salvato(await scrivi("dfAggiungi", { ep, testo }, TEMPO, salvato, "Da fare salvato sul PC")); }
+    const salvato = (riga) => { aggiornaRiga(riga); if (S.promTesto.trim() === testo) { S.promTesto = ""; S.perTel = null; } };
+    try { salvato(await scrivi("dfAggiungi", { ep: dest, testo }, TEMPO, salvato, altro ? `Da fare salvato sul PC per ${altro.breve || altro.nome}` : "Da fare salvato sul PC")); }
     catch (e) { if (e.inviata) avviso(nonSo("il salvataggio del Da fare"), "err", true); else errore(e); }
     S.occupato.delete("prom" + ep); render();
     fuocoSu("promin");
@@ -3123,8 +3126,8 @@
     return `<div class="vit${vecchio ? " vecchio" : ""}"><button data-a="vit" aria-expanded="${aperto}"><b>${vecchio ? `Parametri di ${ore} ore fa` : `Parametri ${hhmm(v.ts)}`}</b> ${vals(v.v)}${news}</button>${storia}</div>`;
   }
   function rigaPaz(p) {
-    return `<button class="paz t-${TRIAGE[p.triage] || "nessuno"}${p.spento ? " spento" : ""}" data-a="paz" data-ep="${esc(p.ep)}">
-      <span class="tr"></span><span class="cor"><span class="r1">${triLettera(p.triage)}<span class="nome">${p.omonimo ? '<span class="om">⚠ </span>' : ""}${esc(p.nome || p.breve)}</span>${Number.isInteger(p.eta) ? `<span class="eta">${p.eta} anni</span>` : ""}${
+    return `<button class="paz t-${TRIAGE[p.triage] || "nessuno"}${p.spento ? " spento" : ""}" data-a="paz" data-ep="${esc(p.ep)}"${triTitolo(p.triage)}>
+      <span class="tr"></span><span class="cor"><span class="r1">${triParola(p.triage)}<span class="nome">${p.omonimo ? '<span class="om">⚠ </span>' : ""}${esc(p.nome || p.breve)}</span>${Number.isInteger(p.eta) ? `<span class="eta">${p.eta} anni</span>` : ""}${
         p.posto ? `<span class="posto">${esc(p.posto)}</span>` : ""}${statoPaz(p.stato)}${promPill(p)}</span>${p.nota ? `<span class="nota">${esc(p.nota)}</span>` : ""}</span></button>`;
   }
   // Un ordine, con le parole del PC: il titolo è com'è andata — Confermata,
@@ -3213,7 +3216,7 @@
     const att = (r) => (r.arrivo > 0 ? Math.max(0, Math.round((ora - r.arrivo) / 60e3)) : null);
     const testo = (m) => (m == null ? "" : durata(m));
     const righe = [...t.righe].sort((a, b) => prio(a) - prio(b) || (att(b) ?? -1) - (att(a) ?? -1)).map((r) =>
-      `<div class="paz trg t-${TRIAGE[r.triage] || "nessuno"}${r.k && S.accArma && S.accArma.id === r.k ? " armata" : ""}"><span class="tr"></span><span class="cor"><span class="r1">${triLettera(r.triage)}<span class="nome">${esc(r.nome || r.breve)}</span>${
+      `<div class="paz trg t-${TRIAGE[r.triage] || "nessuno"}${r.k && S.accArma && S.accArma.id === r.k ? " armata" : ""}"${triTitolo(r.triage)}><span class="tr"></span><span class="cor"><span class="r1">${triParola(r.triage)}<span class="nome">${esc(r.nome || r.breve)}</span>${
         Number.isInteger(r.eta) ? `<span class="eta">${r.eta} anni</span>` : ""}${att(r) != null ? `<span class="att">${testo(att(r))}</span>` : ""}${
         r.area ? `<span class="ar">${esc(r.area)}</span>` : ""}</span>${r.k ? accEsito(r.k) : ""}</span>${r.k ? accBtn(r.k, r.breve || r.nome, "Accetta") : ""}</div>`).join("");
     return `<div class="lbl">Triage <span class="ora">· alle ${hhmm(t.ts - (S.scarto || 0))}</span></div><div class="carta">${righe}</div>`;
@@ -3854,6 +3857,44 @@
     return `<div class="cta">${n ? `<div class="sel">${esc(nomi)}</div>${doveHtml(p)}` : ""}<button id="ordina" data-a="ordina" class="${armato ? "arma" : ""}" ${occupato || bloccato ? "disabled" : !n || !s.q.trim() ? "aria-disabled=\"true\"" : ""}>${etichetta}</button>${
       perche ? `<div class="perche">${esc(perche)}</div>` : ""}</div>`;
   }
+  // ---- perChi: UGUALE in ps-app/src/core/28-note-dafare.js e in public/ponte/app.js (lo controlla test/nodo/dafare-per.mjs)
+  // Un promemoria «… per <paziente>» è di quel paziente: «Richiamare radiologia per Rossi», «ECG di controllo per
+  // rossi mario», «Per Bianchi: emocromo». Il nome è quello dopo l'ULTIMO «per» (una parola intera: «perfusione» non
+  // conta), senza badare a maiuscole, accenti e apostrofi («D'Angelo» = «DANGELO» = «D ANGELO»), e si confronta coi
+  // pazienti dell'elenco ({ ep, nome }, cognome per primo): basta il cognome («De Luca» intero), cognome e nome (o
+  // l'iniziale: «rossi m») restringono; due parole o più si riconoscono anche col nome davanti («Mario Rossi»). Dopo il
+  // nome possono venire altre parole («per Rossi domattina»): vale il nome più lungo che torna con qualcuno.
+  // Restituisce { chi: le parole riconosciute, candidati: [ep, …] } — uno, o più (due Rossi: si sceglie) —, o null.
+  function perChi(testo, pazienti) {
+    const pulisci = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
+      .replace(/['’‘`´]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+    const parole = pulisci(testo).split(" ").filter(Boolean);
+    const i = parole.lastIndexOf("per");
+    if (i < 0 || i === parole.length - 1) return null;
+    const dopo = parole.slice(i + 1, i + 7);
+    // le parole scritte (q) contro quelle del nome (p), attaccate e ai confini delle parole del nome
+    const torna = (q, p) => {
+      const qs = q.join(""), ps = p.join("");
+      if (!ps.startsWith(qs)) return false;
+      const fini = [];
+      let n = 0;
+      for (const w of p) { n += w.length; fini.push(n); }
+      if (fini.includes(qs.length)) return true;
+      // l'ultima scritta è un'iniziale, all'inizio di una parola del nome: «rossi m»
+      const ult = q[q.length - 1];
+      return q.length >= 2 && ult.length === 1 && [0, ...fini].includes(qs.length - 1);
+    };
+    const elenco = (Array.isArray(pazienti) ? pazienti : []).filter((x) => x && x.ep)
+      .map((x) => ({ ep: String(x.ep), p: pulisci(x.nome).split(" ").filter(Boolean) })).filter((x) => x.p.length);
+    for (let k = dopo.length; k >= 1; k--) {
+      const q = dopo.slice(0, k);
+      const c = elenco.filter(({ p }) => torna(q, p) || (q.length >= 2 && p.some((_, r) => r > 0 && torna(q, [...p.slice(r), ...p.slice(0, r)]))));
+      const eps = [...new Set(c.map((x) => x.ep))];
+      if (eps.length) return { chi: q.join(" "), candidati: eps };
+    }
+    return null;
+  }
+  // ---- fine perChi
   // «Da fare», come sul PC: una lista sola, ogni voce con la sua spunta tonda, l'ora (se c'è) davanti e il testo;
   // spuntata resta lì, barrata, finché il PC non la toglie (5 minuti) o non si preme il suo cestino. Un solo campo, «+ nota».
   const CESTINO = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
@@ -3878,10 +3919,33 @@
     return `<button type="button" class="dfriga${x ? "" : " vuota"}" data-a="dfapri" aria-label="Da fare"><span class="t">○ ${x ? `${x.t != null ? `<span class="q ${banda(x.t)}">${esc(oraProm(x.t))}</span> ` : ""}${esc(x.testo)}` : "+ nota"}</span>${
       l.length > 1 ? `<span class="pi">· +${l.length - 1}</span>` : ""}</button>`;
   }
+  // «… per <paziente>» sotto «+ nota»: un paziente solo, «→ ROSSI M.» e ✕ (resta a questo paziente); due o più, la
+  // scelta a tocchi col posto e l'area; nessuno (o questo stesso), niente. Lo stato è del testo scritto (S.perTel).
+  function perCand(ep) {
+    const r = perChi(S.promTesto, (S.pazienti || []).filter((p) => !p.prec).map((p) => ({ ep: p.ep, nome: p.nome || p.breve || "" })));
+    return r ? r.candidati.filter((x) => x !== ep) : [];
+  }
+  function perDest(ep) {
+    const cand = perCand(ep), chiave = cand.join(",");
+    if (!S.perTel || S.perTel.chiave !== chiave) S.perTel = { chiave, scelto: null, no: false };
+    const s = S.perTel;
+    return s.no ? null : s.scelto && cand.includes(s.scelto) ? s.scelto : cand.length === 1 ? cand[0] : null;
+  }
+  function perBoxHtml(ep) {
+    const dest = perDest(ep), cand = perCand(ep);
+    if (!cand.length || S.perTel.no) return "";
+    const chi = (x) => { const p = paziente(x) || {}; return { b: p.breve || p.nome || "ep. " + x, dove: [p.posto, p.area && !String(p.posto || "").toLowerCase().includes(String(p.area).toLowerCase()) ? p.area : ""].filter(Boolean).join(" · ") }; };
+    if (dest) {
+      const c = chi(dest);
+      return `<span class="perva">→ <b>${esc(c.b)}</b>${c.dove ? ` <small>${esc(c.dove)}</small>` : ""}</span>${
+        cand.length > 1 ? `<button type="button" data-a="perscegli" data-ep="">cambia</button>` : ""}<button type="button" class="perx" data-a="perno" aria-label="Non associarla: resta a questo paziente">✕</button>`;
+    }
+    return `<span class="perq">Per chi?</span>${cand.map((x) => { const c = chi(x); return `<button type="button" class="perp" data-a="perscegli" data-ep="${esc(x)}">${esc(c.b)}${c.dove ? `<small>${esc(c.dove)}</small>` : ""}</button>`; }).join("")}<button type="button" class="perx" data-a="perno" aria-label="Nessuno di questi: resta a questo paziente">✕</button>`;
+  }
   // il foglio: la lista del paziente con le sue spunte, e il campo «+ nota»
   function foglioDf(p) {
     const righe = vociDf(p).map((x) => rigaDf(x, p.ep)).join("");
-    const add = p.prec ? "" : `<div class="addprom"><input id="promin" type="text" enterkeyhint="done" autocomplete="off" placeholder="+ nota" value="${esc(S.promTesto)}" aria-label="Nuova nota: con un'ora («11:30 tropo», «tra 2h ECG») è un promemoria" ${S.occupato.has("prom" + p.ep) ? "disabled" : ""}></div>`;
+    const add = p.prec ? "" : `<div class="addprom"><input id="promin" type="text" enterkeyhint="done" autocomplete="off" placeholder="+ nota" value="${esc(S.promTesto)}" aria-label="Nuova nota: con un'ora («11:30 tropo», «tra 2h ECG») è un promemoria" ${S.occupato.has("prom" + p.ep) ? "disabled" : ""}><div class="perbox" id="perbox" aria-live="polite">${perBoxHtml(p.ep)}</div></div>`;
     return `<div class="foglio" role="dialog" aria-modal="true" aria-label="Da fare"><button type="button" class="velo" data-a="dfchiudi" aria-label="Chiudi"></button>
       <div class="pannello" data-k="df"><div class="capo"><b>Da fare · ${esc(p.breve || p.nome)}</b><button type="button" class="chiudi" data-a="dfchiudi">Chiudi</button></div>
       <div class="carta note">${righe ? `<div class="proms">${righe}</div>` : ""}${add}</div></div></div>`;
@@ -4323,6 +4387,7 @@
     else if (a === "paz") { const df = S.vista.nome === "dafare"; apriPaziente(b.dataset.ep); if (df && S.vista.nome === "paziente") { S.vista.df = true; render(); } }
     else if (a === "dfapri") { S.dfFoglio = true; render(); }
     else if (a === "dfchiudi") { S.dfFoglio = false; render(); }
+    else if (a === "perscegli" || a === "perno") { perDest(S.vista.ep); if (a === "perno") S.perTel.no = true; else S.perTel.scelto = b.dataset.ep || null; render(); fuocoSu("promin"); }
     else if (a === "precapri") { S.precAperti = !S.precAperti; render(); }
     else if (a === "avvisoAz") { const az = S.avviso && S.avviso.azione; zitto(); render(); if (az) az.fai(); }
     else if (a === "accetta") accetta(b.dataset.id);
@@ -4445,7 +4510,7 @@
       if (S.tf.esito && S.tf.esito.tono === "err") S.tf.esito = null;
       ritoccaRiep();
     }
-    else if (t.id === "promin") S.promTesto = t.value;
+    else if (t.id === "promin") { S.promTesto = t.value; const pb = document.getElementById("perbox"); if (pb) pb.innerHTML = perBoxHtml(S.vista.ep); }
   });
   $app.addEventListener("keydown", (e) => {
     if (e.key !== "Enter") return;
