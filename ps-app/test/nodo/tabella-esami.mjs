@@ -3,7 +3,8 @@
  * La «Tabella esami» nella pagina del paziente (src/core/54-tabella-esami.js), la logica pura, senza browser:
  *  · il punto: dopo la tabella dei filtri del diario (#ConsegneFiltro) e prima della tabella che la segue, nello
  *    stesso genitore, mai dentro un <form>; se la pagina non è così, niente (null);
- *  · il riassunto della barra: «6 fuori norma · 1 nuovo · 2 referti · 1 in corso», gli zeri no;
+ *  · la riga dei fuori norma nella barra: «K 3.2↓», in ordine (l'ultimo prelievo, poi i più lontani dall'intervallo),
+ *    solo voci intere e poi «+N»; i referti solo se c'è qualcosa; il corpo sovrapposto sotto o sopra, mai fuori schermo;
  *  · «Apri» solo su un referto già salvato da questo PC, e solo con l'estensione;
  *  · l'altezza: quella del contenuto, mai sotto quella già avuta, mai sopra il tetto;
  *  · la prima apertura senza dati: UNA crescita, quando finisce la prima lettura automatica; con i dati già in memoria, nessuna.
@@ -28,9 +29,9 @@ const codice = [
 ].join("\n");
 const memoria = {};
 const store = { get: (k, d) => (k in memoria ? JSON.parse(memoria[k]) : d), set: (k, v) => { memoria[k] = JSON.stringify(v); return true; } };
-const { puntoTabella, riassuntoTabella, apribileTabella, altezzaTabella, altezzaIniziale, comandoLettura, TAB_TETTO_PX, TAB_RICH_MIN, TAB_RISERVA,
+const { puntoTabella, voceFuori, distanzaFuori, ordinaFuori, quanteVoci, refertiBreve, versoSovra, apribileTabella, altezzaTabella, altezzaIniziale, comandoLettura, TAB_TETTO_PX, TAB_RICH_MIN, TAB_RISERVA,
   bloccoRichiesta, frasiOrdine, ordineDaRiquadroSegna, ordineDaRiquadro } = new Function("store",
-  `${codice}\nreturn { puntoTabella, riassuntoTabella, apribileTabella, altezzaTabella, altezzaIniziale, comandoLettura, TAB_TETTO_PX, TAB_RICH_MIN, TAB_RISERVA, bloccoRichiesta, frasiOrdine, ordineDaRiquadroSegna, ordineDaRiquadro };`)(store);
+  `${codice}\nreturn { puntoTabella, voceFuori, distanzaFuori, ordinaFuori, quanteVoci, refertiBreve, versoSovra, apribileTabella, altezzaTabella, altezzaIniziale, comandoLettura, TAB_TETTO_PX, TAB_RICH_MIN, TAB_RISERVA, bloccoRichiesta, frasiOrdine, ordineDaRiquadroSegna, ordineDaRiquadro };`)(store);
 
 // ---- un DOM piccolo: quanto basta a puntoTabella (tag, id, classi, attributi, testo, righe e celle)
 function el(tag, { id = "", parent = null, attr = {}, testo = "" } = {}) {
@@ -119,12 +120,44 @@ check(!puntoTabella(pagina({ dopo: null, altroGenitore: true }).doc).dopo, "la l
 check(!/Tutti/.test(JSON.stringify([puntoTabella(pagina({ fra: [{ tag: "link" }] }).doc).via, puntoTabella(pagina({ dopo: "div" }).doc).motivo])),
   "nel Registro nessun testo della pagina: solo tag, id, classi e nomi");
 
-console.log("il riassunto della barra");
-check(riassuntoTabella({ fuori: 11, referti: 4, nuoviReferti: 2, inCorso: 1 }) === "11 fuori norma · 4 referti (2 nuovi) · 1 in corso", "«11 fuori norma · 4 referti (2 nuovi) · 1 in corso»");
-check(riassuntoTabella({ fuori: 11, nuoviValori: 3, referti: 1 }) === "11 fuori norma (3 nuovi) · 1 referto", "i nuovi valori accanto ai fuori norma");
-check(riassuntoTabella({ nuoviValori: 1, referti: 2, nuoviReferti: 1 }) === "1 valore nuovo · 2 referti (1 nuovo)", "niente fuori norma: «1 valore nuovo», e i plurali giusti");
-check(riassuntoTabella({}) === "", "niente: niente (la barra dice «Nessun esame né referto» o «Non ancora letti»)");
-check(/<b class="f">2 fuori norma<\/b> <span class="nw">\(1 nuovo\)<\/span>/.test(riassuntoTabella({ fuori: 2, nuoviValori: 1 }, true)), "in HTML: i fuori norma in rosso, i nuovi marcati");
+console.log("la riga dei fuori norma");
+check(voceFuori({ sigla: "K", v: "3.2", stato: -1, prima: "3.6" }) === "K 3.2↓" && voceFuori({ sigla: "Trop", v: "48", stato: 1 }) === "Trop 48↑",
+  "una voce: sigla, valore, freccia — niente «prima»");
+check(Math.abs(distanzaFuori("3.2", "3.5 - 5.1") - 0.3 / 1.6) < 1e-9 && Math.abs(distanzaFuori("68", "0 - 5") - 63 / 5) < 1e-9, "quanto è fuori, in proporzione all'intervallo");
+check(distanzaFuori("12", "< 10") === 0.2 && distanzaFuori("NEGATIVO", "0 - 5") === 0 && distanzaFuori("4", "3.5 - 5.1") === 0, "un limite solo; un valore che non è un numero; dentro: 0");
+{
+  // K e Hb nuovi dall'ultimo sguardo, PCR e Cr no: PCR è il più lontano, ma i nuovi vengono prima
+  const chips = [
+    { sigla: "K", v: "3.2", stato: -1, range: "3.5 - 5.1", i: 2 },
+    { sigla: "Hb", v: "118", stato: -1, range: "135 - 180", i: 2 },
+    { sigla: "Cr", v: "1.42", stato: 1, range: "0.7 - 1.2", i: 1 },
+    { sigla: "PCR", v: "68", stato: 1, range: "0 - 5", i: 1 },
+  ];
+  const nuovi = new Set(["K", "Hb"]), nuovo = (x) => nuovi.has(x.sigla);
+  const o = ordinaFuori(chips, { nuovo });
+  check(o.map((x) => x.sigla).join(" ") === "Hb K PCR Cr", `prima i nuovi (dall'ultimo sguardo), poi gli altri, dal più lontano in proporzione (${o.map((x) => x.sigla).join(" ")})`);
+  check(o[0].nuovo && o[1].nuovo && !o[2].nuovo, "i nuovi sono segnati");
+  const tutti = ordinaFuori(chips);
+  check(tutti.every((x) => !x.nuovo) && tutti.map((x) => x.sigla).join(" ") === "PCR Cr Hb K",
+    `tutti dall'ultimo prelievo ma già visti: nessuno segnato, solo dal più lontano (${tutti.map((x) => x.sigla).join(" ")})`);
+  const c = ordinaFuori([...chips, { sigla: "Lac", v: "4.1", stato: 1, range: "0.5 - 2.2", i: 1, critico: true }], { nuovo });
+  check(c[0].sigla === "Lac", "oltre un limite critico (se il modello lo sa): per primo");
+  check(ordinaFuori([{ sigla: "A", v: "9", stato: 1, range: "", i: 0 }, { sigla: "B", v: "9", stato: 1, range: "", i: 0 }]).map((x) => x.sigla).join("") === "AB", "a pari merito, l'ordine di prima");
+}
+check(quanteVoci([50, 60, 70], 200, 30) === 3, "ci stanno tutte: tutte, niente «+N»");
+check(quanteVoci([50, 60, 70, 80], 200, 30) === 2, "non ci stanno: le voci intere che lasciano posto a «+N» (50+60+«+2» = 140; con 70 sarebbe 210)");
+check(quanteVoci([50, 60, 70], 179.6, 30) === 3, "(mezzo pixel di arrotondamento non toglie una voce)");
+check(quanteVoci([250, 60], 200, 30) === 0, "nemmeno la prima intera: solo «+N», mai una voce tagliata a metà");
+check(quanteVoci([], 200, 30) === 0, "nessuna voce: zero");
+console.log("i referti nella barra");
+check(refertiBreve({ nuovi: 2, inCorso: 1 }) === "2 referti nuovi · 1 in corso", "«2 referti nuovi · 1 in corso»");
+check(refertiBreve({ nuovi: 1 }) === "1 referto nuovo" && refertiBreve({ inCorso: 3 }) === "3 in corso", "ognuno solo se non è zero, col singolare giusto");
+check(refertiBreve({}) === "", "niente: niente");
+console.log("il corpo sovrapposto: dove");
+check(JSON.stringify(versoSovra({ h: 500, sotto: 600, sopra: 100, testa: 40 })) === JSON.stringify({ su: false, h: 500 }), "sotto c'è posto: sotto, alto quanto serve");
+check(JSON.stringify(versoSovra({ h: 500, sotto: 200, sopra: 520, testa: 40 })) === JSON.stringify({ su: true, h: 480 }), "sotto no, sopra di più: sopra, accorciato per restare nello schermo");
+check(JSON.stringify(versoSovra({ h: 500, sotto: 300, sopra: 250, testa: 40 })) === JSON.stringify({ su: false, h: 260 }), "né sotto né sopra: dove c'è più posto, accorciato");
+check(versoSovra({ h: 500, sotto: 50, sopra: 20, testa: 40, minimo: 64 }).h === 64, "mai sotto il minimo");
 console.log("il comando della barra, con le parole del pannello");
 check(comandoLettura({ mai: true }) === "⭳ Carica i valori", "mai letti: «⭳ Carica i valori»");
 check(comandoLettura({}) === "↻ Rileggi", "poi «↻ Rileggi»");
