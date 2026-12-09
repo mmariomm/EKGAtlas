@@ -1156,7 +1156,7 @@ non c'è niente; spegnerlo la toglie subito anche dalle altre schede.
   gestionale ricarica a ogni salvataggio), mai entro 1,5 s da un tasto, mai col tasto del mouse
   premuto. Si richiude quando il puntatore resta fuori da barra e corpo (12 px di tolleranza)
   300 ms, con un clic fuori (che arriva comunque alla pagina), con Esc, o se la barra esce dallo
-  schermo; non col fuoco dentro, un ordine in corso o del testo selezionato. Dopo una chiusura
+  schermo; non col fuoco dentro, un ordine in corso, una terapia che parte da «Farmaci» o del testo selezionato. Dopo una chiusura
   non si riapre finché il puntatore non è uscito ed è rimasto fuori mezzo secondo. Da tastiera:
   il Tab sul bottone non apre; Invio o ↓ sì, Esc chiude. Le prime tre volte, nel corpo, «Passa
   sopra per vedere · clic per tenerla aperta».
@@ -1195,6 +1195,32 @@ non c'è niente; spegnerlo la toglie subito anche dalle altre schede.
   «Etichette in stampa…» → «Fatto: 3 esami richiesti · 2 etichette», o l'errore con le parole
   della striscia), il carrello e la Conferma. Cambiare scheda non cambia l'altezza (le Richieste
   hanno un minimo comodo, e il riquadro tiene il più alto dei due).
+- **«Farmaci», la terza scheda (3.96.6)**: la **Terapia del telefono, dal PC** — deciso dal medico, per
+  provarla da qui esattamente come se venisse dall'iPhone. Lo stesso schermo, in una colonna stretta: chi è e
+  le allergie (le parole del PC: `pontePazienti`, `ponteAllergie`), le terapie confermate («Letto sul PC alle
+  …», ↻ Rileggi; aprire la scheda è il tocco sulla Terapia del telefono, e legge), **＋ Farmaco** coi preferiti
+  e la tendina del gestionale (da 3 lettere; due voci uguali non si scelgono da qui), poi dose, unità, via e
+  «Altro», il riepilogo col nome e le allergie — che resta in vista in fondo al corpo — e **«Conferma per ROSSI
+  M.»**. Gli stessi comandi del telefono (`terapie`, `terapiaCerca`, `terapiaAggiungi` col suo numero,
+  `terapiaFine`: lo stesso oggetto, `farmacoComando`) vanno al service worker (`ponteTerapiaDalPc`), che li fa
+  passare per **la stessa strada**, `ponteRisposta`: la sola lettura e la pausa, il paziente controllato nella
+  scheda del gestionale (`ponteEsegui`), la scheda dietro sulla pagina del paziente, il **suo** pulsante
+  «Terapia», `riempiTerapia`, ogni campo riletto, «inviato» annotato prima del «Conferma» della pagina, il
+  controllo dopo, una volta sola per numero. **Non serve un iPhone**, né associato né collegato (senza, il PC
+  non tiene l'ultima lettura: ogni lettura è la pagina riletta dietro). La scheda del medico non si muove, non
+  si ricarica e non prende il fuoco (la casella lo prende solo se ci clicca; dopo l'invio resta dov'era).
+  **Solo per l'episodio della pagina, e solo se è certo**: l'episodio dell'indirizzo, del pannello e del
+  riquadro uguali, il paziente nell'elenco del PC, non dimesso, con la sua pagina, e il nome in testa alla
+  pagina uguale a quello dell'elenco (lo stesso che la scheda dietro controlla) — se no la scheda lo dice e
+  niente parte; il service worker, da parte sua, rifiuta un episodio che non è quello della pagina che lo
+  chiede. L'esito nella scheda: **in corso**, **✓ Confermata**, **non confermata** col perché, o **«Non so se
+  la terapia è andata a buon fine…»** (tocca al medico guardare: ↻ Rileggi la Terapia, mai un secondo invio);
+  sugli ultimi due **⧉ Copia il resoconto**: la traccia del giro, che la scheda del medico apre col numero
+  della richiesta e in cui la scheda dietro scrive i suoi passi. Il Registro del ponte dice «Terapia di … da
+  «Farmaci» sul PC». Mentre parte, il corpo sovrapposto non si chiude (né col puntatore fuori, né con un clic
+  fuori, né con Esc), e l'esito arrivato col puntatore fuori resta finché il puntatore non ci torna sopra.
+  Codice: `54-tabella-esami.js` («Farmaci»), `ponte-sw.js` (`ponteTerapiaDalPc`). Prove:
+  `test/nodo/tabella-farmaci.mjs`.
 - **Il fuoco resta al medico.** Solo la casella lo prende, e solo se ci clicca; voci, bottoni,
   schede e carrello no. Alla Conferma la casella lo lascia, e non va da nessuna parte nostra:
   l'ordine gira in una scheda di sottofondo che nasce dietro, e le etichette di un ordine partito
@@ -2304,6 +2330,11 @@ quello che il medico fa **a mano** su quella scheda.
   mentre registri a mano, va nella tua registrazione. Con la registrazione automatica spenta, niente
   zip. **⧉ Copia il resoconto** (nella Ricetta SISS del pannello, a giro finito; in ⋯ → Terapia; e sulla
   striscia della Terapia a fine giro) mette il testo negli appunti, già senza il paziente.
+- **«Farmaci» nella Tabella esami (3.96.6)** lascia la sua traccia di tipo Terapia: la apre la scheda del
+  medico col numero della richiesta, prima dell'invio; la scheda dietro ci scrive i suoi passi (la pagina, di
+  chi è, che cosa ha letto, `riempiTerapia`, la riga riletta, «Conferma», il controllo dopo); l'esito lo scrive
+  la scheda del medico. Dal telefono la traccia non c'è: la scheda dietro non ha un numero di traccia, e non
+  scrive niente.
 
 ### Registra sul SISS (Prescrittivo Regionale)
 
@@ -2490,6 +2521,9 @@ nella tendina del gestionale») — poi **Prepara nel gestionale** (o Ctrl+Invio
   conferma riuscita impara il preferito, come la tua. L'ultima lettura sta in memoria
   (`storage.session`), solo con un iPhone associato, e se ne va con la sessione del telefono.
   Un PC più vecchio: niente scheda.
+- **Dal PC, come dal telefono (3.96.6)**: **«Farmaci»** nella Tabella esami della pagina del paziente è
+  questo stesso schermo e manda questi stessi comandi, per la stessa strada (`ponteTerapiaDalPc` →
+  `ponteRisposta`), anche senza un iPhone. Vedi [Tabella esami](#tabella-esami-dentro-la-pagina-del-paziente).
 
 ---
 
@@ -2924,7 +2958,10 @@ nella tendina del gestionale») — poi **Prepara nel gestionale** (o Ctrl+Invio
     scheda del medico. Il service worker annota «inviato» (col numero della richiesta, in
     `storage.session`) **prima** di dire alla scheda di cliccare: dopo, la pagina che torna — o
     che si ricarica, o un service worker ripartito — si guarda e basta, e una Conferma che non si
-    vede è «Incerto: controlla sul PC», mai rifatta. Prova: `test/ext-terapia.mjs`.
+    vede è «Incerto: controlla sul PC», mai rifatta. Prova: `test/ext-terapia.mjs`. **«Farmaci»** nella
+    Tabella esami del PC (3.96.6) è lo stesso tocco e la stessa strada (`ponteTerapiaDalPc` → `ponteRisposta`),
+    con un controllo in più: solo per l'episodio della pagina da cui parte, e solo se è certo. Prova:
+    `test/nodo/tabella-farmaci.mjs`.
 21. **La stazione di stampa: fogli in un verso, esiti nell'altro; mai altrove da soli, mai due
     volte.** Dove stampa un ordine si decide quando nasce (`dest` e, con più stazioni, QUALE:
     `destSta`, in `stampaDove` di `bg.js`) e non cambia: un ordine per la stazione che non la trova
