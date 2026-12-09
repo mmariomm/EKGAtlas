@@ -1139,13 +1139,30 @@ o una richiesta in attesa.
 Un interruttore in cima al menu ⋯ — **Nel gestionale · Tabella esami**, per questo PC, **spento
 di default** — mette gli Esiti anche nella pagina del gestionale: dopo la fascia dei filtri del
 diario (Tutti · Valutazioni · … · Prestazioni PS) e prima della lista «Data · Descrizione ·
-Utente», una barra con il bottone scuro **Tabella esami** (apre e chiude il riquadro: lo stato si
-ricorda), il riassunto («6 fuori norma · 1 nuovo · 2 referti · 1 in corso», utile anche da
-chiuso), **Carica** e «letti alle HH:MM». Aperto: il laboratorio a tutta larghezza — i fuori
-norma per primi col valore di prima, poi i gruppi come nella vista Compatta — e sotto i referti,
-una riga ciascuno con la conclusione su due righe (un clic, o il passaggio del mouse, per il testo
-intero), «in corso» in grigio. Spento, nella pagina non c'è niente; spegnerlo la toglie subito
-anche dalle altre schede.
+Utente», una barra sempre in vista, su una riga sola: il bottone scuro **▾ Tabella esami**, i
+fuori norma («Hb 118↓ · K 3.2↓ · PCR 68↑ … +7»: sigla, valore e freccia; prima quelli
+dell'ultimo prelievo, in grassetto col puntino blu, poi gli altri dal più lontano dall'intervallo;
+solo voci intere, poi «+N», che apre), i referti solo se c'è qualcosa («2 referti nuovi · 1 in
+corso»), **↻ Rileggi** e, piccolo accanto, «letti alle HH:MM» (ambra oltre un'ora). Aperto: il
+laboratorio a tutta larghezza — i fuori norma per primi col valore di prima, poi i gruppi come
+nella vista Compatta — e sotto i referti, una riga ciascuno con la conclusione su due righe (un
+clic, o il passaggio del mouse, per il testo intero), «in corso» in grigio. Spento, nella pagina
+non c'è niente; spegnerlo la toglie subito anche dalle altre schede.
+
+- **Ridotta, di default.** Il corpo si apre **sopra la pagina** (il diario non si muove), sotto la
+  barra o sopra se sotto non c'è posto, alto al massimo `min(560, innerHeight − 200)`, se il
+  puntatore resta fermo 400 ms sul bottone o sulla riga dei fuori norma (non sul resto della
+  barra) — mai senza un movimento vero del mouse dopo il caricamento o uno scorrimento (il
+  gestionale ricarica a ogni salvataggio), mai entro 1,5 s da un tasto, mai col tasto del mouse
+  premuto. Si richiude quando il puntatore resta fuori da barra e corpo (12 px di tolleranza)
+  300 ms, con un clic fuori (che arriva comunque alla pagina), con Esc, o se la barra esce dallo
+  schermo; non col fuoco dentro, un ordine in corso o del testo selezionato. Dopo una chiusura
+  non si riapre finché il puntatore non è uscito ed è rimasto fuori mezzo secondo. Da tastiera:
+  il Tab sul bottone non apre; Invio o ↓ sì, Esc chiude. Le prime tre volte, nel corpo, «Passa
+  sopra per vedere · clic per tenerla aperta».
+- **Tenuta aperta**: un clic sul bottone (o **📌 Tieni aperta** nell'intestazione del corpo) la
+  apre dentro la pagina, come prima (il diario scende), finché un altro clic (o **Riduci**) non la
+  riduce; si ricorda per questo PC (`tabEsami.fissa.v1`). Tenuta aperta, il passaggio non fa niente.
 
 - **I dati sono quelli del pannello**, letti come li legge il pannello (all'apertura del
   paziente, `autoCarica`): il riquadro non chiede niente. **Carica** — solo da un clic — è il
@@ -1159,7 +1176,7 @@ anche dalle altre schede.
   aperta — dati nuovi scorrono dentro. La prima apertura di un episodio nella scheda, senza
   niente in memoria, cresce una volta sola: quando finisce la lettura che il pannello fa da sé. Alla ricarica si riadatta, mai sotto l'altezza già avuta
   dallo stesso episodio in quella scheda. Cambiano l'altezza a pagina ferma solo i clic su
-  Tabella esami e Carica.
+  Tabella esami e ↻ Rileggi. (Sovrapposto, la stessa altezza, sotto il suo tetto più basso.)
 - Un ospite solo, col suo Shadow DOM, fra le due tabelle: mai dentro un `<form>`, mai una riga
   di tabella del gestionale; chi legge la pagina (il pannello, il telefono, il registratore) non
   lo vede — il registratore lo toglie dalle istantanee come il pannello. Un clic nel riquadro
@@ -1169,7 +1186,7 @@ anche dalle altre schede.
   vera fra le due c'è un `<link>` a un foglio di stile: la 3.95.1 lì si fermava). Fuori da ogni
   `<form>`. Il Registro dice, una riga per pagina, dove l'ha messa o perché no, coi soli nomi di
   tag, id e classi.
-- **Due schede, «Esami» e «Richieste»**, accanto al bottone (si parte sempre da Esami). «Richieste»
+- **Due schede, «Esami» e «Richieste»**, nell'intestazione del corpo (si parte sempre da Esami). «Richieste»
   è la scheda Richieste del pannello, non una copia: lo stesso HTML (`viewIdle`), gli stessi gesti
   (`legaRichieste`, la stessa per il pannello e per la pagina), la stessa selezione, lo stesso
   quesito, la stessa Conferma (`launch` → l'ordine in sottofondo di sempre, con i suoi controlli).
