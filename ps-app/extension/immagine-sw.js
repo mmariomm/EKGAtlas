@@ -80,7 +80,8 @@ const PONTE_IMM_FINESTRA = "ponte.immagine.finestra";       // storage.session: 
 // riserva; `max`: il tetto con la finestra davanti chiesta dal telefono; `fermo`: quanto il disegno dev'essere
 // fermo prima di copiarlo; `guarda`: fra uno sguardo e l'altro.
 // `vivo`: ogni quanto, durante l'attesa, il telefono riceve un segno di vita col passo di adesso (3.95.4).
-const PONTE_IMM_TEMPI = { arrivo: 15e3, primo: 22e3, attimo: 7e3, max: 40e3, fermo: 1500, guarda: 500, onda: 400, raf: 50, vivo: 2000 };
+// `quiete`: prima di portare davanti la finestra della riserva, tanto senza un tocco nel gestionale (al più `quieteMax`).
+const PONTE_IMM_TEMPI = { arrivo: 15e3, primo: 22e3, attimo: 7e3, max: 40e3, fermo: 1500, guarda: 500, onda: 400, raf: 50, vivo: 2000, quiete: 5e3, quieteMax: 45e3 };
 const PONTE_IMM_BYTE = 3 * 1024 * 1024;   // il JPEG al più tanto: oltre, «Immagine troppo grande»
 const PONTE_IMM_LATO = 1600;              // il lato lungo, in pixel, al più
 const PONTE_IMM_QUALITA = 0.85;
@@ -502,12 +503,11 @@ async function ponteImmGuarda(l, tab, entro, conti) {
     await attendi(PONTE_IMM_TEMPI.guarda);
   }
 }
-// Qualcuno al PC: un tasto o un clic nel gestionale negli ultimi 15 secondi (lo stesso «tocco» che ferma il
-// dialogo di stampa e l'aggiornamento: psassist:tocco.v1 nella memoria del gestionale, letto da una sua scheda).
-// Nel dubbio (nessuna scheda che risponde) no: la riserva si fa.
-const PONTE_IMM_TOCCO_MS = 15e3;
-async function ponteImmQualcunoAlPc() {
-  if (typeof SA4 === "undefined") return false;
+// L'ultimo tocco al PC: un tasto o un clic nel gestionale (lo stesso «tocco» che ferma il dialogo di stampa e
+// l'aggiornamento: psassist:tocco.v1 nella memoria del gestionale, letto da una sua scheda). 0 se non si sa
+// (nessuna scheda che risponde): allora è quiete.
+async function ponteImmUltimoTocco() {
+  if (typeof SA4 === "undefined") return 0;
   const schede = await chrome.tabs.query({ url: SA4 + "/*" }).catch(() => []);
   for (const t of schede) {
     if (!t || t.discarded || t.status === "unloaded" || !Number.isSafeInteger(t.id)) continue;
@@ -517,9 +517,27 @@ async function ponteImmQualcunoAlPc() {
       new Promise((ok) => setTimeout(() => ok(null), 2000)),
     ]);
     const tocco = r && r[0] && Number(r[0].result);
-    if (Number.isFinite(tocco) && tocco > 0) return ponteOra() - tocco < PONTE_IMM_TOCCO_MS;
+    if (Number.isFinite(tocco) && tocco > 0) return tocco;
   }
-  return false;
+  return 0;
+}
+// Prima della riserva davanti: PONTE_IMM_TEMPI.quiete senza un tocco al PC (chi scrive nel gestionale non si vede
+// rubare i tasti), al più quieteMax. Intanto si continua a guardare la finestra (dov'è: fuori schermo): se la lastra
+// viene da sé, si copia e basta. { quiete: true, atteso } — si può andare davanti; { ok: true, … } la lastra; o
+// { quiete: false, atteso } (nessuna quiete: decide il telefono); o un errore della lettura.
+async function ponteImmAspettaQuiete(l, tab, conti) {
+  const dal = ponteOra();
+  let detto = false;
+  for (;;) {
+    if (l.fermo) return { ok: false, errore: PONTE_IMM_FRASI.fine };
+    const tocco = await ponteImmUltimoTocco(), ora = ponteOra();
+    if (!tocco || ora - tocco >= PONTE_IMM_TEMPI.quiete) return { quiete: true, atteso: ora - dal };
+    if (ora - dal >= PONTE_IMM_TEMPI.quieteMax) return { quiete: false, atteso: ora - dal };
+    if (!detto) { detto = true; ponteImmPasso(l, "quiete"); }   // (sul telefono: «Mostro la finestra sul PC appena nessuno lo usa…»)
+    // intanto la finestra resta dov'è e si guarda: fino al prossimo controllo della quiete
+    const f = await ponteImmGuarda(l, tab, Math.min(dal + PONTE_IMM_TEMPI.quieteMax, ponteOra() + Math.max(PONTE_IMM_TEMPI.guarda, PONTE_IMM_TEMPI.quiete - (ora - tocco))), conti);
+    if (f.ok || !f.riserva) return f;
+  }
 }
 // Dove lavora il medico: l'ultima finestra normale col fuoco, la sua scheda attiva e le sue misure (per metterci
 // sotto la nostra, e per ridargli il fuoco dopo). Niente permessi nuovi: windows e tabs.query senza indirizzi.
@@ -583,16 +601,20 @@ async function ponteImmCopia(l, url, studio) {
     if (!a.ok) return (f = a);
     ponteImmPasso(l, "aspetto");   // (sul telefono: «Aspetto che la lastra sia disegnata…»)
     f = await ponteImmGuarda(l, tab, l.inizio + (l.davanti ? PONTE_IMM_TEMPI.max : PONTE_IMM_TEMPI.primo), conti);
-    // la riserva: davanti per un attimo, in mezzo alla finestra del medico
-    // (non mentre qualcuno scrive o clicca nel gestionale su questo PC: la finestra davanti gli ruberebbe i tasti —
-    // decide il telefono, con «Mostra sul PC e riprova»)
-    if (!f.ok && f.riserva && !l.davanti && !l.fermo && await ponteImmQualcunoAlPc()) {
+    // la riserva: davanti per un attimo, in mezzo alla finestra del medico — ma prima 5 s senza un tocco al PC
+    // (la finestra davanti non ruba i tasti a chi scrive nel gestionale); nessuna quiete in 45 s: decide il telefono,
+    // con «Mostra sul PC e riprova». Intanto la lettura va avanti.
+    let q = null;
+    if (!f.ok && f.riserva && !l.davanti && !l.fermo) {
       conti.perchePrima = f.perche;
-      strada += " (riserva no: qualcuno al PC)";
-    } else if (!f.ok && f.riserva && !l.davanti && !l.fermo) {
+      q = await ponteImmAspettaQuiete(l, tab, conti);
+      if (q.ok || (!q.quiete && q.quiete !== false)) f = q;   // (la lastra è venuta da sé, o un errore della lettura)
+    }
+    // (nel Registro quanto ha aspettato: «dietro → quiete al PC in 3 s → davanti per un attimo», o «dietro → nessuna quiete al PC in 45 s»)
+    if (q && q.quiete === false) strada += ` → nessuna quiete al PC in ${Math.round(q.atteso / 1000)} s`;
+    if (q && q.quiete === true && !l.fermo) {
       l.riserva = true;
-      conti.perchePrima = f.perche;
-      strada += " → davanti per un attimo";
+      strada += ` → quiete al PC in ${Math.round(q.atteso / 1000)} s → davanti per un attimo`;
       ponteImmPasso(l, "davanti");   // (sul telefono: «Riprovo mostrando la finestra sul PC…»)
       const c = dove ? ponteImmCentro(dove.b) : null;
       await chrome.windows.update(l.win, { focused: true, ...(c || {}) }).catch(() => chrome.windows.update(l.win, { focused: true }).catch(() => {}));
