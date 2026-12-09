@@ -127,6 +127,8 @@
     // (3.87) la chiave rinnovata che aspetta il primo saluto, le chiavi d'entrata per la stanza, un QR nuovo che
     // sostituirebbe un PC che c'è (si chiede prima), il PC in pausa (un altro utente nel gestionale), la rinnova in corso
     chiaviProssima: null, entra: [], sostituisci: null, pausa: "", rinnovo: null, rinnovaNo: "", rinnovando: false,
+    // (3.96.4) più PC: lo «Scollega» di un PC non attivo che sta parlando con lui (id), il sesto PC inquadrato
+    scollegaVia: new Set(), troppi: null,
   };
   const MODO = "psassist.ponte.modo";
   // (un «dafare» ricordato da prima: Da fare non è più una scelta della testa — si torna alla Lista)
@@ -426,7 +428,8 @@
       const v = salve.map((p) => ({ dev: p.dev, kind: p.kind || "", nome: p.nome || "", id: p.id, stanza: p.stanza || "",
         ...(senzaCassa && p.k instanceof Uint8Array ? { k: P.b64u(p.k) } : {}),
         ...(p.rinnovata ? { rinnovata: p.rinnovata } : {}),
-        ...(p.qrFino ? { qrFino: p.qrFino } : {}), ...(p.ver ? { ver: p.ver } : {}), ...(p.visto ? { visto: p.visto } : {}) }));   // (per ⋯ → Dispositivi: la versione, e quando si è fatto sentire)
+        ...(p.qrFino ? { qrFino: p.qrFino } : {}), ...(p.ver ? { ver: p.ver } : {}), ...(p.visto ? { visto: p.visto } : {}),
+        ...(p.pid ? { pid: p.pid } : {}), ...(p.qrNuovo ? { qrNuovo: true } : {}) }));   // (3.96.4: chi è il PC — lo stesso PC inquadrato di nuovo —, e il 4403)   // (per ⋯ → Dispositivi: la versione, e quando si è fatto sentire)
       localStorage.setItem(PCS, JSON.stringify({ v: [...v, ...grezze], attivo }));
     } catch { /* solo in memoria */ }
   }
@@ -440,7 +443,8 @@
       stanza: /^[0-9a-f]{32}$/.test(x.stanza || "") ? x.stanza : "",
       rinnovata: Number.isSafeInteger(x.rinnovata) && x.rinnovata > 0 ? x.rinnovata : 0,
       qrFino: Number.isSafeInteger(x.qrFino) && x.qrFino > 0 ? x.qrFino : 0,
-      ver: verOk(x.ver), visto: Number.isSafeInteger(x.visto) && x.visto > 0 ? x.visto : 0 };
+      ver: verOk(x.ver), visto: Number.isSafeInteger(x.visto) && x.visto > 0 ? x.visto : 0,
+      ...(pidOk(x.pid) ? { pid: x.pid } : {}), ...(x.qrNuovo === true ? { qrNuovo: true } : {}) };
     if (typeof x.k === "string") {
       const raw = P.daB64u(x.k);
       if (raw.length !== 32) return null;
@@ -507,15 +511,27 @@
       return { k, dev: /^[\w-]{16,32}$/.test(o.dev || "") ? o.dev : nuovoDev() };
     } catch { return null; }
   }
+  // (3.96.4) Più PC su un telefono: al più PC_MAX. L'identità di un PC (`pid`, dal «ciao»: un'impronta del numero
+  // dell'installazione con cui si annuncia nel registro — ponte-sw.js, ponteChiSono); un PC di prima non la dice:
+  // allora il nome, se non è quello di base (che direbbe solo il tipo, uguale per tanti).
+  const PC_MAX = 5;
+  const pidOk = (x) => typeof x === "string" && /^[A-Za-z0-9_-]{22}$/.test(x);
+  const NOME_BASE = /^(PC completo|Sola lettura|PC)$/;
+  const stessoPc = (p, n) => (p.pid && n.pid ? p.pid === n.pid : !!p.nome && !NOME_BASE.test(p.nome) && p.nome === n.nome);
+  // il nome da mostrare di un PC (quello di base dice solo il tipo: «PC»)
+  const nomePc = (p) => { const n = String((p && p.nome) || "").trim(); return n && !NOME_BASE.test(n) ? n : "PC"; };
   // Dopo il saluto `ciao`: il PC ha detto chi è (il nome breve). Si aggiorna
-  // l'associazione attiva; se era una scansione nuova (S.classifica), il PC nuovo
-  // prende il posto di quelli di prima (un PC per telefono). Il `kind` del saluto
-  // non conta più: «completo» per tutti (la sola lettura non c'è più dalla 3.88).
+  // l'associazione attiva; se era una scansione nuova (S.classifica) e ci sono altri PC, si chiede sempre — col
+  // codice da guardare sul PC: «Aggiungo «Box 3»?», o «Rifaccio l'associazione con «Box 3»?» se è lo stesso PC
+  // inquadrato di nuovo (allora prende il posto solo della sua riga) —; al sesto, no: «Hai già 5 PC». Il `kind`
+  // del saluto non conta più: «completo» per tutti (la sola lettura non c'è più dalla 3.88).
   function classificaCiao(d) {
     if (!S.coppia) return;
     const nome = d && typeof d.nome === "string" && d.nome.trim() ? d.nome.trim().slice(0, 40) : (S.coppia.nome || "");
     S.coppia.kind = "completo"; S.coppia.nome = nome;
-    if (verOk(d && d.versione)) S.coppia.ver = d.versione;   // (la versione di PS Assist sul PC: ⋯ → Dispositivi)
+    if (verOk(d && d.versione)) S.coppia.ver = d.versione;
+    if (pidOk(d && d.pid)) S.coppia.pid = d.pid;
+    if (S.coppia.qrNuovo) delete S.coppia.qrNuovo;   // (la sessione c'è: il QR nuovo non serve più)   // (la versione di PS Assist sul PC: ⋯ → Dispositivi)
     // «Dimentica i dati…» o un logout sul PC mentre il telefono non c'era: il suo contatore è cambiato — via le copie
     if (d && Number.isSafeInteger(d.azzerato)) {
       const prima = S.azzerato.get(S.coppia.id);
@@ -525,8 +541,14 @@
     const altri = S.pcs.filter((p) => p.id !== S.coppia.id);
     if (S.classifica) {
       S.classifica = false;
-      // (3.87) un QR nuovo che prende il posto di un PC che c'è: prima si chiede (un QR falso, un adesivo, non sostituisce in silenzio)
-      if (altri.length) { S.sostituisci = { tolti: altri, nuovo: S.coppia }; return false; }
+      // (3.87) un QR nuovo con altri PC in lista: prima si chiede, col codice (un QR falso, un adesivo, non entra in silenzio:
+      // il PC aggiunto riceverebbe anche la chiave delle note 📌). Lo stesso PC inquadrato di nuovo: si rifà la sua riga.
+      if (altri.length) {
+        const stesso = altri.find((p) => stessoPc(p, S.coppia)) || null;
+        if (!stesso && altri.length >= PC_MAX) { S.troppi = { nuovo: S.coppia }; return false; }
+        S.sostituisci = { tolti: stesso ? [stesso] : [], nuovo: S.coppia, rifai: !!stesso };
+        return false;
+      }
       S.pcs = [S.coppia, ...altri];
     } else {
       S.pcs = S.pcs.map((p) => (p.id === S.coppia.id ? S.coppia : p));
@@ -542,30 +564,57 @@
     delete c.provvisoria;
     salvaPcs();
   }
-  // «Sostituisci»: il PC nuovo prende il posto di quelli di prima (le loro chiavi via da qui)
+  // Il PC appena inquadrato non resta (non era salvato: P2-7): si torna a quello di prima (o al primo della lista)
+  function lasciaNuovo(nuovo, poi = null) {
+    S.pcs = S.pcs.filter((p) => p.id !== nuovo.id);
+    salvaPcs();
+    S.coppia = null;
+    const prima = S.pcs.find((p) => p.id === S.attivoPrima) || S.pcs[0] || null;
+    if (!prima) return dimentica("senza");
+    return attivaPc(prima.id, true).then(() => { if (poi) poi(); });
+  }
+  // «Aggiungi» / «Rifai»: il PC nuovo entra in lista; se è lo stesso PC inquadrato di nuovo, prende il posto della
+  // sua riga sola (la chiave, i dati e la copia di quella). «No»: si torna al PC di prima.
   function sostituisci(si) {
     const x = S.sostituisci;
     if (!x) return;
     S.sostituisci = null;
-    if (!si) {
-      // tenuto quello di prima: il PC nuovo se ne va (non era salvato: P2-7), e si torna a quello
-      S.pcs = S.pcs.filter((p) => p.id !== x.nuovo.id);
-      salvaPcs();
-      S.coppia = null;
-      return attivaPc(x.tolti[0].id);
-    }
+    if (!si) return lasciaNuovo(x.nuovo);
     S.pcs = [x.nuovo, ...S.pcs.filter((p) => p.id !== x.nuovo.id && !x.tolti.includes(p))];
     S.attivo = x.nuovo.id;
-    // (le chiavi dei PC di prima escono solo quando quella del nuovo è nella cassa: P2-5)
-    conferma(x.nuovo).then(() => { for (const p of x.tolti) cassaTogli(p.id); }, () => {});
+    // (la chiave e la copia della riga di prima escono solo quando quella del nuovo è nella cassa: P2-5)
+    conferma(x.nuovo).then(() => { for (const p of x.tolti) { cassaTogli(p.id); discoTogli(p.id); DISP.delete(p.id); } }, () => {});
     dopoCiao(true);
   }
-  // Passa a un altro PC della lista (dal menu): chiude la presa di adesso e si
-  // collega a quello. Si ricorda l'ultimo attivo.
-  async function attivaPc(id) {
+  // Il sesto PC: non entra. «Dispositivi» (per scollegarne uno) o di nuovo il PC di prima.
+  function troppiVia(disp) {
+    const x = S.troppi;
+    if (!x) return;
+    S.troppi = null;
+    return lasciaNuovo(x.nuovo, disp ? apriDispositivi : null);
+  }
+  // (3.96.4) Una scrittura in volo (un ordine, una stampa, una ricetta, una terapia, qualunque comando che cambia
+  // qualcosa sul PC, anche in coda senza collegamento): il PC non si cambia — la risposta, o il rimando, andrebbero
+  // al PC nuovo. Quelle di cui non si sa (`scaduta`, il PC non ha risposto in tempo) non tengono fermo il cambio.
+  const CAMBIO_NO = "Finisce l'invio in corso, poi puoi cambiare PC";
+  function scritturaInVolo() {
+    for (const a of S.attese.values()) if (a.msg && a.msg.rq && !a.scaduta) return true;
+    for (const o of S.coda.values()) if (o.stato === "coda") return true;
+    return false;
+  }
+  // Le domande che aspettano: falliscono come alla fine della sessione (chiusa), e non si rimandano a nessuno
+  function chiudiAttese() {
+    for (const a of S.attese.values()) { clearTimeout(a.t); a.no(erroreChiusa()); }
+    S.attese.clear();
+  }
+  // Passa a un altro PC della lista (Dispositivi, «Usa questo»): chiude la presa di adesso e si collega a quello.
+  // Si ricorda l'ultimo attivo. `forza`: dopo «Scollega» o un «No» alla conferma (niente in volo verso nessuno).
+  async function attivaPc(id, forza = false) {
     const p = S.pcs.find((x) => x.id === id);
     if (!p || p.id === (S.coppia && S.coppia.id)) { S.menu = false; return render(); }
+    if (!forza && scritturaInVolo()) { avviso(CAMBIO_NO, "warn"); return render(); }
     const ws = S.ws; S.ws = null; S.canale = null; S.saluto = null; S.nSessione = "";
+    chiudiAttese();
     if (ws) try { ws.close(); } catch { /* già chiusa */ }
     svuota(); zitto();
     S.attivo = id; S.menu = false; S.classifica = false; salvaPcs();
@@ -574,18 +623,28 @@
   }
   // «Scollega» un PC della lista (la sua chiave via da qui). L'attivo: via quello e si passa a un altro
   // (o, se era l'ultimo, si resta senza associazione).
-  function dimenticaPcId(id) {
+  // (3.96.4) Un PC non attivo: una sessione breve con lui (come la sonda, ma con la sessione) e «scollega», così lo sa
+  // anche lui; se in SCOLLEGA_MS non risponde, sul telefono si toglie lo stesso, e lo si dice.
+  const SCOLLEGA_MS = 8e3;
+  async function dimenticaPcId(id) {
     if (!S.coppia || id === S.coppia.id) return scollegaAttivo();   // (l'attivo: come «Scollega il PC», lo sa anche il PC)
-    S.pcs = S.pcs.filter((p) => p.id !== id);
-    cassaTogli(id); discoTogli(id);
-    salvaPcs(); render();
+    const p = S.pcs.find((x) => x.id === id);
+    if (!p || S.scollegaVia.has(id)) return;
+    S.scollegaVia.add(id); render();
+    const detto = await sessioneBreve(p, "scollega", SCOLLEGA_MS).catch(() => false);
+    S.scollegaVia.delete(id);
+    S.pcs = S.pcs.filter((x) => x.id !== id);
+    cassaTogli(id); discoTogli(id); DISP.delete(id);
+    salvaPcs();
+    avviso(detto ? `«${nomePc(p)}» scollegato` : `Fatto sul telefono. Su «${nomePc(p)}» resta «iPhone associato» finché non premi Revoca lì`, detto ? "ok" : "warn", !detto);
+    render();
   }
   // «Scollega» (il ⋯, o il 🗑️ di un PC della lista) non si disfa — serve un QR nuovo —: due tocchi, come un
   // ordine. Il primo arma per 6 secondi (il ⋯ resta aperto e lo dice), il secondo scollega; un secondo tocco
   // entro 800 ms è un doppio tocco per sbaglio e non conta. `id`: quello del PC, o «*» per il PC attivo.
-  function armaVia(id) {
+  function armaVia(id, menu = true) {
     const ora = Date.now(), a = S.viaArma;
-    S.menu = true;   // (il tocco nel ⋯ lo chiude: qui resta aperto finché non scollega)
+    if (menu) S.menu = true;   // (il tocco nel ⋯ lo chiude: qui resta aperto finché non scollega — in Dispositivi no)
     if (!a || a.id !== id || ora - a.ts > 6000) {
       S.viaArma = { id, ts: ora };
       setTimeout(() => { if (S.viaArma && S.viaArma.id === id && Date.now() - S.viaArma.ts >= 6000) { S.viaArma = null; render(); } }, 6100);
@@ -954,7 +1013,7 @@
         const nuova = S.classifica;   // un QR appena inquadrato
         // il PC ha detto chi è: il nome e la versione (per il menu e Dispositivi); un QR nuovo che prenderebbe il
         // posto di un PC che c'è: prima si chiede (S.sostituisci)
-        if (!classificaCiao(d)) { S.fase = "sostituisci"; render(); return; }
+        if (!classificaCiao(d)) { S.fase = S.troppi ? "troppi" : "sostituisci"; render(); return; }
         dopoCiao(nuova, d);
       }, (e) => avviso(e.message, "err"));
       return;
@@ -1134,7 +1193,12 @@
   function rifiuta() {
     // (il PC del QR c'è, e ha un altro telefono: la sua chiave si tiene — serve a «Usa questo telefono», anche
     // riaprendo l'app —; non prende il posto di nessuno, quindi non c'è niente da chiedere: P2-7)
-    if (S.coppia && S.coppia.provvisoria) { S.classifica = false; conferma(S.coppia).catch(() => {}); }
+    if (S.coppia && S.coppia.provvisoria) {
+      S.classifica = false;
+      // (3.96.4: al più PC_MAX anche così — il sesto non resta)
+      if (S.pcs.filter((p) => !p.provvisoria).length >= PC_MAX) { S.troppi = { nuovo: S.coppia }; S.canale = null; S.saluto = null; S.nSessione = ""; S.fase = "troppi"; S.menu = false; render(); return; }
+      conferma(S.coppia).catch(() => {});
+    }
     S.canale = null; S.saluto = null; S.nSessione = "";
     S.cambio = { arma: 0, errore: "", occupato: false };
     S.fase = "rifiutato"; S.menu = false;
@@ -1190,7 +1254,7 @@
     S.attese.clear();
     S.canale = null; S.saluto = null; S.nSessione = "";
     clearTimeout(S.tRiprova);
-    if (S.coppia) discoTogli(S.coppia.id);   // (il ponte non lo riconosce più: la copia di quel PC via)
+    if (S.coppia) { discoTogli(S.coppia.id); S.coppia.qrNuovo = true; salvaPcs(); }   // (il ponte non lo riconosce più: la copia di quel PC via; in Dispositivi «Serve un QR nuovo»)
     svuota(); zitto();
     S.fase = "scollegato"; S.menu = false;
     render();
@@ -2270,7 +2334,8 @@
         if (verOk(d && d.versione) && d.versione !== qui.ver) { qui.ver = d.versione; salvaPcs(); }
       }, () => { /* un PC più vecchio («Comando sconosciuto»), o la rete: resta quello che si sa */ }));
     }
-    if (!soloQui) for (const p of S.pcs) if (!qui || p.id !== qui.id) lavori.push(controllaPc(p));
+    // (una riga con la stessa stanza dell'attivo è lo stesso PC: una sonda lì prenderebbe il posto della presa di adesso)
+    if (!soloQui) for (const p of S.pcs) if ((!qui || p.id !== qui.id) && !p.provvisoria && !(qui && p.stanza && p.stanza === qui.stanza)) lavori.push(controllaPc(p));
     if (!soloQui) lavori.push(caricaRegistro());
     render();
     await Promise.all(lavori);
@@ -2334,6 +2399,62 @@
         try { m = (await P.apri(ch.salutoPc, b, P.TIPO.SALUTO_PC)).dati; } catch { return; }
         if (!m || m.eco !== n) return;
         chiudi(m.no ? { stato: "altro" } : { stato: "su", info: m.sonda && typeof m.sonda === "object" ? m.sonda : null });
+      };
+    });
+  }
+  // (3.96.4) Una sessione breve con un PC che non è l'attivo, per un comando solo (`scollega`): la sua stanza, la prova
+  // d'entrata, il saluto (non la sonda: serve la sessione), il comando cifrato, la risposta. Al più `ms`; true se il PC
+  // ha risposto di sì. La presa si chiude subito. Niente di questa sessione va alle domande dell'attivo (S.attese).
+  async function sessioneBreve(p, cmd, ms) {
+    let ch, entra, k;
+    try {
+      k = p.prossima || p.k;
+      ch = await P.chiaviCoppia(k);
+      ch = { ...ch, stanza: stanzeDi(p, (await P.chiaviCoppia(p.k)).stanza)[0] || ch.stanza };
+      entra = [(await P.chiaviEntra(p.k)).tel, p.prossima ? (await P.chiaviEntra(p.prossima)).tel : "", p.jkVecchia && p.jkVecchia.fino > Date.now() ? p.jkVecchia.tel : ""].filter(Boolean);
+    } catch { return false; }
+    if (!inLinea()) return false;
+    return new Promise((fine) => {
+      let ws = null, n = null, canale = null, finito = false;
+      const chiudi = (r) => {
+        if (finito) return;
+        finito = true;
+        clearTimeout(t);
+        if (ws) { ws.onmessage = null; ws.onclose = null; try { ws.close(1000); } catch { /* già chiusa */ } }
+        fine(r);
+      };
+      const t = setTimeout(() => chiudi(false), ms);
+      try { ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ponte/ws?r=${ch.stanza}&ruolo=tel`); }
+      catch { chiudi(false); return; }
+      ws.binaryType = "arraybuffer";
+      ws.onclose = () => chiudi(false);
+      ws.onmessage = async (e) => {
+        try {
+          if (typeof e.data === "string") {
+            const m = JSON.parse(e.data);
+            if (m && typeof m.sfida === "string") { rispondiSfida(ws, m.sfida, entra); return; }
+            if (!m || typeof m.pari !== "boolean") return;
+            if (!m.pari) { if (!canale) chiudi(false); return; }
+            if (n) return;
+            n = P.casuale(16);
+            ws.send(await P.sigilla(ch.salutoTel, P.TIPO.SALUTO_TEL, 0, { v: 1, n: P.b64u(n), dev: p.dev, entra: 1 }));
+            return;
+          }
+          const b = new Uint8Array(e.data), h = P.leggiTestata(b);
+          if (!n || !h) return;
+          if (h.tipo === P.TIPO.SALUTO_PC && !canale) {
+            const m = (await P.apri(ch.salutoPc, b, P.TIPO.SALUTO_PC)).dati;
+            if (!m || m.eco !== P.b64u(n)) return;
+            if (m.no || !m.n) { chiudi(false); return; }
+            canale = P.canaleTel(await P.chiaviSessione(k, n, P.daB64u(m.n)));
+            ws.send(await canale.cifra({ id: 1, cmd, auto: true }));
+            return;
+          }
+          if (h.tipo === P.TIPO.DATI_PC && canale) {
+            const d = await canale.decifra(b);
+            if (d && d.re === 1) chiudi(!!d.ok);
+          }
+        } catch { /* non è per noi */ }
       };
     });
   }
@@ -2423,39 +2544,67 @@
       : u.esito === "sconosciuto" ? ["warn", "forse stampato"] : u.nonRisponde ? ["err", "non arrivato"] : ["err", "NON stampato"];
     return { tono, testo: `ultimo foglio ${cosa} ${alle(Date.now() - u.fa)}` };
   }
-  function rigaDispositivo(p) {
+  // Le postazioni infermiere (le stazioni di stampa) di un PC: solo quelle installate (il PC le filtra già: ponte-sw.js,
+  // ponteStazioniDi), con stato e ultimo foglio; «Rinomina» solo per l'attivo (il comando va nella sua sessione).
+  function infoDi(p) {
     const x = DISP.get(p.id) || {}, qui = !!S.coppia && p.id === S.coppia.id;
-    const info = x.info && (qui ? x.stato === "qui" : x.stato === "su") ? x.info : null;
-    const tipo = "PC";
-    const nome = String((info && typeof info.nome === "string" && info.nome) || p.nome || "").trim().slice(0, 40);
-    const suo = nome && !/^(PC completo|Sola lettura)$/.test(nome) ? nome : "";   // (il nome di base dice solo il tipo)
-    const ver = verOk(info && info.versione) || p.ver || "";
-    const quando = p.visto ? ` · visto ${alle(p.visto)}` : "";
-    const [tono, stato] = qui
-      ? (pronto() ? ["ok", "Collegato a questo iPhone"] : S.pari === false ? ["warn", "PC non raggiungibile" + quando] : ["", inLinea() ? "Ricollego…" : "Senza rete"])
-      : x.stato === "controllo" ? ["", "Controllo…"]
-      : x.stato === "su" ? ["ok", "Disponibile"]
-      : x.stato === "muto" ? ["warn", "Sul ponte, ma non risponde" + quando]
-      : x.stato === "altro" ? ["warn", "Associato a un altro telefono"]
-      : x.stato === "rete" ? ["", "Senza rete" + quando]
-      : ["", "PC non raggiungibile" + quando];
+    return x.info && (qui ? x.stato === "qui" : x.stato === "su") ? x.info : null;
+  }
+  function stazioniHtml(p) {
+    const info = infoDi(p), qui = !!S.coppia && p.id === S.coppia.id;
     const s = info && info.stazione && typeof info.stazione === "object" ? info.stazione : null;
     // (con due o più stazioni, una riga ciascuna; con una, com'era)
     const ss = info && Array.isArray(info.stazioni) && info.stazioni.length > 1 ? info.stazioni.filter((y) => y && typeof y === "object") : s ? [s] : [];
-    const r = regDi(p);   // (la sua riga del registro: la stazione e quando si è annunciato, se il PC adesso non risponde)
-    // «Rinomina»: solo il PC attivo (il comando va nella sua sessione); il nome vale solo su quel PC
+    const r = regDi(p);   // (la sua riga del registro: le stazioni, se il PC adesso non risponde)
     const rin = (y) => (qui && pronto() ? (S.rinomina && S.rinomina.sta === (y.id || "")
       ? `<div class="starin"><input id="starin" type="text" maxlength="40" enterkeyhint="done" autocomplete="off" value="${esc(S.rinomina.testo)}" aria-label="Il nome della stazione su questo PC" placeholder="${esc(String(y.nome || "").slice(0, 40))}"><button type="button" data-a="starinok">Salva</button><button type="button" class="quiet" data-a="starinvia">Annulla</button></div>${
         S.rinomina.errore ? `<p class="etierr" role="alert">${esc(S.rinomina.errore)}</p>` : `<p class="stdesc">Il nome vale sul PC e qui: sulla stazione resta il suo. Vuoto, torna il suo.</p>`}`
       : ` <button type="button" class="quiet starin1" data-a="starin" data-sta="${esc(y.id || "")}" data-nome="${esc(String(y.nome || "").slice(0, 40))}">Rinomina</button>`) : "");
-    const sta = ss.length ? ss.map((y) => { const f = foglioDi(y.ultimo); return `<div class="d3">🖨️ <b>${esc(String(y.nome || "Stazione di stampa").slice(0, 40))}</b> · <span class="${y.presente ? "ok" : "warn"}">${y.presente ? "risponde" : "non risponde"}</span>${
-      f ? ` · <span class="${f.tono}">${esc(f.testo)}</span>` : ""}${rin(y)}</div>`; }).join("")
-      : r && Array.isArray(r.stas) && r.stas.length > 1 ? r.stas.map((y) => `<div class="d3">🖨️ Stampa su <b>${esc(String(y.nome).slice(0, 40))}</b></div>`).join("")
-      : r && r.sta ? `<div class="d3">🖨️ Stampa su <b>${esc(String(r.sta.nome).slice(0, 40))}</b></div>` : "";
+    if (ss.length) return ss.map((y) => { const f = foglioDi(y.ultimo); return `<div class="dsp dsta"><div class="d1"><span class="em" aria-hidden="true">🖨️</span><b>${esc(String(y.nome || "Stazione di stampa").slice(0, 40))}</b></div><div class="d2 ${y.presente ? "ok" : "warn"}"><i></i>${y.presente ? "connessa" : "non connessa"}</div>${
+      f ? `<div class="d3"><span class="${f.tono}">${esc(f.testo)}</span></div>` : ""}${rin(y)}</div>`; });
+    const l = r && Array.isArray(r.stas) && r.stas.length > 1 ? r.stas : r && r.sta ? [r.sta] : [];
+    return l.map((y) => `<div class="dsp dsta"><div class="d1"><span class="em" aria-hidden="true">🖨️</span><b>${esc(String(y.nome).slice(0, 40))}</b></div><div class="d2"><i></i>stato non noto: il PC adesso non risponde</div></div>`);
+  }
+  function rigaDispositivo(p, blocco) {
+    const x = DISP.get(p.id) || {}, qui = !!S.coppia && p.id === S.coppia.id;
+    const info = infoDi(p);
+    const tipo = "PC";
+    const nome = String((info && typeof info.nome === "string" && info.nome) || p.nome || "").trim().slice(0, 40);
+    const suo = nome && !/^(PC completo|Sola lettura)$/.test(nome) ? nome : "";   // (il nome di base dice solo il tipo)
+    const ver = verOk(info && info.versione) || p.ver || "";
+    const [tono, stato] = p.qrNuovo ? ["warn", "Serve un QR nuovo"]
+      : qui
+        ? (pronto() ? ["ok", "Collegato a questo iPhone"] : S.pari === false ? ["warn", "PC non raggiungibile"] : ["", inLinea() ? "Ricollego…" : "Senza rete"])
+      : x.stato === "controllo" ? ["", "Controllo…"]
+      : x.stato === "su" ? ["ok", "Disponibile"]
+      : x.stato === "muto" ? ["warn", "Sul ponte, ma non risponde"]
+      : x.stato === "altro" ? ["warn", "Associato a un altro telefono"]
+      : x.stato === "rete" ? ["", "Senza rete"]
+      : ["", "PC non raggiungibile"];
+    // l'ultimo contatto (l'attivo collegato: adesso)
+    const contatto = qui && pronto() ? "" : p.visto ? `<div class="d4">ultimo contatto ${esc(alle(p.visto))}</div>` : `<div class="d4">mai sentito da qui</div>`;
     // lo stato dell'associazione per primo: di questo iPhone (e se è collegato adesso), o ormai di un altro
     const par = x.stato === "altro" ? pillola("altro", "Associato a un altro telefono") : pillola("qui", "Associato a questo iPhone");
+    const via = S.scollegaVia.has(p.id), arma = S.viaArma && S.viaArma.id === p.id;
+    const usa = qui ? "" : `<button type="button" class="dbtn" data-a="pc" data-id="${esc(p.id)}"${blocco || via ? " disabled" : ""}>Usa questo</button>`;
+    const togli = `<button type="button" class="dbtn quiet${arma ? " arma" : ""}" data-a="pcvia" data-id="${esc(p.id)}"${via ? " disabled" : ""}>${via ? "Scollego…" : arma ? "Scollego? Tocca di nuovo" : "Scollega"}</button>`;
     return `<div class="dsp${qui ? " qui" : ""}" data-pc="${esc(p.id)}"><div class="d1"><span class="em" aria-hidden="true">💻</span><b>${esc(suo || tipo)}</b>${
-      suo ? `<span class="dtipo">${tipo}</span>` : ""}${ver ? `<span class="dver">v${esc(ver)}</span>` : ""}</div><div class="d2 ${tono}" role="status">${par}<i></i>${esc(stato)}</div>${sta}</div>`;
+      suo ? `<span class="dtipo">${tipo}</span>` : ""}${qui ? `<span class="duso">in uso</span>` : ""}${ver ? `<span class="dver">v${esc(ver)}</span>` : ""}</div><div class="d2 ${tono}" role="status">${par}<i></i>${esc(stato)}</div>${contatto}<div class="dazioni">${usa}${togli}</div></div>`;
+  }
+  // Le due stampanti del PC attivo (etichette e A4): il nome scelto sul PC e se l'aiutante di stampa le vede adesso
+  // (il comando `dispositivo`: `stampanti`; un PC di prima non le dice)
+  function stampantiHtml() {
+    const qui = S.coppia, info = qui ? infoDi(qui) : null;
+    if (!qui) return "";
+    const riga = (em, t, testo, tono = "") => `<div class="dsp dsta"><div class="d1"><span class="em" aria-hidden="true">${em}</span><b>${esc(t)}</b></div><div class="d2 ${tono}"><i></i>${esc(testo)}</div></div>`;
+    if (!info) return riga("🖨️", "Stampanti", pronto() ? "Controllo…" : "Le dice il PC attivo, quando è collegato");
+    const st = info.stampanti;
+    if (!st || typeof st !== "object") return riga("🖨️", "Stampanti", "Questo PC non lo dice: aggiorna PS Assist sul PC");
+    if (!st.etichette && !st.a4) return riga("🖨️", "Nessuna stampante scelta", "Sul PC si stampa col dialogo del browser");
+    const una = (em, tipo, x) => (!x || !x.nome ? riga(em, tipo, "non scelta: col dialogo del browser")
+      : riga(em, `${tipo} · ${String(x.nome).slice(0, 60)}`, x.vista === true ? "connessa" : x.vista === false ? "non trovata dall'aiutante di stampa" : st.aiutante === false ? "aiutante di stampa non raggiungibile" : "stato non noto",
+        x.vista === true ? "ok" : x.vista === false || st.aiutante === false ? "warn" : ""));
+    return una("🏷️", "Etichette", st.etichette) + una("📄", "A4", st.a4);
   }
   // «Rinomina» una stazione del PC attivo: il nome solo lì (il PC lo dice poi dappertutto), una scrittura col suo
   // numero. Il numero della stazione: con una sola non c'è, e il PC sa qual è.
@@ -2475,7 +2624,7 @@
   }
   function vistaDispositivi() {
     const qui = S.coppia && S.coppia.id;
-    const l = S.pcs.slice().sort((a, b) => (a.id === qui ? -1 : b.id === qui ? 1 : 0));   // l'attivo in cima
+    const l = S.pcs.filter((p) => !p.provvisoria).sort((a, b) => (a.id === qui ? -1 : b.id === qui ? 1 : 0));   // l'attivo in cima
     // gli altri PC con PS Assist: quelli del registro che non sono di questo telefono
     const miei = new Set(S.pcs.flatMap((p) => p.impronte || []));
     const altri = (REG.l || []).filter((x) => !(x.tel && miei.has(x.tel)));
@@ -2484,8 +2633,15 @@
       : REG.stato === "no" && !REG.l ? `<div class="dsp"><div class="d2"><i></i>Elenco non disponibile adesso</div></div>`
       : altri.length ? altri.map(rigaRegistro).join("") : REG.l ? `<div class="dsp"><div class="d2"><i></i>Nessun altro PC negli ultimi 7 giorni</div></div>` : "";
     const indietro = S.fase !== "pronta" ? `<button class="grande quiet" data-a="dispvia">‹ Indietro</button>` : "";
-    return `<main>${indietro}${stampaHtml()}<div class="carta dsps">${titolo("Collegati a questo iPhone")}${l.map(rigaDispositivo).join("")}${
-      sotto ? titolo("Altri PC con PS Assist") + sotto : ""}</div></main>`;
+    const blocco = scritturaInVolo();
+    // le postazioni: per PC se ce n'è più d'uno con le sue
+    const conSta = l.map((p) => ({ p, ss: stazioniHtml(p) })).filter((y) => y.ss.length);
+    const post = conSta.length ? conSta.map(({ p, ss }) => `${l.length > 1 ? `<div class="dsotto">su ${esc(nomePc(p))}</div>` : ""}${ss.join("")}`).join("")
+      : `<div class="dsp"><div class="d2"><i></i>Nessuna postazione installata</div></div>`;
+    return `<main>${indietro}${stampaHtml()}<div class="carta dsps">${titolo("PC di questo iPhone")}${blocco && l.length > 1 ? `<p class="dperche" role="status">${esc(CAMBIO_NO)}</p>` : ""}${l.map((p) => rigaDispositivo(p, blocco)).join("")}</div>
+      <div class="carta dsps">${titolo("Postazioni infermiere")}${post}</div>
+      <div class="carta dsps">${titolo("Stampanti")}${stampantiHtml() || `<div class="dsp"><div class="d2"><i></i>Le dice il PC attivo</div></div>`}</div>${
+      sotto ? `<div class="carta dsps">${titolo("Altri PC con PS Assist")}${sotto}</div>` : ""}</main>`;
   }
 
   // ------------------------------------------------- il QR, inquadrato qui
@@ -2823,19 +2979,10 @@
     const sx = S.vista.nome === "dafare" ? `<button class="ico" data-a="dfindietro" aria-label="Indietro">${ICO.indietro}</button>`
       : suPaz || suZip ? `<button class="ico" data-a="indietro" aria-label="Tutti i pazienti">${ICO.indietro}</button>` : "";
     const tit = p ? `<b>${p.omonimo ? '<span class="om">⚠ </span>' : ""}${esc(chi(p))}</b>${p.prec ? "<small>Episodio precedente</small>" : ""}`
-      : suZip ? `<b>${suZip}</b>` : suPaz ? "" : S.aggiornato && !S.daCopia ? `<small>Aggiornato alle ${hhmm(S.aggiornato)}</small>` : "";
+      : suZip ? `<b>${suZip}</b>${S.vista.nome === "dispositivi" && S.coppia && S.pcs.length ? `<small>in uso: ${esc(nomePc(S.coppia))}</small>` : ""}`
+      : suPaz ? "" : S.aggiornato && !S.daCopia ? `<small>${nomePc(S.coppia) !== "PC" ? `${esc(nomePc(S.coppia))} · aggiornato` : "Aggiornato"} alle ${hhmm(S.aggiornato)}</small>` : "";
     const nome = suPaz ? `<button type="button" class="tit" data-a="indietro" aria-label="Torna ${S.vista.df ? "al Da fare" : `alla ${S.modo === "mappa" && S.mappa ? "mappa" : "lista"}`}">${tit}</button>` : `<div class="tit">${tit}</div>`;
-    // più PC in lista (un QR di un PC associato a un altro telefono, rimasto qui): si
-    // scelgono dal menu. Con un PC solo niente lista: meno è meglio. L'attivo in cima.
-    const ordinati = S.pcs.slice().sort((a, b) => (a.id === S.attivo ? -1 : b.id === S.attivo ? 1 : 0));
-    const listaPc = S.pcs.length >= 2 ? `${ordinati.map((p) => {
-      const att = p.id === (S.coppia && S.coppia.id);
-      const vivo = att && S.fase === "pronta" && !!S.canale;
-      const stato = vivo ? "attivo adesso" : att ? "attivo" : "";
-      return `<div class="pcrow${att ? " qui" : ""}"><button class="pcbtn" data-a="pc" data-id="${esc(p.id)}">${em("💻")}${esc(p.nome || "PC")}${stato ? ` <small>${stato}</small>` : ""}</button>${S.viaArma && S.viaArma.id === p.id
-        ? `<button class="pcvia arma" data-a="pcvia" data-id="${esc(p.id)}">Scollego? Tocca di nuovo</button>`
-        : `<button class="pcvia" data-a="pcvia" data-id="${esc(p.id)}" aria-label="Scollega questo PC">${em("🗑️")}</button>`}</div>`;
-    }).join("")}<div class="sep"></div>` : "";
+    // (3.96.4: i PC di questo iPhone — quale usare, scollegarne uno — stanno in Dispositivi, non più qui)
     // (l'elenco si rilegge da solo a ogni ritorno; la sessione finisce da sola; la stampante è quella toccata
     // l'ultima volta in «Stampa: PC · Infermeria»: nel ⋯ resta quello che non c'è altrove)
     // «Da fare» in ogni schermata con l'elenco (le voci aperte di tutti i pazienti: il pallino, se ce n'è); il 📌 sta nel ⋯
@@ -2847,7 +2994,6 @@
       : `<button data-a="rivedere">${em("📌")}Da rivedere${nPin() ? ` (${nPin()})` : ""}</button>`;
     return `<header class="top">${sx}${nome}${statoPc()}${dfBtn}<button class="ico" data-a="menu" aria-label="Altro" aria-expanded="${S.menu}">${ICO.altro}</button>
       ${S.menu ? `<div class="menu" role="menu">
-        ${listaPc}
         <button data-a="stampaPdf" ${stampaNo() ? "disabled" : ""}>${em("📄")}Stampa PDF${staDi() ? ` · ${esc(doveTel() === "stazione" ? staDi() : "PC · locale")}` : ""}${stampaNo() ? ` <small>${esc(stampaNo())}</small>` : ""}</button>
         <button data-a="etichetta">${em("🏷️")}Etichetta</button>
         <button data-a="scansiona">${em("📷")}Scansiona il QR</button>
@@ -2862,6 +3008,10 @@
   }
   // (le schermate senza sessione: «Dispositivi» apre la stessa lista — il registro e le sonde, una volta, al tocco)
   const DISP_BTN = `<button class="grande quiet" data-a="dispositivi">Dispositivi</button>`;
+  // (3.96.4) le schermate d'errore sono del PC attivo: il suo nome, e — se ce ne sono altri — «Usa un altro PC» (Dispositivi)
+  const altriPc = () => S.pcs.some((p) => !p.provvisoria && (!S.coppia || p.id !== S.coppia.id));
+  const altroPcBtn = () => (altriPc() ? `<button class="grande quiet" data-a="dispositivi">Usa un altro PC</button>` : "");
+  const delPc = (pre) => (S.coppia && nomePc(S.coppia) !== "PC" ? ` ${pre} «${esc(nomePc(S.coppia))}»` : "");
   function piena(icona, titolo, testo, extra = "", amb = false) {
     return `<main><div class="piena"><div class="tondo${amb ? " amb" : ""}">${icona}</div><h1>${esc(titolo)}</h1>${testo}${extra}</div></main>`;
   }
@@ -2876,13 +3026,19 @@
       case "senza":
         return piena(ICO.croce, "PS Assist sull'iPhone", PASSI, scansiona());
       case "sostituisci": {
-        // (3.87) un QR nuovo prenderebbe il posto di un PC che c'è: lo si dice, col codice da guardare sul PC
-        const x = S.sostituisci, prima = x && x.tolti[0];
-        return piena(ICO.pc, `Sostituisco «${(prima && prima.nome) || "il PC di prima"}»?`,
-          `<p>Questo QR è di un altro PC${x && x.nuovo.nome ? ` («${esc(x.nuovo.nome)}»)` : ""}. Controlla che sul PC, accanto al QR, ci sia il codice <b>${esc(S.codice)}</b>.</p>
-           <p>Se il QR non l'hai visto sullo schermo di un PC (un adesivo, un link mandato), non sostituire.</p>`,
-          `<button class="grande" data-a="sostituisci">Sostituisci</button><button class="grande quiet" data-a="tieni">No, tieni «${esc((prima && prima.nome) || "il PC di prima")}»</button>`, true);
+        // (3.96.4) un QR nuovo con altri PC in lista: si chiede sempre, col codice da guardare sul PC — «Aggiungo»; lo
+        // stesso PC inquadrato di nuovo: «Rifaccio l'associazione» (prende il posto della sua riga sola)
+        const x = S.sostituisci, nuovo = nomePc(x && x.nuovo), prima = S.pcs.find((p) => p.id === S.attivoPrima) || (x && x.tolti[0]) || null;
+        const indietro = prima && !(x && x.tolti.includes(prima)) ? `No, torna a «${esc(nomePc(prima))}»` : "No, lascia com'è";
+        return piena(ICO.pc, x && x.rifai ? `Rifaccio l'associazione con «${nuovo}»?` : `Aggiungo «${nuovo}»?`,
+          `<p>Controlla che il codice sia lo stesso sul PC, accanto al QR: <b>${esc(S.codice)}</b>.</p>
+           <p>${x && x.rifai ? "Prende il posto dell'associazione di prima con questo PC: i suoi dati salvati qui se ne vanno." : `Gli altri PC restano: si sceglie quale usare in Dispositivi (al più ${PC_MAX}).`}</p>
+           <p>Se il QR non l'hai visto sullo schermo di un PC (un adesivo, un link mandato), non aggiungerlo.</p>`,
+          `<button class="grande" data-a="sostituisci">${x && x.rifai ? "Rifai" : "Aggiungi"}</button><button class="grande quiet" data-a="tieni">${indietro}</button>`, true);
       }
+      case "troppi":
+        return piena(ICO.pc, `Hai già ${PC_MAX} PC`, `<p>Hai già ${PC_MAX} PC: scollegane uno in Dispositivi, poi inquadra di nuovo il QR.</p>`,
+          `<button class="grande" data-a="troppidisp">Dispositivi</button><button class="grande quiet" data-a="troppivia">Lascia com'è</button>`, true);
       case "pausa":
         return piena(ICO.lucchetto, "Il PC è in pausa", `<p>${esc(S.pausa || "Sul PC è entrato un altro utente: riconferma sul PC")}.</p>
           <p>Sul PC: <b>⋯ → iPhone → Riconferma l'iPhone</b> (o un QR nuovo).</p>`, `<button class="grande" data-a="riapri">Riprova</button>`, true);
@@ -2898,8 +3054,8 @@
       }
       case "rifiutato": {
         const c = S.cambio || { arma: 0, errore: "", occupato: false };
-        return piena(ICO.lucchetto, "Il PC è associato a un altro telefono", "",
-          `<div class="cambio"><button class="grande${c.arma ? " arma" : ""}" data-a="cambia"${c.occupato ? " disabled" : ""}>${c.occupato ? "Cambio telefono…" : c.arma ? "Usa questo telefono? Tocca di nuovo" : "Usa questo telefono"}</button>
+        return piena(ICO.lucchetto, `${S.coppia && nomePc(S.coppia) !== "PC" ? `«${esc(nomePc(S.coppia))}»` : "Il PC"} è associato a un altro telefono`, "",
+          `${altroPcBtn()}<div class="cambio"><button class="grande${c.arma ? " arma" : ""}" data-a="cambia"${c.occupato ? " disabled" : ""}>${c.occupato ? "Cambio telefono…" : c.arma ? "Usa questo telefono? Tocca di nuovo" : "Usa questo telefono"}</button>
            ${c.errore ? `<p class="errcod" role="alert">${esc(c.errore)}</p>` : ""}</div>${scansiona(true)}`, true);
       }
       case "avvio":
@@ -2915,13 +3071,13 @@
           <p>Se sul PC c'è un QR nuovo, inquadra quello.</p>`,
           `<button class="grande" data-a="riapri">Riprova</button>${DISP_BTN}${scansiona(true)}`, true);
       case "altrove":
-        return piena(ICO.pc, "Aperto su un altro dispositivo", "<p>Il pannello è aperto su un altro telefono o in un'altra scheda: qui si è fermato.</p>",
-          `<button class="grande" data-a="riapri">Riprendi qui</button>${scansiona(true)}`);
+        return piena(ICO.pc, "Aperto su un altro dispositivo", `<p>Il pannello${delPc("di")} è aperto su un altro telefono o in un'altra scheda: qui si è fermato.</p>`,
+          `<button class="grande" data-a="riapri">Riprendi qui</button>${altroPcBtn()}${scansiona(true)}`);
       // (4403: di solito le chiavi di questo telefono non valgono più nella stanza — Riprova non aiuta: serve un
       // QR nuovo, e la prima cosa che si legge e si tocca è quella. Riprova resta, quieto, per un ponte che si sbaglia)
       case "scollegato":
-        return piena(ICO.pc, "Scollegato", "<p><b>Serve un QR nuovo</b>: sul PC <b>⋯ → iPhone → Associa l'iPhone</b>, poi inquadralo.</p><p>Il ponte non riconosce più questo telefono: qui ci si è fermati.</p>",
-          `${scansiona()}<button class="grande quiet" data-a="riapri">Riprova</button>${DISP_BTN}`);
+        return piena(ICO.pc, "Scollegato", `<p><b>Serve un QR nuovo</b>: sul PC <b>⋯ → iPhone → Associa l'iPhone</b>, poi inquadralo.</p><p>Il ponte non riconosce più questo telefono${delPc("su")}: qui ci si è fermati.</p>`,
+          `${scansiona()}${altroPcBtn()}<button class="grande quiet" data-a="riapri">Riprova</button>${altriPc() ? "" : DISP_BTN}`);
       case "chiusa":
         // (chiusa per i 3 minuti, con l'app in sottofondo: al ritorno si riapre da sola, e
         // questa schermata non si vede nemmeno per un attimo)
@@ -4123,8 +4279,11 @@
     // «Cancella i dati salvati» (due tocchi): la copia su disco di ogni PC, e la sua chiave; a schermo, se è la copia, via
     // anche lì. Non si risalva fino alla prossima sessione (nonSalvare)
     else if (a === "copiavia") { if (armaVia("copia")) { S.nonSalvare = true; clearTimeout(tDisco); discoTogliTutte(); if (S.daCopia && S.fase !== "pronta") svuota(); avviso("Dati salvati cancellati da questo telefono"); render(); } }
-    else if (a === "pc") attivaPc(b.dataset.id);                 // passa a un altro PC della lista
-    else if (a === "pcvia") { if (armaVia(b.dataset.id)) dimenticaPcId(b.dataset.id); }   // «Scollega» un PC della lista (due tocchi)
+    // «Usa questo» (Dispositivi): il PC diventa attivo, e si torna al suo elenco — con un invio in corso, no (attivaPc lo dice)
+    else if (a === "pc") { if (S.vista.nome === "dispositivi" && !scritturaInVolo()) S.vista = { nome: "lista", ep: "" }; attivaPc(b.dataset.id); }
+    else if (a === "pcvia") { if (armaVia(b.dataset.id, false)) dimenticaPcId(b.dataset.id); }   // «Scollega» un PC in Dispositivi (due tocchi)
+    else if (a === "troppidisp") troppiVia(true);
+    else if (a === "troppivia") troppiVia(false);
     else if (a === "regpc") { S.regAiuto = S.regAiuto === b.dataset.id ? "" : b.dataset.id; render(); }   // un PC non associato: come si collega
     else if (a === "cambia") cambia();
     else if (a === "scansiona") apriScan();

@@ -27,6 +27,11 @@ for (const vecchia of ["Incerto", "il PC non ha ancora risposto", "Aspetto il PC
   check(!APP.includes(vecchia), `app.js: niente più «${vecchia}»`);
 check(/nonSo\("lo spostamento"\)/.test(APP) && /nonSo\("l'accettazione", true\)/.test(APP) && /nonSo\("la terapia", true\)/.test(APP) && /nonSo\("l'ordine"\)/.test(APP), "ordine, terapia, accettazione, spostamento: tutti dalla stessa frase");
 
+// (3.96.4) il cambio di PC con una scrittura in volo: una frase sola, del medico — niente «incerto», niente tecnico
+const cambioNo = (/const CAMBIO_NO = "([^"]*)";/.exec(APP) || [])[1];
+check(cambioNo === "Finisce l'invio in corso, poi puoi cambiare PC" && !/incert|errore|rq|scrittura|sessione/i.test(cambioNo) && /avviso\(CAMBIO_NO, "warn"\)/.test(APP),
+  `il cambio di PC con un invio in corso: «${cambioNo}» (un avviso, non un errore)`);
+
 // ---- (b) il tecnico non arriva al telefono
 check(!P75.includes("Errore sul PC"), "75-ponte.js: niente «Errore sul PC: <messaggio>» al telefono");
 // (un'eccezione a metà di un comando: non si sa a che punto era — mai «Niente inviato», che resta ai rifiuti certi)

@@ -60,7 +60,7 @@
  * Mentre è aperta, ogni scheda del gestionale lo dice nell'intestazione del
  * pannello: «iPhone collegato · Chiudi la sessione».
  */
-/* global PonteCripto, PONTE_HOST_FISSO, ordLeggi, sulGestionale, leggibileOrd, corto, KEY, REF_TTL, stampaScelte, staDecidiOra, stampaDalTel, stampaTelVista, regElenco, regPezzo, regZipVia, stazioneCollega, Presa, fuoriRipiego, staCambio, cassaLeggi, cassaScrivi, cassaTogli, stazioneChiesta, stazioneDelTelefono, stazioneConferma, stazioneRinomina */
+/* global PonteCripto, PONTE_HOST_FISSO, ordLeggi, sulGestionale, leggibileOrd, corto, KEY, REF_TTL, stampaScelte, staDecidiOra, stampaDalTel, stampaTelVista, regElenco, regPezzo, regZipVia, stazioneCollega, Presa, fuoriRipiego, staCambio, cassaLeggi, cassaScrivi, cassaTogli, stazioneChiesta, stazioneDelTelefono, stazioneConferma, stazioneRinomina, ospite */
 
 const PONTE_HOST_PROVA = "ponte.host";      // storage.local: solo per le prove, e solo verso questo PC
 // storage.local, niente di segreto: { id, gen, stanza, creata, usata, dev, nTel, cambiata?, cambi?, rinnovata?, telProva?, suQr? (la chiave di adesso è ancora quella del QR), migrata? (dalla 3.86), rinnovaOk? (il rinnovo si può fare: P2-3), qrLungo? (l'ora in cui la chiave del QR è rimasta aperta oltre la finestra per il telefono entrato: ponteQrLungo), operatore?, pausa? }
@@ -1010,8 +1010,36 @@ async function ponteChiSono() {
   const azzerato = Number((await chrome.storage.local.get(PONTE_AZZERATO).catch(() => ({})))[PONTE_AZZERATO]) || 0;
   // (P3: in pausa — un altro utente nel gestionale — il telefono non sa chi è: né il suo nome, né quello di prima)
   const pausa = !!(pt.coppia && pt.coppia.pausa);
+  const pid = await ponteIdentita();
   return { kind: ponteSolaLettura() ? "lettura" : "completo", nome, ...(versione ? { versione } : {}), azzerato, ...(operatore && !pausa ? { operatore } : {}),
-    ...(pausa ? { pausa: PONTE_PAUSA } : {}) };
+    ...(pausa ? { pausa: PONTE_PAUSA } : {}), ...(pid ? { pid } : {}) };
+}
+// (3.96.4) Chi è questo PC per il telefono che ne ha più d'uno (lo stesso PC inquadrato di nuovo si riconosce): un'impronta
+// del numero dell'installazione con cui si annuncia nel registro (registro-sw.js, registro.id) — non il numero, che il
+// telefono non vede. «» se il numero non c'è ancora (il telefono allora guarda il nome).
+async function ponteIdentita() {
+  try {
+    const id = (await chrome.storage.local.get("registro.id"))["registro.id"];
+    if (typeof id !== "string" || !/^[A-Za-z0-9_-]{22}$/.test(id)) return "";
+    const h = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("ps-pc/" + id)));
+    return PonteCripto.b64u(h.subarray(0, 16));
+  } catch { return ""; }
+}
+// (3.96.4) Le due stampanti di questo PC (Impostazioni: etichette e A4), per «Dispositivi» sul telefono: il nome e se
+// l'aiutante di stampa le vede adesso (una domanda all'aiutante, al più PONTE_STAMPANTI_MS; senza risposta, `aiutante: false`).
+const PONTE_STAMPANTI_MS = 6e3;
+async function ponteStampanti() {
+  const s = (await chrome.storage.local.get("stampa").catch(() => ({}))).stampa || {};
+  const nome = (x) => (typeof x === "string" && x.trim() ? corto(x.trim(), 60) : "");
+  const et = nome(s.etichette), a4 = nome(s.a4);
+  if (!et && !a4) return { etichette: null, a4: null };
+  let viste = null;
+  if (typeof ospite === "function") {
+    const r = await ospite({ t: "stampanti" }, PONTE_STAMPANTI_MS).catch(() => null);
+    viste = r && r.ok && Array.isArray(r.stampanti) ? r.stampanti.map((x) => String(x)) : null;
+  }
+  const una = (n) => (n ? { nome: n, ...(viste ? { vista: viste.includes(n) } : {}) } : null);
+  return { etichette: una(et), a4: una(a4), aiutante: !!viste };
 }
 // Il cambio turno (3.87): l'associazione ricorda chi era entrato nel gestionale quando si è fatta (il nome
 // nella testata). Se su questo profilo entra un altro utente, il telefono si ferma — niente letture, niente
@@ -1206,7 +1234,7 @@ async function ponteRisposta(s, d) {
     // minuti si è già spostato qui sopra (ponteComando) — e basta
     if (d.cmd === "tocco") return { ok: true };
     if (d.cmd === "ordini") return { ok: true, dati: await ponteOrdiniTel() };
-    if (d.cmd === "dispositivo") return { ok: true, dati: await ponteDispositivo() };
+    if (d.cmd === "dispositivo") return { ok: true, dati: { ...(await ponteDispositivo()), stampanti: await ponteStampanti() } };
     // i pin «Da rivedere» (appunti-sw.js): la chiave degli appunti, e «📌» su un paziente
     if (d.cmd === "appuntiChiave") return typeof appuntiDalTel === "function" ? await appuntiDalTel(d) : { ok: false, errore: "Pin non disponibili su questo PC" };
     if (d.cmd === "pin") return typeof appuntiPinDalTel === "function" ? await appuntiPinDalTel(d) : { ok: false, errore: "Pin non disponibili su questo PC" };

@@ -288,6 +288,17 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .dsp.tocca { cursor: pointer; }
 .dgruppo { padding: 12px 14px 4px; font-size: 13px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--grigio); }
 .dgruppo + .dsp { border-top: 0; }
+/* (3.96.4) i PC di questo iPhone: «in uso», l'ultimo contatto, «Usa questo» e «Scollega»; le postazioni per PC; le stampanti */
+.dsp .duso { flex: none; font-size: 13px; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: var(--blu-chiaro); color: var(--azione); white-space: nowrap; }
+.dsp.dsta > button.starin1 { margin-top: 8px; width: auto; min-height: 44px; padding: 4px 14px; font-size: 14px; border-radius: 10px; border: 1px solid var(--bordo); background: transparent; color: var(--azione); font-weight: 600; }
+.dsp .d4 { margin-top: 3px; font-size: 13px; color: var(--grigio); font-variant-numeric: tabular-nums; }
+.dsp .dazioni { display: flex; gap: 8px; margin-top: 10px; }
+.dsp .dbtn { flex: 1; min-height: 44px; border-radius: 12px; border: 1px solid var(--azione); background: var(--azione); color: #fff; font: inherit; font-size: 15px; font-weight: 650; }
+.dsp .dbtn.quiet { background: transparent; color: var(--rosso); border-color: var(--bordo); }
+.dsp .dbtn.quiet.arma { background: var(--rossof); border-color: var(--rossob); font-weight: 700; }
+.dsp .dbtn:disabled { opacity: .45; }
+.dsotto { padding: 10px 14px 2px; font-size: 13px; font-weight: 650; color: var(--testo2); }
+.dperche { margin: 0; padding: 2px 14px 8px; font-size: 14px; color: var(--ambra); font-weight: 600; }
 .btnmini.pri { background: var(--azione); border-color: var(--azione); color: #fff; }
 .btnmini.via { color: var(--rosso); border-color: transparent; background: transparent; font-weight: 500; }
 .btnmini.tutte { display: block; margin: 8px auto 0; }

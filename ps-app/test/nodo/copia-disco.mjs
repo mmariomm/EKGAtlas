@@ -175,7 +175,7 @@ console.log("\nnel codice vero, intorno");
 const tutto = APP;
 check(/cassaTogli\(id\); discoTogli\(id\);/.test(tutto) && /cassaTogli\(S\.coppia\.id\); discoTogli\(S\.coppia\.id\);/.test(tutto) && /discoTogliTutte\(\);   \/\/ \(nessun PC/.test(tutto),
   "«Scollega» un PC (o l'ultimo): via la sua copia; nessun PC: via tutte");
-check(/if \(S\.coppia\) discoTogli\(S\.coppia\.id\);   \/\/ \(il ponte non lo riconosce più/.test(tutto), "4403 (il ponte non riconosce più il telefono): via la copia di quel PC");
+check(/if \(S\.coppia\) \{ discoTogli\(S\.coppia\.id\); S\.coppia\.qrNuovo = true; salvaPcs\(\); \}   \/\/ \(il ponte non lo riconosce più/.test(tutto), "4403 (il ponte non riconosce più il telefono): via la copia di quel PC");
 check(/await caricaCopia\(p\.id\);   \/\/ \(solo la copia di QUEL PC\)/.test(tutto) && /await caricaCopia\(c\.id\);/.test(tutto), "all'apertura e passando a un altro PC: la copia di quel PC");
 check(/copiaSostituita\(S\); potaCopie\(\);/.test(tutto), "carica e aggiornaLista: i dati freschi sostituiscono la copia");
 check(/data-a="copiavia"/.test(tutto) && /if \(armaVia\("copia"\)\) \{ S\.nonSalvare = true;[^\n]*discoTogliTutte\(\)/.test(tutto), "nel ⋯: «Cancella i dati salvati», due tocchi");

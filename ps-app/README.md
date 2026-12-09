@@ -1711,8 +1711,17 @@ che non può leggere niente: cifrato da un capo all'altro, nessun dato su nessun
   nome del PC, il tipo, la versione e tre impronte opache — **nessun paziente**, nessun utente, nessuna
   chiave. Lo legge solo un telefono associato. Una riga non annunciata da 7 giorni se ne va; sulla pagina
   ⋯ → iPhone, «Non comparire nella lista» la toglie. Dettagli: [`ponte/README.md`](ponte/README.md#il-registro-dei-pc).
-- **«Scollega»** (⋯ sul telefono) e il 🗑️ di un PC: due tocchi, come ogni cosa che non si disfa (servirà
-  un QR nuovo); un doppio tocco per sbaglio non vale.
+- **Più PC su un iPhone** (3.96.4, al più 5): un QR nuovo **aggiunge** un PC, sempre chiedendolo col codice
+  da guardare sul PC («Aggiungo «Box 3»?»); lo stesso PC inquadrato di nuovo rifà solo la sua associazione.
+  Uno alla volta è in uso (lo dice la riga piccola dell'elenco: «Box 3 · aggiornato alle …»): in **⋯ →
+  Dispositivi** ogni PC ha **Usa questo** e **Scollega**, e sotto le **Postazioni infermiere** (solo quelle
+  installate, connesse o no, con l'ultimo foglio) e le **Stampanti** del PC in uso (etichette e A4, e se
+  l'aiutante di stampa le vede). Con un invio in corso il PC non si cambia («Finisce l'invio in corso, poi
+  puoi cambiare PC»). **Se perdi il telefono, fai «Revoca» (⋯ → iPhone) su ognuno dei PC associati.**
+- **«Scollega»** (⋯ sul telefono, o in Dispositivi per ogni PC): due tocchi, come ogni cosa che non si disfa
+  (servirà un QR nuovo); un doppio tocco per sbaglio non vale. Un PC non in uso lo sa subito, se risponde
+  entro 8 secondi; se no, sul telefono è tolto lo stesso e su quel PC resta «iPhone associato» finché non
+  premi Revoca lì.
 - **Prova la rete** (⋯ → iPhone): dal PC dell'ospedale, sulla presa vera del ponte, in pochi secondi
   dice se si raggiunge e quanto ci mette; «Tieni aperto 15 minuti» dice se e perché cade; il testo da
   copiare ha un blocco «Per l'IT». Si apre in una scheda sua: un quarto d'ora deve reggere i cambi di
