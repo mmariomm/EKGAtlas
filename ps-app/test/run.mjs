@@ -4943,7 +4943,7 @@ async function scenarioStanza(browser) {
   check(scen, /Modifica la stanza/.test(await $panel(page, "#stmodmenu").innerText()), "il menu ⋯ offre «Modifica la stanza»");
   await $panel(page, "#menubtn").click();
   // Senza una stanza salvata, quella del PS, dallo schizzo del medico: da
-  // sinistra OBI 4·3·2·1, OSS 1·2 sopra OSS 4·3, la Sala attesa alta a
+  // sinistra OBI 1·2·3·4, OSS 1·2 sopra OSS 4·3, la Sala attesa alta a
   // destra; la Sala attesa 2 sotto l'OBI. Le stanze divise da spazio vuoto.
   const pianta = () => page.evaluate(() => Object.fromEntries([...document.getElementById("psassist-host").shadowRoot.querySelectorAll(".stmap [data-letto], .stmap [data-area]")]
     .map((el) => { const r = el.getBoundingClientRect(); return [el.querySelector(".stname").textContent, { x: r.left, y: r.top, r: r.right, b: r.bottom }]; })));
@@ -4953,12 +4953,12 @@ async function scenarioStanza(browser) {
     `senza una stanza salvata, quella del PS: 8 letti e 2 aree, non ancora salvata (got: ${Object.keys(p0).join(", ")})`);
   const inFila = (...n) => n.every((k, i) => !i || (Math.abs(p0[k].y - p0[n[0]].y) < 1 && p0[k].x > p0[n[i - 1]].r));
   const sotto = (a, b) => Math.abs(p0[a].x - p0[b].x) < 1 && p0[b].y > p0[a].b;
-  const fraLetti = p0["OBI 3"].x - p0["OBI 4"].r, fraStanze = [p0["OSS 1"].x - p0["OBI 1"].r, p0["Sala attesa"].x - p0["OSS 2"].r];
-  check(scen, inFila("OBI 4", "OBI 3", "OBI 2", "OBI 1", "OSS 1", "OSS 2") && sotto("OSS 1", "OSS 4") && sotto("OSS 2", "OSS 3")
-    && Math.abs(p0["Sala attesa"].y - p0["OBI 4"].y) < 1 && p0["Sala attesa"].b > p0["OSS 3"].b && Math.abs(p0["Sala attesa 2"].b - p0["Sala attesa"].b) < 1
-    && Math.abs(p0["Sala attesa 2"].x - p0["OBI 4"].x) < 1 && Math.abs(p0["Sala attesa 2"].r - p0["OBI 1"].r) < 1 && p0["Sala attesa 2"].y > p0["OBI 1"].b
+  const fraLetti = p0["OBI 2"].x - p0["OBI 1"].r, fraStanze = [p0["OSS 1"].x - p0["OBI 4"].r, p0["Sala attesa"].x - p0["OSS 2"].r];
+  check(scen, inFila("OBI 1", "OBI 2", "OBI 3", "OBI 4", "OSS 1", "OSS 2") && sotto("OSS 1", "OSS 4") && sotto("OSS 2", "OSS 3")
+    && Math.abs(p0["Sala attesa"].y - p0["OBI 1"].y) < 1 && p0["Sala attesa"].b > p0["OSS 3"].b && Math.abs(p0["Sala attesa 2"].b - p0["Sala attesa"].b) < 1
+    && Math.abs(p0["Sala attesa 2"].x - p0["OBI 1"].x) < 1 && Math.abs(p0["Sala attesa 2"].r - p0["OBI 4"].r) < 1 && p0["Sala attesa 2"].y > p0["OBI 4"].b
     && fraStanze.every((g) => Math.abs(g - fraStanze[0]) < 1 && g > 5 * fraLetti),
-    `come nello schizzo: OBI 4·3·2·1, OSS 1·2 sopra 4·3, Sala attesa a destra, Sala attesa 2 sotto l'OBI; fra le stanze spazio vuoto (${Math.round(fraLetti)} → ${fraStanze.map(Math.round).join(", ")}px)`);
+    `come nel PS: OBI 1·2·3·4, OSS 1·2 sopra 4·3, Sala attesa a destra, Sala attesa 2 sotto l'OBI; fra le stanze spazio vuoto (${Math.round(fraLetti)} → ${fraStanze.map(Math.round).join(", ")}px)`);
   // all'85% ci sta tutta, senza scorrere (anche con la lista sopra); affiancata e alla misura minima niente si sovrappone
   const scorre = () => page.evaluate(() => { const c = document.getElementById("psassist-host").shadowRoot.querySelector(".stcanvas"); return c.scrollWidth > c.clientWidth + 1 || c.scrollHeight > c.clientHeight + 1; });
   const b85 = await sovrapposti();
@@ -5022,7 +5022,7 @@ async function scenarioStanza(browser) {
   await $panel(page, "#stpiusedia").click();
   await $panel(page, ".stnomein").press("Enter");
   const s0 = await archivio("stanza.ps.v1"), sedia = s0.letti.find((l) => l.forma === "sedia");
-  check(scen, s0.letti.filter((l) => !l.forma).map((l) => `${l.nome} ${l.c},${l.r}`).join(" · ") === "OBI 4 0,0 · OBI 3 5,0 · OBI 2 10,0 · OBI 1 15,0 · OSS 1 22,0 · OSS 2 27,0 · OSS 3 27,4 · OSS 4 22,4"
+  check(scen, s0.letti.filter((l) => !l.forma).map((l) => `${l.nome} ${l.c},${l.r}`).join(" · ") === "OBI 1 0,0 · OBI 2 5,0 · OBI 3 10,0 · OBI 4 15,0 · OSS 1 22,0 · OSS 2 27,0 · OSS 3 27,4 · OSS 4 22,4"
     && s0.aree.map((a) => `${a.nome} ${a.c},${a.r} ${a.w}×${a.h}`).join(" · ") === "Sala attesa 34,0 6×11 · Sala attesa 2 0,6 20×5",
     "al primo cambiamento la stanza del PS si salva, celle intere sulla griglia");
   const uM = (await $panel(page, ".stplan").boundingBox()).width / 40;

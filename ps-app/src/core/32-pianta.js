@@ -20,15 +20,16 @@
     const c0 = Math.min(...rett.map((q) => q.c)), r0 = Math.min(...rett.map((q) => q.r));
     return { c0, r0, cols: Math.max(...rett.map((q) => q.c + q.w)) - c0, rows: Math.max(...rett.map((q) => q.r + q.h)) - r0 };
   };
-  // La stanza di partenza, dallo schizzo del PS: OBI, OSS e la sala
+  // La stanza di partenza, dallo schizzo del PS: OBI (da sinistra OBI 1, 2,
+  // 3, 4: così sono nel PS, dicembre 2026), OSS e la sala
   // d'attesa, da sinistra a destra, con due celle vuote fra l'una e l'altra;
   // la seconda sala d'attesa sotto l'OBI. Si vede finché non c'è una stanza
   // salvata, e si salva al primo cambiamento. Gli id sono fissi: un paziente
   // messo in «OBI 1» ci resta anche prima che la stanza sia salvata.
   const STANZA_PS = {
     letti: [
-      { id: "obi4", c: 0, r: 0, nome: "OBI 4" }, { id: "obi3", c: 5, r: 0, nome: "OBI 3" },
-      { id: "obi2", c: 10, r: 0, nome: "OBI 2" }, { id: "obi1", c: 15, r: 0, nome: "OBI 1" },
+      { id: "obi1", c: 0, r: 0, nome: "OBI 1" }, { id: "obi2", c: 5, r: 0, nome: "OBI 2" },
+      { id: "obi3", c: 10, r: 0, nome: "OBI 3" }, { id: "obi4", c: 15, r: 0, nome: "OBI 4" },
       { id: "oss1", c: 22, r: 0, nome: "OSS 1" }, { id: "oss2", c: 27, r: 0, nome: "OSS 2" },
       { id: "oss3", c: 27, r: 4, nome: "OSS 3" }, { id: "oss4", c: 22, r: 4, nome: "OSS 4" },
     ],
@@ -59,6 +60,21 @@
     alta: { k: "alta", vista: "alta", sala: "stanza.alta.v1", posti: "stanza.alta.posti.v1", base: STANZA_ALTA, nome: "dell'Alta", rimette: "Rimette Box, letti, Rossa, sedie e barelle" },
   };
   const TUTTI_I_POSTI = () => Object.values(MAPPE).map((m) => m.posti);
+  // Fino alla 3.96 l'OBI di partenza era al contrario (OBI 4 a sinistra, OBI 1 a
+  // destra). Una stanza del PS salvata coi quattro letti dell'OBI ancora tutti
+  // dove li metteva la pianta di allora si raddrizza: si scambiano solo le loro
+  // colonne (chi ci sta resta nel suo letto, che è lo stesso). Se il medico li
+  // ha spostati o ne manca uno, la sua stanza non si tocca. Senza effetto una
+  // seconda volta (dopo, i letti non sono più dove stavano allora).
+  const OBI_ROVESCIO = { obi4: 0, obi3: 5, obi2: 10, obi1: 15 };
+  function obiInOrdine(sala) {
+    const letti = sala && Array.isArray(sala.letti) ? sala.letti : null;
+    if (!letti) return null;
+    const obi = Object.keys(OBI_ROVESCIO).map((id) => letti.find((l) => l && l.id === id));
+    if (obi.some((l) => !l || l.r !== 0 || l.c !== OBI_ROVESCIO[l.id] || l.forma)) return null;
+    const giusto = { obi1: 0, obi2: 5, obi3: 10, obi4: 15 };
+    return { ...sala, letti: letti.map((l) => (l && giusto[l.id] != null ? { ...l, c: giusto[l.id] } : l)) };
+  }
   function migraStanza() {
     const c = (k) => { try { return localStorage.getItem(NS + k); } catch { return null; } };
     for (const [vec, nuo] of [["stanza.v1", MAPPE.ps.sala], ["stanza.posti.v1", MAPPE.ps.posti]]) {
@@ -67,5 +83,7 @@
       if (c(nuo) == null) { try { localStorage.setItem(NS + nuo, v); } catch { continue; } }
       store.del(vec);
     }
+    const dritta = obiInOrdine(store.get(MAPPE.ps.sala, null));
+    if (dritta) store.set(MAPPE.ps.sala, dritta);
   }
 
