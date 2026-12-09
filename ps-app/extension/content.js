@@ -69,7 +69,7 @@
 
   // ================================================================ CONFIG
   const APP = "PS Assist";
-  const VERSION = "3.96.4";
+  const VERSION = "3.96.5";
   const NS = "psassist:"; // storage namespace
   // La build «mini» (PS Assist · Lettura e stampa): sola lettura. La bandiera
   // la mette sola-lettura.js, caricato prima di content.js (vedi manifest). Qui
@@ -4610,6 +4610,47 @@
   const genTesto = (id, testo) => genCambia(id, (x) => { x.testo = String(testo).slice(0, 500); });
   const genTogli = (id) => store.set(DF_GEN, genTutte().filter((x) => x.id !== id));
 
+  // ---- perChi: UGUALE in ps-app/src/core/28-note-dafare.js e in public/ponte/app.js (lo controlla test/nodo/dafare-per.mjs)
+  // Un promemoria «… per <paziente>» è di quel paziente: «Richiamare radiologia per Rossi», «ECG di controllo per
+  // rossi mario», «Per Bianchi: emocromo». Il nome è quello dopo un «per» (una parola intera: «perfusione» non conta):
+  // si provano dall'ultimo al primo, e vale il primo che torna con un paziente («chiamare per Rossi per le 14»: Rossi).
+  // Senza badare a maiuscole, accenti e apostrofi («D'Angelo» = «DANGELO» = «D ANGELO»), si confronta coi
+  // pazienti dell'elenco ({ ep, nome }, cognome per primo): basta il cognome («De Luca» intero), cognome e nome (o
+  // l'iniziale: «rossi m») restringono; due parole o più si riconoscono anche col nome davanti («Mario Rossi»). Dopo il
+  // nome possono venire altre parole («per Rossi domattina»): vale il nome più lungo che torna con qualcuno.
+  // Restituisce { chi: le parole riconosciute, candidati: [ep, …] } — uno, o più (due Rossi: si sceglie) —, o null.
+  function perChi(testo, pazienti) {
+    const pulisci = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
+      .replace(/['’‘`´]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+    const parole = pulisci(testo).split(" ").filter(Boolean);
+    // le parole scritte (q) contro quelle del nome (p), attaccate e ai confini delle parole del nome
+    const torna = (q, p) => {
+      const qs = q.join(""), ps = p.join("");
+      if (!ps.startsWith(qs)) return false;
+      const fini = [];
+      let n = 0;
+      for (const w of p) { n += w.length; fini.push(n); }
+      if (fini.includes(qs.length)) return true;
+      // l'ultima scritta è un'iniziale, all'inizio di una parola del nome: «rossi m»
+      const ult = q[q.length - 1];
+      return q.length >= 2 && ult.length === 1 && [0, ...fini].includes(qs.length - 1);
+    };
+    const elenco = (Array.isArray(pazienti) ? pazienti : []).filter((x) => x && x.ep)
+      .map((x) => ({ ep: String(x.ep), p: pulisci(x.nome).split(" ").filter(Boolean) })).filter((x) => x.p.length);
+    for (let i = parole.length - 2; i >= 0; i--) {
+      if (parole[i] !== "per") continue;
+      const dopo = parole.slice(i + 1, i + 7);
+      for (let k = dopo.length; k >= 1; k--) {
+        const q = dopo.slice(0, k);
+        const c = elenco.filter(({ p }) => torna(q, p) || (q.length >= 2 && p.some((_, r) => r > 0 && torna(q, [...p.slice(r), ...p.slice(0, r)]))));
+        const eps = [...new Set(c.map((x) => x.ep))];
+        if (eps.length) return { chi: q.join(" "), candidati: eps };
+      }
+    }
+    return null;
+  }
+  // ---- fine perChi
+
   // I promemoria sono le voci aperte con un'ora: le stesse funzioni di prima,
   // così la sveglia sulla pill, il +15′ e il telefono restano quelli.
   function promTutti(tutti = dfTutti()) {
@@ -6852,6 +6893,22 @@
     .dfhint:empty { display: none; }
     .dfhint.ko { color: var(--err); }
     .dfsr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    /* «… per <paziente>» (perAggiorna): sotto il campo, a chi va la voce — «→ ROSSI M.» e ✕, o la scelta fra due Rossi */
+    .perbox { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 5px 2px 0; font-size: 12px; color: #35506B; }
+    .perbox[hidden] { display: none; }
+    .perbox .perva { color: var(--azione); }
+    .perbox .perva b { font-weight: 700; }
+    .perbox .perq { color: var(--neutro); }
+    .perbox button { border: 1px solid #D9E2EC; border-radius: 999px; background: #fff; color: var(--testo); font: inherit; font-size: 12px;
+                     padding: 1px 9px; cursor: pointer; }
+    .perbox button:hover { border-color: #9DBFDE; background: #F4F8FC; }
+    .perbox button:focus-visible { outline: 2px solid var(--azione); outline-offset: 1px; }
+    .perbox .perp b, .perbox .perp { font-weight: 600; }
+    .perbox .perp small { margin-left: 6px; font-weight: 400; color: var(--neutro); }
+    .perbox .perx { padding: 1px 7px; color: var(--neutro); }
+    .perbox .perch { color: var(--azione); }
+    .tdhd { flex-wrap: wrap; }
+    .tdhd > .tdper { flex: 1 0 100%; padding: 0 0 2px 2px; }
     /* ✕ cancella; un tocco sul testo lo modifica (la lista di un paziente e il Da fare del tabellone) */
     .dfx { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: none; cursor: pointer; font-size: 12px; color: var(--neutro); }
     .dfx:hover { background: var(--err-f); color: var(--err); }
@@ -10659,6 +10716,7 @@
                 ${sub ? `<span class="sub" title="${esc(who)} — episodio ${esc(ep || "?")}">${sub}</span>` : ""}
                 ${idp ? this.avvisiPaz(idp.ep || ep) : ""}
                 ${idp && this.epDiQuesta() ? `<span class="hdpaz">${this.cuoreHtml(this.epDiQuesta())}${this.dfSlot(this.epDiQuesta(), undefined, "testa")}${this.braccialeHtml()}</span>` : ""}
+                ${!(idp && this.epDiQuesta()) && !inStanza && !TABELLONE ? `<span class="hdpaz" id="dftuttiw">${this.dfTuttiIcona()}</span>` : ""}
                 <span class="hsp"></span>
                 <span id="girow">${this.chipGiro()}</span>
                 ${TABELLONE ? "" : ponteSpia()}
@@ -10862,7 +10920,7 @@
         <div class="tdhd"><button type="button" class="tdtog" id="tdtog" aria-expanded="${!chiusa}" title="${chiusa ? "Mostra il Da fare" : "Riduci il Da fare a una barra"}">${
           ICO.dafare}<b>Da fare</b><span class="tdn">${aperte || ""}</span></button>${chiusa ? "" : `
           <input type="text" class="dfin tdin" id="tdin" maxlength="160" autocomplete="off" spellcheck="false" placeholder="Da fare generale…" value="${esc(this._tdTesto || "")}"
-            aria-label="Aggiungi al Da fare generale (di nessun paziente)" title="Una cosa da fare di nessun paziente: Invio la aggiunge">`}</div>
+            aria-label="Aggiungi al Da fare generale (di nessun paziente)" title="Una cosa da fare di nessun paziente: Invio la aggiunge (con «per» e il cognome, «… per Rossi», va a quel paziente)"><span class="perbox tdper" aria-live="polite" hidden></span>`}</div>
         ${chiusa ? "" : `<div class="tdcorpo"><ul class="dfl tdl" data-tdl="gen" aria-label="Da fare generale">${gen}</ul><ul class="dfl tdl" data-tdl="paz" aria-label="Da fare dei pazienti">${paz}</ul></div>`}
       </aside>`;
     }
@@ -10879,7 +10937,7 @@
         <div class="tdhd"><button type="button" class="tdtog" id="tdtog" aria-expanded="${!chiusa}" title="${chiusa ? "Mostra il Da fare" : "Riduci il Da fare a una barra"}">${
           ICO.dafare}<b>Da fare</b><span class="tdn">${aperte || ""}</span></button>${chiusa ? "" : `
           <input type="text" class="dfin tdin" id="tdin" maxlength="160" autocomplete="off" spellcheck="false" placeholder="+ nota per ${esc(chi.replace(/\.$/, ""))}…" value="${esc(this._tdTesto || "")}"
-            aria-label="Nuova nota per ${esc(chi)}" title="Una cosa da fare per ${esc(chi)}: Invio la aggiunge (con un'ora, «16:30 …» o «tra 30 min …»)">`}</div>
+            aria-label="Nuova nota per ${esc(chi)}" title="Una cosa da fare per ${esc(chi)}: Invio la aggiunge (con un'ora, «16:30 …» o «tra 30 min …»)"><span class="perbox tdper" aria-live="polite" hidden></span>`}</div>
         ${chiusa ? "" : `<div class="tdcorpo"><ul class="dfl tdl" data-tdl="paz" aria-label="Da fare di ${esc(chi)}">${paz}</ul></div>`}
       </aside>`;
     }
@@ -10917,14 +10975,17 @@
       if (inp && this._tdFuoco) { inp.focus({ preventScroll: true }); inp.setSelectionRange(...this._tdFuoco); }
       this._tdFuoco = null;
       inp?.addEventListener("input", () => { this._tdTesto = inp.value; inp.classList.remove("ko"); });
+      this.perLega(inp, c.querySelector(".perbox"), () => this._tdSolo || this._tdPer || null);
       inp?.addEventListener("keydown", (e) => {
-        if (e.key === "Escape" && inp.value) { e.preventDefault(); e.stopPropagation(); inp.value = this._tdTesto = ""; return; }
+        if (e.key === "Escape" && inp.value) { e.preventDefault(); e.stopPropagation(); inp.value = this._tdTesto = ""; this.perAggiorna(inp, c.querySelector(".perbox"), null); return; }
         if (e.key !== "Enter" || !inp.value.trim()) return;
         e.preventDefault();
-        const solo = this._tdSolo || this._tdPer;
+        // «… per <paziente>» (perAggiorna): va nel Da fare di quel paziente
+        const campo = this._tdSolo || this._tdPer || null, solo = this.perAggiorna(inp, null, campo) || campo;
         if (!(solo ? dfAggiungi(solo, inp.value) : genAggiungi(inp.value))) { inp.classList.add("ko"); return; }
         inp.value = this._tdTesto = "";
         if (this._tdPer) { this._tdPer = null; inp.placeholder = "Da fare generale…"; }
+        this.perAggiorna(inp, c.querySelector(".perbox"), null);
         this.tdMetti();
         if (solo) this.dfMetti(solo);
       });
@@ -13781,6 +13842,20 @@
     dfSlot(ep, tutti, dove) {
       return `<span class="dfslot" data-dfslot="${esc(ep)}" data-dove="${esc(dove)}">${this.dfIcona(ep, tutti, dove)}</span>`;
     }
+    // Il Da fare in ogni schermata. Dove l'intestazione non ha quello di un paziente e non c'è quello del
+    // tabellone (le schermate del ⋯ senza un paziente — Registrazioni, Consegne, Diagnosi, Etichetta, iPhone —,
+    // la Stampa, un ordine che gira): l'icona di tutti, generale e dei pazienti in elenco, col numero delle voci
+    // aperte e — nel passaggio del mouse — quali; un tocco apre Pazienti · Da fare. Si rifà da solo (promTick).
+    dfTuttiIcona(ora = Date.now()) {
+      const tutti = dfTutti(ora), noti = knownPatients();
+      const gen = genTutte(ora).filter((x) => !x.fatto).map((x) => x.testo);
+      const paz = noti.flatMap((p) => dfAperte(p.ep, tutti).map((x) => `${nomeBreve(p.name) || "ep. " + p.ep}: ${x.t != null ? promRiga(x, ora) : x.testo}`));
+      const righe = [...paz, ...gen], n = righe.length;
+      const urge = noti.some((p) => dfAperte(p.ep, tutti).some((x) => x.t != null && promBanda(x.t, ora) === "ros"));
+      const tit = n ? `Da fare (${n}):\n${righe.slice(0, 12).join("\n")}${n > 12 ? `\n… e altre ${n - 12}` : ""}\nUn tocco: Pazienti · Da fare` : "Da fare: niente da fare. Un tocco: Pazienti · Da fare";
+      return `<button type="button" class="dfic${n ? "" : " vuota"}${urge ? " ros" : ""}" id="dftutti" title="${esc(tit)}" aria-label="${esc(`Da fare di tutti: ${n} ${n === 1 ? "voce aperta" : "voci aperte"}`)}">${
+        urge ? ICO.sveglia : ICO.dafare}${n ? `<b>${n}</b>` : ""}</button>`;
+    }
     dfPostSlot(ep, tutti) {
       return `<span class="dfpslot" data-dfp="${esc(ep)}">${this.dfPost(ep, tutti)}</span>`;
     }
@@ -13944,6 +14019,8 @@
       for (const ep of eps) if (ep) this.dfMetti(ep, tutti, ora);
       if (this._df?.pop?.isConnected) this.dfLista(tutti, ora);
       this.tdMetti(tutti, ora);
+      const tw = this.root.querySelector("#dftuttiw");
+      if (tw) { const h = this.dfTuttiIcona(ora); if (tw._h !== h) { tw.innerHTML = h; tw._h = h; } }
       this.promSegno(ora);
     }
     // Il Da fare della testata: se nemmeno la prima parola sta intera, solo icona e numero
@@ -14016,7 +14093,7 @@
         <ul class="dfl" aria-label="Voci: Alt+↑ e Alt+↓ le spostano"></ul>
         <div class="dfadd"><input type="text" class="dfin" id="dfin" maxlength="160" autocomplete="off" spellcheck="false" value="${esc(testo)}"
           placeholder="+ nota" title="Con un'ora (11:30 tropo, tra 2h ECG) è un promemoria" aria-label="Nuova nota: una cosa da fare; con un'ora (11:30 tropo, tra 2h ECG) è un promemoria" aria-describedby="dfhint">
-          <span class="dfhint" id="dfhint" aria-live="polite"></span></div>
+          <span class="dfhint" id="dfhint" aria-live="polite"></span><span class="perbox" aria-live="polite" hidden></span></div>
         <span class="dfsr" aria-live="polite"></span>
       </div>`);
       const pop = wrap.lastElementChild;
@@ -14080,17 +14157,22 @@
         if (ev.key !== "Enter") return;
         ev.preventDefault();
         if (!inp.value.trim()) return;
-        const x = dfAggiungi(ep, inp.value);
+        // «… per <un altro paziente>»: va nel Da fare di quello (perAggiorna)
+        const dest = this.perAggiorna(inp, null, ep) || ep;
+        const x = dfAggiungi(dest, inp.value);
         const h = pop.querySelector(".dfhint");
         if (!x) {
-          h.textContent = dfAperte(ep).length >= PROM_MAX ? `Al massimo ${PROM_MAX} voci aperte per paziente` : "Non salvata: la memoria del browser è piena o bloccata";
+          h.textContent = dfAperte(dest).length >= PROM_MAX ? `Al massimo ${PROM_MAX} voci aperte per paziente` : "Non salvata: la memoria del browser è piena o bloccata";
           h.classList.add("ko");
           return;
         }
         inp.value = ""; this._df.testo = "";
-        this.dfDopo(null, x.t != null ? `Aggiunta, alle ${promOra(x.t, Date.now())}` : "Aggiunta");
+        this.perAggiorna(inp, pop.querySelector(".perbox"), ep);
+        if (dest !== ep) { this.dfMetti(dest); this.tdMetti(); }
+        this.dfDopo(null, dest !== ep ? `Aggiunta a ${this.perEtichetta(dest).breve}` : x.t != null ? `Aggiunta, alle ${promOra(x.t, Date.now())}` : "Aggiunta");
       });
       this.dfSuggerisci(inp);
+      this.perLega(inp, pop.querySelector(".perbox"), ep);
       if (fuoco) { inp.focus({ preventScroll: true }); inp.setSelectionRange(inp.value.length, inp.value.length); }
     }
     // sotto il campo, mentre si scrive: se c'è un'ora, quando sarà
@@ -14100,6 +14182,56 @@
       const p = inp.value.trim() ? leggiPromemoria(inp.value, Date.now(), DF_LUNGO) : null;
       h.classList.remove("ko");
       h.textContent = p ? `promemoria: ${promRiga({ t: p.t, testo: "" }, Date.now())}` : "";
+    }
+    // ---- «… per <paziente>» (perChi, 28): mentre si scrive, sotto il campo, a chi andrà la voce.
+    // Un paziente solo: «→ ROSSI M.», e ✕ la lascia dov'era (il Da fare generale, o il paziente del
+    // campo); due o più: la scelta a tocchi, col posto e l'area; nessuno: niente, come prima. Il testo
+    // resta quello scritto. `ep`: di chi è il campo (null: il Da fare generale). Lo stato sta sul campo.
+    perCandidati(testo, ep) {
+      const r = perChi(testo, knownPatients().map((p) => ({ ep: p.ep, nome: p.name || "" })));
+      return r ? r.candidati.filter((x) => x !== ep) : [];
+    }
+    perEtichetta(e) {
+      const p = tuttiPazienti().find((x) => x.ep === e), m = areeLeggi().membri[e];
+      const area = m?.k ? titoloArea(m.k, m.label) : "", posto = this.postoDi(e);
+      return { breve: nomeBreve(p?.name || "") || "ep. " + e, nome: p?.name || "ep. " + e, dove: [posto, area && !posto.toLowerCase().includes(area.toLowerCase()) ? area : ""].filter(Boolean).join(" · ") };
+    }
+    // ricalcola (il testo è cambiato) e ridisegna il riquadro; restituisce l'episodio a cui andrà, o null
+    perAggiorna(inp, box, ep) {
+      const cand = this.perCandidati(inp.value, ep), chiave = cand.join(",");
+      const s = inp._per && inp._per.chiave === chiave ? inp._per : (inp._per = { chiave, scelto: null, no: false });
+      const dest = s.no ? null : s.scelto && cand.includes(s.scelto) ? s.scelto : cand.length === 1 ? cand[0] : null;
+      if (!box) return dest;
+      if (!cand.length || s.no) { box.innerHTML = ""; box.hidden = true; return dest; }
+      box.hidden = false;
+      if (dest) {
+        const e = this.perEtichetta(dest);
+        box.innerHTML = `<span class="perva" title="${esc(`Va nel Da fare di ${e.nome}${e.dove ? " (" + e.dove + ")" : ""}`)}">→ <b>${esc(e.breve)}</b></span>${
+          cand.length > 1 ? `<button type="button" class="perch" data-perscegli="">cambia</button>` : ""}<button type="button" class="perx" data-perno title="Non associarla: resta ${ep ? "dov'era" : "nel Da fare generale"}" aria-label="Togli l'associazione a ${esc(e.breve)}">✕</button>`;
+      } else {
+        box.innerHTML = `<span class="perq">Per chi?</span>${cand.map((x) => {
+          const e = this.perEtichetta(x);
+          return `<button type="button" class="perp" data-perscegli="${esc(x)}" title="${esc(e.nome)}">${esc(e.breve)}${e.dove ? `<small>${esc(e.dove)}</small>` : ""}</button>`;
+        }).join("")}<button type="button" class="perx" data-perno title="Nessuno dei due: resta ${ep ? "dov'era" : "nel Da fare generale"}" aria-label="Non associarla">✕</button>`;
+      }
+      return dest;
+    }
+    // il campo e il suo riquadro, una volta per campo: i tocchi sulla scelta non tolgono il fuoco al campo
+    // (`ep` può essere una funzione: il campo del tabellone cambia paziente col «+»)
+    perLega(inp, box, ep) {
+      if (!inp || !box) return;
+      const rifai = () => this.perAggiorna(inp, box, typeof ep === "function" ? ep() : ep);
+      inp.addEventListener("input", rifai);
+      box.addEventListener("pointerdown", (ev) => { if (ev.target.closest("button")) ev.preventDefault(); });
+      box.addEventListener("click", (ev) => {
+        const b = ev.target.closest("button");
+        if (!b || !inp._per) return;
+        if (b.hasAttribute("data-perno")) inp._per.no = true;
+        else if (b.hasAttribute("data-perscegli")) inp._per.scelto = b.getAttribute("data-perscegli") || null;
+        rifai();
+        inp.focus({ preventScroll: true });
+      });
+      rifai();
     }
     // L'ora di una voce, davanti al testo: piccola, ambra 15 minuti prima, rossa passata
     dfOra(x, ora) {
@@ -16647,6 +16779,8 @@
       const filtra = () => { this.soloAlterati = !this.soloAlterati; this.render(); };
       $("#storfiltro")?.addEventListener("click", filtra);
       this.legaVistaEsiti();   // «Classica | Compatta», e quanti fuori range stanno nella barra (48b)
+      // il Da fare di tutti nell'intestazione (dove non c'è quello di un paziente né il tabellone): Pazienti · Da fare
+      this.root.querySelector("#dftuttiw")?.addEventListener("click", (e) => { if (e.target.closest("#dftutti")) { store.set(MODO, "dafare"); this.setView("home"); } });
       this.root.querySelectorAll("[data-dcopy]").forEach((b) => b.addEventListener("click", async () => {
         const d = dimissioni()[b.getAttribute("data-dcopy")];
         if (!d) return;
