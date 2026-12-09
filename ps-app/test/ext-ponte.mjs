@@ -294,6 +294,8 @@ async function aspettaTel(t, re, timeout = 20000) {
   return ok ? testoTel(t) : "";
 }
 const tocca = (t, sel) => t.locator(sel).first().click();
+// (la scelta in testa all'elenco, senza la scheda «Triage» in fondo — c'è quando il PC la dà, col numero se è fresca)
+const senzaTri = (s) => String(s).replace(/\|Triage( \d+)?\*?$/, "");
 // (3.95) L'app ricaricata (iOS la riapre da capo): la copia la rimette subito dov'eri — anche su un paziente — e intanto
 // si collega. Le prove ricominciano dall'elenco col PC collegato: il «‹» dalla copia (come il medico, prima che il PC
 // risponda: così non gli si riapre da sé il paziente di prima), poi l'icona «collegato».
@@ -2475,10 +2477,10 @@ sezione("la mappa sul telefono: sola lettura, Lista · Mappa, Alta · Bassa");
     pic: [...document.querySelectorAll("main > .seg.pic button")].map((b) => b.textContent + (b.classList.contains("on") ? "*" : "")).join("|"), mappa: !!document.querySelector(".mappa"),
     chiave: localStorage.getItem("psassist.ponte.modo"), tutte: Object.keys(localStorage).sort().join() }));
   const m0 = await modoTel();
-  check(m0.seg === "Lista*|Mappa" && !m0.pic && !m0.mappa && m0.chiave === null, `in testa, quieto: «Lista · Mappa», si parte dalla Lista; scelta niente finché non si tocca (${JSON.stringify(m0)})`);
+  check(senzaTri(m0.seg) === "Lista*|Mappa" && !m0.pic && !m0.mappa && m0.chiave === null, `in testa, quieto: «Lista · Mappa», si parte dalla Lista; scelta niente finché non si tocca (${JSON.stringify(m0)})`);
   await tocca(tel, '[data-a="modo"][data-m="mappa"]');
   const m1 = await modoTel();
-  check(m1.seg === "Lista|Mappa*" && m1.pic === "Alta|Bassa*" && m1.mappa && m1.chiave === "mappa" && m1.tutte === "psassist.ponte.modo,psassist.ponte.pcs.v1",
+  check(senzaTri(m1.seg) === "Lista|Mappa*" && m1.pic === "Alta|Bassa*" && m1.mappa && m1.chiave === "mappa" && m1.tutte === "psassist.ponte.modo,psassist.ponte.pcs.v1",
     `Mappa: sotto, «Alta · Bassa» (come il PC: la vista è Bassa); la scelta resta sul telefono, senza dati di pazienti (${JSON.stringify(m1)})`);
   const bassa = await tel.evaluate(() => ({
     occ: [...document.querySelectorAll(".mappa .letto.occ")].map((b) => `${b.dataset.ep}:${b.querySelector(".lb")?.textContent}:${b.querySelector(".ln").textContent}:${b.querySelector(".le")?.textContent || ""}:${[...b.classList].find((c) => /^t-/.test(c))}`).sort(),
@@ -2641,13 +2643,13 @@ sezione("la mappa sul telefono: sola lettura, Lista · Mappa, Alta · Bassa");
   await tocca(tel, '[data-a="indietro"]');
   await aspettaTel(tel, /Alta/, 10000);
   const torna = await modoTel();
-  check(torna.mappa && torna.seg === "Lista|Mappa*", "«indietro»: di nuovo la mappa");
+  check(torna.mappa && senzaTri(torna.seg) === "Lista|Mappa*", "«indietro»: di nuovo la mappa");
   // ricordata: ricaricata la pagina, ancora la Mappa
   await riapriApp(tel);
   await aspettaTel(tel, /Lista\s*Mappa/, 20000);
   await finche(async () => (await modoTel()).mappa, 10000);
   const m2 = await modoTel();
-  check(m2.mappa && m2.seg === "Lista|Mappa*",
+  check(m2.mappa && senzaTri(m2.seg) === "Lista|Mappa*",
     `ricaricata la pagina: ancora la Mappa (${JSON.stringify(m2)})`);
 
   // le foto: verticale e orizzontale, Alta e Bassa
@@ -2672,7 +2674,7 @@ sezione("la mappa sul telefono: sola lettura, Lista · Mappa, Alta · Bassa");
   await riapriApp(tel);
   await aspettaTel(tel, /ROSSI MARIO/, 20000);
   const vecchia = await tel.evaluate(() => ({ prova: window.__mappaVecchia === true, seg: [...document.querySelectorAll("main > .seg button")].map((b) => b.textContent).join("|"), mappa: !!document.querySelector(".mappa"), righe: document.querySelectorAll(".paz[data-ep]").length, err: document.querySelectorAll(".avviso, [role=alert]").length }));   // (l'ordine finito male di prima, che sta su ogni pagina, non è un errore di questa)
-  check(vecchia.prova && vecchia.seg === "Lista" && !vecchia.mappa && vecchia.righe >= 8 && !vecchia.err, `con un PC che non conosce «mappa» («Comando sconosciuto»): niente «Mappa» nella scelta, la lista com'è, nessun errore (${JSON.stringify(vecchia)})`);
+  check(vecchia.prova && senzaTri(vecchia.seg) === "Lista" && !vecchia.mappa && vecchia.righe >= 8 && !vecchia.err, `con un PC che non conosce «mappa» («Comando sconosciuto»): niente «Mappa» nella scelta, la lista com'è, nessun errore (${JSON.stringify(vecchia)})`);
   await tel.unroute(/\/app\.js/);
 
   // via la prova
