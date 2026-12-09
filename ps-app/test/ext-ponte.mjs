@@ -570,9 +570,9 @@ const sv = salvato.length === 1 ? JSON.parse(salvato[0][1]) : {};
 const pc0 = sv && Array.isArray(sv.v) && sv.v.length === 1 ? sv.v[0] : null;
 const versionePc = await sw.evaluate(() => chrome.runtime.getManifest().version);
 // (3.87: la chiave non c'è — sta in IndexedDB, non estraibile —; c'è la stanza, e quando la chiave si è rinnovata)
-check(salvato.length === 1 && salvato[0][0] === "psassist.ponte.pcs.v1" && pc0 && Object.keys(pc0).sort().join() === "dev,id,kind,nome,qrFino,rinnovata,stanza,ver,visto" && !/ROSSI|BIANCHI/.test(salvato[0][1])
+check(salvato.length === 1 && salvato[0][0] === "psassist.ponte.pcs.v1" && pc0 && Object.keys(pc0).sort().join() === "dev,id,kind,nome,pid,qrFino,rinnovata,stanza,ver,visto" && !/ROSSI|BIANCHI/.test(salvato[0][1])
   && pc0.ver === versionePc && Math.abs(Date.now() - pc0.visto) < 60e3 && !salvato[0][1].includes(P.b64u(K1)),
-  `sul telefono resta solo la lista dei PC (numero del telefono, tipo e nome, la stanza; la versione di PS Assist e quando il PC si è fatto sentire): nessun paziente, nessuna scadenza, nessuna chiave (${Object.keys(pc0 || {}).sort().join()})`);
+  `sul telefono resta solo la lista dei PC (numero del telefono, tipo e nome, la stanza; la versione di PS Assist e quando il PC si è fatto sentire; 3.96.4: l'impronta del PC, «pid»): nessun paziente, nessuna scadenza, nessuna chiave (${Object.keys(pc0 || {}).sort().join()})`);
 const titoli = JSON.stringify(await tel.locator(".lbl").evaluateAll((l) => l.map((x) => x.textContent)));
 const fila = (await tel.locator("main > .carta").first().locator(".paz .nome").allInnerTexts()).join(",");
 check(/OBI 2/.test(lista) && titoli === '["Alta intensità","Bassa"]' && /^BIANCHI ANNA,ROSSI MARIO$/.test(fila),
@@ -1304,7 +1304,7 @@ const esitiDi = async (ep, re = /./) => {
   const detto = await aspettaTel(tel, /Fatto sul telefono/, 15000);
   check(/^Scollego\? Tocca di nuovo$/.test(armato) && ids1 === [c0.id, "ZZclone0001"].join() && await finche(async () => await idsTel() === c0.id, 5000),
     `«Scollega» di un PC non in uso: il primo tocco arma («${armato}»), un doppio tocco non toglie niente, il secondo tocco sì (${ids1} → ${await idsTel()})`);
-  check(/Fatto sul telefono\. Su «Box 9» resta «iPhone associato» finché non premi Revoca lì/.test(detto) && /BIANCHI ANNA|PC di questo iPhone/.test(await testoTel(tel)),
+  check(/Fatto sul telefono\. Su «Box 9» resta «iPhone associato» finché non premi Revoca lì/.test(detto) && /BIANCHI ANNA|PC di questo iPhone/i.test(await testoTel(tel)),
     "…quel PC non risponde: tolto dal telefono lo stesso, e lo si dice («Fatto sul telefono. Su «Box 9» resta «iPhone associato»…»); il PC in uso resta");
   await tocca(tel, '[data-a="indietro"]');
   // com'era: un PC solo in lista

@@ -1206,6 +1206,9 @@ await blocco(async () => {
     && dd.stazione.ultimo.esito === "fallito" && dd.stazione.ultimo.nonRisponde === true && Math.abs(dd.stazione.ultimo.fa - 4 * 60e3) < 5000,
     `«dispositivo»: il tipo, il nome, la versione, e la stazione col suo ultimo foglio finito (non quello che aspetta, non uno del PC) (${JSON.stringify(dd)})`);
   check(dd && !("operatore" in dd) && !/NERI|CHIARA/.test(JSON.stringify(dd)), "…e niente di chi è loggato nel gestionale: lì non serve");
+  // (3.96.4) e le due stampanti del PC (Dispositivi sul telefono): solo in «dispositivo», nella sessione — la sonda no
+  check(dd && dd.stampanti && typeof dd.stampanti === "object" && "etichette" in dd.stampanti && "a4" in dd.stampanti,
+    `«dispositivo» porta anche le stampanti del PC, etichette e A4 (${JSON.stringify(dd && dd.stampanti)})`);
   check(Date.now() - pc.pt().sessione.ultimo > 100e3, "«dispositivo» non tiene aperta la sessione (lo manda l'app da sé)");
 
   // il saluto «sonda»: la stessa risposta, e nessuna sessione — né nuova, né al posto di quella che c'è
@@ -1219,8 +1222,9 @@ await blocco(async () => {
   const sessione = pc.pt().sessione, registro = pc.pt().registro.length, coppia = JSON.stringify(pc.locale["ponte.coppia"]);
   const s1 = await sonda(DEV);
   const senzaFa = (x) => JSON.stringify(x, (k, v) => (k === "fa" ? Math.round(v / 60e3) : v));   // (i millisecondi passati intanto)
-  check(s1 && s1.sonda && !s1.n && !s1.no && senzaFa(s1.sonda) === senzaFa(dd),
-    `la sonda del telefono dell'associazione: la stessa risposta di «dispositivo», e niente numero di sessione (${JSON.stringify(s1)})`);
+  const { stampanti: _st, ...ddSonda } = dd || {};
+  check(s1 && s1.sonda && !s1.n && !s1.no && !("stampanti" in s1.sonda) && senzaFa(s1.sonda) === senzaFa(ddSonda),
+    `la sonda del telefono dell'associazione: la stessa risposta di «dispositivo» (senza le stampanti), e niente numero di sessione (${JSON.stringify(s1)})`);
   check(pc.pt().sessione === sessione && !pc.pt().attesa && pc.pt().registro.length === registro && JSON.stringify(pc.locale["ponte.coppia"]) === coppia,
     "…e sul PC non cambia niente: la sessione di prima resta, nessuna attesa, niente nel registro, l'associazione com'era");
   check((await t.manda({ id: 3, cmd: "pazienti" })).some((x) => x.re === 3 && x.ok), "la sessione di prima risponde ancora");

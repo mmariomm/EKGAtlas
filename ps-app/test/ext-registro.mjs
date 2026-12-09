@@ -100,7 +100,7 @@ await t.locator("[data-a=dispositivi]").first().click();
 const testo = await finche(async () => { const s = await t.locator("#app").innerText().catch(() => ""); return /Triage/.test(s) && /Associato a questo iPhone/.test(s) ? s : null; }, 20000);
 console.log((testo || await t.locator("#app").innerText().catch(() => "")).split("\n").filter(Boolean).map((x) => "    | " + x).join("\n"));
 check(!!testo && /PC di questo iPhone[\s\S]*Box 3[\s\S]*Postazioni infermiere[\s\S]*Stampanti[\s\S]*Altri PC con PS Assist[\s\S]*Triage/i.test(testo), "i gruppi: i PC di questo iPhone, le postazioni, le stampanti, poi gli altri PC (3.96.4)");
-check(!!testo && !/Non associato/.test(testo) && /adesso/.test(testo) && (testo.match(/Box 3/g) || []).length === 1, "«Triage» (d'altri, 3.94): solo il nome, il tipo e «adesso»; «Box 3» una volta sola (riconosciuto dall'impronta)");
+check(!!testo && !/Non associato/.test(testo) && /adesso/.test(testo) && (testo.replace(/in uso: Box 3/, "").match(/Box 3/g) || []).length === 1, "«Triage» (d'altri, 3.94): solo il nome, il tipo e «adesso»; «Box 3» una volta sola fra le righe (riconosciuto dall'impronta; 3.96.4: e in testata, «in uso: Box 3»)");
 const lett = relay.richiesteRegistro().filter((x) => x.p === "/ponte/registro/elenco");
 check(lett.length >= 1 && lett.every((x) => x.stato === 200), `il telefono legge l'elenco con la prova della sua associazione (${lett.map((x) => x.stato).join(" ")})`);
 await t.locator('[data-a=regpc]').first().click();
