@@ -196,7 +196,7 @@ let idc = 1;
 async function avvia(pc) {
   await pc.ev("ponteCaricato");
   await pc.ev("ponteImmAvvio");
-  pc.ev(`Object.assign(PONTE_IMM_TEMPI, { arrivo: 500, primo: 700, attimo: 400, max: 1100, fermo: 60, guarda: 25, onda: 20, raf: 10 });
+  pc.ev(`Object.assign(PONTE_IMM_TEMPI, { arrivo: 500, primo: 700, attimo: 400, max: 1100, fermo: 60, guarda: 25, onda: 20, raf: 10, quiete: 300, quieteMax: 1500 });
     globalThis.__usciti = []; pt.presa = pt.presa || { manda: () => true, ferma: async () => {} };
     pt.sessione = { canale: { cifra: async (o) => { __usciti.push(JSON.parse(JSON.stringify(o))); return new Uint8Array(1); } }, n: 0, ultimo: 0 };`);
   return pc;
@@ -311,7 +311,7 @@ console.log("\nil canvas: vuoto o uniforme no, uno che cambia si aspetta, uno sp
   check(x.r && !x.r.ok && x.r.errore === LAS && x.r.dati && x.r.dati.pezzo === true, `niente disegnato: «${x.r && x.r.errore}», e al telefono resta «Riprova mostrando la finestra sul PC»`);
   check(davanti(x.pc) === 1, "…la riserva: la finestra davanti una volta, dopo il primo tentativo");
   check(finestraChiusa(x.pc) && x.ms >= 1000, `…primo tentativo e riserva (scalati: ${x.ms} ms), poi la finestra chiusa`);
-  check(/immagine non copiata · strada dietro → davanti per un attimo \(fuori schermo: nessun disegno\) · nessun disegno/.test(registro(x.pc)) && registroPulito(x.pc), "…e nel registro il perché, senza nomi");
+  check(/immagine non copiata · strada dietro → quiete al PC in 0 s → davanti per un attimo \(fuori schermo: nessun disegno\) · nessun disegno/.test(registro(x.pc)) && registroPulito(x.pc), "…e nel registro il perché, senza nomi");
   const vuota = tela(300, 200, () => [0, 0, 0, 0]);
   x = await corri(() => [vuota], "rq-imm-vuota-001");
   check(x.r && !x.r.ok && x.r.errore === LAS && !x.pg.codifiche.length && vuota.letture > 3, `un canvas vuoto (trasparente) non vale: guardato, mai copiato — «${x.r && x.r.errore}»`);
@@ -366,7 +366,7 @@ console.log("\nil canvas: vuoto o uniforme no, uno che cambia si aspetta, uno sp
   const errC = x.pc.errori.filter((e) => e.tipo === "immagine copia");
   check(errC.length === 1 && errC[0].dati.largo === 20 && errC[0].dati.alto === 19 && errC[0].dati.canvas === 1 && json(errC[0].dati.misure) === json(["1000×800/500×400"]),
     `segnaErrore «immagine copia», soli numeri (${json(errC[0] && errC[0].dati)})`);
-  check(/iPhone · immagine non copiata · strada dietro → davanti per un attimo \(fuori schermo: pezzo\) · pezzo · finestra -?\d+,-?\d+ 1400×950 · misure: canvas 1 \(1000×800\/500×400\) · scelto 1 · disegno 20%×19% · protesi 1 · rAF da timeout \d+ · davanti 1 · sguardi \d+ · \d+ ms/.test(registro(x.pc)) && registroPulito(x.pc),
+  check(/iPhone · immagine non copiata · strada dietro → quiete al PC in 0 s → davanti per un attimo \(fuori schermo: pezzo\) · pezzo · finestra -?\d+,-?\d+ 1400×950 · misure: canvas 1 \(1000×800\/500×400\) · scelto 1 · disegno 20%×19% · protesi 1 · rAF da timeout \d+ · davanti 1 · sguardi \d+ · \d+ ms/.test(registro(x.pc)) && registroPulito(x.pc),
     "nel registro la riga dei numeri: canvas, misure, quale, quanto copre il disegno, davanti, sguardi, ms");
   check(!x.pc.disco.session["ponte.imm.copie"], "…e nessuna copia tenuta");
   const finisce = tela(1000, 800, (px, py, n) => (n < 6 ? rett(px, py) : lastra(px, py)));
@@ -756,22 +756,45 @@ console.log("\nil JPEG al telefono, per la strada dei PDF; troppo grande no");
   // ------------------------------------------------ revisione UX: chi scrive al PC, una sola uscita, i bottoni, il titolo
   {
     const NERO = [0, 0, 0, 255], rett = (px, py) => (px < 200 && py < 150 ? prova(px, py) : NERO);
-    // qualcuno ha scritto o cliccato nel gestionale 5 s fa: la riserva davanti non scatta, decide il telefono
+    // la riserva davanti aspetta la quiete al PC: PONTE_IMM_TEMPI.quiete (qui 300 ms, davvero 5 s) senza un tasto o
+    // un clic nel gestionale, al più quieteMax (qui 1,5 s, davvero 45 s); se no `pezzo`, e decide il telefono
     let toccoAlPc = Date.now();
     const pcS = await avvia(pcFinto({ pg: pagine({ canvas: () => [tela(1000, 800, rett)], tocco: () => toccoAlPc }) }));
     pcS.ff.schede.set(900, { id: 900, windowId: 900, url: `${GEST}/sa4pso/PsoPaziente.do?EPISODIO_ID=E7`, status: "complete" });
     const gS = await gettoni(pcS);
-    toccoAlPc = Date.now() - 5000;
+    const fasiDi = (rq) => pcS.ev("__usciti").filter((y) => y.evento === "immagine" && y.rq === rq && !y.vivo).map((y) => y.fase);
+    // un tocco appena prima della riserva, poi più niente: aspetta la quiete, poi davanti
+    let primoFuoco = 0, quieteDa = 0;
+    const tieniTocco = setInterval(() => { if (!quieteDa && fasiDi("rq-scrive-00001").includes("quiete")) { quieteDa = Date.now() + 300; } if (!quieteDa || Date.now() < quieteDa) toccoAlPc = Date.now(); }, 20);
+    const osserva = setInterval(() => { if (!primoFuoco && pcS.ff.chiamate.update.some((u) => u.focused)) primoFuoco = Date.now(); }, 10);
     const rS = await comando(pcS, "immagine", { ep: "E7", tok: gS[0].tok, nato: Date.now() }, "rq-scrive-00001");
-    check(rS && !rS.ok && rS.dati && rS.dati.pezzo === true && !rS.dati.davanti && !pcS.ff.chiamate.update.some((u) => u.focused) && finestraChiusa(pcS)
-      && /strada dietro \(riserva no: qualcuno al PC\)/.test(registro(pcS)), "qualcuno al PC da meno di 15 s: niente riserva davanti (i tasti restano suoi), `pezzo` senza `davanti`");
-    check(pcS.ff.chiamate.script.some((y) => y.tabId === 900), "…letto dalla scheda del gestionale (psassist:tocco.v1)");
+    clearInterval(tieniTocco); clearInterval(osserva);
+    check(rS && !rS.ok && rS.dati && rS.dati.davanti === true && primoFuoco && quieteDa && primoFuoco - quieteDa >= 250 && finestraChiusa(pcS)
+      && /strada dietro → quiete al PC in \d+ s → davanti per un attimo/.test(registro(pcS)),
+      "tocchi al PC fino a poco prima: la riserva aspetta la quiete (300 ms senza tocchi), poi davanti; nel Registro quanto ha aspettato");
+    check(fasiDi("rq-scrive-00001").join(" ").includes("aspetto quiete davanti"), `al telefono: «aspetto», «quiete» («Mostro la finestra sul PC appena nessuno lo usa…»), «davanti» (${fasiDi("rq-scrive-00001").join(" ")})`);
+    check(pcS.ff.chiamate.script.some((y) => y.tabId === 900), "…il tocco letto dalla scheda del gestionale (psassist:tocco.v1)");
+    // tocchi continui: niente quiete in quieteMax, la finestra resta nascosta e si chiude con `pezzo`
+    const nU = pcS.ff.chiamate.update.length;
+    const sempre = setInterval(() => { toccoAlPc = Date.now(); }, 20);
+    const t0 = Date.now();
+    const rS4 = await comando(pcS, "immagine", { ep: "E7", tok: gS[0].tok, nato: Date.now() }, "rq-scrive-00004");
+    clearInterval(sempre);
+    check(rS4 && !rS4.ok && rS4.dati && rS4.dati.pezzo === true && !rS4.dati.davanti && !pcS.ff.chiamate.update.slice(nU).some((u) => u.focused) && finestraChiusa(pcS)
+      && Date.now() - t0 >= 700 + 1500 - 100 && /strada dietro → nessuna quiete al PC in \d+ s/.test(registro(pcS)) && fasiDi("rq-scrive-00004").includes("quiete"),
+      "qualcuno tocca il PC di continuo: niente davanti, dopo quieteMax `pezzo` senza `davanti` (decide il telefono)");
+    // nessun tocco da un minuto: davanti subito, senza il passo «quiete»
     toccoAlPc = Date.now() - 60e3;
     const rS2 = await comando(pcS, "immagine", { ep: "E7", tok: gS[0].tok, nato: Date.now() }, "rq-scrive-00002");
-    check(rS2 && !rS2.ok && rS2.dati.davanti === true && pcS.ff.chiamate.update.some((u) => u.focused), "nessuno al PC da un minuto: la riserva sì (e se non basta, `davanti`)");
-    toccoAlPc = Date.now();
+    check(rS2 && !rS2.ok && rS2.dati.davanti === true && pcS.ff.chiamate.update.some((u) => u.focused) && !fasiDi("rq-scrive-00002").includes("quiete")
+      && /quiete al PC in 0 s → davanti per un attimo/.test(registro(pcS)), "nessuno al PC da un minuto: la riserva davanti subito (e se non basta, `davanti`)");
+    // «Mostra sul PC e riprova» chiesto dal telefono: davanti subito, senza aspettare la quiete
+    const sempre3 = setInterval(() => { toccoAlPc = Date.now(); }, 20);
+    const t3 = Date.now();
     const rS3 = await comando(pcS, "immagine", { ep: "E7", tok: gS[0].tok, nato: Date.now(), davanti: true }, "rq-scrive-00003");
-    check(rS3 && pcS.ff.chiamate.create[pcS.ff.chiamate.create.length - 1].focused === true, "«Mostra sul PC e riprova» chiesto dal telefono: davanti sempre, anche con qualcuno al PC");
+    clearInterval(sempre3);
+    check(rS3 && pcS.ff.chiamate.create[pcS.ff.chiamate.create.length - 1].focused === true && !fasiDi("rq-scrive-00003").includes("quiete") && Date.now() - t3 < 1500 + 400,
+      "«Mostra sul PC e riprova» chiesto dal telefono: davanti subito, anche con qualcuno al PC");
     // il telefono: con la finestra nascosta, «Mostra sul PC e riprova» (blu) e «Riprova»
     const tE = telefono(async () => { throw Object.assign(new Error("La lastra non si è lasciata copiare"), { dati: { pezzo: true } }); });
     tE.S.esiti.set("E7", { referti: [], immagini: [{ tok: "AAAAAAAAAAAAAAAA", titolo: "69-35 RX TORACE (A6979)", attesa: 1, passi: 1 }] });
@@ -1090,7 +1113,7 @@ console.log("\nla strada: fuori schermo, poi davanti per un attimo; la finestra 
   check(finestraChiusa(pcR) && ridato(pcR) && pcR.ff.chiamate.update.findIndex((u) => u.id === 1) > pcR.ff.chiamate.update.indexOf(u0) && iChiusa >= 0,
     "poi la finestra si chiude e il fuoco torna alla finestra del medico");
   check(json(pcR.ff.chiamate.schede || []) === json([{ id: 1, active: true }]), "…e alla sua scheda (quella attiva prima di aprire)");
-  check(/iPhone · immagine copiata · strada fuori schermo → davanti per un attimo \(fuori schermo: pezzo\) · finestra 260,565 1400×950/.test(registro(pcR)) && /davanti 1/.test(registro(pcR)),
+  check(/iPhone · immagine copiata · strada fuori schermo → quiete al PC in 0 s → davanti per un attimo \(fuori schermo: pezzo\) · finestra 260,565 1400×950/.test(registro(pcR)) && /davanti 1/.test(registro(pcR)),
     "nel registro: copiata con la riserva, e perché fuori schermo no");
   // 4. il visualizzatore finto che disegna a bande, in ritardo: mai una banda al posto della lastra
   const righeDi = new Map();
@@ -1111,6 +1134,7 @@ console.log("\nla strada: fuori schermo, poi davanti per un attimo; la finestra 
   // il telefono: il passo «Riprovo mostrando la finestra sul PC…»
   const APP = readFileSync(join(qui, "..", "..", "..", "public/ponte/app.js"), "utf8");
   check(/davanti: "Riprovo mostrando la finestra sul PC…"/.test(APP) && /d\.fase === "davanti" && \["apro", "aspetto"\]\.includes\(x\.stato\)/.test(APP), "telefono: «Riprovo mostrando la finestra sul PC…» quando il PC fa la riserva (anche da un PC di prima)");
+  check(/quiete: "Mostro la finestra sul PC appena nessuno lo usa…"/.test(APP) && /const IMM_ATTESA = 150e3;/.test(APP), "telefono: «Mostro la finestra sul PC appena nessuno lo usa…» mentre il PC aspetta la quiete; e l'attesa che ci sta (150 s)");
 }
 
 console.log(`\n${ko ? "RX-VEDI: " + ko + " NON VANNO" : "RX-VEDI: TUTTO OK"} (${ok} controlli)`);

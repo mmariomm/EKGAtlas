@@ -1836,7 +1836,7 @@
   // non si vede più); vista, resta nella copia (3.95: fileScrivi, cifrata, 12 ore — mai il gettone) e la volta
   // dopo si apre da lì, anche senza PC; «Ricopia» la rifà. Una richiesta alla volta: un doppio tocco è un tocco.
   const IMM_MAX = 3 * 1024 * 1024;   // come il PC (immagine-sw.js, PONTE_IMM_BYTE)
-  const IMM_ATTESA = 100e3;          // il PC: la pagina del paziente (25 s), il visualizzatore (al più 40 s), e la rete
+  const IMM_ATTESA = 150e3;          // il PC: la pagina del paziente (25 s), il visualizzatore (al più 40 s), l'attesa della quiete al PC prima della riserva (al più 45 s), e la rete
   const IMM_VECCHIO = "Il PC non sa ancora mandare le immagini al telefono: aggiorna PS Assist sul PC";
   // Le misure di un JPEG (il suo SOF), o null; e se NON è una lastra: oltre 5:1, o il lato corto sotto 200 px
   // (come il PC, PONTE_IMM_LASTRA). Una striscia — mandata da un PC di prima, o tenuta nella copia — non si mostra.
@@ -1855,7 +1855,8 @@
   const nonLastra = (u) => { const m = jpegMisure(u); return !!m && m.w > 0 && m.h > 0 && (Math.max(m.w, m.h) > 5 * Math.min(m.w, m.h) || Math.min(m.w, m.h) < 200); };
   // I passi che il PC dice mentre lavora (3.95.4: `rq` è quello del nostro «Vedi»; senza, un PC di prima)
   const IMM_PASSI = { apro: "Apro il visualizzatore sul PC…", carica: "Il visualizzatore carica lo studio…", aspetto: "Aspetto che la lastra sia disegnata…",
-    copio: "Copio la lastra…", davanti: "Riprovo mostrando la finestra sul PC…", scarico: "Invio al telefono…" };
+    copio: "Copio la lastra…", davanti: "Riprovo mostrando la finestra sul PC…",
+    quiete: "Mostro la finestra sul PC appena nessuno lo usa…", scarico: "Invio al telefono…" };
   // L'attesa, in tre stati: «lavora» (un segno di vita del PC negli ultimi IMM_VIVO — la barra si muove), «muto»
   // (collegati, ma niente dal PC da più di IMM_MUTO: «Il PC non dà notizie da N s»), «persa» (la presa è giù o il
   // telefono è senza rete: «Connessione persa: riprendo appena torna» — la domanda resta in attesa e torna da sola

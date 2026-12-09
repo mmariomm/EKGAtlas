@@ -1619,9 +1619,12 @@ che non può leggere niente: cifrato da un capo all'altro, nessun dato su nessun
   tutto fuori Chrome non la lascia), aspetta che il disegno sia **fermo** da un secondo e mezzo e che sia una
   lastra (non una striscia, non nera, non tutta di un tono, non minuscola), la copia e **chiude la finestra**. Se
   così non viene, la **riserva**: la stessa finestra **davanti per qualche secondo** (al più 7), poi chiusa, e il
-  fuoco torna dove lavoravi; il telefono intanto dice «Riprovo mostrando la finestra sul PC…». Se al PC qualcuno ha
-  scritto o cliccato nel gestionale negli ultimi 15 secondi la riserva non scatta (non gli si rubano i tasti):
-  decide il telefono, con «Mostra sul PC e riprova». La finestra si
+  fuoco torna dove lavoravi; il telefono intanto dice «Riprovo mostrando la finestra sul PC…». Prima di portarla
+  davanti, la riserva **aspetta 5 secondi di quiete** al PC (nessun tasto o clic nel gestionale: non si rubano i
+  tasti a chi scrive; il telefono dice «Mostro la finestra sul PC appena nessuno lo usa…», e intanto la finestra
+  nascosta resta guardata); se in 45 secondi la quiete non viene, niente davanti: decide il telefono, con «Mostra
+  sul PC e riprova» (che va davanti subito, senza aspettare). Nel Registro la strada dice quanto ha aspettato
+  («dietro → quiete al PC in 3 s → davanti per un attimo»). La finestra si
   chiude sempre, anche se qualcosa va storto (al più una trentina di secondi). Nel Registro (e nel registro.txt
   di una registrazione) una riga per «Vedi»: com'è andata, la strada, dove stava la finestra e i numeri del
   disegno, mai il nome. Mentre aspetti, il foglio dice **a che punto è** il PC («Apro il visualizzatore…», «Il
