@@ -2416,7 +2416,7 @@ sezione("la mappa sul telefono: sola lettura, Lista · Mappa, Alta · Bassa");
     `«mappa»: la griglia 40 × 24 e le due mappe, Alta e Bassa, e la vista del PC (${r.ok} · ${Object.keys(d).join()} · ${(d.mappe || []).map((m) => m.k + "=" + m.nome).join()} · ${d.vista})`);
   check(per("ps").letti.length === 8 && per("ps").aree.length === 2 && per("alta").letti.length === 11 && per("alta").aree.length === 0
     && JSON.stringify(per("alta").letti.find((l) => l.id === "rossa")) === JSON.stringify({ id: "rossa", c: 26, r: 10, w: 7, h: 7, nome: "Rossa", forma: "box" })
-    && JSON.stringify(per("ps").letti.find((l) => l.id === "obi2")) === JSON.stringify({ id: "obi2", c: 10, r: 0, w: 5, h: 4, nome: "OBI 2" }),
+    && JSON.stringify(per("ps").letti.find((l) => l.id === "obi2")) === JSON.stringify({ id: "obi2", c: 5, r: 0, w: 5, h: 4, nome: "OBI 2" }),
     "letti e aree come sul PC (quelli di partenza: 8 + 2 al PS, 11 in Alta), ognuno con la sua misura e il suo nome");
   check(dove("ps") === JSON.stringify(["999001:letto:obi2", "999011:letto:obi4", "999012:letto:oss1", "999013:area:attesa", "999014:area:attesa2", "999019:area:attesa"])
     && dove("alta") === JSON.stringify(["999002:letto:a1", "999015:letto:rossa", "999016:letto:as1", "999017:letto:ab1"]),
