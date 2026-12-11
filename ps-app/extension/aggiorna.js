@@ -350,11 +350,15 @@ chrome.runtime.onInstalled.addListener((d) => {
   }
   chrome.storage.local.get("aggiorna").then((o) => {
     const { fatto, quando, ...resto } = o.aggiorna || {};
-    if (fatto !== aggMia()) return;
+    const auto = fatto === aggMia();
+    // (3.96.7) Ogni aggiornamento (non «Ricarica», che non cambia versione): la versione, quella di prima, quando, e se
+    // l'ha fatto da solo — per ⋯ → Dispositivi (ponte-sw.js, ponteAggUltimo; la stazione lo dice al PC del medico nel
+    // saluto: stazione-sw.js). Si tiene a parte, così resta anche dopo la pulizia qui sotto.
+    if (d.previousVersion !== aggMia()) {
+      chrome.storage.local.set({ aggiornaUltima: { v: aggMia(), ...(aggVer(d.previousVersion) ? { da: String(d.previousVersion) } : {}), quando: (auto && quando) || Date.now(), auto } }).catch(() => {});
+    }
+    if (!auto) return;
     chrome.storage.local.set({ aggiorna: resto }).catch(() => {});
-    // La riga della pagina della build mini: «Aggiornato alla versione X · data».
-    // Si tiene a parte, così resta anche dopo la pulizia qui sopra.
-    chrome.storage.local.set({ aggiornaUltima: { v: aggMia(), quando: quando || Date.now() } }).catch(() => {});
     ospite({ t: "chi", avviata: aggMia() }, 30e3).catch(() => {});
   }).catch(() => {});
 });

@@ -129,21 +129,48 @@ controlla();
 const hhmm = (ts) => { const d = new Date(ts); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
 let staArmata = "", staRinomina = "";
 const el = (tag, props = {}, ...figli) => { const e = Object.assign(document.createElement(tag), props); e.append(...figli); return e; };
+// (3.96.7) Come sta ogni stazione — la versione, l'ultimo aggiornamento, l'ultimo segno di vita, «attiva», «silenziosa da
+// 3 giorni», «non aggiornata…», e «disinstallata» SOLO per quella che andandosene l'ha detto — con le regole e le parole
+// del telefono (archivio.js, PsaArchivio.salute); sotto, quelle che si sono tolte da sole da poco (stazione-sw.js), e
+// questo PC (la versione e l'ultimo aggiornamento, aggiorna.js). Si guarda e basta: nessun comando in più.
+const PA = globalThis.PsaArchivio || null;
+const salute = (x, ref, fem = true) => (PA && PA.salute ? PA.salute(x, ref, Date.now(), fem) : null);
+const verMax = (l) => l.filter((v) => typeof v === "string" && /^\d/.test(v)).sort((a, b) => (PA && PA.verCmp ? PA.verCmp(b, a) : 0))[0] || "";
+const aggDi = (a) => (a && typeof a === "object" && typeof a.v === "string" && Number.isFinite(a.quando) ? a : null);
+function righeSalute(h) {
+  if (!h) return [];
+  const p = el("p", { className: "hint salute" });
+  if (h.stato) p.append(el("span", { className: "pill " + (h.stato.tono || "no"), textContent: h.stato.testo }), " ");
+  p.append(el("span", { className: h.vita.tono === "warn" ? "warn" : "", textContent: h.vita.testo }));
+  return [p, ...(h.agg ? [el("p", { className: "hint", textContent: h.agg })] : [])];
+}
 async function mostraStazione() {
   const sta = (await chrome.storage.session.get("stazione").catch(() => ({}))).stazione || null;
-  const av = (await chrome.storage.local.get("stazione.avviso").catch(() => ({})))["stazione.avviso"];
+  const o = await chrome.storage.local.get(["stazione.avviso", "stazione.tolte", "aggiornaUltima"]).catch(() => ({}));
+  const av = o["stazione.avviso"];
   $("staavviso").hidden = !(av && Date.now() - (av.ts || 0) < 12 * 3600e3);
   $("staavviso").textContent = av ? av.testo : "";
-  $("stasi").hidden = !sta;
+  const mia = chrome.runtime.getManifest().version;
+  const tolte = (Array.isArray(o["stazione.tolte"]) ? o["stazione.tolte"] : []).filter((y) => y && Date.now() - (Number(y.ts) || 0) < 7 * 864e5);
+  const l = sta ? (Array.isArray(sta.tutte) ? sta.tutte : [{ id: "", etichetta: sta.nome, nome: sta.nome, dal: sta.dal, via: sta.via, codice: sta.codice, presente: sta.presente }]) : [];
+  const ref = verMax([mia, ...l.map((x) => x.ver)]);
+  // questo PC: la versione, e l'ultimo aggiornamento se è di questa versione
+  const u = o.aggiornaUltima, hq = salute({ vivo: true, ultimo: Date.now(), ver: mia, agg: u && u.v === mia ? aggDi({ ...u, auto: u.auto !== false }) : null }, "", false);
+  $("questopc").textContent = `Questo PC: PS Assist ${mia}${hq && hq.agg ? ` · ${hq.agg}` : ""}.`;
+  $("stasi").hidden = !sta && !tolte.length;
   $("stano").hidden = !!sta;
-  if (!sta) return;
-  const l = Array.isArray(sta.tutte) ? sta.tutte : [{ id: "", etichetta: sta.nome, nome: sta.nome, dal: sta.dal, via: sta.via, codice: sta.codice, presente: sta.presente }];
+  if (!sta && !tolte.length) return;
   if (staRinomina && document.activeElement && document.activeElement.matches && document.activeElement.matches(".starig input") && !mostraStazione.forza) return;   // (mai sopra chi scrive)
+  const tolteEl = tolte.map((y) => {
+    const h = salute({ ver: y.ver, tolta: { quando: Number(y.ts) || 0, come: y.come === "tolta" ? "tolta" : "scaduta" } }, ref);
+    return el("div", { className: "starig tolta" }, el("span", { className: "stato", textContent: `${y.nome || "Infermeria"}${y.ver ? ` · v${y.ver}` : ""}` }), ...righeSalute(h));
+  });
   $("stalista").replaceChildren(...l.map((x) => {
     const nome = x.etichetta || x.nome;
-    const stato = el("span", { className: "stato " + (x.presente ? "ok" : "warn"), textContent: `${nome} · collegata ${x.via === "telefono" ? "dal telefono " : ""}alle ${hhmm(x.dal)}` });
-    const riga = el("p", { className: "hint", textContent: `${x.presente ? "Risponde adesso" : "Adesso non risponde (Chrome chiuso su quel PC, o la rete)"} · codice ${x.codice}, lo stesso sulla stazione.${x.alias ? ` Sulla sua pagina si chiama «${x.nome}».` : ""}` });
+    const stato = el("span", { className: "stato " + (x.presente ? "ok" : "warn"), textContent: `${nome} · collegata ${x.via === "telefono" ? "dal telefono " : ""}alle ${hhmm(x.dal)}${x.solo === true ? " · Stampa Infermeria" : x.solo === false ? " · un PC intero" : ""}${x.ver ? ` · v${x.ver}` : ""}` });
+    const riga = el("p", { className: "hint", textContent: `${x.presente ? "Risponde adesso" : "Adesso non risponde (Chrome chiuso su quel PC, o la rete)"} · codice ${x.codice}, lo stesso sulla stazione.${x.alias ? ` Sulla sua pagina si chiama «${x.nome}».` : ""}${Number.isFinite(x.fino) && x.fino > Date.now() ? ` Si toglie da sola ${PA ? PA.quando(x.fino) : `alle ${hhmm(x.fino)}`}.` : ""}` });
     riga.style.marginTop = "8px";
+    const h = salute({ vivo: !!x.presente, ultimo: x.presente ? Date.now() : Number(x.sentito) || 0, ver: x.ver || "", agg: aggDi(x.agg) }, ref);
     const via = el("button", { className: "via", textContent: staArmata === (x.id || "uno") ? `Scollego? Gli ordini non stamperanno più in ${nome}` : "Scollega" });
     via.style.marginLeft = "0";
     via.addEventListener("click", async () => {
@@ -153,7 +180,7 @@ async function mostraStazione() {
       await chrome.runtime.sendMessage({ t: "stazioneScollega", ruolo: "medico", ...(x.id ? { id: x.id } : {}) }).catch(() => null);
       mostraStazione();
     });
-    const box = el("div", { className: "starig" }, stato, riga);
+    const box = el("div", { className: "starig" }, stato, riga, ...righeSalute(h));
     if (x.id && staRinomina === x.id) {
       const campo = el("input", { type: "text", maxLength: 40, value: x.alias || "", placeholder: x.nome, ariaLabel: `Il nome di «${nome}» su questo PC` });
       const fatto = async (testo) => { staRinomina = ""; await chrome.runtime.sendMessage({ t: "stazioneRinomina", id: x.id, nome: testo }).catch(() => null); mostraStazione(); };
@@ -171,7 +198,7 @@ async function mostraStazione() {
     }
     box.append(via);
     return box;
-  }));
+  }), ...tolteEl);
 }
-chrome.storage.onChanged.addListener((ch, area) => { if ((area === "session" && ch.stazione) || (area === "local" && ch["stazione.avviso"])) mostraStazione(); });
+chrome.storage.onChanged.addListener((ch, area) => { if ((area === "session" && ch.stazione) || (area === "local" && (ch["stazione.avviso"] || ch["stazione.tolte"]))) mostraStazione(); });
 mostraStazione();

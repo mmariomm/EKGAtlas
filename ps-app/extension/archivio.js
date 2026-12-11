@@ -52,6 +52,7 @@ globalThis.PsaArchivio = globalThis.PsaArchivio || (function () {
     stampa: "stampa",                    // local · stampanti.js — le scelte di stampa, lette da bg.js, ponte-sw.js, etichetta-sw.js
     stampaScelta: "stampa.scelta",       // session · bg.js (stampaPubblica): dove stampano gli ordini, deciso (staDecidi) — letta dal pannello
     aggiornaUltima: "aggiornaUltima",    // local · aggiorna.js — letta da ponte-sw.js, ponte.js
+    stazioneTolte: "stazione.tolte",     // local · stazione-sw.js (3.96.7: le stazioni che si sono tolte da sole) — letta da stampanti.js
     ponteOrdini: "ponte.ordini",         // session · ponte-sw.js — ripulita da bg.js
     ponteValori: "ponte.valori",         // session · ponte-sw.js — letta da bg.js
     ordini: "ordini",                    // session · bg.js (ORD) — letta da registra.js, ponte-sw.js (onChanged)
@@ -184,5 +185,50 @@ globalThis.PsaArchivio = globalThis.PsaArchivio || (function () {
   // le chiavi di storage.local da cui dipende (chi la legge da sé, chi la ripubblica quando cambiano)
   const STA_DECIDI_CHIAVI = Object.freeze([CHIAVE.stampa, CHIAVE.stazioneCoppie, CHIAVE.stazioneCoppia, CHIAVE.stazioneAvviso]);
 
-  return Object.freeze({ CHIAVE, registro, cambia, STA_MAX, STA_FINO_MARGINE, staScaduta, stazioni, stazioniLeggi, staNomi, staScelta, staPulito, staDecidi, STA_DECIDI_CHIAVI });
+  // ------------------------------------------------- come sta un apparecchio (3.96.7)
+  // Per «Dispositivi»: le Impostazioni di questo PC (stampanti.js) — le stesse regole e le stesse parole del telefono
+  // (public/ponte/app.js, salute). Da quello che già si sa, senza chiedere niente a nessuno:
+  //   x.vivo adesso c'è · x.ultimo l'ultimo segno di vita (ms, 0 = mai) · x.ver la versione · x.agg { v, da?, quando, auto }
+  //   x.tolta { quando, come: "tolta" | "scaduta" }: la stazione si è tolta da sola (andandosene l'ha detto, o l'ora che
+  //   aveva detto è passata) · ref la versione più nuova che si conosce · fem: una stazione (femminile), o un PC.
+  // → { stato: { tono, testo } | null, vita: { tono, testo }, agg }. «disinstallata» SOLO col segno esplicito.
+  const SILENZIO = 24 * 3600e3;
+  const hhmm = (t) => { const d = new Date(t); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+  function quando(t, dal = false) {
+    const d = new Date(t), o = new Date(), g = (x) => Math.round(new Date(x.getFullYear(), x.getMonth(), x.getDate()) / 864e5);
+    const n = g(o) - g(d);
+    const gg = n === 0 ? (dal ? "da oggi" : "oggi") : n === 1 ? (dal ? "da ieri" : "ieri") : n === -1 ? (dal ? "da domani" : "domani")
+      : `${dal ? "dal" : "il"} ${d.getDate()}/${d.getMonth() + 1}`;
+    return `${gg} alle ${hhmm(t)}`;
+  }
+  const verN = (v) => String(v || "").split(".").map((x) => Number(x) || 0);
+  function verCmp(a, b) { const x = verN(a), y = verN(b); for (let i = 0; i < 4; i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d; } return 0; }
+  const verMinor = (v) => verN(v).slice(0, 2).join(".");
+  const giorniDi = (ms) => { const n = Math.max(1, Math.floor(ms / 864e5)); return n === 1 ? "1 giorno" : `${n} giorni`; };
+  function salute(x, ref, ora = Date.now(), fem = true) {
+    const o = (f, m) => (fem ? f : m);
+    const agg = x.agg && (!x.ver || x.agg.v === x.ver)
+      ? `${x.agg.auto ? o("aggiornata da sola", "aggiornato da solo") : o("aggiornata", "aggiornato")} ${quando(x.agg.quando)}${x.agg.da ? ` (${x.agg.da} → ${x.agg.v})` : ""}` : "";
+    if (x.tolta) {
+      const q = quando(x.tolta.quando);
+      return x.tolta.come === "tolta"
+        ? { stato: { tono: "no", testo: o("disinstallata", "disinstallato") }, vita: { tono: "", testo: `${o("si è tolta", "si è tolto")} da sola ${q}: 12 ore dopo l'installazione` }, agg }
+        : { stato: { tono: "no", testo: "scaduta" }, vita: { tono: "", testo: `doveva togliersi da sola ${q} (12 ore dopo l'installazione): da allora non si sente` }, agg };
+    }
+    const fa = x.ultimo ? ora - x.ultimo : Infinity, zitta = !x.vivo && !!x.ultimo && fa >= SILENZIO;
+    const vita = x.vivo ? { tono: "ok", testo: o("viva ora", "vivo ora") }
+      : !x.ultimo ? { tono: "", testo: "nessun segno di vita, finora" }
+      : zitta ? { tono: "warn", testo: `non si sente ${quando(x.ultimo, true)} — ${o("spenta o disinstallata", "spento o disinstallato")}, non lo so` }
+      : { tono: "", testo: `ultimo segno di vita: ${quando(x.ultimo)}` };
+    let stato = null;
+    if (zitta) stato = { tono: "warn", testo: `${o("silenziosa", "silenzioso")} da ${giorniDi(fa)}` };
+    else if (x.ver && ref && verCmp(x.ver, ref) < 0) {
+      stato = verMinor(x.ver) !== verMinor(ref) ? { tono: "warn", testo: `${o("non aggiornata", "non aggiornato")} (${o("ferma", "fermo")} alla ${x.ver})` }
+        : { tono: "", testo: `${o("non ancora aggiornata", "non ancora aggiornato")} (c'è la ${ref})` };
+    } else if (x.vivo || x.ultimo) stato = { tono: "ok", testo: o("attiva", "attivo") };
+    return { stato, vita, agg };
+  }
+
+  return Object.freeze({ CHIAVE, registro, cambia, STA_MAX, STA_FINO_MARGINE, staScaduta, stazioni, stazioniLeggi, staNomi, staScelta, staPulito, staDecidi, STA_DECIDI_CHIAVI,
+    salute, quando, verCmp });
 })();

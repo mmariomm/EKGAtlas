@@ -60,7 +60,7 @@
  * Mentre è aperta, ogni scheda del gestionale lo dice nell'intestazione del
  * pannello: «iPhone collegato · Chiudi la sessione».
  */
-/* global PonteCripto, PONTE_HOST_FISSO, ordLeggi, sulGestionale, leggibileOrd, corto, KEY, REF_TTL, stampaScelte, staDecidiOra, stampaDalTel, stampaTelVista, regElenco, regPezzo, regZipVia, stazioneCollega, Presa, fuoriRipiego, staCambio, cassaLeggi, cassaScrivi, cassaTogli, stazioneChiesta, stazioneDelTelefono, stazioneConferma, stazioneRinomina, ospite */
+/* global PonteCripto, PONTE_HOST_FISSO, ordLeggi, sulGestionale, leggibileOrd, corto, KEY, REF_TTL, stampaScelte, staDecidiOra, stampaDalTel, stampaTelVista, regElenco, regPezzo, regZipVia, stazioneCollega, Presa, fuoriRipiego, staCambio, cassaLeggi, cassaScrivi, cassaTogli, stazioneChiesta, stazioneDelTelefono, stazioneConferma, stazioneRinomina, ospite, stmTolteTel, stmSaluteTel */
 
 const PONTE_HOST_PROVA = "ponte.host";      // storage.local: solo per le prove, e solo verso questo PC
 // storage.local, niente di segreto: { id, gen, stanza, creata, usata, dev, nTel, cambiata?, cambi?, rinnovata?, telProva?, suQr? (la chiave di adesso è ancora quella del QR), migrata? (dalla 3.86), rinnovaOk? (il rinnovo si può fare: P2-3), qrLungo? (l'ora in cui la chiave del QR è rimasta aperta oltre la finestra per il telefono entrato: ponteQrLungo), operatore?, pausa? }
@@ -90,6 +90,7 @@ const PONTE_SEQ_SALTO = 1000;               // ripresa la sessione, i numeri d'o
 const PONTE_QR_MAX = 2 * 60e3;              // il QR si rivede solo per poco
 const PONTE_QR_PRIMO = 5 * 60e3;            // e il suo link vale per il primo scambio solo per poco (e una volta sola)
 const PONTE_QR_LUNGO = 24 * 3600e3;         // la chiave del QR, per il solo telefono entrato che non ha finito il rinnovo: al più tanto dal QR
+const PONTE_PARI_MS = 3e3;                  // (3.96.7) il telefono nella stanza «c'è» per la pagina iPhone solo se resta tanto (una sonda no)
 const PONTE_RIENTRA_MS = 12e3;              // il PC rientra nella stanza (le chiavi d'entrata nuove) passato il tempo del saluto del telefono
 const PONTE_SALUTO_MAX = 2 * 60e3;          // un saluto senza seguito si dimentica
 const PONTE_VALORI_MAX = 150e3;             // «Aggiorna i valori» non aspetta di più
@@ -139,6 +140,7 @@ const pt = {
   attesa: null,        // { canale, ts, dev, nTel, nPc }: un saluto ricevuto, la sessione nuova che aspetta il primo messaggio
   sessione: null,      // { canale, dal, ultimo, n, nTel, nPc, rqSalvo? }
   ripartito: 0, rifiuto: 0, fine: null, registro: [],
+  pariDa: 0,           // (3.96.7) da quando il ripetitore dice che il telefono è nella stanza (0: non c'è, o da prima di un riavvio)
   valori: new Map(),   // scheda → { ep, risolvi, promessa }: chi aspetta «Aggiorna i valori», qui
   cartelle: new Map(), // scheda → { ep, fase, campi, risolvi }: una cartella da salvare (i testi solo qui, in memoria)
   terapie: new Map(),  // scheda → { ep, nome, fase, job, prima, risolvi }: la pagina Terapia (leggere, cercare, aggiungere)
@@ -167,7 +169,7 @@ function ponteNota(testo) {
 function pontePubblico() {
   const s = pt.sessione;
   return {
-    host: pt.host, accoppiato: !!pt.coppia, qrFino: pt.coppia && !pt.coppia.usata ? pt.coppia.creata + PONTE_QR_MAX : 0, relay: ponteRelay(), telefono: !!pt.presa?.pari,
+    host: pt.host, accoppiato: !!pt.coppia, qrFino: pt.coppia && !pt.coppia.usata ? pt.coppia.creata + PONTE_QR_MAX : 0, relay: ponteRelay(), telefono: ponteTelefonoQui(),
     sessione: s ? { dal: s.dal, ultimo: s.ultimo, n: s.n } : null, fine: pt.fine, registro: pt.registro.slice(-60),
     cambiato: (pt.coppia && pt.coppia.cambiata) || 0,   // quando un altro iPhone ha preso il posto del primo
     // (nel ripiego, senza documento fuori schermo, le schede del gestionale svegliano il service worker ogni 30 secondi, come fino alla 3.86)
@@ -185,6 +187,19 @@ function pontePubblico() {
 function ponteAvviso(testo) {
   pt.avviso = { ts: ponteOra(), testo: corto(testo, 160) };
   ponteNota(testo);
+}
+// (3.96.7) Il telefono nella stanza, per la pagina iPhone («il pannello è aperto sull'iPhone»): con una sessione, o se
+// resta almeno PONTE_PARI_MS. La sonda di ⋯ → Dispositivi sul telefono — entra, chiede chi è questo PC, se ne va in un
+// secondo — non cambia niente da questa parte: né il registro, né l'associazione, né la sessione (ponteSonda), e
+// nemmeno questa riga (né una scrittura dello stato per le pagine). (`pariDa` 0 con il telefono già lì: da prima che il
+// service worker ripartisse.)
+const ponteTelefonoQui = () => !!pt.presa?.pari && (!!pt.sessione || !!pt.attesa || !pt.pariDa || ponteOra() - pt.pariDa >= PONTE_PARI_MS);
+let ponteTPari = 0;
+function pontePari() {
+  clearTimeout(ponteTPari); ponteTPari = 0;
+  pt.pariDa = pt.presa && pt.presa.pari ? ponteOra() : 0;
+  if (pt.pariDa && !pt.sessione && !pt.attesa) { ponteTPari = setTimeout(() => { ponteTPari = 0; ponteScriviStato(); }, PONTE_PARI_MS + 100); return; }
+  ponteScriviStato();
 }
 // a che punto è la presa, per le pagine: spento (niente da fare), riposo (associato, ma fuori dal ponte
 // perché non serve), collego, su, giu (caduta: si riprova), scollegato (il ripetitore ha detto di no)
@@ -468,7 +483,7 @@ function ponteUrlPresa() {
 let ponteTenuta = false;
 pt.presa = new Presa("pc", {
   dati: (b) => { pt.fila = pt.fila.then(() => ponteCaricato).then(() => ponteRicevi(b)).catch(() => {}); },
-  pari: () => { ponteScriviStato(); },
+  pari: () => { pontePari(); },
   stato: () => {
     // (chiusa alla sua ora: niente serviva più da due minuti)
     if (ponteTenuta && !pt.presa.tenuta && pt.host && pt.coppia) ponteNota("Niente gestionale aperto da 2 minuti: il PC lascia il ponte (l'iPhone resta associato)");
@@ -1114,7 +1129,7 @@ async function ponteStazioniDi() {
   // l'ultimo foglio mandato a ognuna (un ordine, una ristampa, un PDF dal telefono), dal giornale delle stampe di bg.js
   // (un foglio senza il numero della stazione: di quando ce n'era una sola — la prima)
   const ordini = await ordLeggi().catch(() => []);
-  return l.map((c, i) => {
+  return Promise.all(l.map(async (c, i) => {
     let u = null;
     for (const r of ordini) {
       for (const f of Array.isArray(r && r.fogli) ? r.fogli : []) {
@@ -1123,13 +1138,26 @@ async function ponteStazioniDi() {
     }
     // (`fa`, non l'ora: l'orologio del telefono non è questo)
     const ultimo = u ? { esito: u.stato, fa: Math.max(0, ponteOra() - Number(u.ts)), ...(u.nonRisponde ? { nonRisponde: true } : {}) } : null;
-    return { ...(l.length > 1 ? { id: c.id } : {}), nome: corto(c.etichetta, 40), presente: presente(c, i), ...(ultimo ? { ultimo } : {}) };
-  });
+    // (3.96.7) come sta: la versione, l'ultimo aggiornamento, se è la Stampa Infermeria, quando si è fatta sentire, quando si toglie
+    const salute = typeof stmSaluteTel === "function" ? await stmSaluteTel(c.id).catch(() => ({})) : {};
+    return { ...(l.length > 1 ? { id: c.id } : {}), nome: corto(c.etichetta, 40), presente: presente(c, i), ...(ultimo ? { ultimo } : {}), ...salute };
+  }));
+}
+// (3.96.7) L'ultimo aggiornamento di questo PC (aggiorna.js, `aggiornaUltima`), per «Dispositivi» sul telefono: la versione,
+// quella di prima, se l'ha fatto da solo, e da quanto (`fa`: l'orologio del telefono non è questo). Solo se è la versione
+// che gira adesso (dopo un ripristino, no). (Un `aggiornaUltima` di prima della 3.96.7 lo scriveva solo l'aggiornamento da sé.)
+async function ponteAggUltimo() {
+  const u = (await chrome.storage.local.get(PONTE_K.aggiornaUltima).catch(() => ({})))[PONTE_K.aggiornaUltima];
+  const v = ponteVersione(), ver = (x) => typeof x === "string" && /^\d{1,4}(\.\d{1,6}){0,3}$/.test(x);
+  if (!u || typeof u !== "object" || !v || u.v !== v || !Number.isFinite(u.quando)) return null;
+  return { v, ...(ver(u.da) && u.da !== v ? { da: u.da } : {}), fa: Math.max(0, ponteOra() - u.quando), auto: u.auto !== false };
 }
 async function ponteDispositivo() {
   const { kind, nome, versione } = await ponteChiSono();   // (chi è loggato nel gestionale qui non serve)
-  const l = await ponteStazioniDi();
-  return { kind, nome, ...(versione ? { versione } : {}), stazione: l[0] || null, ...(l.length > 1 ? { stazioni: l } : {}) };
+  const l = await ponteStazioniDi(), agg = await ponteAggUltimo();
+  // (3.96.7) e le stazioni che si sono tolte da sole da poco (stazione-sw.js, stmTolte): «disinstallata» solo per quelle
+  const tolte = typeof stmTolteTel === "function" ? await stmTolteTel().catch(() => []) : [];
+  return { kind, nome, ...(versione ? { versione } : {}), ...(agg ? { agg } : {}), stazione: l[0] || null, ...(l.length > 1 ? { stazioni: l } : {}), ...(tolte.length ? { tolte } : {}) };
 }
 async function ponteSonda(m, chiavi = pt.chiavi) {
   ponteManda(await PonteCripto.sigilla(chiavi.salutoPc, PonteCripto.TIPO.SALUTO_PC, 0, { v: 1, eco: m.n, sonda: await ponteDispositivo() }));

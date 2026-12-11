@@ -570,9 +570,9 @@ const sv = salvato.length === 1 ? JSON.parse(salvato[0][1]) : {};
 const pc0 = sv && Array.isArray(sv.v) && sv.v.length === 1 ? sv.v[0] : null;
 const versionePc = await sw.evaluate(() => chrome.runtime.getManifest().version);
 // (3.87: la chiave non c'è — sta in IndexedDB, non estraibile —; c'è la stanza, e quando la chiave si è rinnovata)
-check(salvato.length === 1 && salvato[0][0] === "psassist.ponte.pcs.v1" && pc0 && Object.keys(pc0).sort().join() === "dev,id,kind,nome,pid,qrFino,rinnovata,stanza,ver,visto" && !/ROSSI|BIANCHI/.test(salvato[0][1])
+check(salvato.length === 1 && salvato[0][0] === "psassist.ponte.pcs.v1" && pc0 && Object.keys(pc0).sort().join() === "dev,id,kind,nome,pid,qrFino,rinnovata,stanza,usato,ver,visto" && !/ROSSI|BIANCHI/.test(salvato[0][1])
   && pc0.ver === versionePc && Math.abs(Date.now() - pc0.visto) < 60e3 && !salvato[0][1].includes(P.b64u(K1)),
-  `sul telefono resta solo la lista dei PC (numero del telefono, tipo e nome, la stanza; la versione di PS Assist e quando il PC si è fatto sentire; 3.96.4: l'impronta del PC, «pid»): nessun paziente, nessuna scadenza, nessuna chiave (${Object.keys(pc0 || {}).sort().join()})`);
+  `sul telefono resta solo la lista dei PC (numero del telefono, tipo e nome, la stanza; la versione di PS Assist e quando il PC si è fatto sentire; 3.96.4: l'impronta del PC, «pid»; 3.96.7: l'ultima sessione, «usato»): nessun paziente, nessuna scadenza, nessuna chiave (${Object.keys(pc0 || {}).sort().join()})`);
 const titoli = JSON.stringify(await tel.locator(".lbl").evaluateAll((l) => l.map((x) => x.textContent)));
 const fila = (await tel.locator("main > .carta").first().locator(".paz .nome").allInnerTexts()).join(",");
 check(/OBI 2/.test(lista) && titoli === '["Alta intensità","Bassa"]' && /^BIANCHI ANNA,ROSSI MARIO$/.test(fila),
@@ -3499,37 +3499,40 @@ sezione("⋯ → Dispositivi: i PC associati, chi c'è, chi è collegato a quest
   await new Promise((ok, no) => { finto.once("open", ok); finto.once("error", no); });
   // la stazione del PC vero, come se fosse collegata (quello che ponte-sw.js legge da stazione-sw.js e dal giornale delle stampe)
   await sw.evaluate(() => { self.__staVera = ponteStazioniDi; self.ponteStazioniDi = async () => [{ nome: "Infermeria", presente: true, ultimo: { esito: "stampato", fa: 4 * 60e3 } }]; });
+  // (3.96.7) Le sonde degli altri PC partono già APRENDO l'app (e tornandoci): una presa breve per ognuno, chiusa subito
+  const s0 = sentito.length, e0 = relay.entrate().tel;
   await tel.evaluate((v) => localStorage.setItem("psassist.ponte.pcs.v1", JSON.stringify({ v, attivo: v[0].id })), [vero, mini, vecchiaMini, spento]);
   await riapriApp(tel);
   await aspettaTel(tel, /BIANCHI ANNA/, 20000);
   await sospendi(500);
   const suDisco = await tel.evaluate(() => JSON.parse(localStorage.getItem("psassist.ponte.pcs.v1")).v.map((p) => p.id));
   check(suDisco.join() === [vero.id, mini.id, spento.id].join(), `la riga del PC di sola lettura se ne va all'apertura; le altre restano (${suDisco.join()})`);
-  const s0 = sentito.length, e0 = relay.entrate().tel, aperte0 = relay.prese().tel;
+  check(await finche(async () => sentito.slice(s0).join() === '{"pari":true},sonda,{"pari":false}' && relay.prese().tel === 1 && relay.entrate().tel - e0 >= 3, 10000),
+    `aprendo l'app (3.96.7): il PC acceso sente il telefono arrivare, la sonda (nessuna sessione) e il telefono che se ne va; resta aperta solo la presa della sessione (${sentito.slice(s0).join()} · ${relay.entrate().tel - e0} entrate, ${relay.prese().tel} aperte)`);
   await tocca(tel, '[data-a="menu"]');
   check(await tel.locator('.menu [data-a="dispositivi"]').count() === 1 && /Dispositivi$/.test((await tel.locator('.menu [data-a="dispositivi"]').innerText()).trim()), "nel ⋯ c'è «Dispositivi»");
   await tocca(tel, '[data-a="dispositivi"]');
-  const pronta = await finche(async () => { const t = await testoTel(tel); return /Collegato a questo iPhone/.test(t) && /Disponibile/.test(t) && /PC non raggiungibile/.test(t) && /stampato alle/.test(t) && !/Controllo…/.test(t); }, 15000);
+  const pronta = await finche(async () => { const t = await testoTel(tel); return /Collegato ora/.test(t) && /Acceso ora/.test(t) && /Spento · visto acceso l'ultima volta ieri alle 18:40/.test(t) && /stampato alle/.test(t) && !/Controllo…/.test(t); }, 15000);
   const righe = await tel.locator(".dsp[data-pc]").evaluateAll((l) => l.map((x) => ({ id: x.dataset.pc, t: x.innerText.replace(/\s+/g, " ").trim() })));
   check(pronta && /Dispositivi/.test(await tel.locator("header").innerText()) && righe.map((r) => r.id).join() === [vero.id, mini.id, spento.id].join(),
     `una riga per PC associato, l'attivo in cima (${righe.map((r) => r.t).join(" | ")})`);
   const [r0 = "", r1 = "", r2 = ""] = righe.map((r) => r.t);
-  // (3.96.4) tre sezioni: i PC di questo iPhone (con «in uso», l'ultimo contatto, «Usa questo» e «Scollega»), le postazioni
-  // infermiere (le stazioni installate, per PC), le stampanti del PC in uso; il registro in fondo
-  check(new RegExp(`^💻 PC in uso v${versionePc.replace(/\./g, "\\.")} Associato a questo iPhone Collegato a questo iPhone Scollega$`).test(r0),
-    `il PC attivo: «PC», «in uso», la sua versione, «Collegato a questo iPhone», e solo «Scollega» (${r0})`);
-  check(/^💻 Infermeria PC v3\.85\.3 Associato a questo iPhone Disponibile ultimo contatto alle \d\d:\d\d Usa questo Scollega$/.test(r1), `l'altro PC acceso: il suo nome, «PC», la versione che dice adesso, «Disponibile», l'ultimo contatto, «Usa questo» (${r1})`);
-  check(/^💻 Studio medici PC v3\.84\.0 Associato a questo iPhone PC non raggiungibile ultimo contatto ieri alle 18:40 Usa questo Scollega$/.test(r2), `quello spento: «PC non raggiungibile», e quando si è fatto sentire (${r2})`);
+  // (3.96.7) com'è ogni PC: «Collegato ora», «Acceso ora», «Spento · visto acceso l'ultima volta …»; e come sta — «attivo», o
+  // indietro con la versione («non aggiornato (fermo alla …)»: qui il PC vero è il più nuovo), o «silenzioso» dopo un giorno
+  check(new RegExp(`^💻 PC in uso v${versionePc.replace(/\./g, "\\.")} Associato a questo iPhone Collegato ora attivo Scollega$`).test(r0),
+    `il PC attivo: «PC», «in uso», la sua versione, «Collegato ora», «attivo», e solo «Scollega» (${r0})`);
+  check(/^💻 Infermeria PC v3\.85\.3 Associato a questo iPhone Acceso ora non aggiornato \(fermo alla 3\.85\.3\) Usa questo Scollega$/.test(r1),
+    `l'altro PC acceso: il suo nome, «PC», la versione che dice adesso, «Acceso ora», indietro di una serie, «Usa questo» (${r1})`);
+  check(/^💻 Studio medici PC v3\.84\.0 Associato a questo iPhone Spento · visto acceso l'ultima volta ieri alle 18:40 (non aggiornato \(fermo alla 3\.84\.0\)|silenzioso da 1 giorno · spento o disinstallato, non lo so) Usa questo Scollega$/.test(r2),
+    `quello spento: «Spento · visto acceso l'ultima volta ieri alle 18:40» (il suo ultimo messaggio vero), e come sta (${r2})`);
   const sezioni = await tel.evaluate(() => [...document.querySelectorAll(".dgruppo")].map((x) => x.textContent.trim().toUpperCase()));
   const tutto = await testoTel(tel);
-  check(sezioni.slice(0, 3).join("|") === "PC DI QUESTO IPHONE|POSTAZIONI INFERMIERE|STAMPANTI" && /Infermeria\s+connessa\s+ultimo foglio stampato alle \d\d:\d\d/.test(tutto) && !/[Dd]isinstall/.test(tutto),
-    `tre sezioni in quest'ordine — PC, Postazioni infermiere (la stazione installata: connessa, l'ultimo foglio), Stampanti —; nessun comando di disinstallazione (${sezioni.join(" · ")})`);
+  const bottoni = (await tel.locator("#app button").allInnerTexts()).join(" | ");
+  check(sezioni.slice(0, 3).join("|") === "POSTAZIONI INFERMIERE|PC DI QUESTO IPHONE|STAMPANTI" && /Infermeria\s+attiva\s+viva ora\s+ultimo foglio stampato alle \d\d:\d\d/.test(tutto) && !/[Dd]isinstall/.test(bottoni),
+    `tre sezioni in quest'ordine (3.96.7: le postazioni per prime) — Postazioni infermiere (la stazione installata: «attiva», «viva ora», l'ultimo foglio), PC, Stampanti —; nessun comando di disinstallazione (${sezioni.join(" · ")})`);
   check(/in uso: PC/.test(await tel.locator("header").innerText()), "nella testata di Dispositivi, il PC in uso");
   check(!/Lettura e stampa|Sola lettura|👁/.test(righe.map((r) => r.t).join(" ")), "nessuna riga dice «sola lettura»");
-  check(await finche(async () => relay.entrate().tel - e0 === 2 && relay.prese().tel === aperte0, 10000),
-    `una presa breve per ognuno degli altri due PC, chiusa subito: resta aperta solo quella della sessione (${relay.entrate().tel - e0} nuove, ${relay.prese().tel} aperte)`);
-  check(await finche(async () => sentito.slice(s0).join() === '{"pari":true},sonda,{"pari":false}', 8000),
-    `il PC acceso sente il telefono arrivare, la sonda (nessuna sessione), e il telefono che se ne va (${sentito.slice(s0).join()})`);
+  check(sentito.slice(s0).filter((x) => x === "sonda").length <= 2, `aperta Dispositivi subito dopo l'app: le sonde di poco fa valgono (${sentito.slice(s0).filter((x) => x === "sonda").length} in tutto)`);
   const lista = await tel.evaluate(() => JSON.parse(localStorage.getItem("psassist.ponte.pcs.v1")).v);
   const m2 = lista.find((p) => p.id === mini.id) || {}, sp2 = lista.find((p) => p.id === spento.id) || {};
   check(m2.ver === "3.85.3" && Math.abs(Date.now() - m2.visto) < 30e3 && sp2.ver === "3.84.0" && sp2.visto === spento.visto && !/ROSSI|BIANCHI|Infermeria · /.test(JSON.stringify(lista)),
@@ -3537,15 +3540,20 @@ sezione("⋯ → Dispositivi: i PC associati, chi c'è, chi è collegato a quest
   check(!(await piccoli(tel)).length, "ogni bottone è grande almeno 44 punti");
   await shot(tel, "tel-dispositivi");
   await tel.emulateMedia({ colorScheme: "dark" }); await shot(tel, "tel-dispositivi-buio"); await tel.emulateMedia({ colorScheme: "light" });
+  // (3.96.7) con Dispositivi davanti, ogni 30 secondi gli altri PC di nuovo: una presa breve per ognuno, chiusa subito
+  const s30 = sentito.length, e30 = relay.entrate().tel;
+  await sospendi(20000);
+  check(await finche(async () => relay.entrate().tel - e30 === 2 && relay.prese().tel === 1 && sentito.slice(s30).join() === '{"pari":true},sonda,{"pari":false}', 45000),
+    `con Dispositivi davanti, 30 secondi dopo: una sonda per ognuno degli altri due PC, chiusa subito (${relay.entrate().tel - e30} nuove, ${relay.prese().tel} aperte; ${sentito.slice(s30).join()})`);
   // riaperta subito: la risposta di prima, nessuna presa nuova; fuori dalla pagina, niente in sottofondo
   const e1 = relay.entrate().tel;
   await tocca(tel, '[data-a="indietro"]');
   await aspettaTel(tel, /BIANCHI ANNA/);
   await tocca(tel, '[data-a="menu"]');
   await tocca(tel, '[data-a="dispositivi"]');
-  await aspettaTel(tel, /Collegato a questo iPhone/, 10000);
+  await aspettaTel(tel, /Collegato ora/, 10000);
   await sospendi(1500);
-  check(relay.entrate().tel === e1 && /Disponibile/.test(await testoTel(tel)), "riaperta subito: la risposta di prima, nessuna presa nuova");
+  check(relay.entrate().tel === e1 && /Acceso ora/.test(await testoTel(tel)), "riaperta subito: la risposta di prima, nessuna presa nuova");
   await tocca(tel, '[data-a="indietro"]');
   await sospendi(3000);
   check(relay.entrate().tel === e1, "e fuori dalla pagina, niente in sottofondo: nessuna presa verso gli altri PC");

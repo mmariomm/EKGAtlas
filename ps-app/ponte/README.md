@@ -46,12 +46,13 @@ Fotocamera dell'iPhone».
 
 Il link del QR vale per il primo scambio solo pochi minuti (5) e una volta sola: dopo, serve un QR nuovo.
 
-**Un PC per telefono.** Il telefono lavora con **un** PC: il QR di un altro PC ne prende il posto, e
-prima lo chiede («Sostituisco «PC reparto»?», col codice da guardare sul PC). Ogni PC ha la **sua
-chiave**: una non apre gli altri. Può restare in lista un secondo PC solo se il suo QR era di un PC già
-associato a un altro telefono (la sua chiave si tiene, per «Usa questo telefono»): allora nel ⋯ c'è la lista (l'attivo in
-cima, «attivo adesso» quando la sessione è viva; un tocco cambia), e per riga un 🗑️ che scollega quel PC
-con **due tocchi**, come «Scollega» («Scollego? Tocca di nuovo»). Con un PC solo la lista non c'è.
+**Più PC per telefono** (3.96.4, al più 5). Il telefono lavora con **un** PC alla volta, e ne ricorda fino a cinque: il QR
+di un altro PC si **aggiunge**, chiedendolo prima («Aggiungo «Box 3»?», col codice da guardare sul PC); lo stesso PC
+inquadrato di nuovo rifà solo la sua riga. Ogni PC ha la **sua chiave**: una non apre gli altri. Restano tutti finché non
+li scolleghi (3.96.7: l'app chiusa, un PC spento per giorni, un QR nuovo — nessuno se ne va da sé); quale usare si sceglie
+in **⋯ → Dispositivi** («Usa questo»), e, aprendo l'app, se quello di sempre non risponde e un altro è acceso, il telefono
+passa a quello da solo (più sotto, «Il PC da usare»). Per riga, «Scollega» toglie quel PC con **due tocchi** («Scollego?
+Tocca di nuovo»).
 
 Il **PC di sola lettura** (la build mini fino alla 3.87, 👁️) non c'è più: dalla 3.88 la mini è solo
 [stazione di stampa](#la-stazione-di-stampa). Dalla 3.90 l'app del telefono non ne ha più traccia: una
@@ -182,20 +183,30 @@ sessione. Vedi:
   PC»). **Cancella** chiede «Cancello dal PC? Tocca di nuovo» e la toglie dal PC. Il PC dà e
   cancella solo quelle elencate nella sessione; il registro del ponte annota elenco, scarico e
   cancellazione.
-- **Dispositivi** (⋯) — i PC associati a questo telefono, una riga ciascuno, l'attivo in cima: il nome,
-  la versione di PS Assist, e com'è adesso —
-  «Collegato a questo iPhone» (la sessione viva), «Disponibile», o «PC non raggiungibile · visto alle 14:32»
-  (l'ultima volta che il telefono l'ha sentito) —; sotto, la sua **stazione di stampa**, se ne ha una: il
-  nome, se il PC la raggiunge, e l'ultimo foglio mandato lì («stampato alle 14:32», «mandato», «forse
-  stampato», «non arrivato», «NON stampato»). Si guarda e basta. Il PC della sessione lo dice nella
-  sessione; gli altri il telefono li prova **solo quando si apre questa pagina**, con una presa breve
-  per PC che si chiude subito (riaperta entro 20 secondi, la risposta di prima): mai in sottofondo,
-  perché ogni presa sveglia il ripetitore. Un PC che in quel momento non è sul ponte (spento, il browser
-  chiuso, il ponte a riposo) è «PC non raggiungibile» — lo stesso nome della testata e della schermata.
-  Sotto, **Altri PC con PS Assist**: le righe del [registro dei PC](#il-registro-dei-pc) che non sono di
-  questo telefono («PC», «Lettura e stampa» per una mini 3.87 che si annuncia ancora, «Stazione»), con
-  «Associato a un altro telefono» o «Non associato» e quando si è annunciato. Il registro si legge solo
-  da qui, al tocco.
+- **Dispositivi** (⋯) — prima le **postazioni infermiere** (le stazioni di stampa dei PC di questo telefono), poi i
+  **PC associati a questo telefono**, una riga ciascuno, l'attivo in cima — anche quando è uno solo (3.96.7). Un PC: il
+  nome, la versione di PS Assist, e com'è adesso — «Collegato ora» (la sessione viva), «Acceso ora» (la sonda di poco fa),
+  «Spento · visto acceso l'ultima volta ieri alle 14:32» (l'ultimo messaggio vero che il telefono ha avuto da lui: la
+  risposta al saluto, una risposta, la sonda — mai il «c'è» del ripetitore da solo; «non ancora visto» se mai) —, come sta
+  («attivo», «silenzioso da 3 giorni», «non aggiornato (fermo alla 3.95.4)») e il suo ultimo aggiornamento («aggiornato da
+  solo ieri alle 08:12 (3.96.6 → 3.96.7)»), con **Usa questo** e **Scollega**. Una postazione: che cosa è (Stampa
+  Infermeria, o un PC intero che fa da stazione), la versione, «viva ora» o l'ultimo segno di vita, come sta («attiva»,
+  «silenziosa da N giorni — spenta o disinstallata, non lo so», «non aggiornata…»; «disinstallata» SOLO se andandosene
+  l'ha detto al suo PC: la Stampa Infermeria che si toglie da sola, ricordata 7 giorni), l'ultimo aggiornamento, l'ultimo
+  foglio, quando si toglie da sola. Il PC della sessione lo dice nella sessione; gli altri il telefono li prova con una
+  **presa breve per PC** che si chiude subito (la sonda: il saluto cifrato con la sua chiave, senza una sessione dopo) —
+  aprendo l'app e tornandoci (al più una al minuto per PC), aprendo questa pagina (riaperta entro 20 secondi, la
+  risposta di prima) e ogni 30 secondi finché resta davanti: mai in sottofondo, perché ogni presa sveglia il ripetitore.
+  Sul PC la sonda non cambia niente (né il registro del ponte, né l'associazione, né la sessione, né la pagina iPhone).
+  Sotto, **Altri PC con PS Assist**: le righe del [registro dei PC](#il-registro-dei-pc) che non sono di questo telefono
+  («PC», «Lettura e stampa» per una mini 3.87 che si annuncia ancora, «Stazione»), con «Associato a un altro telefono» o
+  «Non associato» e quando si è annunciato. Il registro si legge solo da qui, al tocco.
+- **Il PC da usare** (3.96.7) — aprendo l'app, o tornandoci, ci si ricollega da sé al PC usato per ultimo; se quello non
+  risponde in 6 secondi (12 se il ripetitore dice che c'è: il saluto sta arrivando) e un altro PC di questo telefono è
+  acceso, si passa a quello — fra gli accesi, il più recente usato (l'ultima sessione) — e lo si dice una volta:
+  «Collegato a «Box 3» — «Box 7» non risponde». Mai con un invio in corso (si aspetta che finisca, al più un minuto), mai
+  sotto chi sta scrivendo o scegliendo (esami scelti, la cartella, un foglio aperto, il ⋯, Dispositivi): lì solo l'avviso,
+  con «Usa «Box 3»». Al più un cambio da sé al minuto. Il paziente dov'eri si riapre sul PC nuovo, se lui lo ha.
 - **Da rivedere** (⋯, e il 📌 nella testata di un paziente) — i [pin](#i-pin-da-rivedere): un paziente da
   rivedere fra qualche giorno, con una nota. Si leggono anche col PC non raggiungibile; il 🗑️ di una
   riga lo toglie.

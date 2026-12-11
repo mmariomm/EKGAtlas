@@ -22,6 +22,7 @@ console.log("\nle chiavi lette da più file: un nome");
     stampa: ["bg.js", "stampanti.js"],   // (etichetta-sw.js, ponte-sw.js: con PsaArchivio.STA_DECIDI_CHIAVI)
     stampaScelta: [],                    // (la scrive bg.js col nome; la leggono il pannello e 70-stampa.js, nella pagina)
     aggiornaUltima: ["aggiorna.js", "ponte.js"],
+    stazioneTolte: ["stampanti.js"],     // (3.96.7: le stazioni che si sono tolte da sole — le Impostazioni)
     ponteOrdini: ["bg.js"],
     ponteValori: ["bg.js"],
     ordini: ["bg.js", "registra.js"],
