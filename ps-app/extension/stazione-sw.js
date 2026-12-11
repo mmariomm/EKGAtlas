@@ -40,7 +40,9 @@
 // storage.local resta solo quello che non è segreto, con l'`id` della chiave.
 const STA = {
   // sul PC del medico
-  coppie: PsaArchivio.CHIAVE.stazioneCoppie,      // storage.local: { [id]: { id, nome, dal, via, codice, cassa, presa, revoca?, staProva?, fino? } } — fino a 4 attive (la chiave: nella cassa, `cassa`)
+  coppie: PsaArchivio.CHIAVE.stazioneCoppie,      // storage.local: { [id]: { id, nome, dal, via, codice, cassa, presa, revoca?, staProva?, fino?, ver?, agg?, solo? } } — fino a 4 attive (la chiave: nella cassa, `cassa`)
+  sentite: "stazione.sentite",   // storage.local: { [id]: ts } quando ognuna si è fatta sentire l'ultima volta (3.96.7: ⋯ → Dispositivi; al più ogni 5 minuti)
+  tolte: PsaArchivio.CHIAVE.stazioneTolte,       // storage.local: [{ id, nome, ts, come: "tolta" | "scaduta", ver? }] le stazioni che si sono tolte da sole (3.96.7: 7 giorni, al più 6)
   coppia: PsaArchivio.CHIAVE.stazioneCoppia,      // storage.local: fino alla 3.9x la stazione, una sola: letta per portarla nell'elenco (resta per chi torna indietro; la sua chiave resta nella cassa con questo nome)
   avviso: PsaArchivio.CHIAVE.stazioneAvviso,      // storage.local: { ts, testo } la stazione scelta si è tolta da sola (lo dicono il pannello e le Impostazioni)
   pubblico: PsaArchivio.CHIAVE.stazionePubblico,  // "stazione", storage.session: quello che le pagine del PC mostrano (niente chiavi)
@@ -56,6 +58,11 @@ const STA = {
   aiutante: "stazione.aiutante", // storage.session: l'ultima prova dell'aiutante di stampa: { ko, ts }
 };
 const STA_NOME = "Infermeria";
+// (3.96.7) come stanno le stazioni (più sotto, «come stanno le stazioni»): quando si sono fatte sentire, su disco al più
+// ogni tanto; quelle che si sono tolte da sole, tenute tanto, al più tante
+const STA_SENTITA_OGNI = 5 * 60e3, STA_TOLTE_MS = 7 * 24 * 3600e3, STA_TOLTE_MAX = 6;
+const staVer = (v) => typeof v === "string" && /^\d{1,4}(\.\d{1,6}){0,3}$/.test(v);
+let stmSentiteMem = null;   // STA.sentite, in memoria (letta la prima volta che serve)
 const STA_OFFERTA_MAX = 5 * 60e3;            // il QR vale cinque minuti, per un PC solo
 const STA_REVOCA_MAX = 7 * 24 * 3600e3;      // «scollegata» detto all'altro, appena c'è: al più per una settimana
 const STA_PEZZO = 4 * 130000;                // caratteri base64 per pezzo (≈ 390 KB), come i PDF del ponte
@@ -185,6 +192,7 @@ const STM_PRESE = Object.fromEntries(STA_PRESE.map((nome) => [nome, new Presa(no
     stmScriviStato();
     const x = stmDellaPresa(nome);
     if (!x) return;
+    stmSentita(x, true);   // (3.96.7: arrivata, o appena andata via — fin qui c'era)
     if (si && x.coppia.revoca) stmDiRevoca(x).catch(() => {});
     if (!si) stmFineSessione(x);
   },
@@ -228,7 +236,10 @@ const stmEtichetta = (x) => ((stmAttive().find((c) => c.id === x.id) || {}).etic
 let stmScritto = "";
 // Per le pagine del PC: in cima la prima stazione (com'era con una sola), e `tutte`
 function stmScriviStato() {
-  const tutte = stmAttive().map((c) => ({ id: c.id, nome: c.nome, etichetta: c.etichetta, ...(c.alias ? { alias: c.alias } : {}), ...(Number.isFinite(c.fino) ? { fino: c.fino } : {}), dal: c.dal, via: c.via || "", codice: c.codice || "", presente: !!stm.stazioni.get(c.id).presa.pari }));
+  const sentita = (id) => Math.max((stmSentiteMem && Number(stmSentiteMem[id])) || 0, stm.stazioni.get(id).sentito || 0);
+  // (3.96.7: e come sta — la versione, l'ultimo aggiornamento, se è la Stampa Infermeria, quando si è fatta sentire)
+  const tutte = stmAttive().map((c) => ({ id: c.id, nome: c.nome, etichetta: c.etichetta, ...(c.alias ? { alias: c.alias } : {}), ...(Number.isFinite(c.fino) ? { fino: c.fino } : {}), dal: c.dal, via: c.via || "", codice: c.codice || "", presente: !!stm.stazioni.get(c.id).presa.pari,
+    ...(staVer(c.ver) ? { ver: c.ver } : {}), ...(c.agg ? { agg: c.agg } : {}), ...(typeof c.solo === "boolean" ? { solo: c.solo } : {}), ...(sentita(c.id) ? { sentito: sentita(c.id) } : {}) }));
   const p = tutte[0];
   const s = p ? { nome: p.etichetta, dal: p.dal, via: p.via, codice: p.codice, presente: p.presente, registro: stm.registro.slice(-10), tutte } : null;
   const firma = JSON.stringify(s);
@@ -294,6 +305,7 @@ async function stmAvviaOra(serve = true) {
     if (PsaArchivio.staScaduta(c, ora)) {
       if (c.revoca) { await stmTogli(c.id); continue; }   // (scollegata, e tolta da sé: non c'è più nessuno a cui dirlo)
       const x = stm.stazioni.get(c.id), nome = (x && stmEtichetta(x)) || c.nome || STA_NOME;
+      await stmTolta(c, nome, "scaduta");
       await stmTogli(c.id);
       stmNota(`${nome} si è tolta da sola (12 ore dopo l'installazione)`);
       const s = (await chrome.storage.local.get("stampa").catch(() => ({}))).stampa || {};
@@ -348,7 +360,7 @@ async function stmRicevi(x, b) {
     let m;
     try { m = (await PonteCripto.apri(x.chiavi.salutoPc, b, PonteCripto.TIPO.SALUTO_PC)).dati; } catch { return; }
     if (!m || m.v !== 1) return;
-    if (m.revoca) return stmRevocata(x);
+    if (m.revoca) return stmRevocata(x, m.tolta === true);
     if (m.revocaVista) { if (x.coppia && x.coppia.revoca) { await stmTogli(x.id); await stmAvvia(); } return; }
     // (la stazione non ha più la sessione: le domande in volo non avranno risposta, se ne apre un'altra)
     // Solo se parla di QUESTA sessione (3.87: `eco`, il numero del nostro saluto): un «riparti» vecchio,
@@ -359,6 +371,7 @@ async function stmRicevi(x, b) {
     if (!sa || m.eco !== sa.n || !stmAttiva(x)) return;
     x.saluto = null;
     x.sentito = staOra();
+    stmSentita(x);
     if (m.no) return sa.risolvi(null);
     // la stazione sa provare l'entrata (3.87): da adesso la stanza ha anche la sua chiave
     // (la presa la usa quando si rifà senza fogli in viaggio: stmUrl)
@@ -366,9 +379,10 @@ async function stmRicevi(x, b) {
     try {
       const canale = PonteCripto.canaleTel(await PonteCripto.chiaviSessione(x.k, PonteCripto.daB64u(sa.n), PonteCripto.daB64u(m.n)));
       x.sessione = { canale, n: sa.n };
-      // il nome lo sceglie la stazione: cambiato là, cambia qui; e quando si toglie da sola (la Stampa Infermeria)
+      // il nome lo sceglie la stazione: cambiato là, cambia qui; e quando si toglie da sola (la Stampa Infermeria);
+      // (3.96.7) e come sta: la versione, l'ultimo aggiornamento, se è la Stampa Infermeria (stmSaluteDa)
       const nome = corto(String(m.nome || "").replace(/\s+/g, " ").trim(), 40);
-      const cambi = { ...(nome && nome !== x.coppia.nome ? { nome } : {}), ...(stmFinoValido(m.fino) && m.fino !== x.coppia.fino ? { fino: m.fino } : {}) };
+      const cambi = { ...(nome && nome !== x.coppia.nome ? { nome } : {}), ...(stmFinoValido(m.fino) && m.fino !== x.coppia.fino ? { fino: m.fino } : {}), ...stmSaluteDa(x.coppia, m) };
       if (Object.keys(cambi).length) { await stmSalva(x, cambi); await stmScriviStato(); }
       sa.risolvi(x.sessione);
     } catch { sa.risolvi(null); }
@@ -378,6 +392,7 @@ async function stmRicevi(x, b) {
     let d;
     try { d = await x.sessione.canale.decifra(b); } catch { return; }
     x.sentito = staOra();
+    stmSentita(x);
     const a = d && Number.isSafeInteger(d.re) ? x.attese.get(d.re) : null;
     if (!a) { stm.ignorati++; stmNota("La stazione ha mandato qualcosa che non era una risposta: ignorato"); return; }
     x.attese.delete(d.re);
@@ -602,13 +617,71 @@ async function stazioneRinomina(id, testo) {
   return { ok: true, dati: { id: x.id, etichetta, nome: x.coppia.nome || STA_NOME } };
 }
 // La stazione ha scollegato questo PC
-async function stmRevocata(x) {
+// (3.96.7) `tolta`: la Stampa Infermeria che si toglie da sola (12 ore dopo l'installazione) lo dice andandosene
+// (infermeria-sw.js): l'unico segno esplicito che una stazione è stata disinstallata — resta qualche giorno nell'elenco
+async function stmRevocata(x, tolta = false) {
   if (!x.coppia) return;
   const nome = stmEtichetta(x);
   x.presa.manda(await PonteCripto.sigilla(x.chiavi.salutoTel, PonteCripto.TIPO.SALUTO_TEL, 0, { v: 1, revocaVista: true }));
+  if (tolta) await stmTolta(x.coppia, nome, "tolta");
   await stmTogli(x.id);
-  stmNota(`${nome} ha scollegato questo PC`);
+  stmNota(tolta ? `${nome} si è tolta da sola (12 ore dopo l'installazione)` : `${nome} ha scollegato questo PC`);
   await stmAvvia();
+}
+// --------------------------------------------- come stanno le stazioni (3.96.7)
+// Per ⋯ → Dispositivi (sul telefono, e nelle Impostazioni di questo PC): la versione di ogni stazione, il suo ultimo
+// aggiornamento e se è la Stampa Infermeria (li dice lei, nella risposta al saluto: stmSaluteDa), quando si è fatta
+// sentire l'ultima volta (STA.sentite: la risposta al saluto, una risposta, la presa che arriva o se ne va — su disco al
+// più ogni 5 minuti), e quelle che si sono tolte da sole da poco (STA.tolte). Niente di nuovo chiesto a nessuno: è
+// quello che già passa. Si guarda e basta.
+// dalla risposta al saluto: i campi della coppia che cambiano (niente, se niente è cambiato)
+function stmSaluteDa(c, m) {
+  const cambi = {};
+  if (staVer(m.ver) && m.ver !== c.ver) cambi.ver = m.ver;
+  const a = m.agg && typeof m.agg === "object" && staVer(m.agg.v) && Number.isFinite(m.agg.fa) && m.agg.fa >= 0
+    ? { v: m.agg.v, ...(staVer(m.agg.da) ? { da: m.agg.da } : {}), quando: Math.round((staOra() - m.agg.fa) / 60e3) * 60e3, auto: m.agg.auto === true } : null;
+  const prima = c.agg;
+  if (a && !(prima && prima.v === a.v && prima.da === a.da && prima.auto === a.auto && Math.abs((prima.quando || 0) - a.quando) <= 2 * 60e3)) cambi.agg = a;
+  if (typeof m.solo === "boolean" && m.solo !== c.solo) cambi.solo = m.solo;
+  return cambi;
+}
+async function stmSentita(x, sempre = false) {
+  const ora = staOra();
+  if (!stmSentiteMem) stmSentiteMem = (await chrome.storage.local.get(STA.sentite).catch(() => ({})))[STA.sentite] || {};
+  if (!sempre && ora - (stmSentiteMem[x.id] || 0) < STA_SENTITA_OGNI) return;
+  stmSentiteMem = { ...stmSentiteMem, [x.id]: ora };
+  // (solo le stazioni che ci sono: una tolta non tiene il suo posto)
+  const ids = new Set(stm.stazioni.keys());
+  for (const k of Object.keys(stmSentiteMem)) if (!ids.has(k)) delete stmSentiteMem[k];
+  await chrome.storage.local.set({ [STA.sentite]: stmSentiteMem }).catch(() => {});
+}
+async function stmTolta(c, nome, come) {
+  if (!c || !c.id) return;
+  const ora = staOra(), ts = come === "scaduta" && Number.isFinite(c.fino) ? Math.min(ora, c.fino) : ora;
+  await PsaArchivio.cambia("local", STA.tolte, (v) => {
+    const l = (Array.isArray(v) ? v : []).filter((y) => y && y.id !== c.id && ora - (Number(y.ts) || 0) < STA_TOLTE_MS);
+    return [{ id: c.id, nome: corto(String(nome || STA_NOME), 40), ts, come, ...(staVer(c.ver) ? { ver: c.ver } : {}), ...(typeof c.solo === "boolean" ? { solo: c.solo } : {}) }, ...l].slice(0, STA_TOLTE_MAX);
+  }).catch(() => {});
+}
+async function stmTolte(ora = staOra()) {
+  const v = (await chrome.storage.local.get(STA.tolte).catch(() => ({})))[STA.tolte];
+  return (Array.isArray(v) ? v : []).filter((y) => y && typeof y === "object" && ora - (Number(y.ts) || 0) < STA_TOLTE_MS).slice(0, STA_TOLTE_MAX);
+}
+// per il telefono (ponte-sw.js, ponteDispositivo): `fa`, non l'ora — l'orologio del telefono non è questo
+async function stmTolteTel() {
+  const ora = staOra();
+  return (await stmTolte(ora)).map((y) => ({ nome: y.nome, tolta: { come: y.come === "tolta" ? "tolta" : "scaduta", fa: Math.max(0, ora - y.ts) }, ...(staVer(y.ver) ? { ver: y.ver } : {}),
+    ...(typeof y.solo === "boolean" ? { solo: y.solo } : {}) }));
+}
+// le altre cose di una stazione attiva, per il telefono (ponte-sw.js, ponteStazioniDi): `fa` e `tra`, mai un'ora
+async function stmSaluteTel(id) {
+  const ora = staOra(), x = stmDi(id), c = x && x.coppia;
+  if (!c) return {};
+  if (!stmSentiteMem) stmSentiteMem = (await chrome.storage.local.get(STA.sentite).catch(() => ({})))[STA.sentite] || {};
+  const sentito = Math.max(Number(stmSentiteMem[id]) || 0, x.sentito || 0, x.presa.pari ? ora : 0);
+  return { ...(staVer(c.ver) ? { ver: c.ver } : {}), ...(c.agg && staVer(c.agg.v) && Number.isFinite(c.agg.quando) ? { agg: { v: c.agg.v, ...(c.agg.da ? { da: c.agg.da } : {}), fa: Math.max(0, ora - c.agg.quando), auto: !!c.agg.auto } } : {}),
+    ...(typeof c.solo === "boolean" ? { solo: c.solo } : {}), ...(sentito ? { sentitoFa: Math.max(0, ora - sentito) } : {}),
+    ...(Number.isFinite(c.fino) && c.fino > ora ? { finoTra: c.fino - ora } : {}) };
 }
 // «Scollega» sul PC: la chiave non vale più da subito; la stazione lo sa
 // adesso, o appena si collega (finché non lo sa resta solo per dirglielo).
@@ -838,7 +911,8 @@ async function stzSaluto(b) {
   // `fino`: quando questa stazione si toglie da sola (la Stampa Infermeria, 12 ore dopo l'installazione: infermeria-sw.js) —
   // il PC del medico la toglie dal suo elenco da sé, anche se allora non la sente
   const fino = typeof infFino === "function" ? await infFino().catch(() => 0) : 0;
-  await stzSalutoPc({ n: PonteCripto.b64u(nPc), eco: m.n, nome: await stzNome(), entra: 1, ...(Number.isSafeInteger(fino) && fino > 0 ? { fino } : {}) });
+  // (3.96.7) e come sta: la versione, l'ultimo aggiornamento, se è la Stampa Infermeria (stzSalute) — ⋯ → Dispositivi
+  await stzSalutoPc({ n: PonteCripto.b64u(nPc), eco: m.n, nome: await stzNome(), entra: 1, ...(Number.isSafeInteger(fino) && fino > 0 ? { fino } : {}), ...(await stzSalute()) });
   await stzScriviStato();
 }
 async function stzDati(b) {
@@ -945,8 +1019,22 @@ async function stzStampaOra(rq, c, pdf) {
   return e;
 }
 // «Scollega» sulla stazione: da subito non riceve più niente; il PC lo sa adesso, o appena c'è
+// (3.96.7) `tolta`: la Stampa Infermeria che si toglie da sola (infermeria-sw.js: `stz.chiusa`) — il PC del medico la ricorda come
+// «disinstallata», qualche giorno; uno «Scollega» qualunque no
 async function stzDiRevoca() {
-  if (stz.chiavi && stz.presa.pari) await stzSalutoPc({ revoca: true });
+  if (stz.chiavi && stz.presa.pari) await stzSalutoPc({ revoca: true, ...(stz.chiusa ? { tolta: true } : {}) });
+}
+// (3.96.7) Come sta questa stazione, nella risposta al saluto del PC del medico (per ⋯ → Dispositivi, sul telefono e nelle
+// sue Impostazioni): la versione di PS Assist, l'ultimo aggiornamento (aggiorna.js: `fa`, non l'ora — l'orologio del PC
+// del medico non è questo) e se è la Stampa Infermeria (`solo`: si toglie da sola) o un PC intero che fa da stazione.
+async function stzSalute() {
+  let ver = "";
+  try { ver = String(chrome.runtime.getManifest().version || ""); } catch { /* niente */ }
+  const k = PsaArchivio.CHIAVE.aggiornaUltima;
+  const u = (await chrome.storage.local.get(k).catch(() => ({})))[k];
+  const agg = u && typeof u === "object" && staVer(ver) && u.v === ver && Number.isFinite(u.quando)
+    ? { v: ver, ...(staVer(u.da) && u.da !== ver ? { da: u.da } : {}), fa: Math.max(0, staOra() - u.quando), auto: u.auto !== false } : null;
+  return { ...(staVer(ver) ? { ver } : {}), ...(agg ? { agg } : {}), solo: typeof self !== "undefined" && !!self && self.PSA_SOLO_STAZIONE === true };
 }
 async function stzScollega() {
   if (!stz.qui) { stz.offerta = null; await staOffertaVia(); return stzAvvia(); }

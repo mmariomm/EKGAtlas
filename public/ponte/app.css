@@ -300,6 +300,9 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .dsp .dbtn:disabled { opacity: .45; }
 .dsotto { padding: 10px 14px 2px; font-size: 13px; font-weight: 650; color: var(--testo2); }
 .dperche { margin: 0; padding: 2px 14px 8px; font-size: 14px; color: var(--ambra); font-weight: 600; }
+/* (3.96.7) una postazione che si è tolta da sola: la riga resta qualche giorno, spenta */
+.dsp.via .d1 b, .dsp.via .dver { color: var(--grigio); }
+.dsp .d4 .warn { color: var(--ambra); font-weight: 600; }
 .btnmini.pri { background: var(--azione); border-color: var(--azione); color: #fff; }
 .btnmini.via { color: var(--rosso); border-color: transparent; background: transparent; font-weight: 500; }
 .btnmini.tutte { display: block; margin: 8px auto 0; }

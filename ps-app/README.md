@@ -1744,6 +1744,27 @@ che non può leggere niente: cifrato da un capo all'altro, nessun dato su nessun
   installate, connesse o no, con l'ultimo foglio) e le **Stampanti** del PC in uso (etichette e A4, e se
   l'aiutante di stampa le vede). Con un invio in corso il PC non si cambia («Finisce l'invio in corso, poi
   puoi cambiare PC»). **Se perdi il telefono, premi «Scollega l'iPhone» (⋯ → iPhone sul PC) su ognuno dei PC associati.**
+- **I PC ricordati, e il ricollegamento da solo** (3.96.7): ogni PC associato resta sul telefono finché non tocchi
+  «Scollega» — un QR nuovo aggiunge, mai toglie; l'app chiusa e riaperta, un PC spento per giorni: restano. In **⋯ →
+  Dispositivi** ognuno ha la sua riga, anche quando è uno solo: «Collegato ora» (quello in uso), «Acceso ora», o
+  «Spento · visto acceso l'ultima volta ieri alle 14:32» — l'ultimo messaggio vero che il telefono ha avuto da lui, mai il
+  «c'è» del ponte da solo; «non ancora visto» se mai. Aprendo l'app, o tornandoci, il telefono si ricollega da solo al PC
+  usato per ultimo; se quello non risponde in 6 secondi (12 se il ponte dice che c'è) e un altro è acceso, passa a quello —
+  fra gli accesi, il più recente usato — e lo dice una volta: «Collegato a «Box 3» — «Box 7» non risponde». Mai con un
+  invio in corso (aspetta che finisca), mai sotto chi sta scrivendo o scegliendo (esami scelti, la cartella, un foglio
+  aperto, il ⋯, Dispositivi): lì lo dice soltanto, con «Usa «Box 3»»; al più un cambio da sé al minuto. Gli altri PC li
+  prova con la presa breve di Dispositivi (la sonda) aprendo l'app e tornandoci, e ogni 30 secondi con Dispositivi
+  davanti; mai in sottofondo. Sul PC una sonda non lascia niente: né nel registro del ponte, né nell'associazione, né
+  nella sessione, né nella pagina iPhone (che dice «il pannello è aperto sull'iPhone» solo per un telefono che resta).
+- **Come stanno le postazioni e i PC** (3.96.7, ⋯ → Dispositivi; sul PC, Impostazioni → Stazione di stampa): le
+  postazioni infermiere per prime, poi i PC. Per ognuno la versione, «aggiornata da sola il 9/12 alle 08:12 (3.96.5 →
+  3.96.6)» (aggiorna.js annota ogni aggiornamento: la versione di prima, quando, se da solo; la stazione lo dice al PC del
+  medico nella risposta al suo saluto, cifrata come sempre), l'ultimo segno di vita («viva ora», «ultimo segno di vita:
+  ieri alle 22:14») e com'è: «attiva», «silenziosa da 3 giorni» (dopo un giorno senza segni: «spenta o disinstallata, non lo
+  so»), «non aggiornata (ferma alla 3.95.4)» (rispetto alla versione più nuova che si conosce). **«Disinstallata» solo con
+  un segno esplicito**: la Stampa Infermeria che si toglie da sola (le sue 12 ore) lo dice al suo PC andandosene, e resta
+  in elenco 7 giorni; passata l'ora che aveva detto senza che il PC l'abbia sentita: «scaduta». Una disinstallazione a mano
+  non la sa nessuno. Si guarda e basta: nessun comando in più.
 - **«Scollega»** (⋯ sul telefono, o in Dispositivi per ogni PC): due tocchi, come ogni cosa che non si disfa
   (servirà un QR nuovo); un doppio tocco per sbaglio non vale. Un PC non in uso lo sa subito, se risponde
   entro 8 secondi; se no, sul telefono è tolto lo stesso e su quel PC resta «iPhone associato» finché non
