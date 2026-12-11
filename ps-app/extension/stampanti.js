@@ -167,7 +167,9 @@ async function mostraStazione() {
   });
   $("stalista").replaceChildren(...l.map((x) => {
     const nome = x.etichetta || x.nome;
-    const stato = el("span", { className: "stato " + (x.presente ? "ok" : "warn"), textContent: `${nome} · collegata ${x.via === "telefono" ? "dal telefono " : ""}alle ${hhmm(x.dal)}${x.solo === true ? " · Stampa Infermeria" : x.solo === false ? " · un PC intero" : ""}${x.ver ? ` · v${x.ver}` : ""}` });
+    const stato = el("span", { className: "stato " + (x.presente ? "ok" : "warn"), textContent: `${nome} · collegata ${x.via === "telefono" ? "dal telefono " : ""}alle ${hhmm(x.dal)}` });
+    // (3.96.7) che cosa è, e la versione: una riga sua (la prima resta com'era)
+    const chi = [x.solo === true ? "Stampa Infermeria" : x.solo === false ? "un PC intero che fa da stazione" : "", x.ver ? `PS Assist ${x.ver}` : ""].filter(Boolean).join(" · ");
     const riga = el("p", { className: "hint", textContent: `${x.presente ? "Risponde adesso" : "Adesso non risponde (Chrome chiuso su quel PC, o la rete)"} · codice ${x.codice}, lo stesso sulla stazione.${x.alias ? ` Sulla sua pagina si chiama «${x.nome}».` : ""}${Number.isFinite(x.fino) && x.fino > Date.now() ? ` Si toglie da sola ${PA ? PA.quando(x.fino) : `alle ${hhmm(x.fino)}`}.` : ""}` });
     riga.style.marginTop = "8px";
     const h = salute({ vivo: !!x.presente, ultimo: x.presente ? Date.now() : Number(x.sentito) || 0, ver: x.ver || "", agg: aggDi(x.agg) }, ref);
@@ -180,7 +182,7 @@ async function mostraStazione() {
       await chrome.runtime.sendMessage({ t: "stazioneScollega", ruolo: "medico", ...(x.id ? { id: x.id } : {}) }).catch(() => null);
       mostraStazione();
     });
-    const box = el("div", { className: "starig" }, stato, riga, ...righeSalute(h));
+    const box = el("div", { className: "starig" }, stato, riga, ...(chi ? [el("p", { className: "hint", textContent: chi })] : []), ...righeSalute(h));
     if (x.id && staRinomina === x.id) {
       const campo = el("input", { type: "text", maxLength: 40, value: x.alias || "", placeholder: x.nome, ariaLabel: `Il nome di «${nome}» su questo PC` });
       const fatto = async (testo) => { staRinomina = ""; await chrome.runtime.sendMessage({ t: "stazioneRinomina", id: x.id, nome: testo }).catch(() => null); mostraStazione(); };
