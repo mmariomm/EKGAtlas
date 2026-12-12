@@ -16,7 +16,7 @@
   // Il grezzo di una fonte («grezzi»: la registrazione a mano; «scorre»: gli
   // ultimi 3 minuti), da `da` in poi, già anonimizzato e chiuso in uno zip.
   // `nomi`: i pazienti che l'estensione conosce (registra.js), sostituiti come quelli delle pagine.
-  // `testi`: testi già pronti che lo zip porta (la traccia di un giro: testi/traccia-<tipo>.txt)
+  // `testi`: testi già pronti che lo zip porta (la traccia di un giro: testi/traccia-<tipo>.txt; il diario delle icone: testi/icone-esami.txt)
   async function esporta({ fonte = "grezzi", st, errori = [], da = 0, nomi = [], opz = {}, testi: pronti = [] }) {
     const pagine = [], flusso = [], note = [], schede = [], clic = [], grezzi = [], registro = [], diagnosi = [], tracce = [];
     for (const v of await RegistraDb.tx(fonte, "readonly", (s) => s.getAll())) {
@@ -42,6 +42,10 @@
     // le tracce dei giri della ricetta e della terapia (traccia-sw.js): una per giro, già senza il paziente
     for (const x of [...tracce.sort((a, b) => a.ts - b.ts), ...(Array.isArray(pronti) ? pronti : [])].slice(0, 20)) {
       if (x && typeof x.testo === "string" && /^traccia-[a-z]+\.txt$/.test(String(x.nome || ""))) testi.push({ nome: String(x.nome), testo: x.testo.slice(0, 400e3) });
+    }
+    // il diario delle icone degli esami (diario-icone.js), già senza nomi né identificativi: testi/icone-esami.txt
+    for (const x of Array.isArray(pronti) ? pronti : []) {
+      if (x && typeof x.testo === "string" && x.nome === "icone-esami.txt") { testi.push({ nome: x.nome, testo: x.testo.slice(0, 6e6) }); break; }
     }
     // le richieste del pannello (content.js): stesso indirizzo e metodo, un
     // attimo dopo che il pannello l'ha chiesta

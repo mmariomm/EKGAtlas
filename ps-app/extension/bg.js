@@ -1096,6 +1096,8 @@ const bgComandi = (msg, _sender, reply) => {
       // ponte tiene in memoria per il telefono (cartella, terapie, le sue note)
       if (typeof regCancella === "function") await regCancella().catch(() => {});
       if (typeof ponteDimentica === "function") await ponteDimentica().catch(() => {});
+      // e il diario delle icone degli esami (diario-icone.js) col suo sale: impronte, ma di questo turno
+      if (self.DiarioIcone?.sw?.dimentica) await self.DiarioIcone.sw.dimentica().catch(() => {});
       // e gli zip salvati (anonimizzati, ma di questo turno), e del registro degli
       // errori le voci che portano un paziente — un episodio, una richiesta, un
       // referto, il testo di una pagina (la ricetta del SISS, la Terapia, di chi
@@ -2811,6 +2813,12 @@ chrome.runtime.onInstalled?.addListener(riallinea);
 // Prima del registratore, del ponte e della stazione, che lo usano.
 try { importScripts("presa.js", "fuori-sw.js"); }
 catch (e) { console.error("PS Assist: il documento fuori schermo non parte", e); try { segnaErrore("avvio", { modulo: "presa.js, fuori-sw.js", perche: String(e && e.message || e).slice(0, 200) }); } catch { /* niente */ } }
+
+// Il diario delle icone degli esami (diario-icone.js): annota, senza nessuna
+// richiesta, le icone d'esame delle pagine che il medico carica; finisce nello
+// zip di ogni Registrazione. Prima del registratore, che lo mette nello zip.
+try { importScripts("diario-icone.js"); }
+catch (e) { console.error("PS Assist: il diario delle icone non parte", e); try { segnaErrore("avvio", { modulo: "diario-icone.js", perche: String(e && e.message || e).slice(0, 200) }); } catch { /* niente */ } }
 
 // Il registratore (⋯ → Registrazioni, registra.js): osserva e basta — mentre
 // il medico registra, e gli ultimi 3 minuti per la registrazione automatica.
