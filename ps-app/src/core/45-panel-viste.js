@@ -30,8 +30,8 @@
       const dp = diagPaginaAccesa();
       return `<div class="mtabw" role="group" aria-label="Nel gestionale"><div class="mtabh" aria-hidden="true">Nel gestionale</div>
         <button role="menuitemcheckbox" aria-checked="${on}" id="tabesmenu" class="mtab${on ? " on" : ""}" title="${on
-        ? "Acceso: nella pagina del paziente, sotto i filtri del diario, il bottone «Tabella esami» con i valori e i referti. Tocca per spegnerlo"
-        : "Spento: la pagina del gestionale resta com'è. Tocca per mettere nella pagina del paziente, sotto i filtri del diario, il bottone «Tabella esami» con i valori e i referti"}">
+        ? "Acceso: nella pagina del paziente, sotto i filtri del diario, il bottone «Tabella esami» con i valori e i referti, e sulle icone dei risultati e dei referti del diario la loro anteprima. Tocca per spegnerlo"
+        : "Spento: la pagina del gestionale resta com'è. Tocca per mettere nella pagina del paziente, sotto i filtri del diario, il bottone «Tabella esami» con i valori e i referti, e sulle icone dei risultati e dei referti del diario la loro anteprima"}">
         <span class="mtabt"><b>Tabella esami</b><small>nella pagina del paziente</small></span><span class="mtabsw" aria-hidden="true"><i></i></span></button>
         <button role="menuitemcheckbox" aria-checked="${dp}" id="diagpagmenu" class="mtab${dp ? " on" : ""}" title="${dp
         ? "Acceso: nella pagina di dimissione, accanto a ogni casella della diagnosi, un campo «Cerca diagnosi…»: un clic sulla voce scrive lì il codice (salvi tu). Tocca per spegnerlo"
@@ -358,6 +358,7 @@
       }
       this.pubblicaLavoro();   // la scheda di sottofondo racconta a che punto è
       tabellaEsami(this);      // la Tabella esami nella pagina del paziente, se accesa (54)
+      iconeEsami(this);        // con la Tabella accesa: l'anteprima sulle icone dei risultati e dei referti del diario (55)
       diagnosiPagina(this);    // la ricerca della diagnosi nella pagina di dimissione, se accesa (79)
     }
 

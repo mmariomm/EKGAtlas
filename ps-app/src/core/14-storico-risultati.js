@@ -401,6 +401,20 @@
     return null;
   }
 
+  // Il numero della richiesta di una riga del diario, «RICHIESTA_ID.RICHIESTA_PROG», dal link «Apri
+  // Prestazioni» della riga stessa (RcsSession.do): lega la finestra Risultati e il referto della STESSA
+  // richiesta (l'anteprima sulle icone, 55) — la stessa riga o lo stesso numero, mai nome e ora. "" se non c'è.
+  function richiestaDellaRiga(tr) {
+    for (const a of tr ? tr.querySelectorAll("a[onclick]") : []) {
+      const on = a.getAttribute("onclick") || "";
+      const m = /[?&]RICHIESTA_ID=(\d+)/.exec(on);
+      if (!m) continue;
+      const p = /[?&]RICHIESTA_PROG=(\d+)/.exec(on);
+      return `${m[1]}.${p ? p[1] : ""}`;
+    }
+    return "";
+  }
+
   function risultatiModel(doc, baseUrl) {
     const out = [], seen = new Set();
     for (const a of doc.querySelectorAll('a[title="Visualizza Risultati"]')) {
@@ -415,7 +429,7 @@
       const exams = (td?.getAttribute("title") || "").split(";")
         .map((x) => shortLabel(x.replace(/^\s*\d+-\d+\s*/, "")).trim()).filter(Boolean);
       const dt = istanteRiga(tr);
-      out.push({ id, url, exams, ts: dt ? dt.ts : 0, when: dt ? dt.when : "", dataVia: dt ? dt.via : "" });
+      out.push({ id, url, exams, ts: dt ? dt.ts : 0, when: dt ? dt.when : "", dataVia: dt ? dt.via : "", rid: richiestaDellaRiga(tr) });
     }
     out.sort((a, b) => b.ts - a.ts);
     return out;
@@ -515,5 +529,6 @@
   // One chronological list of everything the lab/radiology returned for this
   // patient: values we can read (risultati) and reported documents (referti).
   // what a values row needs to exist on its own, without the page
-  const risMeta = (e) => ({ id: e.id || "", url: e.url, label: e.label || "", exams: e.exams || [], when: e.when || "", ts: e.ts || 0 });
+  // (`rid`: il numero della richiesta della riga, richiestaDellaRiga — il referto di laboratorio della stessa richiesta ritrova questi valori)
+  const risMeta = (e) => ({ id: e.id || "", url: e.url, label: e.label || "", exams: e.exams || [], when: e.when || "", ts: e.ts || 0, rid: e.rid || "" });
 
