@@ -189,7 +189,10 @@ sessione. Vedi:
   «Spento · visto acceso l'ultima volta ieri alle 14:32» (l'ultimo messaggio vero che il telefono ha avuto da lui: la
   risposta al saluto, una risposta, la sonda — mai il «c'è» del ripetitore da solo; «non ancora visto» se mai) —, come sta
   («attivo», «silenzioso da 3 giorni», «non aggiornato (fermo alla 3.95.4)») e il suo ultimo aggiornamento («aggiornato da
-  solo ieri alle 08:12 (3.96.6 → 3.96.7)»), con **Usa questo** e **Scollega**. Una postazione: che cosa è (Stampa
+  solo ieri alle 08:12 (3.96.6 → 3.96.7)»), con **Usa questo**. Ogni riga (un PC, una postazione del PC in uso, un altro
+  PC del registro; le stampanti no) trascinata a sinistra scopre **Dimentica** (3.96.8): un PC se ne va dal telefono con
+  tutto quello che il telefono ne teneva, e lo sa (`scollega`; se non risponde, lo si dice); una postazione la scollega il
+  PC (`stazioneScollega`); un altro PC si nasconde qui finché non si associa di nuovo. Una postazione: che cosa è (Stampa
   Infermeria, o un PC intero che fa da stazione), la versione, «viva ora» o l'ultimo segno di vita, come sta («attiva»,
   «silenziosa da N giorni — spenta o disinstallata, non lo so», «non aggiornata…»; «disinstallata» SOLO se andandosene
   l'ha detto al suo PC: la Stampa Infermeria che si toglie da sola, ricordata 7 giorni), l'ultimo aggiornamento, l'ultimo
@@ -670,7 +673,9 @@ ordine o un promemoria non passa poi alla scheda dopo (sarebbero due). Mai un si
 (`modo`: «auto», «apri» — partito da sé dopo un `leggi`), `visto(ep, ids?, valori?, fino?)` (referti
 aperti ed esiti guardati sul telefono: solo la memoria dell'estensione, anche sul PC di sola lettura), `richieste` (il catalogo, con `ultimi`: per paziente ed esame quello che il PC scrive accanto al nome — ore tornate, in attesa da quando, rosso da quando; con una stazione di stampa collegata, `stampa: {stazione, dove}`), `ordina(ep, oid, esami, quesito, mio, nato, dest?)`, `nota(ep,
 testo)`, `promemoria(ep, testo)`, `fatto(ep, id)`, `cartella(ep, rileggi?)`, `cartellaSalva(ep, campi: {NOME:
-{prima, dopo}})`, `terapie(ep, rileggi?)`, `terapiaCerca(ep, q)`, `terapiaAggiungi(ep, rq, voce, visti)`, `terapiaFine` (il foglio «＋ Farmaco» chiuso), `accetta(k | ep, rq)`, `areaApri(ep, rq)`, `ristampe(ep)` (per richiesta anche `et` e `fo`: quante etichette e quanti fogli), `ristampa(ep, rid, oid, dest?, quali?)` (`quali`: `etichette` | `foglio` | `tutto`), `pdf(ep, ref, i)`, `stampa(rid, i, n, size, b)`, `stampaReferto(ep, ref, rid, dest?)`, `stazioneCollega(sta, nome)`,
+{prima, dopo}})`, `terapie(ep, rileggi?)`, `terapiaCerca(ep, q)`, `terapiaAggiungi(ep, rq, voce, visti)`, `terapiaFine` (il foglio «＋ Farmaco» chiuso), `accetta(k | ep, rq)`, `areaApri(ep, rq)`, `ristampe(ep)` (per richiesta anche `et` e `fo`: quante etichette e quanti fogli), `ristampa(ep, rid, oid, dest?, quali?)` (`quali`: `etichette` | `foglio` | `tutto`), `pdf(ep, ref, i)`, `stampa(rid, i, n, size, b)`, `stampaReferto(ep, ref, rid, dest?)`, `stazioneCollega(sta, nome)`, `stazioneRinomina(sta?, nome)`, `stazioneScollega(sta?, nome)`
+(3.96.8, «Dimentica» in Dispositivi: come «Scollega» nelle Impostazioni; senza `sta` solo la stazione che c'è, e solo col nome che il
+telefono ha mostrato),
 più `ciao`/`esci`/`tocco`/`ordini` per la sessione e lo stato degli ordini, e `dispositivo` (⋯ → Dispositivi: `{kind, nome,
 versione, stazione: {nome, presente, ultimo: {esito, fa}} | null}` — `presente` è la stazione nella sua stanza adesso,
 `ultimo` l'ultimo foglio finito mandato lì, dal giornale delle stampe, `fa` i millisecondi da allora —; una lettura, anche

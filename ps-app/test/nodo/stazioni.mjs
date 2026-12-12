@@ -6,7 +6,8 @@
  * ruoli, niente in chiaro da guardare), collegati col QR come sempre. Le due cose che non devono succedere: un
  * foglio alla stazione sbagliata, un foglio stampato due volte. E: la coppia di prima (una sola) che entra
  * nell'elenco senza ricollegare; un telefono di prima con due stazioni (niente stampato); la stazione che si è
- * tolta da sola (`fino`); «Rinomina»; con una stazione, al telefono le stesse parole di prima. (npm run test:nodo)
+ * tolta da sola (`fino`); «Rinomina»; «Dimentica» dal telefono (3.96.8: ponte-sw.js, `stazioneScollega` — la strada di
+ * «Scollega»); con una stazione, al telefono le stesse parole di prima. (npm run test:nodo)
  */
 import { webcrypto } from "node:crypto";
 import { discoNuovo, swNuovo, leggi, giri } from "./chrome-finto.mjs";
@@ -159,6 +160,41 @@ r = await collega(medico, inf5, "Quinta");
 check(attive(medico).length === 4 && !r.ok && /già 4 stazioni/.test(r.errore), `la quinta: «${r.errore}»`);
 r = await medico.ev("stmScollegaDa")({ id: attive(medico)[0].id });
 check(r.ok && attive(medico).length === 3, "«Scollega» di una riga: solo quella");
+
+console.log("\n«Dimentica» dal telefono (3.96.8, ⋯ → Dispositivi): la strada di «Scollega» nelle Impostazioni");
+{
+  // la funzione vera di ponte-sw.js (il comando `stazioneScollega`), sul PC del medico vero: le sue stazioni, il suo stmScollega
+  const src = leggi("extension/ponte-sw.js");
+  const i = src.indexOf("// (3.96.8) «Dimentica» una stazione di stampa dal telefono"), j = src.indexOf("// (3.96.7) L'ultimo aggiornamento di questo PC", i);
+  const note = [];
+  const dimentica = new Function("PsaArchivio", "stmScollega", "corto", "ponteNota", "ponteScriviStato", src.slice(i, j) + "\nreturn ponteStazioneScollega;")(
+    medico.ev("PsaArchivio"), medico.ev("stmScollega"), (x, n = 160) => String(x == null ? "" : x).slice(0, n), (t) => note.push(t), async () => {});
+  check(/if \(d\.cmd === "stazioneScollega" && typeof stmScollega === "function"\) return await ponteStazioneScollega\(d\);/.test(src)
+    && !/"stazioneScollega"/.test(src.slice(src.indexOf("const PONTE_LETTURA"), src.indexOf("const ponteSolaLettura"))),
+    "sul PC: il comando c'è, nella sessione del telefono (una scrittura: sulla build di sola lettura no)");
+  const pubblico = async () => ((await medico.ev(`chrome.storage.session.get("stazione")`)).stazione || {}).tutte || [];
+  let l = attive(medico);
+  const [x1, x2] = l;
+  let r = await dimentica({ sta: x2.id, nome: x2.etichetta });
+  await giri(); await attendi(30);
+  l = attive(medico);
+  check(r.ok && r.dati.nome === x2.etichetta && !l.some((c) => c.id === x2.id) && l.length === 2 && medico.ev(`(() => { const x = stmDi(${JSON.stringify(x2.id)}); return !x || !!x.coppia.revoca; })()`),
+    `col suo numero: scollegata come da «Scollega» (la chiave non vale più; la stazione accesa lo sa subito, e la coppia se ne va), le altre restano (${l.map((c) => c.etichetta).join(" · ")})`);
+  check(!(await pubblico()).some((c) => c.id === x2.id) && (await pubblico()).length === 2, "…e nelle Impostazioni del PC (Stazione di stampa) non c'è più");
+  check(note.some((t) => t === `iPhone · stazione di stampa dimenticata: ${x2.etichetta}`), "nel Registro del PC: «iPhone · stazione di stampa dimenticata: …»");
+  r = await dimentica({ sta: x2.id, nome: x2.etichetta });
+  check(!r.ok && /non è più collegata/.test(r.errore), "una seconda volta (o una stazione che non c'è): no, e lo dice");
+  r = await dimentica({ nome: x1.etichetta });
+  check(!r.ok && attive(medico).length === 2, "senza numero con due stazioni (un telefono con l'elenco di prima): no — mai una a caso");
+  r = await dimentica({ sta: "../x", nome: x1.etichetta });
+  check(!r.ok && attive(medico).length === 2, "un numero storto: no");
+  await medico.ev("stmScollegaDa")({ id: attive(medico)[1].id });
+  const sola = attive(medico)[0];
+  r = await dimentica({ nome: "Un'altra" });
+  check(!r.ok && attive(medico).length === 1, "con una sola, senza numero: solo se ha il nome che il telefono ha mostrato (qui un altro: no)");
+  r = await dimentica({ nome: sola.etichetta });
+  check(r.ok && attive(medico).length === 0 && !(await pubblico()).length, `…col suo nome («${sola.etichetta}»): scollegata, e nessuna stazione resta`);
+}
 
 console.log("\nla coppia di prima (una stazione sola): nell'elenco, senza ricollegare");
 {

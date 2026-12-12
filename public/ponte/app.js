@@ -131,6 +131,9 @@
     // (3.96.4) più PC: lo «Scollega» di un PC non attivo che sta parlando con lui (id), il sesto PC inquadrato
     scollegaVia: new Set(), troppi: null,
     cambioAuto: null,    // (3.96.7) passati da sé a un altro PC (quello di prima non rispondeva): { da, a } — l'avviso, a sessione aperta
+    // (3.96.8) «Dimentica» in Dispositivi: la riga aperta col dito (una sola), quelle che se ne stanno andando, la riga
+    // «Trascina a sinistra…» di questa apertura
+    dimAperta: "", dimVia: new Set(), dimHint: false,
   };
   const MODO = "psassist.ponte.modo";
   // (un «dafare» ricordato da prima: Da fare non è più una scelta della testa — si torna alla Lista)
@@ -627,27 +630,13 @@
     await caricaCopia(p.id);   // (solo la copia di QUEL PC)
     await parti(p);
   }
-  // «Scollega» un PC della lista (la sua chiave via da qui). L'attivo: via quello e si passa a un altro
-  // (o, se era l'ultimo, si resta senza associazione).
-  // (3.96.4) Un PC non attivo: una sessione breve con lui (come la sonda, ma con la sessione) e «scollega», così lo sa
-  // anche lui; se in SCOLLEGA_MS non risponde, sul telefono si toglie lo stesso, e lo si dice.
+  // Un PC della lista che non è l'attivo lo sa con una sessione breve (come la sonda, ma con la sessione: sessioneBreve)
+  // e «scollega»; se in SCOLLEGA_MS non risponde, sul telefono si toglie lo stesso, e lo si dice. (3.96.8: in Dispositivi
+  // è «Dimentica», la riga trascinata a sinistra — dimenticaPc, più sotto; il «Scollega» di ogni riga non c'è più.)
   const SCOLLEGA_MS = 8e3;
-  async function dimenticaPcId(id) {
-    if (!S.coppia || id === S.coppia.id) return scollegaAttivo();   // (l'attivo: come «Scollega il PC», lo sa anche il PC)
-    const p = S.pcs.find((x) => x.id === id);
-    if (!p || S.scollegaVia.has(id)) return;
-    S.scollegaVia.add(id); render();
-    const detto = await sessioneBreve(p, "scollega", SCOLLEGA_MS).catch(() => false);
-    S.scollegaVia.delete(id);
-    S.pcs = S.pcs.filter((x) => x.id !== id);
-    cassaTogli(id); discoTogli(id); DISP.delete(id);
-    salvaPcs();
-    avviso(detto ? `«${nomePc(p)}» scollegato` : `Fatto sul telefono. Su «${nomePc(p)}» resta «iPhone associato» finché non premi «Scollega l'iPhone» lì`, detto ? "ok" : "warn", !detto);
-    render();
-  }
-  // «Scollega» (il ⋯, o il 🗑️ di un PC della lista) non si disfa — serve un QR nuovo —: due tocchi, come un
+  // «Scollega il PC» (il ⋯) e «Cancella i dati salvati» non si disfano — serve un QR nuovo —: due tocchi, come un
   // ordine. Il primo arma per 6 secondi (il ⋯ resta aperto e lo dice), il secondo scollega; un secondo tocco
-  // entro 800 ms è un doppio tocco per sbaglio e non conta. `id`: quello del PC, o «*» per il PC attivo.
+  // entro 800 ms è un doppio tocco per sbaglio e non conta. `id`: «*» per il PC attivo, «copia» per i dati salvati.
   function armaVia(id, menu = true) {
     const ora = Date.now(), a = S.viaArma;
     if (menu) S.menu = true;   // (il tocco nel ⋯ lo chiude: qui resta aperto finché non scollega — in Dispositivi no)
@@ -931,6 +920,7 @@
     if (c && S.coppia && c.a === S.coppia.id) avviso(`Collegato a «${nomePc(S.coppia)}»${c.da ? ` — «${c.da}» non risponde` : ""}`, "", false, null, 6000);
     render();
     appuntiAvvia();   // (i pin «Da rivedere»: la chiave d'accordo col PC, poi letti — una volta)
+    if (S.vista.nome === "dispositivi") caricaDispositivi(true);   // (3.96.8: collegati con Dispositivi davanti — dopo «Dimentica» dell'attivo —: le sue postazioni e stampanti)
     // il codice dell'associazione si guarda solo adesso, accanto a quello sotto il QR del PC: poi non serve
     carica().then(() => { if (nuova && S.fase === "pronta") avviso(`Associato · codice ${codice}`); });
   }
@@ -1034,7 +1024,8 @@
     }
     if (h.tipo !== P.TIPO.DATI_PC || !S.canale) return;
     let d;
-    try { d = await S.canale.decifra(b); } catch { return; }
+    const canale = S.canale;
+    try { d = await canale.decifra(b); } catch { return; }
     visto(S.coppia);   // (⋯ → Dispositivi: «visto alle …»)
     if (d.re != null) {
       const a = S.attese.get(d.re);
@@ -1046,7 +1037,8 @@
       else a.no(errDa(d));
       return;
     }
-    if (d.evento === "fine") return chiusa(d.perche, d.testo);
+    // (3.96.8: la fine di una sessione che intanto non è più quella di adesso — il PC appena dimenticato —: niente)
+    if (d.evento === "fine") return canale === S.canale ? chiusa(d.perche, d.testo) : undefined;
     if (d.evento === "ordine" && d.ordine) { ordineVisto(d.ordine); render(); return; }
     // (le stampe del PC cambiate: i bottoni di stampa si accendono o si spengono, col perché)
     if (d.evento === "stampa" && d.stampa && typeof d.stampa === "object") { if (S.catalogo) { S.catalogo = { ...S.catalogo, stampa: d.stampa }; render(); } return; }
@@ -2353,9 +2345,11 @@
   });
   function apriDispositivi() {
     S.vista = { nome: "dispositivi", ep: "" };
-    S.menu = false;
+    S.menu = false; S.dimAperta = "";
     window.scrollTo(0, 0);
+    dimSuggerisci();
     caricaDispositivi();
+    dimAccenna();
   }
   // `soloQui`: solo il PC attivo, nella sessione che c'è (tornati sull'app): nessuna presa nuova
   async function caricaDispositivi(soloQui = false) {
@@ -2397,7 +2391,7 @@
     // (si ridisegna solo Dispositivi, dove le sonde si vedono: mai sotto chi sta scrivendo altrove)
     const ridisegna = () => { if (S.vista.nome === "dispositivi") render(); };
     const lavoro = sonda(p).then((r) => {
-      if (!r) return;   // (la stanza dell'attivo: niente sonda)
+      if (!r || !S.pcs.includes(p)) return;   // (la stanza dell'attivo: niente sonda; un PC dimenticato intanto: niente di lui)
       DISP.set(p.id, { ...r, ts: Date.now() });
       // (un messaggio vero del PC — anche «associato a un altro telefono»: è acceso)
       if (r.stato === "su" || r.stato === "altro") {
@@ -2713,8 +2707,9 @@
     const stz = x.stz ? (() => { const pc = pcDi(x.stz.tag); return `<div class="d3">🖨️ Stazione di stampa${x.stz.tag ? ` · <span class="ok">collegata${pc ? ` a <b>${esc(String(pc.nome).slice(0, 40))}</b>` : " a un PC"}</span>` : ` · <span class="warn">non collegata</span>`}</div>`; })() : "";
     const tocco = !x.tel && x.kind !== "stazione" ? ` data-a="regpc" data-id="${esc(x.h)}"` : "";
     const aiuto = S.regAiuto === x.h ? `<div class="d3">Per collegarlo: ⋯ → Scansiona il QR sul PC (PS Assist → iPhone → Associa).</div>` : "";
-    return `<div class="dsp${tocco ? " tocca" : ""}"${tocco}><div class="d1"><span class="em" aria-hidden="true">${x.kind === "lettura" ? "👁️" : x.kind === "stazione" ? "🖨️" : "💻"}</span><b>${esc(nome || tipo)}</b><span class="dtipo">${tipo}</span>${
-      ver ? `<span class="dver">v${esc(ver)}</span>` : ""}</div><div class="d2">${par}<span class="dvisto">${esc(vistoReg(x))}</span></div>${sta}${stz}${aiuto}</div>`;
+    // (3.96.8) trascinata a sinistra, «Dimentica»: nascosta su questo iPhone finché non si associa di nuovo
+    return scorrevole("reg:" + x.h, nome || tipo, `<div class="dsp${tocco ? " tocca" : ""}"${tocco}><div class="d1"><span class="em" aria-hidden="true">${x.kind === "lettura" ? "👁️" : x.kind === "stazione" ? "🖨️" : "💻"}</span><b>${esc(nome || tipo)}</b><span class="dtipo">${tipo}</span>${
+      ver ? `<span class="dver">v${esc(ver)}</span>` : ""}</div><div class="d2">${par}<span class="dvisto">${esc(vistoReg(x))}</span></div>${sta}${stz}${aiuto}</div>`);
   }
   // l'ultimo foglio mandato alla stazione, in parole: «ultimo foglio stampato alle 14:32»
   function foglioDi(u) {
@@ -2768,7 +2763,12 @@
         S.rinomina.errore ? `<p class="etierr" role="alert">${esc(S.rinomina.errore)}</p>` : `<p class="stdesc">Il nome vale sul PC e qui: sulla stazione resta il suo. Vuoto, torna il suo.</p>`}`
       : ` <button type="button" class="quiet starin1" data-a="starin" data-sta="${esc(y.id || "")}" data-nome="${esc(String(y.nome || "").slice(0, 40))}">Rinomina</button>`) : "");
     const tolte = (info && Array.isArray(info.tolte) ? info.tolte : []).filter((y) => y && typeof y === "object" && y.tolta).slice(0, 6);
-    if (ss.length) return [...ss.map((y) => rigaStazione(y, regStazione(r, y.nome), ref, rin(y))), ...tolte.map((y) => rigaStazione(y, null, ref))];
+    // (3.96.8) una postazione del PC attivo, collegato: trascinata a sinistra, «Dimentica» — il PC la scollega (come «Scollega»
+    // nelle sue Impostazioni). Le altre (di un altro PC, o del PC che adesso non risponde) si guardano e basta, come «Rinomina».
+    const via = (y) => S.dimVia.has(dimStaK(p, y));
+    const riga = (y) => (qui && pronto() ? scorrevole(dimStaK(p, y), String(y.nome || "Stazione di stampa").slice(0, 40), rigaStazione(y, regStazione(r, y.nome), ref, rin(y)),
+      ` data-sta="${esc(y.id || "")}" data-nome="${esc(String(y.nome || "").slice(0, 40))}"`) : rigaStazione(y, regStazione(r, y.nome), ref, rin(y)));
+    if (ss.length) return [...ss.filter((y) => !via(y)).map(riga), ...tolte.map((y) => rigaStazione(y, null, ref))];
     // il PC adesso non risponde: le stazioni che ha annunciato nel registro (il nome; la versione e l'ultimo segno di vita, dalla loro riga)
     const l = r && Array.isArray(r.stas) && r.stas.length > 1 ? r.stas : r && r.sta ? [r.sta] : [];
     return [...l.map((y) => rigaStazione({ nome: y.nome }, regStazione(r, y.nome), ref)), ...tolte.map((y) => rigaStazione(y, null, ref))];
@@ -2804,12 +2804,11 @@
       h.vita.tono === "warn" ? esc(h.vita.testo.replace(/^non si sente [^—]*— /, "")) : "", h.agg ? esc(h.agg) : ""].filter(Boolean).join(" · ");
     // lo stato dell'associazione per primo: di questo iPhone (e se è collegato adesso), o ormai di un altro
     const par = x.stato === "altro" ? pillola("altro", "Associato a un altro telefono") : pillola("qui", "Associato a questo iPhone");
-    const via = S.scollegaVia.has(p.id), arma = S.viaArma && S.viaArma.id === p.id;
-    const usa = qui ? "" : `<button type="button" class="dbtn" data-a="pc" data-id="${esc(p.id)}"${blocco || via ? " disabled" : ""}>Usa questo</button>`;
-    const togli = `<button type="button" class="dbtn quiet${arma ? " arma" : ""}" data-a="pcvia" data-id="${esc(p.id)}"${via ? " disabled" : ""}>${via ? "Scollego…" : arma ? "Scollego? Tocca di nuovo" : "Scollega"}</button>`;
-    return `<div class="dsp${qui ? " qui" : ""}" data-pc="${esc(p.id)}"><div class="d1"><span class="em" aria-hidden="true">💻</span><b>${esc(suo || tipo)}</b>${
+    // «Usa questo» (non per quello in uso); dimenticarlo è la riga trascinata a sinistra (3.96.8: niente più «Scollega» qui)
+    const usa = qui ? "" : `<button type="button" class="dbtn" data-a="pc" data-id="${esc(p.id)}"${blocco ? " disabled" : ""}>Usa questo</button>`;
+    return scorrevole("pc:" + p.id, suo || tipo, `<div class="dsp${qui ? " qui" : ""}" data-pc="${esc(p.id)}"><div class="d1"><span class="em" aria-hidden="true">💻</span><b>${esc(suo || tipo)}</b>${
       suo ? `<span class="dtipo">${tipo}</span>` : ""}${qui ? `<span class="duso">in uso</span>` : ""}${ver ? `<span class="dver">v${esc(ver)}</span>` : ""}</div><div class="d2 ${tono}" role="status">${par}<i></i>${esc(stato)}</div>${
-      sta ? `<div class="d4">${sta}</div>` : ""}<div class="dazioni">${usa}${togli}</div></div>`;
+      sta ? `<div class="d4">${sta}</div>` : ""}${usa ? `<div class="dazioni">${usa}</div>` : ""}</div>`);
   }
   // Le due stampanti del PC attivo (etichette e A4): il nome scelto sul PC e se l'aiutante di stampa le vede adesso
   // (il comando `dispositivo`: `stampanti`; un PC di prima non le dice)
@@ -2856,11 +2855,13 @@
   }
   function vistaDispositivi() {
     const qui = S.coppia && S.coppia.id;
-    const l = S.pcs.filter((p) => !p.provvisoria).sort((a, b) => (a.id === qui ? -1 : b.id === qui ? 1 : 0));   // l'attivo in cima
+    // (3.96.8: senza quelle che se ne stanno andando — «Dimentica» —, e senza gli altri PC nascosti qui)
+    const l = S.pcs.filter((p) => !p.provvisoria && !S.dimVia.has("pc:" + p.id)).sort((a, b) => (a.id === qui ? -1 : b.id === qui ? 1 : 0));   // l'attivo in cima
     // gli altri PC con PS Assist: quelli del registro che non sono di questo telefono (né stazioni dei suoi PC: stanno sopra)
     const miei = new Set(S.pcs.flatMap((p) => p.impronte || []));
     const mieiTag = new Set(l.map(regDi).filter(Boolean).flatMap((r) => [r.sta, ...(Array.isArray(r.stas) ? r.stas : [])]).filter((y) => y && y.tag).map((y) => y.tag));
-    const altri = (REG.l || []).filter((x) => !(x.tel && miei.has(x.tel)) && !(x.stz && x.stz.tag && mieiTag.has(x.stz.tag)));
+    const nasc = nascostiLeggi();
+    const altri = (REG.l || []).filter((x) => !(x.tel && miei.has(x.tel)) && !(x.stz && x.stz.tag && mieiTag.has(x.stz.tag)) && !nascosta(x, nasc) && !S.dimVia.has("reg:" + x.h));
     const titolo = (t) => `<div class="dgruppo">${esc(t)}</div>`;
     const sotto = REG.stato === "controllo" && !REG.l ? `<div class="dsp"><div class="d2"><i></i>Controllo…</div></div>`
       : REG.stato === "no" && !REG.l ? `<div class="dsp"><div class="d2"><i></i>Elenco non disponibile adesso</div></div>`
@@ -2872,10 +2873,302 @@
     const conSta = l.map((p) => ({ p, ss: stazioniHtml(p, ref) })).filter((y) => y.ss.length);
     const post = conSta.length ? conSta.map(({ p, ss }) => `${l.length > 1 ? `<div class="dsotto">su ${esc(nomePc(p))}</div>` : ""}${ss.join("")}`).join("")
       : `<div class="dsp"><div class="d2"><i></i>Nessuna postazione installata</div></div>`;
-    return `<main>${indietro}${stampaHtml()}<div class="carta dsps">${titolo("Postazioni infermiere")}${post}</div>
-      <div class="carta dsps">${titolo("PC di questo iPhone")}${blocco && l.length > 1 ? `<p class="dperche" role="status">${esc(CAMBIO_NO)}</p>` : ""}${l.map((p) => rigaDispositivo(p, blocco, ref, ora)).join("")}</div>
+    // (3.96.8) «Trascina a sinistra per dimenticare», le prime volte: sotto il titolo della prima carta con una riga da trascinare
+    const pcs = l.map((p) => rigaDispositivo(p, blocco, ref, ora)).join("");
+    const sugg = S.dimHint ? [post, pcs, sotto].find((h) => h.includes('class="dsw')) : null;
+    const hint = (h) => (sugg && h === sugg ? DIM_HINT : "");
+    return `<main>${indietro}${stampaHtml()}<div class="carta dsps">${titolo("Postazioni infermiere")}${hint(post)}${post}</div>
+      <div class="carta dsps">${titolo("PC di questo iPhone")}${hint(pcs)}${blocco && l.length > 1 ? `<p class="dperche" role="status">${esc(CAMBIO_NO)}</p>` : ""}${pcs}</div>
       <div class="carta dsps">${titolo("Stampanti")}${stampantiHtml() || `<div class="dsp"><div class="d2"><i></i>Le dice il PC attivo</div></div>`}</div>${
-      sotto ? `<div class="carta dsps">${titolo("Altri PC con PS Assist")}${sotto}</div>` : ""}</main>`;
+      sotto ? `<div class="carta dsps">${titolo("Altri PC con PS Assist")}${hint(sotto)}${sotto}</div>` : ""}</main>`;
+  }
+
+  // ----------------------------------------------------- «Dimentica» (3.96.8)
+  // Richiesta del medico: in Dispositivi una riga trascinata a sinistra scopre, sul bordo destro, il bottone rosso
+  // «Dimentica»; un tocco lì lo fa — il gesto e il tocco sono la conferma, niente altro da confermare. Una riga aperta
+  // alla volta; il dito verso destra, un tocco altrove o la pagina che scorre la richiudono. La direzione si decide una
+  // volta sola, appena il dito si è mosso (DIM_SOGLIA): in verticale la pagina scorre e la riga resta com'è. Il dito
+  // muove solo un `transform` (niente ridisegni sotto il dito). Che cosa vuol dire, riga per riga:
+  //   - un PC di questo iPhone: via tutto quello che il telefono tiene di lui — la chiave (la cassa), la sua riga della
+  //     lista (con la versione, quando si è fatto sentire, quando lo si è usato), la copia su disco e i file aperti, dove
+  //     stampa il telefono con lui, quello che dicono le sue sonde —; e il PC lo sa, se risponde: «scollega», come il
+  //     «Scollega» di prima (nella sessione, o in una breve nella sua stanza). Se non risponde, sul telefono è dimenticato
+  //     lo stesso, e lo si dice (DIM_LONTANO). L'attivo: la presa si chiude pulita e si passa a un altro PC — acceso,
+  //     come sceglie l'apertura (pcDaUsare); nessuno acceso: l'ultimo usato, e il ricollegamento da sé fa il resto;
+  //     nessun PC: la schermata per associarne uno. Fra gli «Altri PC» la sua riga del registro non torna da sola.
+  //   - una postazione infermiere (del PC attivo, collegato): il PC la scollega come «Scollega» nelle sue Impostazioni
+  //     (il comando `stazioneScollega`, nella sessione: ponte-sw.js → stazione-sw.js, stmScollega). Le altre: si guardano.
+  //   - un altro PC del registro: nascosto su questo iPhone, finché non si associa di nuovo (il registro sta sul
+  //     ripetitore, e lì non cambia niente).
+  //   - le stampanti: niente (sono della loro postazione).
+  // Mai con un invio in corso (DIM_NO, come il cambio di PC). Senza dito — VoiceOver, una tastiera — il bottone c'è lo
+  // stesso, col suo nome («Dimentica «Box 3»»): ci si arriva scorrendo i comandi della pagina, e il fuoco lo scopre.
+  // Le funzioni del gesto e quelle che dimenticano: test/nodo/dimentica.mjs.
+  const DIM_W = 96;          // quanto si apre la riga: il bottone rosso, largo per il pollice (e sempre più di 44 punti)
+  const DIM_SOGLIA = 10;     // px di dito prima di decidere la direzione
+  const DIM_VEL = 0.3;       // px/ms: un colpo di dito decide da sé (verso sinistra apre, verso destra chiude)
+  const DIM_VIA_MS = 260;    // la riga che se ne va (app.css, .dsw.va)
+  const DIM_NO = "Finisce l'invio in corso, poi puoi dimenticarlo";
+  const DIM_LONTANO = "Dimenticato. Sul PC resta l'associazione finché non fai «Scollega l'iPhone» lì o un QR nuovo";
+  const DIM_VECCHIO = "Questo PC non lo sa ancora fare: aggiorna PS Assist sul PC";
+  const DIM_SUGG = "psassist.ponte.dimentica.v1", DIM_SUGG_N = 3;   // quante volte si è vista la riga «Trascina…» (un numero, niente altro)
+  const DIM_HINT = `<p class="dimhint" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>Trascina a sinistra per dimenticare</p>`;
+  const ICO_DIM = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
+  const NASCOSTI = "psassist.ponte.nascosti.v1", NASCOSTI_MAX = 100;   // gli «Altri PC» nascosti qui: impronte opache del registro, niente nomi
+  const dimStaK = (p, y) => `sta:${p.id}:${(y && y.id) || ""}`;
+  // La riga: il suo contenuto (che il dito porta) e, sotto, sul bordo destro, il bottone rosso — sempre nel documento, col
+  // suo nome per VoiceOver; coperto finché la riga non si apre (o il fuoco non ci arriva). `attr`: quello che serve al comando.
+  function scorrevole(k, chi, dentro, attr = "") {
+    return `<div class="dsw${S.dimAperta === k ? " aperta" : ""}" data-dk="${esc(k)}">${dentro}<button type="button" class="dimbtn" data-a="dimvia" data-dk="${esc(k)}"${attr} aria-label="Dimentica «${esc(chi)}»">${ICO_DIM}<span>Dimentica</span></button></div>`;
+  }
+  // ---- il gesto, senza il documento: la direzione (una volta sola), dove sta la riga sotto il dito, aperta o no a dito alzato
+  // «x» la riga, «y» la pagina (la riga resta com'è), «» non ancora
+  function dimDirezione(dx, dy) { return Math.hypot(dx, dy) < DIM_SOGLIA ? "" : Math.abs(dx) > Math.abs(dy) * 1.2 ? "x" : "y"; }
+  // da 0 (chiusa) a -w (aperta), col dito — mai oltre il bottone; verso destra, chiusa, un elastico corto
+  function dimPosto(base, dx, w = DIM_W) {
+    const x = base + dx;
+    return x > 0 ? Math.min(12, x / 4) : Math.max(x, -w);
+  }
+  // a dito alzato: un colpo deciso vale da sé; se no, aperta oltre la metà
+  function dimFine(base, dx, v, w = DIM_W) { return v <= -DIM_VEL ? true : v >= DIM_VEL ? false : base + dx < -w / 2; }
+  // ---- il gesto, nel documento (gli ascoltatori sono con gli altri gesti, più sotto)
+  let dimG = null;      // il dito su una riga: { k, el, x0, y0, base, dir, dx, x, t, v, id }
+  let dimTocco = 0;     // un trascinamento appena finito, o una riga chiusa toccandone un'altra: il clic che segue non conta
+  let dimY = 0;         // dove stava la pagina quando la riga si è aperta (la pagina che scorre la chiude)
+  let dimAnima = 0;     // una riga che se ne va, o che accenna il gesto: i ridisegni aspettano (render)
+  let dimRaf = 0;
+  const dimRiga = (k) => (k ? [...$app.querySelectorAll(".dsw")].find((x) => x.dataset.dk === k) || null : null);
+  function dimChiudi() {
+    const el = dimRiga(S.dimAperta);
+    S.dimAperta = "";
+    if (el) el.classList.remove("aperta");
+  }
+  function dimApri(k) {
+    if (S.dimAperta && S.dimAperta !== k) dimChiudi();
+    S.dimAperta = k; dimY = window.scrollY || 0;
+    const el = dimRiga(k);
+    if (el) el.classList.add("aperta");
+    dimVisto();
+  }
+  function dimGiu(e) {
+    if (e.button !== undefined && e.button > 0) return;
+    if (dimG) dimSu({ type: "pointercancel", pointerId: dimG.id, timeStamp: e.timeStamp });   // (un dito di prima mai alzato qui: finito)
+    const t = e.target, riga = t && t.closest ? t.closest(".dsw") : null;
+    const aperta = !!riga && riga.dataset.dk === S.dimAperta;
+    for (const x of $app.querySelectorAll(".dsw.peek")) x.classList.remove("peek");
+    // una riga aperta e il dito altrove: si richiude (e il tocco su un'altra riga non fa altro)
+    if (S.dimAperta && !aperta) { dimChiudi(); if (riga) dimTocco = Date.now(); }
+    if (!riga || t.closest(".dimbtn, input, textarea") || S.dimVia.has(riga.dataset.dk)) return;
+    dimG = { k: riga.dataset.dk, el: riga, x0: e.clientX, y0: e.clientY, base: aperta ? -DIM_W : 0, dir: "", dx: 0, x: 0, t: e.timeStamp || Date.now(), v: 0, id: e.pointerId };
+  }
+  function dimMuovi(e) {
+    const g = dimG;
+    if (!g || e.pointerId !== g.id) return;
+    const dx = e.clientX - g.x0, dy = e.clientY - g.y0;
+    if (!g.dir) {
+      g.dir = dimDirezione(dx, dy);
+      if (!g.dir) return;
+      if (g.dir === "y") { dimG = null; return; }   // la pagina scorre: la riga resta com'è
+      trascino = true;   // (nessun ridisegno sotto il dito)
+      if (S.dimAperta && S.dimAperta !== g.k) dimChiudi();
+      g.el.classList.add("tira");
+      try { g.el.setPointerCapture(e.pointerId); } catch { /* niente */ }
+    }
+    const t = e.timeStamp || Date.now();
+    if (t > g.t) g.v = 0.7 * ((dx - g.dx) / (t - g.t)) + 0.3 * g.v;
+    g.dx = dx; g.t = t; g.x = dimPosto(g.base, dx);
+    // (la riga e il bottone attaccato a lei: solo i loro transform, una volta per fotogramma)
+    if (!dimRaf) dimRaf = requestAnimationFrame(() => { dimRaf = 0; if (dimG === g) dimSposta(g.el, `translate3d(${g.x}px,0,0)`); });
+  }
+  const dimSposta = (el, t) => { const f = el.firstElementChild, b = el.lastElementChild; if (f) f.style.transform = t; if (b && b !== f) b.style.transform = t; };
+  function dimSu(e) {
+    const g = dimG;
+    if (!g || e.pointerId !== g.id) return;
+    dimG = null;
+    if (g.dir !== "x") return;   // un tocco: il clic fa il suo
+    dimTocco = Date.now();
+    if (dimRaf) { cancelAnimationFrame(dimRaf); dimRaf = 0; }
+    const t = e.timeStamp || Date.now(), v = t - g.t > 100 ? 0 : g.v;   // (fermo prima di alzare il dito: nessun colpo)
+    g.el.classList.remove("tira");
+    dimSposta(g.el, "");   // (la molla: da dove stanno a dove vanno, app.css)
+    if (e.type !== "pointercancel" && dimFine(g.base, g.dx, v)) dimApri(g.k);
+    else if (S.dimAperta === g.k) dimChiudi();
+    trascino = false;
+    if (rinviato && !premuto && !dimAnima) { rinviato = false; render(); }
+  }
+  // (in cattura, prima dei gesti) il clic che segue un trascinamento, o la riga chiusa toccandone un'altra, non conta; un
+  // tocco sulla riga aperta la richiude. true: il clic finisce qui
+  function dimClic(e) {
+    const riga = e.target && e.target.closest ? e.target.closest(".dsw") : null;
+    if (!riga) return false;
+    const btn = !!e.target.closest(".dimbtn");
+    if (Date.now() - dimTocco < 450 && !btn) { dimTocco = 0; return true; }
+    if (S.dimAperta && riga.dataset.dk === S.dimAperta && !btn) { dimChiudi(); return true; }
+    return false;
+  }
+  // il fuoco sul bottone (VoiceOver, la tastiera): la riga si apre, e il bottone si vede
+  function dimFuoco(e) {
+    const b = e.target && e.target.closest ? e.target.closest(".dimbtn") : null, riga = b && b.closest(".dsw");
+    if (riga && !dimG && S.dimAperta !== riga.dataset.dk && !S.dimVia.has(riga.dataset.dk)) dimApri(riga.dataset.dk);
+  }
+  function dimScorre() { if (S.dimAperta && !dimG && Math.abs((window.scrollY || 0) - dimY) > 8) dimChiudi(); }
+  // la riga se ne va: si chiude in altezza; il ridisegno dopo (che non la mette più) aspetta
+  function dimVa(k) {
+    S.dimVia.add(k);
+    if (S.dimAperta === k) S.dimAperta = "";
+    const el = dimRiga(k);
+    if (!el) return;
+    el.style.height = el.offsetHeight + "px";
+    void el.offsetHeight;   // (la misura di partenza: da lì l'altezza va a zero)
+    el.classList.add("va");
+    clearTimeout(dimAnima);
+    dimAnima = setTimeout(() => { dimAnima = 0; if (!premuto && !trascino) { rinviato = false; render(); } }, DIM_VIA_MS);
+  }
+  // «Trascina a sinistra per dimenticare»: le prime DIM_SUGG_N aperture di Dispositivi, e mai più dopo una riga aperta col dito
+  function dimSuggerisci() {
+    let n = DIM_SUGG_N;
+    try { n = Number(localStorage.getItem(DIM_SUGG)) || 0; } catch { /* senza memoria: niente riga */ }
+    S.dimHint = n < DIM_SUGG_N;
+    if (S.dimHint) try { localStorage.setItem(DIM_SUGG, String(n + 1)); } catch { /* niente */ }
+  }
+  function dimVisto() { try { if ((Number(localStorage.getItem(DIM_SUGG)) || 0) < DIM_SUGG_N) localStorage.setItem(DIM_SUGG, String(DIM_SUGG_N)); } catch { /* niente */ } }
+  // …e, con quella riga, la prima riga da trascinare accenna il gesto, una volta (i ridisegni aspettano che finisca)
+  function dimAccenna() {
+    if (!S.dimHint || S.dimAperta || (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)) return;
+    const el = $app.querySelector(".dsw");
+    if (!el) return;
+    el.classList.add("peek");
+    clearTimeout(dimAnima);
+    dimAnima = setTimeout(() => { dimAnima = 0; if (rinviato && !premuto && !trascino) { rinviato = false; render(); } }, 1600);
+  }
+  // ---- gli altri PC nascosti qui: { "h:<riga del registro>" | "t:<impronta del telefono associato>": { tel, ts } }
+  let nascMem = null;   // (senza la memoria del telefono valgono finché l'app è aperta)
+  function nascostiLeggi() {
+    if (nascMem) return nascMem;
+    try { const o = JSON.parse(localStorage.getItem(NASCOSTI) || "null"); nascMem = o && typeof o === "object" && !Array.isArray(o) ? o : {}; } catch { nascMem = {}; }
+    return nascMem;
+  }
+  function nascostiAggiungi(voci) {
+    const l = Object.entries({ ...nascostiLeggi(), ...voci }).filter(([, m]) => m && typeof m === "object")
+      .sort((a, b) => (Number(b[1].ts) || 0) - (Number(a[1].ts) || 0)).slice(0, NASCOSTI_MAX);
+    nascMem = Object.fromEntries(l);
+    try { localStorage.setItem(NASCOSTI, JSON.stringify(nascMem)); } catch { /* solo finché l'app è aperta */ }
+  }
+  // nascosta finché non si associa di nuovo: un telefono associato (`tel`, l'impronta della sua stanza) che non è quello di
+  // quando la si è nascosta. (Una riga d'altri a metà, con `quando`, non lo dice: resta nascosta.)
+  function nascosta(x, o = nascostiLeggi()) {
+    const m = (x && x.h && o["h:" + x.h]) || (x && x.tel && o["t:" + x.tel]) || null;
+    return !!m && !(x.tel && x.tel !== m.tel);
+  }
+  // ---- che cosa fa «Dimentica»
+  function dimenticaRiga(b) {
+    const k = String((b && b.dataset && b.dataset.dk) || ""), i = k.indexOf(":"), tipo = k.slice(0, i), resto = k.slice(i + 1);
+    if (!k || i < 0 || S.dimVia.has(k)) return null;
+    if (tipo === "pc") return dimenticaPc(resto);
+    if (tipo === "sta") return dimenticaStazione(k, b.dataset.sta || "", b.dataset.nome || "");
+    if (tipo === "reg") return nascondiReg(resto);
+    return null;
+  }
+  // Un PC di questo iPhone. → true (il PC lo sa), false (non ha risposto), null (niente fatto)
+  async function dimenticaPc(id) {
+    const p = S.pcs.find((x) => x.id === id && !x.provvisoria);
+    if (!p || S.scollegaVia.has(id)) return null;
+    if (scritturaInVolo()) { dimChiudi(); avviso(DIM_NO, "warn"); return null; }
+    const attivo = !!S.coppia && S.coppia.id === id, vista = S.vista.nome === "dispositivi" ? { nome: "dispositivi", ep: "" } : null;
+    S.scollegaVia.add(id);
+    dimVa("pc:" + id);
+    // il PC lo sa: nella sessione di adesso (l'attivo collegato) — un PC di prima non conosce «scollega»: almeno la sessione
+    // finisce («esci») —, se no più sotto, in una breve nella sua stanza
+    let detto = null;
+    if (attivo && S.canale && pronto()) {
+      detto = await chiedi("scollega", {}, 2500, true).then(() => true, () => false);
+      if (!detto) await Promise.race([chiedi("esci", {}, 2000).catch(() => {}), pausa(2000)]);
+    }
+    if (attivo) lasciaPc();
+    dimTogliPc(p);
+    S.scollegaVia.delete(id); S.dimVia.delete("pc:" + id);
+    const poi = attivo ? prossimoPc(vista) : Promise.resolve();
+    if (detto === null) detto = await sessioneBreve(p, "scollega", SCOLLEGA_MS).catch(() => false);
+    await poi;
+    avviso(detto ? `«${nomePc(p)}» dimenticato: lo sa anche il PC` : DIM_LONTANO, detto ? "" : "warn", false, null, detto ? 0 : 7000);
+    return detto;
+  }
+  // L'attivo dimenticato: la presa si chiude pulita (1000), le domande che aspettano finiscono come a sessione chiusa, e in
+  // memoria di lui non resta niente (le chiavi, quello che ha mandato)
+  function lasciaPc() {
+    chiudiAttese();
+    chiudiPresa();
+    S.canale = null; S.saluto = null; S.nSessione = ""; S.chiavi = null; S.chiaviProssima = null; S.entra = []; S.stanze = []; S.codice = "";
+    S.coppia = null;
+    svuota(); zitto();
+  }
+  // Tutto quello che il telefono tiene di un PC, via (la sessione e la presa le chiude lasciaPc)
+  function dimTogliPc(p) {
+    const id = p.id, ts = Date.now(), voci = {};
+    // fra gli «Altri PC» non torna da solo: la sua riga del registro, e le sue postazioni, nascoste finché non si associa di nuovo
+    const r = regDi(p);
+    if (r) {
+      voci["h:" + r.h] = { tel: r.tel || "", ts };
+      const tag = new Set([r.sta, ...(Array.isArray(r.stas) ? r.stas : [])].filter((y) => y && y.tag).map((y) => y.tag));
+      for (const y of REG.l || []) if (y && y.h && y.stz && y.stz.tag && tag.has(y.stz.tag)) voci["h:" + y.h] = { tel: y.tel || "", ts };
+    }
+    for (const t of p.impronte || []) voci["t:" + t] = { tel: t, ts };
+    if (Object.keys(voci).length) nascostiAggiungi(voci);
+    S.pcs = S.pcs.filter((x) => x.id !== id);
+    S.pcsGrezze = (S.pcsGrezze || []).filter((x) => !x || x.id !== id);
+    if (S.attivo === id) S.attivo = "";
+    if (S.attivoPrima === id) S.attivoPrima = "";
+    cassaTogli(id); discoTogli(id);   // la chiave; la copia su disco e i file aperti
+    DISP.delete(id); S.azzerato.delete(id);
+    if (giroPc && giroPc.da === id) giroPc = null;
+    delete doveMem[id];
+    try { const o = JSON.parse(localStorage.getItem(DOVE) || "null"); if (o && typeof o === "object" && id in o) { delete o[id]; localStorage.setItem(DOVE, JSON.stringify(o)); } } catch { /* niente */ }
+    salvaPcs();
+  }
+  // Dopo l'attivo: un altro PC acceso (come all'apertura), se no l'ultimo usato — e il ricollegamento da sé fa il resto;
+  // nessuno: la schermata per associarne uno. In Dispositivi si resta lì.
+  async function prossimoPc(vista) {
+    const resto = S.pcs.filter((p) => !p.provvisoria);
+    if (!resto.length) return dimentica("senza");
+    const p = pcDaUsare(resto, "", DISP) || resto.slice().sort((a, b) => (b.usato || 0) - (a.usato || 0) || (b.visto || 0) - (a.visto || 0))[0];
+    await attivaPc(p.id, true);
+    if (vista && S.coppia === p && S.vista.nome === "lista") { S.vista = vista; render(); }
+    accendi();
+  }
+  // Una postazione del PC attivo: il PC la scollega (stmScollega, come «Scollega» nelle sue Impostazioni), e da lì non va
+  // più niente. Il suo numero (`sta`) se il PC l'ha detto (con più d'una); con una sola il PC controlla il nome.
+  function dimenticaStazione(k, sta, nome) {
+    const pc = S.coppia, chi = String(nome || "Stazione di stampa").slice(0, 40);
+    if (!pc || !pronto() || !k.startsWith(`sta:${pc.id}:`)) { dimChiudi(); avviso("Il PC non risponde adesso: riprova quando è collegato", "warn"); return null; }
+    if (scritturaInVolo()) { dimChiudi(); avviso(DIM_NO, "warn"); return null; }
+    dimVa(k);
+    let finito = false;
+    const fatto = () => {
+      if (finito) return;
+      finito = true;
+      avviso(`«${chi}» dimenticata: «${nomePc(pc)}» non ci stampa più`);
+      if (S.coppia !== pc) { S.dimVia.delete(k); return; }
+      // (l'elenco di adesso, dal PC: senza di lei; e la stampante del telefono, se era lei, torna quella del PC)
+      caricaDispositivi(true).finally(() => { S.dimVia.delete(k); render(); });
+      chiedi("richieste", {}, TEMPO, true).then((c) => { if (c) { S.catalogo = c; render(); } }, () => {});
+    };
+    return scrivi("stazioneScollega", { ...(sta ? { sta } : {}), nome: String(nome || "").slice(0, 40) }, TEMPO, fatto, "")
+      .then(() => { fatto(); return true; }, (e) => {
+        S.dimVia.delete(k); render();
+        avviso(e.inviata ? nonSo(`«Dimentica» di «${chi}»`) : /sconosciuto/i.test(String(e.message)) ? DIM_VECCHIO : e.message, "err", !!e.inviata);
+        return false;
+      });
+  }
+  // Un altro PC del registro (o una stazione d'altri): nascosto qui, finché non si associa di nuovo. Il ripetitore non lo sa.
+  function nascondiReg(h) {
+    const x = (REG.l || []).find((y) => y && y.h === h);
+    if (!x) return null;
+    const k = "reg:" + h;
+    dimVa(k);
+    nascostiAggiungi({ ["h:" + h]: { tel: x.tel || "", ts: Date.now() } });
+    S.dimVia.delete(k);
+    avviso(`«${String(x.nome || TIPO_REG[x.kind] || "PC").slice(0, 40)}» ${x.kind === "stazione" ? "nascosta" : "nascosto"} su questo iPhone: torna se si associa di nuovo`);
+    return true;
   }
 
   // ------------------------------------------------- il QR, inquadrato qui
@@ -3273,7 +3566,7 @@
           `<button class="grande" data-a="sostituisci">${x && x.rifai ? "Rifai" : "Aggiungi"}</button><button class="grande quiet" data-a="tieni">${indietro}</button>`, true);
       }
       case "troppi":
-        return piena(ICO.pc, `Hai già ${PC_MAX} PC`, `<p>Hai già ${PC_MAX} PC: scollegane uno in Dispositivi, poi inquadra di nuovo il QR.</p>`,
+        return piena(ICO.pc, `Hai già ${PC_MAX} PC`, `<p>Hai già ${PC_MAX} PC: in Dispositivi dimenticane uno (la sua riga, trascinata a sinistra), poi inquadra di nuovo il QR.</p>`,
           `<button class="grande" data-a="troppidisp">Dispositivi</button><button class="grande quiet" data-a="troppivia">Lascia com'è</button>`, true);
       case "pausa":
         return piena(ICO.lucchetto, "Il PC è in pausa", `<p>${esc(S.pausa || "Sul PC è entrato un altro utente: riconferma sul PC")}.</p>
@@ -4362,7 +4655,8 @@
   const SERVE_PC = new Set(["pin", "pinsalva", "valori", "pdf", "aggiornaLista", "stampaPdf", "stampaRef", "ordQui", "dfck", "dftogli", "csalva", "cricarica", "crileggi", "registrazioni", "zipLista", "zipScarica", "zipVia",
     "trileggi", "tconferma", "accetta", "areaApri", "etistampa", "vedi", "immriprova", "immdavanti", "immrifai", "immricopia", "esitiRiprova", "cartellaRiprova"]);
   function render() {
-    if (premuto || trascino) { rinviato = true; return; }
+    if (premuto || trascino || dimAnima) { rinviato = true; return; }
+    if (S.vista.nome !== "dispositivi") S.dimAperta = "";   // (3.96.8: una riga aperta in Dispositivi non resta aperta altrove)
     // «Vedi»: un foglio che non si vede più (altro paziente, altra scheda, l'elenco) è chiuso — l'immagine va
     if (S.imm && !(S.vista.nome === "paziente" && S.vista.ep === S.imm.ep && S.scheda === "esiti")) immChiudi(false);
     // il cursore resta dov'era: un ridisegno non deve rubare il campo a chi scrive
@@ -4542,6 +4836,14 @@
   const lascia = () => { clearTimeout(premuto); premuto = 0; if (rinviato) { rinviato = false; render(); } };
   $app.addEventListener("pointerdown", () => { clearTimeout(premuto); premuto = setTimeout(lascia, 700); }, true);
   document.addEventListener("pointercancel", lascia, true);
+  // (3.96.8) «Dimentica»: la riga di Dispositivi che si trascina (le funzioni stanno con Dispositivi: dimGiu, dimMuovi, dimSu…)
+  $app.addEventListener("pointerdown", dimGiu);
+  $app.addEventListener("pointermove", dimMuovi, { passive: true });
+  $app.addEventListener("pointerup", dimSu);
+  $app.addEventListener("pointercancel", dimSu);
+  $app.addEventListener("click", (e) => { if (dimClic(e)) { e.stopPropagation(); e.preventDefault(); } }, true);
+  $app.addEventListener("focusin", dimFuoco);
+  window.addEventListener("scroll", dimScorre, { passive: true });
   // senza ridisegnare: il bottone d'ordine mentre si scrive il quesito
   function ritoccaCta() {
     const p = paziente(S.vista.ep);
@@ -4580,7 +4882,8 @@
     else if (a === "copiavia") { if (armaVia("copia")) { S.nonSalvare = true; clearTimeout(tDisco); discoTogliTutte(); if (S.daCopia && S.fase !== "pronta") svuota(); avviso("Dati salvati cancellati da questo telefono"); render(); } }
     // «Usa questo» (Dispositivi): il PC diventa attivo, e si torna al suo elenco — con un invio in corso, no (attivaPc lo dice)
     else if (a === "pc") { if (S.vista.nome === "dispositivi" && !scritturaInVolo()) S.vista = { nome: "lista", ep: "" }; attivaPc(b.dataset.id); }
-    else if (a === "pcvia") { if (armaVia(b.dataset.id, false)) dimenticaPcId(b.dataset.id); }   // «Scollega» un PC in Dispositivi (due tocchi)
+    // «Dimentica» (3.96.8): la riga trascinata a sinistra, e il tocco sul bottone rosso — il gesto e il tocco sono la conferma
+    else if (a === "dimvia") dimenticaRiga(b);
     else if (a === "troppidisp") troppiVia(true);
     else if (a === "troppivia") troppiVia(false);
     else if (a === "regpc") { S.regAiuto = S.regAiuto === b.dataset.id ? "" : b.dataset.id; render(); }   // un PC non associato: come si collega

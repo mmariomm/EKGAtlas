@@ -6,8 +6,7 @@
  *   - il cambio PC: con una scrittura in volo non si cambia («Finisce l'invio in corso…»); le domande che aspettano
  *     falliscono come alla fine della sessione, e niente di quello che era per A parte verso B — nemmeno una
  *     domanda che si stava cifrando nel momento del cambio;
- *   - «Scollega» di un PC non attivo: una sessione breve con lui (la crittografia vera di cripto.js, un PC finto
- *     dall'altra parte) e «scollega»; senza risposta, tolto lo stesso dal telefono, e lo si dice.
+ *   (dimenticare un PC — «Dimentica», la riga di Dispositivi trascinata a sinistra, 3.96.8 — sta in dimentica.mjs)
  * Senza browser, senza rete. (npm run test:nodo)
  */
 import { readFileSync } from "node:fs";
@@ -27,7 +26,7 @@ const PC = globalThis.PonteCripto;
 
 // ------------------------------------------------------------------ le funzioni vere, in un mondo finto
 const SORG = pezzo("  const PC_MAX = 5;", "  // (P2-7) Il PC appena inquadrato ha il suo posto")
-  + pezzo("  // Il PC appena inquadrato non resta", "  // «Scollega» (il ⋯, o il 🗑️")
+  + pezzo("  // Il PC appena inquadrato non resta", "  // «Scollega il PC» (il ⋯) e «Cancella i dati salvati»")
   + pezzo("  const erroreChiusa = ", "  // Una scrittura: un numero suo")
   + pezzo("  // (3.96.4) Una sessione breve con un PC che non è l'attivo", "  // Il registro dei PC con PS Assist");
 function mondo() {
@@ -49,7 +48,7 @@ function mondo() {
     return { pc, cifra: (m) => (W.lento ? new Promise((ok) => { W.lento = () => ok({ verso: pc, m }); }) : Promise.resolve({ verso: pc, m })) };
   }
   const nomi = Object.keys(W);
-  const F = new Function(...nomi, SORG + "\nreturn { classificaCiao, sostituisci, troppiVia, attivaPc, scritturaInVolo, chiudiAttese, chiedi, rimanda, dimenticaPcId, sessioneBreve, stessoPc, PC_MAX, CAMBIO_NO };");
+  const F = new Function(...nomi, SORG + "\nreturn { classificaCiao, sostituisci, troppiVia, attivaPc, scritturaInVolo, chiudiAttese, chiedi, rimanda, sessioneBreve, stessoPc, PC_MAX, CAMBIO_NO };");
   const f = F(...nomi.map((k) => W[k]));
   return { S, T, W, f, canaleVerso };
 }
@@ -174,73 +173,6 @@ console.log("\npiù PC: il cambio, con le domande in volo");
   f.chiedi("pazienti", {}).catch(() => {});
   await giri();
   check(T.mandati.slice(mandatiA).length === 1 && T.mandati[T.mandati.length - 1].verso === "B" && T.mandati[T.mandati.length - 1].m.cmd === "pazienti", "una domanda fatta dopo il cambio va a B");
-}
-
-console.log("\npiù PC: «Scollega» di un PC non attivo");
-// un PC finto dall'altra parte di una presa finta: la stanza dice «pari», il PC risponde al saluto e a «scollega»
-function presaFinta(kPc, { risponde = true } = {}) {
-  return class {
-    constructor() {
-      this.readyState = 1; this.inviati = [];
-      presaFinta.ultima = this;
-      setTimeout(() => this.onmessage && this.onmessage({ data: JSON.stringify({ pari: true }) }), 5);
-    }
-    async send(f) {
-      this.inviati.push(f);
-      if (!risponde || typeof f === "string") return;
-      const b = new Uint8Array(f), h = PC.leggiTestata(b), ch = await PC.chiaviCoppia(kPc);
-      if (h.tipo === PC.TIPO.SALUTO_TEL) {
-        const m = (await PC.apri(ch.salutoTel, b, PC.TIPO.SALUTO_TEL)).dati, nPc = PC.casuale(16);
-        this.canale = PC.canalePc(await PC.chiaviSessione(kPc, PC.daB64u(m.n), nPc));
-        this.saluto = m;
-        this.onmessage({ data: (await PC.sigilla(ch.salutoPc, PC.TIPO.SALUTO_PC, 0, { v: 1, n: PC.b64u(nPc), eco: m.n })).buffer });
-      } else if (h.tipo === PC.TIPO.DATI_TEL && this.canale) {
-        const d = await this.canale.decifra(b);
-        this.comando = d;
-        this.onmessage({ data: (await this.canale.cifra({ re: d.id, ok: true })).buffer });
-      }
-    }
-    close(c) { this.chiusa = c || 1000; }
-  };
-}
-{
-  const kB = PC.casuale(32);
-  const a = pc("A", { nome: "Studio" }), b = { ...pc("B", { nome: "Box 3" }), k: kB };
-  // (la funzione vera usa il WebSocket del mondo: la si fa con lui)
-  const m = mondo();
-  Object.assign(m.S, { pcs: [a, b], coppia: a, attivo: "A" });
-  m.W.WebSocket = presaFinta(kB);
-  const F2 = new Function(...Object.keys(m.W), SORG + "\nreturn { dimenticaPcId };")(...Object.values(m.W));
-  await F2.dimenticaPcId("B");
-  const presa = presaFinta.ultima;
-  check(presa && presa.saluto && presa.saluto.dev === "dev-B" && presa.comando && presa.comando.cmd === "scollega" && presa.chiusa === 1000,
-    "«Scollega» di un PC non attivo: una sessione breve nella sua stanza (il suo dev), «scollega» cifrato, la presa chiusa subito");
-  check(m.S.pcs.map((p) => p.id).join() === "A" && m.T.tolti.join() === "B" && m.T.copieVia.join() === "B" && m.T.avvisi.some(([t, tono]) => t === "«Box 3» scollegato" && tono === "ok") && m.S.coppia === a,
-    "…tolto dal telefono (la chiave e la copia), «Box 3» scollegato; l'attivo resta quello");
-}
-{
-  const kB = PC.casuale(32);
-  const m = mondo();
-  const a = pc("A", { nome: "Studio" }), b = { ...pc("B", { nome: "Box 3" }), k: kB };
-  Object.assign(m.S, { pcs: [a, b], coppia: a, attivo: "A" });
-  m.W.WebSocket = presaFinta(kB, { risponde: false });
-  const src = SORG.replace("const SCOLLEGA_MS = 8e3;", "const SCOLLEGA_MS = 300;");
-  check(src !== SORG, "(nella prova l'attesa del PC si accorcia: 8 secondi → 300 ms)");
-  const F3 = new Function(...Object.keys(m.W), src + "\nreturn { dimenticaPcId };")(...Object.values(m.W));
-  const t0 = Date.now();
-  await F3.dimenticaPcId("B");
-  check(m.S.pcs.map((p) => p.id).join() === "A" && m.T.tolti.join() === "B" && Date.now() - t0 < 3000
-    && m.T.avvisi.some(([t]) => t === "Fatto sul telefono. Su «Box 3» resta «iPhone associato» finché non premi «Scollega l'iPhone» lì"),
-    "il PC non risponde: tolto lo stesso dal telefono, e «Fatto sul telefono. Su «Box 3» resta «iPhone associato» finché non premi «Scollega l'iPhone» lì»");
-  check(/const SCOLLEGA_MS = 8e3;/.test(APP), "(nell'app l'attesa è di 8 secondi)");
-}
-{
-  // l'attivo: «Scollega» è quello di sempre (lo sa anche il PC, nella sua sessione)
-  const m = mondo();
-  const a = pc("A"), b = pc("B");
-  Object.assign(m.S, { pcs: [a, b], coppia: a, attivo: "A" });
-  await m.f.dimenticaPcId("A");
-  check(m.T.scollegaAttivo === 1 && m.S.pcs.length === 2, "«Scollega» del PC attivo: la strada di sempre (scollegaAttivo)");
 }
 
 console.log(`\ntelefono-multipc: ${ok} ✓, ${ko} ✗`);
