@@ -26,10 +26,13 @@ $ID = 'jhhlgabilanhhnncahahclcjbefaofij'           # PS Assist (completa)
 $ID_LETTURA = 'afheakecoidbgjomgfnjmnkblgfhehbl'   # PS Assist · Lettura e stampa (sola lettura)
 # La chiave della build «Stampa Infermeria» (tools/lettura.mjs): con lei, il passo guidato in fondo.
 $KEY_INFERMERIA = 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAytiHbR7RsveimO0o29OJhpUmE25bk0Zt0PWqQl0RJmuKf6vmBsZVMTzB4pd6rCJaSIOQjXj45Q7UcsHvv4KEybD/HSkwIKhdlVUuCJXdwymp7DQf6Ez5vP0QwjkjiI0JinWicVYWJbzDbkN+Xtj7ANugrFpNkcoDXYFwxjzZ1myt4iQ31YftT0oKeC7laW2i20cYt4Ial4e3OcNgHu+Pa8uPFDdLx2zcA4Xv0QXKh7VICL0DJPQL15/Oobp3kRzc05AhJGSa9sLUH5934bkKfkWOyto7QbgU5kcWqgEE17gWfc/JnueFXYo5XTK6R7RiiIZ4z5Tw1lVsOicZ2w5GgwIDAQAB'
+# (3.97.0) Senza LOCALAPPDATA niente: nessun percorso si costruisce da una variabile vuota (né per installare, né per togliere).
+if (-not ([string]$env:LOCALAPPDATA).Trim()) { Write-Host ''; Write-Host 'Non riuscito: la variabile LOCALAPPDATA è vuota. Non tocco niente.' -ForegroundColor Red; exit 1 }
 $CASA = Join-Path $env:LOCALAPPDATA 'PSAssist'
 $DOVE = Join-Path $CASA 'stampa'
 $EST = Join-Path $CASA 'estensione'
-$CHIAVI = "HKCU:\Software\Google\Chrome\NativeMessagingHosts\$NOME", "HKCU:\Software\Microsoft\Edge\NativeMessagingHosts\$NOME"
+# (scritte per intero: -Togli cancella queste due e nient'altro del registro)
+$CHIAVI = 'HKCU:\Software\Google\Chrome\NativeMessagingHosts\it.psassist.stampa', 'HKCU:\Software\Microsoft\Edge\NativeMessagingHosts\it.psassist.stampa'
 # SumatraPDF portable, 64 bit, 3.6.1: le impronte sono quelle di questa versione,
 # e un file diverso non si usa.
 $ZIP_NOME = 'SumatraPDF-3.6.1-64.zip'
@@ -54,16 +57,48 @@ if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') {
   Fine $false 'PowerShell in modalità limitata.'
 }
 
+# Il primo collegamento (junction, symlink: un «reparse point») in $dir, $dir compresa; '' se non ce n'è. Non entra nei
+# collegamenti (li trova e si ferma): Remove-Item -Recurse di PowerShell 5.1 li può seguire, e cancellare quello a cui portano.
+function Collegamento([string]$dir) {
+  $pila = New-Object System.Collections.Stack
+  $pila.Push((Get-Item -LiteralPath $dir -Force))
+  while ($pila.Count) {
+    $x = $pila.Pop()
+    if ($x.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $x.FullName }
+    if ($x.PSIsContainer) { foreach ($y in @(Get-ChildItem -LiteralPath $x.FullName -Force)) { $pila.Push($y) } }
+  }
+  ''
+}
+
 # ---- togliere ----------------------------------------------------------------
+# (3.97.0: lo chiede anche il telefono, attraverso l'aiutante, per tutt'e due le build.) Prima i controlli, e solo se passano
+# tutti si cancella: una cartella sola, <LOCALAPPDATA>\PSAssist, che deve essere proprio quella, con i nostri file dentro e
+# nessun collegamento; le due chiavi del registro scritte qui sopra; i nostri file temporanei psassist-*.
 if ($Togli) {
+  $base = ([string]$env:LOCALAPPDATA).TrimEnd('\', '/')
+  $tolgo = [IO.Path]::Combine($base, 'PSAssist')
+  # un percorso locale intero: in Windows «C:\…» (mai \\server\…); altrove «/…» (solo le prove, test/stampa-host.mjs)
+  $locale = if ([IO.Path]::DirectorySeparatorChar -eq '\') { $base -match '^[A-Za-z]:\\[^\\]' } else { $base -match '^/[^/]' }
+  $no = ''
+  try {
+    if (-not $locale -or [IO.Path]::GetFullPath($tolgo) -ne $tolgo -or $tolgo -ne $CASA -or (Split-Path -Leaf $tolgo) -ne 'PSAssist') { $no = "la cartella da togliere non è proprio <LOCALAPPDATA>\PSAssist ($tolgo)" }
+    elseif (Test-Path -LiteralPath $tolgo) {
+      # i nostri file, dentro: se non ci sono, quella cartella non l'abbiamo fatta noi
+      $segni = @((Join-Path (Join-Path $tolgo 'stampa') 'installa.ps1'), (Join-Path (Join-Path $tolgo 'stampa') 'host.ps1'))
+      if (@($segni | Where-Object { -not [IO.File]::Exists($_) }).Count) { $no = "in $tolgo non ci sono i file di PS Assist (stampa\installa.ps1, stampa\host.ps1)" }
+      else { $c = Collegamento $tolgo; if ($c) { $no = "in $tolgo c'è un collegamento (junction o symlink): $c" } }
+    }
+  } catch { $no = "non riesco a guardare dentro $tolgo ($($_.Exception.Message))" }
+  if ($no) { Fine $false "non cancello niente: $no. Guarda che cosa c'è e toglila a mano." }
   # (ogni pezzo per conto suo: quello che non va via lo dice il controllo, sotto)
   foreach ($k in $CHIAVI) { try { if (Test-Path -Path $k) { Remove-Item -Path $k -Recurse -Force } } catch { } }
-  # l'aiutante, SumatraPDF e le sue impostazioni, il registro delle stampe
-  if (Test-Path -LiteralPath $CASA) { Remove-Item -LiteralPath $CASA -Recurse -Force -ErrorAction SilentlyContinue }
+  # l'aiutante, SumatraPDF e le sue impostazioni, il registro delle stampe, l'estensione
+  if (Test-Path -LiteralPath $tolgo) { Remove-Item -LiteralPath $tolgo -Recurse -Force -ErrorAction SilentlyContinue }
   # i fogli temporanei di una stampa interrotta (etichette di pazienti), e quello che resta di un aggiornamento fermato a metà
-  Get-ChildItem -LiteralPath ([IO.Path]::GetTempPath()) -Filter 'psassist-*.pdf' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
-  Get-ChildItem -LiteralPath ([IO.Path]::GetTempPath()) -Filter 'psassist-agg-*' -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-  $resta = @($CHIAVI | Where-Object { Test-Path -Path $_ }) + @(if (Test-Path -LiteralPath $CASA) { $CASA }) +
+  # (anche lì, niente che passi per un collegamento)
+  Get-ChildItem -LiteralPath ([IO.Path]::GetTempPath()) -Filter 'psassist-*.pdf' -ErrorAction SilentlyContinue | Where-Object { -not $_.PSIsContainer } | Remove-Item -Force -ErrorAction SilentlyContinue
+  Get-ChildItem -LiteralPath ([IO.Path]::GetTempPath()) -Filter 'psassist-agg-*' -ErrorAction SilentlyContinue | ForEach-Object { try { if (-not (Collegamento $_.FullName)) { Remove-Item -LiteralPath $_.FullName -Recurse -Force } } catch { } }
+  $resta = @($CHIAVI | Where-Object { Test-Path -Path $_ }) + @(if (Test-Path -LiteralPath $tolgo) { $tolgo }) +
     @(Get-ChildItem -LiteralPath ([IO.Path]::GetTempPath()) -Filter 'psassist-*.pdf' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
   if ($resta.Count) { Fine $false ("resta ancora: {0}. Chiudi Chrome e Edge e rilancia disinstalla.cmd." -f ($resta -join ', ')) }
   # L'estensione caricata in Chrome (o Edge) da uno script non si toglie: si apre la pagina, e lo si dice.

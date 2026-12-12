@@ -205,9 +205,22 @@ serve più), o quello della cartella estratta dallo zip. Lo fa PowerShell, non
 cosa resta. Dopo puoi cancellare la cartella dello zip. PS Assist torna al dialogo di stampa.
 
 **Dal telefono** (3.96.9: ⋯ → Dispositivi, «Disinstalla»): PS Assist si toglie da Chrome e cancella i suoi dati da
-sé. Le cartelle su disco le toglie l'aiutante (`{t:"togli"}`, lo stesso `installa.ps1 -Togli -Zitto`) **solo sulla
-Stampa Infermeria**: l'aiutante accetta quella domanda solo dal suo ID. Sul PC del medico la cartella
-`%LOCALAPPDATA%\PSAssist` resta, e il telefono lo dice: si toglie con `disinstalla.cmd` su quel PC.
+sé. Le cartelle su disco le toglie l'aiutante (`{t:"togli"}`, lo stesso `installa.ps1 -Togli -Zitto`). Dalla 3.97.0
+(l'aiutante 5) la domanda la accetta dalle **due** build, coi due ID scritti per intero in `host.ps1` (la Stampa
+Infermeria `afheakecoidbgjomgfnjmnkblgfhehbl`, la build intera `jhhlgabilanhhnncahahclcjbefaofij`), e da nessun altro.
+Un aiutante di prima la accetta solo dalla Stampa Infermeria: sul PC del medico la cartella resta, e il telefono lo dice
+(si toglie con `disinstalla.cmd`). L'aiutante nuovo arriva da solo con l'aggiornamento automatico (l'aiutante copia i
+file nuovi di `stampa\` accanto a sé), o rilanciando `installa.cmd`. Restano comunque i file nella cartella Download, e
+una build intera caricata da uno zip estratto invece che da `%LOCALAPPDATA%\PSAssist\estensione`: quella cartella si
+cancella a mano (il telefono lo dice, prima e dopo).
+
+**Prima di cancellare, `-Togli` guarda** (3.97.0), e se qualcosa non torna non cancella niente e dice perché:
+`LOCALAPPDATA` non vuota (se no lo script non parte nemmeno: nessun percorso nasce da una variabile vuota); la cartella
+è esattamente `<LOCALAPPDATA>\PSAssist` (un percorso locale intero, senza `..`, lo stesso che usa l'installazione);
+dentro ci sono i nostri file, `stampa\installa.ps1` e `stampa\host.ps1`; e da nessuna parte dentro c'è un collegamento
+(junction o symlink: `Remove-Item -Recurse` di Windows PowerShell 5.1 li può seguire, e cancellare quello a cui
+portano). Poi toglie solo quella cartella, le due chiavi HKCU scritte per intero, e i suoi `psassist-*` in `%TEMP%`
+(anche lì, niente attraverso un collegamento); e controlla che cosa resta.
 
 ### La Stampa Infermeria si toglie da sola, 12 ore dopo l'installazione
 
@@ -222,8 +235,8 @@ togliersi: l'aiutante risponde «ok» e, 10 secondi dopo, da `%TEMP%` e senza fi
 `installa.ps1 -Togli -Zitto` (lo stesso di `disinstalla.cmd`: le due chiavi HKCU, la cartella
 `%LOCALAPPDATA%\PSAssist`, i fogli temporanei; senza aprire `chrome://extensions`); per ultimo **si
 toglie da Chrome** (`chrome.management.uninstallSelf`, senza dialogo), anche se l'aiutante non c'è o
-dice di no. L'aiutante accetta quella domanda solo da quell'ID: `host.cmd` gli passa l'origine che
-Chrome dà a ogni chiamata. Nient'altro: né la cronologia del browser, né i registri di Windows.
+dice di no. L'aiutante accetta quella domanda solo da quell'ID (e, dalla 3.97.0, da quello della build
+intera, per «Disinstalla» dal telefono): `host.cmd` gli passa l'origine che Chrome dà a ogni chiamata. Nient'altro: né la cronologia del browser, né i registri di Windows.
 Rilanciare l'installazione fa ripartire le 12 ore; senza `"quando"` (un'installazione di prima che si
 è aggiornata da sola, o l'estensione caricata senza `installa.cmd`) contano dalla prima volta che gira
 questa versione. **Il limite:** serve Chrome aperto. Se alla scadenza Chrome è chiuso (o il PC è

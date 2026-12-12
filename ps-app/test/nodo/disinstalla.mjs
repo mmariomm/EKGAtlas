@@ -162,10 +162,28 @@ console.log("\nla conferma: esplicita, col nome; niente parte senza");
   const x = m.f.disApri(btn("pc:B"));
   const f = m.f.foglioDisinstalla();
   check(x && x.fase === "conferma" && !m.T.chiesti.length && !presaFinta.ultima, "aperto il foglio: niente mandato a nessuno");
-  check(f.includes("Disinstallo PS Assist da «Box 7»?") && f.includes("Tolgo l'estensione da Chrome e cancello i suoi dati e le sue cartelle su quel PC. Non si può annullare.")
+  check(f.includes("Disinstallo PS Assist da «Box 7»?") && f.includes("Tolgo l'estensione da Chrome e cancello i suoi dati. Le cartelle su disco solo se l'aiutante di stampa di quel PC lo sa fare: alla fine ti dico com'è andata. Non si può annullare.")
     && /<button type="button" class="grande rosso" data-a="disok">Disinstalla da «Box 7»<\/button>/.test(f) && /data-a="dischiudi">Annulla</.test(f),
     "«Disinstallo PS Assist da «Box 7»? … Non si può annullare.», il bottone rosso «Disinstalla da «Box 7»» e «Annulla»");
   m.f.disChiudi();
+  // (3.97.0) la domanda promette solo quello che il PC ha detto di saper fare (il `dispositivo`: togli)
+  const promessa = (togli, dk = "pc:B", x = {}) => {
+    m.f.disChiudi();
+    if (togli === undefined) m.f.DISP.delete("B"); else m.f.DISP.set("B", { stato: "su", info: { kind: "completo", versione: "3.97.0", togli }, ts: Date.now() });
+    m.f.disApri(btn(dk, x));
+    const t = /<p class="stdesc">([^<]*)<\/p>/.exec(m.f.foglioDisinstalla())?.[1] || "";
+    m.f.disChiudi();
+    return t;
+  };
+  check(promessa("tutto") === "Tolgo l'estensione da Chrome e cancello i suoi dati e la sua cartella su quel PC. Non si può annullare.", "togli «tutto»: «…i suoi dati e la sua cartella su quel PC»");
+  check(promessa("aiutante") === "Tolgo l'estensione da Chrome e cancello i suoi dati e la cartella dell'aiutante di stampa. La cartella da cui Chrome la carica (uno zip estratto) resta: si cancella a mano. Non si può annullare.",
+    "togli «aiutante» (la build intera da uno zip estratto): la cartella dello zip resta, detto prima");
+  check(promessa("no") === "Tolgo l'estensione da Chrome e cancello i suoi dati. Le cartelle su disco restano: si cancellano a mano su quel PC. Non si può annullare.", "togli «no»: le cartelle restano, detto prima");
+  check(!/le sue cartelle/.test(promessa(undefined)) && !/le sue cartelle/.test(promessa("strano")), "un PC di prima (o un valore sconosciuto): mai «cancello … le sue cartelle»");
+  m.S.coppia = m.S.pcs.find((p) => p.id === "A"); m.S.canale = {};
+  check(promessa(undefined, "sta:A:S1", { sta: "S1", nome: "Infermeria" }) === "Tolgo l'estensione da Chrome e cancello i suoi dati e, con l'aiutante di stampa, la sua cartella su quel PC. Non si può annullare.",
+    "una Stampa Infermeria (installata sempre in LocalAppData, con l'aiutante): la sua cartella, con l'aiutante");
+  m.S.coppia = null; m.S.canale = null;
   check(m.S.dis === null && !m.T.chiesti.length && m.S.pcs.length === 2, "«Annulla»: niente fatto");
   check(await m.f.disinstallaRiga() === null && !m.T.chiesti.length, "senza il foglio aperto, il bottone della conferma non fa niente");
   check(/else if \(a === "disok"\) disinstallaRiga\(\);/.test(APP) && /else if \(a === "disapri"\) disApri\(b\);/.test(APP) && !/data-a="disapri"[^`]*disinstallaRiga/.test(APP),
@@ -292,6 +310,10 @@ console.log("\nun altro PC, disinstallato: com'è andata, e sul telefono di lui 
   await p;
   check(m.S.dis.testo === "Non so se si è tolta da Chrome: il collegamento si è chiuso prima. Cartelle su disco: le sta cancellando l'aiutante di stampa. Restano solo i file che avevi scaricato nella cartella Download."
     || m.S.dis.testo.startsWith("Ha ricevuto il comando"), `«${m.S.dis.testo}»`);
+  check(/l'aiutante di stampa sta cancellando la sua; la cartella da cui Chrome caricava PS Assist \(uno zip estratto\) resta, e si cancella a mano\./.test(m.f.disEsitoTesto({ disco: "avviata", dati: true, chrome: "ora", installata: false }, "pc"))
+    && /Restano solo i file che avevi scaricato nella cartella Download\./.test(m.f.disEsitoTesto({ disco: "avviata", dati: true, chrome: "ora", installata: false }, "pc"))
+    && m.f.disEsitoTesto({ disco: "avviata", dati: true, chrome: "ora", installata: true }, "pc") === "Tolta da Chrome e cancellati i dati. Cartelle su disco: le sta cancellando l'aiutante di stampa. Restano solo i file che avevi scaricato nella cartella Download.",
+    "(3.97.0) la build intera da uno zip estratto: la cartella dello zip resta, detto; e sempre i file in Download");
   check(m.f.disEsitoTesto({ ricevuto: true, registro: true, disco: "avviata", dati: true, chrome: "ora" }, "sta") === "Tolta da Chrome e cancellati i dati. Cartelle su disco: le sta cancellando l'aiutante di stampa.",
     "una Stampa Infermeria tutta tolta: «Tolta da Chrome e cancellati i dati. Cartelle su disco: le sta cancellando l'aiutante di stampa.»");
   check(/«Disinstalla Stampa Infermeria\.cmd» su quel PC/.test(m.f.disEsitoTesto({ dati: true, chrome: "ora", disco: "no" }, "sta")) && /chrome:\/\/extensions/.test(m.f.disEsitoTesto({ dati: true, chrome: false, disco: "avviata" }, "pc")),
@@ -317,7 +339,7 @@ console.log("\nun altro PC, disinstallato: com'è andata, e sul telefono di lui 
 
 // ================================================================== 2. il PC (build intera)
 console.log("\nil PC: il sì per primo, poi registro → aiutante → dati → Chrome");
-function pcIntero({ ordini = [], aiutante = () => ({ ok: false, esito: "fallito", why: "domanda sconosciuta" }), schede = [{ id: 7, url: "https://smarthealth.multimedica.it/sa4pso/x" }] } = {}) {
+function pcIntero({ ordini = [], aiutante = () => ({ ok: false, esito: "fallito", why: "domanda sconosciuta" }), schede = [{ id: 7, url: "https://smarthealth.multimedica.it/sa4pso/x" }], installata = false } = {}) {
   const T = { passi: [], fuori: [], registro: [], nativo: [] };
   const disco = discoNuovo();
   Object.assign(disco.local, { "registro.id": "AAAAAAAAAAAAAAAAAAAAAA", "registro.ultimo": { ts: 1, firma: "x" }, "ponte.nomePc": "Box 3", "ponte.coppia": { id: "c1" }, stampa: { etichette: "Zebra" } });
@@ -343,6 +365,7 @@ function pcIntero({ ordini = [], aiutante = () => ({ ok: false, esito: "fallito"
       ospite: async (m) => { T.nativo.push(m); if (m.t === "togli") T.passi.push("togli"); return aiutante(m); },
       stampaPdf: async () => ({ ok: true, esito: "stampato" }), ruotaDi: () => 0, altaDi: () => "", STAMPA_PDF_MAX: 15e6,
       fetch: async (url, o = {}) => {
+        if (String(url) === "chrome-extension://abc/installata.json") { T.passi.push("installata.json"); return { ok: installata, status: installata ? 200 : 404 }; }
         if (String(url) === "https://ripetitore.finto/ponte/registro") { const c = JSON.parse(o.body); T.registro.push(c); if (c.via) T.passi.push("registro via"); return { ok: true, status: 200 }; }
         throw new Error("fetch fuori dalla prova: " + url);
       },
@@ -391,6 +414,24 @@ const prima = (T, a, b) => T.passi.indexOf(a) >= 0 && T.passi.indexOf(a) < T.pas
     `storage.local (${Object.keys(T.sw.disco.local).join(",")}) e storage.session vuoti`);
   check(T.script && T.script.target.tabId === 7 && T.script.args[0] === "psassist:" && JSON.stringify(T.query.url) === JSON.stringify(["https://smarthealth.multimedica.it/*", "http://10.11.0.151/*"]),
     "le note del pannello nel sito del gestionale: dalle sue schede aperte (gli indirizzi che ha già), solo le chiavi «psassist:»");
+}
+{
+  // (3.97.0) che cosa farebbe col disco, detto nel `dispositivo` (la conferma sul telefono promette solo quello): l'aiutante
+  // dalla 5 per la build intera (l'ultima versione detta, senza chiedergliela), e l'estensione caricata dalla cartella installata
+  for (const [v, inst, atteso] of [[undefined, true, "no"], ["4", true, "no"], ["5", false, "aiutante"], ["5", true, "tutto"], ["6", true, "tutto"]]) {
+    const T = pcIntero({ installata: inst });
+    if (v) T.sw.disco.local.stampaAiutante = v;
+    const d = await T.sw.ev("ponteDispositivo")();
+    check(d && d.togli === atteso && !T.nativo.length, `dispositivo, aiutante ${v || "mai sentito"}, ${inst ? "dalla cartella installata" : "da uno zip estratto"}: togli «${d && d.togli}» (atteso «${atteso}»), senza chiedere all'aiutante`);
+  }
+  // e i passi dicono da dove girava, guardato prima che l'aiutante tolga la cartella
+  const T = pcIntero({ installata: true, aiutante: (m) => (m.t === "togli" ? { ok: true } : { ok: true, versione: "5" }) });
+  const { tel } = await sessione(T);
+  await T.sw.ev("ponteDati")(await tel.cifra({ id: 9, cmd: "disinstalla", rq: "abcdefgh1z" }));
+  await attendi(2200); await giriSw(60);
+  const fine = fuori(T).filter((o) => o.evento === "disinstalla").find((o) => o.fine);
+  check(fine && fine.passi.installata === true && fine.passi.disco === "avviata" && prima(T, "installata.json", "togli"),
+    `la build intera con l'aiutante 5, installata: «togli» accettato, e installata.json guardato prima (${JSON.stringify(fine && fine.passi)})`);
 }
 {
   // un ordine che lavora (o aspetta): no
@@ -540,9 +581,38 @@ console.log("\nnei sorgenti");
   check(!man.permissions.includes("management") && !man.permissions.includes("downloads") && !man.permissions.includes("browsingData"), "nessun permesso nuovo (management, downloads, browsingData: no)");
   check(/if \(d\.cmd === "disinstalla" \|\| d\.cmd === "stazioneDisinstalla"\) \{\n\s+const r = await ponteDisinstalla\(s, d\);\n\s+await rispondi\(r\.risposta\);\n\s+if \(r\.poi\) r\.poi\(\)/.test(ponte),
     "il PC: la risposta parte prima, poi i passi");
-  check(!/new WebSocket|fetch\(/.test(dis) && !/frame|TIPO\./.test(dis), "disinstalla-sw.js: nessuna presa, nessuna rete, nessun tipo di messaggio nuovo");
+  check(!/new WebSocket/.test(dis) && (dis.match(/fetch\(/g) || []).length === 1 && /fetch\(chrome\.runtime\.getURL\("installata\.json"\)/.test(dis) && !/frame|TIPO\./.test(dis),
+    "disinstalla-sw.js: nessuna presa, nessuna rete (un fetch solo: installata.json, un file dell'estensione), nessun tipo di messaggio nuovo");
+  // (3.97.0) l'aiutante: «togli» dalle due build, coi due ID scritti per intero, e da nessun altro
   const host = readFileSync(join(radice, "ps-app/stampa/host.ps1"), "utf8");
-  check(/'togli' \{[\s\S]*?if \(\$ORIGINE -cne \$STAZIONE\) \{ throw 'domanda sconosciuta' \}/.test(host), "l'aiutante di stampa non è cambiato: «togli» solo dalla Stampa Infermeria");
+  const ID_INTERA = "jhhlgabilanhhnncahahclcjbefaofij", ID_INF = "afheakecoidbgjomgfnjmnkblgfhehbl";
+  const togli = host.slice(host.indexOf("    'togli' {"), host.indexOf("    default {"));
+  check(/^\$STAZIONE = 'chrome-extension:\/\/afheakecoidbgjomgfnjmnkblgfhehbl\/'/m.test(host) && /^\$COMPLETA = 'chrome-extension:\/\/jhhlgabilanhhnncahahclcjbefaofij\/'/m.test(host)
+    && /^\s+if \(\$ORIGINE -cne \$STAZIONE -and \$ORIGINE -cne \$COMPLETA\) \{ throw 'domanda sconosciuta' \}$/m.test(togli)
+    && (host.match(/chrome-extension:\/\/[a-p]{32}\//g) || []).sort().join() === [`chrome-extension://${ID_INF}/`, `chrome-extension://${ID_INTERA}/`].sort().join()
+    && (host.match(/\$STAZIONE\b/g) || []).length === 2 && (host.match(/\$COMPLETA\b/g) || []).length === 2 && !/-like|-match|-notmatch|\*/.test(togli.split("\n").find((l) => /\$ORIGINE/.test(l)) || "*"),
+    "host.ps1: «togli» solo dalle due origini scritte per intero (Stampa Infermeria e build intera), confronto esatto (-cne), niente di più largo");
+  check(/^\$VERSIONE = '5'/m.test(host) && /const DIS_AIUTANTE_INTERA = 5;/.test(dis), "l'aiutante dice 5: la build intera promette le cartelle solo con lui (disCartelle)");
+  // installa.ps1 -Togli: i percorsi scritti per intero, prima i controlli, poi (solo se passano) si cancella
+  const ips = readFileSync(join(radice, "ps-app/stampa/installa.ps1"), "utf8");
+  const blocco = ips.slice(ips.indexOf("if ($Togli) {"), ips.indexOf("function Versione"));
+  const at = (re) => { const m = re.exec(blocco); return m ? m.index : -1; };
+  const primoVia = Math.min(...[/Remove-Item/, /\.Delete\(/, /rd \/s|rmdir/i].map(at).filter((i) => i >= 0));
+  check(/^if \(-not \(\[string\]\$env:LOCALAPPDATA\)\.Trim\(\)\) \{ .*exit 1 \}$/m.test(ips) && ips.indexOf("$env:LOCALAPPDATA).Trim()") < ips.indexOf("$CASA = Join-Path $env:LOCALAPPDATA 'PSAssist'"),
+    "LOCALAPPDATA vuota: si esce prima di costruire qualunque percorso");
+  check(/\$tolgo = \[IO\.Path\]::Combine\(\$base, 'PSAssist'\)/.test(blocco) && /\$tolgo -ne \$CASA/.test(blocco) && /GetFullPath\(\$tolgo\) -ne \$tolgo/.test(blocco) && /\(Split-Path -Leaf \$tolgo\) -ne 'PSAssist'/.test(blocco)
+    && /\$base -match '\^\[A-Za-z\]:\\\\\[\^\\\\\]'/.test(blocco),
+    "-Togli: la cartella è <LOCALAPPDATA>\\PSAssist, scritta per intero, locale, senza «..», la stessa di $CASA");
+  check(/\$CHIAVI = 'HKCU:\\Software\\Google\\Chrome\\NativeMessagingHosts\\it\.psassist\.stampa', 'HKCU:\\Software\\Microsoft\\Edge\\NativeMessagingHosts\\it\.psassist\.stampa'$/m.test(ips)
+    && (blocco.match(/Remove-Item -(?:Literal)?Path \$\w+/g) || []).every((x) => /\$(k|tolgo|_)$/.test(x)) && /foreach \(\$k in \$CHIAVI\)/.test(blocco),
+    "-Togli: del registro solo le due chiavi HKCU scritte per intero; dal disco solo $tolgo (e i psassist-* temporanei)");
+  check(at(/'installa\.ps1'/) > 0 && at(/'host\.ps1'/) > 0 && at(/Collegamento \$tolgo/) > 0 && at(/if \(\$no\) \{ Fine \$false/) > at(/Collegamento \$tolgo/)
+    && Math.max(at(/'installa\.ps1'/), at(/'host\.ps1'/), at(/Collegamento \$tolgo/), at(/if \(\$no\) \{ Fine \$false/)) < primoVia,
+    "-Togli: il segno (stampa\\installa.ps1, stampa\\host.ps1) e i collegamenti (junction, symlink) si guardano prima di ogni Remove-Item");
+  check(/function Collegamento\(\[string\]\$dir\)[\s\S]*?ReparsePoint\) \{ return \$x\.FullName \}[\s\S]*?if \(\$x\.PSIsContainer\)/.test(ips) && ips.indexOf("function Collegamento") < ips.indexOf("if ($Togli) {"),
+    "Collegamento: guarda ogni cosa dentro, e in un collegamento non entra (lo trova prima)");
+  check(/psassist-agg-\*'[^\n]*Collegamento \$_\.FullName/.test(blocco) && /resta = /.test(blocco), "i resti di un aggiornamento: anche lì niente attraverso un collegamento; e il controllo di quello che resta");
+
 }
 
 console.log(`\ndisinstalla: ${ok} ✓, ${ko} ✗`);
