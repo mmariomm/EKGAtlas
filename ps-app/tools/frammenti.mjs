@@ -47,6 +47,7 @@ export const FRAMMENTI = [
   "52-panel-eo-esami.js",
   "53-panel-finestra.js",
   "54-tabella-esami.js",
+  "55-icone-anteprima.js",
   "60-conferma.js",
   "65-pdf-testo.js",
   "70-stampa.js",
