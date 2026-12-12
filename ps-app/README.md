@@ -1237,6 +1237,34 @@ non c'è niente; spegnerlo la toglie subito anche dalle altre schede.
   basta; senza, aspettano un tocco su «Stampa», nella riga dell'ordine o nella striscia). I tasti
   scritti nel riquadro non arrivano alla pagina, e Invio nella casella non invia moduli. La
   Conferma si spegne, col perché, se il pannello ha in mano un altro episodio o sta già mandando.
+- **L'anteprima sulle icone del diario** (con la Tabella accesa; spenta, niente). Il puntatore fermo **300 ms**
+  sull'icona «Visualizza Risultati» o su quella del referto di una richiesta — mai mentre la attraversa, mai entro
+  1,5 s da un tasto, mai col tasto del mouse premuto, e dopo uno scorrimento solo con un movimento vero — apre
+  accanto all'icona (a destra, o a sinistra se lì c'è più posto; mai sopra l'icona) un riquadro con la freccia e
+  un ponticello verso di lei, e l'icona con un anello finché resta aperto:
+  - **laboratorio**: i valori di **quella richiesta soltanto** — nome, valore, unità, intervallo, i fuori norma in
+    rosso con la freccia come nella Tabella, i parziali in corsivo — in tante colonne quante servono a vederli
+    tutti senza scorrere (al più 24 righe per colonna se c'è posto per un'altra); se non ci stanno, la scrittura un
+    passo più piccola; solo alla fine scorre. In testa l'ora della richiesta e «letti alle HH:MM»;
+  - **referto** (radiologia, consulenze, ECG): la pagina **a tutta altezza** (8 px sopra e sotto, larga quanto il
+    formato della pagina): il PDF salvato su questo PC disegnato da pdf.js come nel visore, dopo il controllo di
+    chi è (regola 18); senza PDF, il testo già letto come una pagina pulita. Più pagine scorrono dentro;
+  - le immagini (la fotocamera), «Erogata», le stampe: niente.
+
+  L'icona si lega ai dati **solo per la stessa riga o lo stesso numero di richiesta**: «Visualizza Risultati» → la
+  finestra Risultati della riga (`RCS_ACCESSO_ID`, i valori letti in questa scheda); il referto → il referto della
+  riga (`REFERTO_ID`); il referto di laboratorio → i valori letti dalla finestra Risultati della **stessa
+  richiesta** (`RICHIESTA_ID`, che ora la lettura di un prelievo si ricorda), se no il suo PDF come pagina. La
+  tabella del portale non dice di che richiesta è un prelievo: da lì non si attribuisce niente (mai per nome e
+  ora). **Il passaggio non chiede niente al gestionale**: quello che c'è si mostra subito; il resto è «Non ancora
+  letto» con **⭳ Leggi**, il gesto del medico, che legge quella voce coi lettori di sempre (la sua finestra
+  Risultati: `leggiPrelievo`; il referto: la fila dei referti e `scaricaReferto`, poi di chi è) e i loro cancelli
+  (`cancelloMotore`: con un ordine in corso «Aspetto che finisca…»), e la mostra. Si chiude 250 ms dopo che il
+  puntatore ha lasciato icona, ponte e riquadro, con Esc, con uno scorrimento della pagina, con un clic fuori
+  (anche sull'icona: la finestra del gestionale si apre come sempre) o quando se ne apre un altro. Non prende il
+  fuoco e non ferma il clic dell'icona. Un ospite solo (`#psassist-icone`, Shadow DOM) appeso a `<html>`, fuori
+  da ogni `<form>` e dal flusso della pagina, c'è solo mentre è aperto; non si stampa, il registratore non lo
+  vede. Codice: `src/core/55-icone-anteprima.js`. Prove: `test/nodo/icone-anteprima.mjs`.
 - Solo nell'estensione (nel bookmarklet né il riquadro né la voce del menu); non nella build di sola lettura, non nelle schede di un ordine o del ponte. Codice: `src/core/54-tabella-esami.js`.
 
 ### Chi c'è, e chi è stato dimesso
