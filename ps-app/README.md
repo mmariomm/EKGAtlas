@@ -1821,7 +1821,8 @@ che non può leggere niente: cifrato da un capo all'altro, nessun dato su nessun
   - **una postazione infermiere** (del PC in uso, collegato): il PC la scollega come **Scollega** nelle sue Impostazioni
     (`stazioneScollega` nella sessione → `stmScollega`): sparisce dal telefono e da Impostazioni → Stazione di stampa;
   - **un altro PC con PS Assist** (il registro, sul ripetitore): nascosto su questo iPhone finché non si associa di nuovo
-    (sul telefono solo impronte opache del registro, niente nomi; sul ripetitore non cambia niente);
+    (sul telefono solo impronte opache del registro, niente nomi — e via anche quelle quando non resta nessun PC; sul
+    ripetitore non cambia niente);
   - **le stampanti**: niente da trascinare (sono della loro postazione).
   Prova: `test/nodo/dimentica.mjs`, e per il PC `test/nodo/stazioni.mjs`.
 - **Prova la rete** (⋯ → iPhone): dal PC dell'ospedale, sulla presa vera del ponte, in pochi secondi

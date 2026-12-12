@@ -672,6 +672,7 @@
     discoTogliTutte();   // (nessun PC: nessuna copia)
     S.pcs = []; S.attivo = ""; S.pcsGrezze = [];
     try { localStorage.removeItem(PCS); localStorage.removeItem(CHIAVE); } catch { /* niente */ }
+    dimTuttoVia();   // (3.96.8: nessun PC, niente di Dispositivi — gli altri PC nascosti, la riga «Trascina…» contata)
     S.coppia = null; S.chiavi = null; S.canale = null; S.saluto = null; S.nSessione = "";
     svuota();
     zitto();
@@ -3053,6 +3054,12 @@
       .sort((a, b) => (Number(b[1].ts) || 0) - (Number(a[1].ts) || 0)).slice(0, NASCOSTI_MAX);
     nascMem = Object.fromEntries(l);
     try { localStorage.setItem(NASCOSTI, JSON.stringify(nascMem)); } catch { /* solo finché l'app è aperta */ }
+  }
+  // nessun PC più su questo telefono (dimentica): né gli altri PC nascosti (senza un PC il registro non si legge), né il conto
+  // della riga «Trascina…» (con un PC nuovo si ricomincia)
+  function dimTuttoVia() {
+    nascMem = {};
+    try { localStorage.removeItem(NASCOSTI); localStorage.removeItem(DIM_SUGG); } catch { /* niente */ }
   }
   // nascosta finché non si associa di nuovo: un telefono associato (`tel`, l'impronta della sua stanza) che non è quello di
   // quando la si è nascosta. (Una riga d'altri a metà, con `quando`, non lo dice: resta nascosta.)

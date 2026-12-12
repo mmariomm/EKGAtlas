@@ -294,6 +294,9 @@ async function aspettaTel(t, re, timeout = 20000) {
   return ok ? testoTel(t) : "";
 }
 const tocca = (t, sel) => t.locator(sel).first().click();
+// (3.96.8) quello che Dispositivi tiene sul telefono, senza pazienti: quante volte si è vista «Trascina a sinistra…» (un numero)
+// e gli altri PC nascosti con «Dimentica» (impronte opache del registro); via anche loro quando non resta nessun PC
+const DISP_LS = /^psassist\.ponte\.(dimentica|nascosti)\.v1$/;
 // (3.96.8) il dito che trascina una riga, come sull'iPhone: eventi touch veri (col loro touch-action), da 3/4 della riga, a passi
 async function trascinaTel(t, sel, dx, dy = 0) {
   await t.locator(sel).first().scrollIntoViewIfNeeded();
@@ -2516,7 +2519,7 @@ sezione("la mappa sul telefono: sola lettura, Lista · Mappa, Alta · Bassa");
   check(senzaTri(m0.seg) === "Lista*|Mappa" && !m0.pic && !m0.mappa && m0.chiave === null, `in testa, quieto: «Lista · Mappa», si parte dalla Lista; scelta niente finché non si tocca (${JSON.stringify(m0)})`);
   await tocca(tel, '[data-a="modo"][data-m="mappa"]');
   const m1 = await modoTel();
-  check(senzaTri(m1.seg) === "Lista|Mappa*" && m1.pic === "Alta|Bassa*" && m1.mappa && m1.chiave === "mappa" && m1.tutte === "psassist.ponte.modo,psassist.ponte.pcs.v1",
+  check(senzaTri(m1.seg) === "Lista|Mappa*" && m1.pic === "Alta|Bassa*" && m1.mappa && m1.chiave === "mappa" && m1.tutte.split(",").filter((k) => !DISP_LS.test(k)).join() === "psassist.ponte.modo,psassist.ponte.pcs.v1",
     `Mappa: sotto, «Alta · Bassa» (come il PC: la vista è Bassa); la scelta resta sul telefono, senza dati di pazienti (${JSON.stringify(m1)})`);
   const bassa = await tel.evaluate(() => ({
     occ: [...document.querySelectorAll(".mappa .letto.occ")].map((b) => `${b.dataset.ep}:${b.querySelector(".lb")?.textContent}:${b.querySelector(".ln").textContent}:${b.querySelector(".le")?.textContent || ""}:${[...b.classList].find((c) => /^t-/.test(c))}`).sort(),
@@ -3010,7 +3013,7 @@ await finche(async () => !!(await statoPonte())?.sessione && await tel.locator("
 const riaperta0 = await aspettaTel(tel, /ROSSI MARIO/, 15000);
 check(/ROSSI MARIO/.test(riaperta0) && !!(await statoPonte())?.sessione, `tornati sull'app dopo la chiusura: si riapre da sola, senza QR e senza un tocco (${s0} → ${await sessioniNuove()}; ${riaperta0.replace(/\s+/g, " ").slice(0, 100)})`);
 check(await finche(async () => await tel.locator(".top button.tit").count() === 1 && await tel.locator('.seg [data-s="esiti"].on').count() === 1, 10000)
-  && (await tel.evaluate(() => Object.keys(localStorage))).every((k) => /^psassist\.ponte\.(pcs\.v1|modo)$/.test(k)) && !/ROSSI/.test(await tel.evaluate(() => JSON.stringify(Object.entries(localStorage))))
+  && (await tel.evaluate(() => Object.keys(localStorage))).every((k) => /^psassist\.ponte\.(pcs\.v1|modo)$/.test(k) || DISP_LS.test(k)) && !/ROSSI/.test(await tel.evaluate(() => JSON.stringify(Object.entries(localStorage))))
   && await finche(async () => (await copiaSuDisco(tel)).some((x) => /^copia:/.test(x.k) && x.cifrata && !x.inChiaro), 5000),
   "(12) dopo i 3 minuti si riapre sul paziente dov'eri e sulla stessa scheda (Esiti); in localStorage niente più della lista dei PC — la copia (3.95) sta nella cassa, cifrata");
 await tocca(tel, '[data-a="indietro"]'); await aspettaTel(tel, /BIANCHI ANNA/, 10000);
