@@ -2331,8 +2331,9 @@ registrazione») con l'interruttore: spento, niente si annota e quello che c'era
   stesso tipo nella stessa scheda, durata e misure della navigazione, se la pagina ha un meta refresh o
   orologi suoi. **Nelle liste**, per ogni paziente: le icone del gruppo, in ordine (nome del file, tipo
   di link, impronta di `RICHIESTA_ID` o `REFERTO_ID` e di `REFERTO_SISTEMA`, i codici del catalogo fra
-  parentesi e quanti esami), le altre icone del gruppo con la **forma** del titolo (lettere → A/a, cifre
-  → 9, al più 20 caratteri: per l'orologio che non conosciamo) e se è **in carico a te** (sì, no,
+  parentesi e quanti esami), le altre icone del gruppo con la **forma** del titolo, senza lunghezze (una corsa
+  di maiuscole → `A+`, di minuscole → `a+`, di cifre → `9+`; una sola resta `A`, `a`, `9`, perché le iniziali
+  contano; al più 20 caratteri: per l'orologio che non conosciamo) e se è **in carico a te** (sì, no,
   compatibile, non si sa). **Nella pagina del paziente**, per ogni richiesta del diario: le stesse impronte
   (la stessa richiesta ha la stessa impronta nella lista), i minuti dalla prima richiesta, il tipo, le icone
   di stato in ordine; l'ultima presa in carico, tua o no. **Nella finestra Risultati**: quanti analiti con
@@ -2340,16 +2341,16 @@ registrazione») con l'interruttore: spento, niente si annota e quello che c'era
 - **I nomi non escono**: il nome con cui sei connesso si confronta **sul posto** con i medici della lista,
   i titoli della presa in carico, il medico della lista smart e la presa in carico della pagina del
   paziente; restano solo i conteggi (uguali così come sono, dopo la normalizzazione — maiuscole, spazi,
-  ordine delle parole, DR/DOTT —, compatibili) e le forme dei due lati.
+  ordine delle parole, DR/DOTT —, compatibili) e le forme dei due lati («A+ A+ 9», senza lunghezze).
 - **Le impronte**: HMAC-SHA-256, 8 caratteri esadecimali, con un sale casuale di questo PC, cambiato ogni
-  giorno e mai esportato. In `storage.local`, a fette di un'ora: 24 ore, al più 4000 voci (le più vecchie
+  giorno e mai esportato; **⋯ → Dimentica i dati…** toglie il diario e il sale. In `storage.local`, a fette di un'ora: 24 ore, al più 4000 voci (le più vecchie
   se ne vanno); una lista uguale alla precedente nella stessa scheda tiene solo l'intestazione.
 - **Dove finisce**: in **ogni** zip di Registrazione, a mano o automatica, `testi/icone-esami.txt`: le
   ultime 24 ore, una riga per pagina, e in testa un riassunto — caricamenti per tipo di pagina (mediane di
   misura e durata), gli intervalli fra due liste e come sono arrivate, le icone viste, per le richieste
   viste nella lista e nel diario entro 3 minuti la tabella «stato nella lista → stato nel diario», e il
   tempo dal primo avvistamento di una richiesta a ogni cambio di stato, per tipo. Passa dal controllo
-  come gli altri testi (senza la ricerca dei nomi in maiuscolo: le forme «AAAAA AAAAA» non sono persone).
+  come gli altri testi (senza la ricerca dei nomi in maiuscolo: le forme «A+ A+» non sono persone).
 
 ### La traccia di ogni giro della ricetta e della terapia (3.94.5)
 
