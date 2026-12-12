@@ -357,6 +357,15 @@ mentre un ordine manda esami, e i valori solo se il laboratorio della pagina è 
 PDF); la riga, il letto e il pallino «nuovo» si rifanno da soli. Non è «aperto adesso». Chi non hai
 aperto in questo turno resta com'è la lista: la sua pagina non si apre senza di te. Il limite: fra un
 ⟳ e l'altro, un paziente che non apri ha lo stato dell'ultima lettura — per questo il grigio.
+**La lista dell'area, invece, lo stato lo porta.** Le pagine di prova dicevano di no, ma la lista vera
+dell'Ambulatorio (`MVPG=PsoPazientiAmbulatorio`) ha in ogni riga un gruppo di icone, ognuna un link:
+le richieste (`laboratorio.png`, `radiologia.png`, `consulenza.png`, `erogata.gif`, col nome e il codice
+degli esami nel titolo, verso `RcsSession.do?…RICHIESTA_ID…`), i documenti (`referto.gif`, `foto.png`,
+verso `Sa4ViewerExtRedirect.do?…REFERTO_ID…`), la presa in carico, l'anteprima e icone a orologio
+(`0Ora.png`, `3Ora.png`, `6Ora.png`, `12Ora.png`) di cui non sappiamo ancora il significato. La pagina di prova è `esempi-gestionale/lista-ambulatorio.html`
+(dati inventati). PS Assist per ora non la usa per lo stato: la osserva soltanto il **diario delle icone
+degli esami** (vedi «Registrazioni»), per capire se basta a tenere aggiornati i tuoi pazienti senza
+aprirne la pagina.
 
 **La stanza** — una mappa minima, per vedere a colpo d'occhio **dove sta ogni paziente**: i
 **letti** e le **sedie** (un paziente ciascuno) e le **aree** senza letto — corridoio, attesa —
@@ -2320,7 +2329,8 @@ bottone lo dice, e la copia anche — rileggila prima di mandarla.
   **lo stesso**, ma la vista dice «restano N dati da controllare» e lo stesso avviso apre
   `riepilogo.txt`, con il file e il tipo di dato di ognuno — mai il valore: **controlla quei punti
   prima di mandarlo**.
-- Dentro: `pagine/NNN-<tipo>.html`, `flusso.json`, `pdf/NNN.json`, `errori.json`, `riepilogo.txt`
+- Dentro: `pagine/NNN-<tipo>.html`, `flusso.json`, `pdf/NNN.json`, `errori.json`, `testi/icone-esami.txt`
+  (il diario delle icone degli esami, qui sotto), `riepilogo.txt`
   (cosa è stato registrato, quante sostituzioni per tipo, l'esito del controllo, la versione, le
   icone usate; per uno automatico, dopo che cosa), e `eviewer.json` se c'è il visualizzatore.
 - **Il visualizzatore di immagini (eViewer)**, quello che apre la fotocamera «IMMAGINE» del paziente
@@ -2340,6 +2350,47 @@ bottone lo dice, e la copia anche — rileggila prima di mandarla.
   `riepilogo.txt` la sezione **Visualizzatore di immagini**: le richieste d'immagine per modello di
   indirizzo (contenuto, misura, cache), canvas, miniature, riquadri, WebSocket, e che richieste fa
   ogni tocco su una miniatura — per decidere come mostrare le radiografie sul telefono.
+
+### Il diario delle icone degli esami
+
+Per decidere come tenere aggiornati gli esami dei tuoi pazienti con meno richieste possibili servono
+fatti che solo il gestionale vero mostra: che icone porta la lista dell'area accanto a ogni paziente e
+come cambiano, quanto spesso la lista si ricarica e perché, se «il mio paziente» si riconosce con
+certezza. Il diario li **annota da solo**, acceso di norma; in **⋯ → Registrazioni** una riga lo dice
+(«Diario delle icone degli esami: attivo — nessun nome, nessuna richiesta in più; finisce nella prossima
+registrazione») con l'interruttore: spento, niente si annota e quello che c'era si cancella.
+
+- **Che cosa fa**: a ogni pagina del gestionale che carichi (le liste, la pagina del paziente, la finestra
+  Risultati; solo la finestra principale) legge **il DOM che c'è già**, dopo il caricamento e quando il
+  browser è libero, per al più 120 ms (oltre, il resto si lascia: «TRONCA»); una pagina di più di 3 MB
+  solo nell'intestazione. **Nessuna richiesta**, nessun permesso nuovo, nessuno script nel mondo della
+  pagina (`extension/diario-icone.js`: un content script in più nel manifest, solo sul gestionale).
+- **Che cosa annota**, una voce per pagina: l'ora, il tipo di pagina (l'`MVPG` o il `.do`), come è
+  arrivata (`navigate`/`reload`/`back_forward` e il gesto prima di lasciare la pagina di prima: un clic,
+  il fuoco della finestra, un modulo, un tasto, o niente), i secondi dal caricamento precedente dello
+  stesso tipo nella stessa scheda, durata e misure della navigazione, se la pagina ha un meta refresh o
+  orologi suoi. **Nelle liste**, per ogni paziente: le icone del gruppo, in ordine (nome del file, tipo
+  di link, impronta di `RICHIESTA_ID` o `REFERTO_ID` e di `REFERTO_SISTEMA`, i codici del catalogo fra
+  parentesi e quanti esami), le altre icone del gruppo con la **forma** del titolo, senza lunghezze (una corsa
+  di maiuscole → `A+`, di minuscole → `a+`, di cifre → `9+`; una sola resta `A`, `a`, `9`, perché le iniziali
+  contano; al più 20 caratteri: per l'orologio che non conosciamo) e se è **in carico a te** (sì, no,
+  compatibile, non si sa). **Nella pagina del paziente**, per ogni richiesta del diario: le stesse impronte
+  (la stessa richiesta ha la stessa impronta nella lista), i minuti dalla prima richiesta, il tipo, le icone
+  di stato in ordine; l'ultima presa in carico, tua o no. **Nella finestra Risultati**: quanti analiti con
+  un valore, senza, «parziale».
+- **I nomi non escono**: il nome con cui sei connesso si confronta **sul posto** con i medici della lista,
+  i titoli della presa in carico, il medico della lista smart e la presa in carico della pagina del
+  paziente; restano solo i conteggi (uguali così come sono, dopo la normalizzazione — maiuscole, spazi,
+  ordine delle parole, DR/DOTT —, compatibili) e le forme dei due lati («A+ A+ 9», senza lunghezze).
+- **Le impronte**: HMAC-SHA-256, 8 caratteri esadecimali, con un sale casuale di questo PC, cambiato ogni
+  giorno e mai esportato; **⋯ → Dimentica i dati…** toglie il diario e il sale. In `storage.local`, a fette di un'ora: 24 ore, al più 4000 voci (le più vecchie
+  se ne vanno); una lista uguale alla precedente nella stessa scheda tiene solo l'intestazione.
+- **Dove finisce**: in **ogni** zip di Registrazione, a mano o automatica, `testi/icone-esami.txt`: le
+  ultime 24 ore, una riga per pagina, e in testa un riassunto — caricamenti per tipo di pagina (mediane di
+  misura e durata), gli intervalli fra due liste e come sono arrivate, le icone viste, per le richieste
+  viste nella lista e nel diario entro 3 minuti la tabella «stato nella lista → stato nel diario», e il
+  tempo dal primo avvistamento di una richiesta a ogni cambio di stato, per tipo. Passa dal controllo
+  come gli altri testi (senza la ricerca dei nomi in maiuscolo: le forme «A+ A+» non sono persone).
 
 ### La traccia di ogni giro della ricetta e della terapia (3.94.5)
 
@@ -2889,7 +2940,8 @@ nella tendina del gestionale») — poi **Prepara nel gestionale** (o Ctrl+Invio
     salvati si legge invece sempre, dalla copia su questo computer, senza chiedere niente. E la tabella
     multi-prelievo viene **letta dalla pagina che hai davanti**, non chiesta all'API che la
     riempie — una chiamata diretta a quel servizio arriverebbe senza l'`Origin` della sua app,
-    cioè come una cosa diversa da te che clicchi, e non è quello che questo programma fa.
+    cioè come una cosa diversa da te che clicchi, e non è quello che questo programma fa. Il **diario delle
+    icone degli esami** non legge niente: annota il DOM delle pagine che hai già aperto tu.
 16. **I fogli di dimissione sono modelli, non cartelle**: sono l'unica cosa che sopravvive alla
     pulizia del logout, proprio perché non contengono il paziente. Per questo l'editor offre
     **⧉ Copia senza salvare** — chi vuole un foglio su misura non è mai costretto a salvarlo — e
@@ -3156,6 +3208,8 @@ ps-app/
 ├── stampa/              ← la stampa automatica per Windows: installa.cmd, l'aiutante host.ps1 e SumatraPDF.exe (ufficiale 3.6.1, GPLv3, nello zip: installa.cmd non scarica più niente); ripristina.cmd
 ├── extension/ricetta-*  ← Dimissioni → Ricetta SISS: ricetta-sw.js (service worker: la ricetta, la scheda, i preferiti),
 │                          ricetta-siss.js (nella scheda del Prescrittivo: compila e si ferma sull'Anteprima)
+├── extension/diario-icone.js ← il diario delle icone degli esami: nella pagina legge il DOM già caricato (nessuna
+│                          richiesta), nel service worker impronte, 24 ore in storage.local e testi/icone-esami.txt
 ├── extension/traccia*   ← la traccia di ogni giro della ricetta e della terapia: traccia.js (le funzioni pure: righe, pulizia,
 │                          tetti — anche nelle pagine), traccia-sw.js (service worker: tiene la traccia, il «dopo», la salva)
 ├── extension/aggiorna*  ← l'aggiornamento da sé: aggiorna.js (service worker: VERSION.txt, lo zip, l'aiutante, la ricarica),

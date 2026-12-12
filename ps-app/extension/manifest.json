@@ -75,6 +75,20 @@
     },
     {
       "matches": [
+        "https://smarthealth.multimedica.it/*"
+      ],
+      "exclude_matches": [
+        "https://smarthealth.multimedica.it/jasperserverSAN/*",
+        "https://smarthealth.multimedica.it/UploadDownload/*"
+      ],
+      "js": [
+        "diario-icone.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    },
+    {
+      "matches": [
         "https://operatorisiss.servizirl.it/prescrittivoRegionale/*"
       ],
       "js": [

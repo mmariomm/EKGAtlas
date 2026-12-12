@@ -15,6 +15,7 @@ autentiche senza avere accesso al gestionale — e senza che nulla di reale esca
 | `esami-poc.html`, `esami-urgenze.html`, `esami-centrale.html` | carrello + catalogo dei tre laboratori |
 | `esami-rx.html` | carrello + catalogo radiologia |
 | `risultati-1.html`, `risultati-2.html` | la finestra «Visualizza Risultati» di due prelievi |
+| `lista-ambulatorio.html` | la lista dell'area (`MVPG=PsoPazientiAmbulatorio`) con le **icone degli esami** in ogni riga — richieste, referti e immagini, presa in carico, anteprima, le icone a orologio (titoli inventati: il loro significato non si sa) — come l'ha mostrata una registrazione vera; scritta a mano, dati inventati (per `test/nodo/diario-icone.mjs`) |
 | `_stile.css`, `_icone.json` | il foglio di stile e le icone dell'applicazione |
 | `_pagine.json` | indice leggibile dal programma |
 
