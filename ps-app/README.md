@@ -1800,8 +1800,9 @@ che non può leggere niente: cifrato da un capo all'altro, nessun dato su nessun
   ieri alle 22:14») e com'è: «attiva», «silenziosa da 3 giorni» (dopo un giorno senza segni: «spenta o disinstallata, non lo
   so»), «non aggiornata (ferma alla 3.95.4)» (rispetto alla versione più nuova che si conosce). **«Disinstallata» solo con
   un segno esplicito**: la Stampa Infermeria che si toglie da sola (le sue 12 ore) lo dice al suo PC andandosene, e resta
-  in elenco 7 giorni; passata l'ora che aveva detto senza che il PC l'abbia sentita: «scaduta». Una disinstallazione a mano
-  non la sa nessuno. Si guarda e basta: nessun comando in più (salvo «Dimentica», qui sotto).
+  in elenco 7 giorni; passata l'ora che aveva detto senza che il PC l'abbia sentita: «scaduta»; disinstallata dal telefono
+  (3.96.9, qui sotto): «disinstallata dal telefono oggi alle 14:32», 7 giorni. Una disinstallazione a mano non la sa
+  nessuno. Si guarda e basta: i comandi sono «Dimentica» e «Disinstalla», qui sotto.
 - **«Scollega il PC»** (⋯ sul telefono, il PC in uso): due tocchi, come ogni cosa che non si disfa (servirà un QR
   nuovo); un doppio tocco per sbaglio non vale.
 - **«Dimentica»** (3.96.8, richiesta del medico; ⋯ → Dispositivi): una riga trascinata a sinistra scopre sul bordo
@@ -1825,6 +1826,29 @@ che non può leggere niente: cifrato da un capo all'altro, nessun dato su nessun
     ripetitore non cambia niente);
   - **le stampanti**: niente da trascinare (sono della loro postazione).
   Prova: `test/nodo/dimentica.mjs`, e per il PC `test/nodo/stazioni.mjs`.
+- **«Disinstalla»** (3.96.9, richiesta del medico; ⋯ → Dispositivi): PS Assist via da un PC, dal telefono. La riga
+  trascinata a sinistra scopre due bottoni: **Dimentica** (grigio) e, sul bordo destro, **Disinstalla** (rosso). Solo dove
+  questo telefono comanda: i **suoi PC** (quello in uso nella sua sessione; gli altri in una sessione breve nella loro
+  stanza, come «Dimentica») e le **Stampe Infermeria del PC in uso, collegato** (il PC passa il comando alla stazione nel
+  canale cifrato della coppia). Mai fra gli «Altri PC con PS Assist», mai sulle postazioni di un altro PC, mai su un PC
+  intero che fa da stazione (ha il suo telefono), mai su un PC ormai di un altro telefono. Non si disfa: il bottone apre un
+  foglio — «Disinstallo PS Assist da «Box 7»? Tolgo l'estensione da Chrome e cancello i suoi dati e le sue cartelle su quel
+  PC. Non si può annullare.» — col bottone rosso **Disinstalla da «Box 7»** e **Annulla**. Mai con un invio in corso
+  («Finisce l'invio in corso, poi puoi disinstallarlo»); sul PC, mai con un ordine che lavora o aspetta. Il PC spento: «È
+  spento: si può disinstallare solo quando è acceso». Un PC (o una stazione) di prima risponde «Comando sconosciuto»:
+  «Prima aggiorna PS Assist su «Box 7»…». Il comando sta nella sessione cifrata di sempre (`disinstalla`,
+  `stazioneDisinstalla`: nessun tipo di messaggio nuovo, nessun permesso nuovo). Sul PC, in quest'ordine, e ogni passo
+  detto al telefono finché la sessione c'è (`extension/disinstalla-sw.js`): il sì; fuori dal registro dei PC (la strada di
+  «Non comparire nella lista»; e le sue stazioni scollegate); le cartelle con l'aiutante di stampa (`{t:"togli"}` =
+  `installa.ps1 -Togli -Zitto`, come `disinstalla.cmd`); tutto quello che l'estensione tiene in Chrome (`chrome.storage`,
+  IndexedDB — chiavi, registrazioni, zip —, la Cache Storage; nella build intera anche le note del pannello nel sito del
+  gestionale, dalle sue schede aperte); per ultimo **via da Chrome** (`chrome.management.uninstallSelf`, senza dialogo).
+  Il telefono dice com'è andata davvero, es. «Tolta da Chrome e cancellati i dati. Cartelle su disco: le sta cancellando
+  l'aiutante di stampa.» (la Stampa Infermeria) o «… Sul disco resta la cartella di PS Assist: si toglie con
+  disinstalla.cmd su quel PC.» (la build intera: l'aiutante di stampa fa «togli» solo per la Stampa Infermeria — vedi
+  `stampa/README.md`, «Togliere»). I file nei Download (registrazioni, fogli scaricati) restano: l'estensione non ha il
+  permesso di toccarli. Poi il PC è dimenticato sul telefono come con «Dimentica», e resta in Dispositivi 7 giorni:
+  «disinstallata dal telefono oggi alle 14:32». Prova: `test/nodo/disinstalla.mjs`.
 - **Prova la rete** (⋯ → iPhone): dal PC dell'ospedale, sulla presa vera del ponte, in pochi secondi
   dice se si raggiunge e quanto ci mette; «Tieni aperto 15 minuti» dice se e perché cade; il testo da
   copiare ha un blocco «Per l'IT». Si apre in una scheda sua: un quarto d'ora deve reggere i cambi di

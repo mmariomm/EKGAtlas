@@ -134,6 +134,7 @@
     // (3.96.8) «Dimentica» in Dispositivi: la riga aperta col dito (una sola), quelle che se ne stanno andando, la riga
     // «Trascina a sinistra…» di questa apertura
     dimAperta: "", dimVia: new Set(), dimHint: false,
+    dis: null,           // (3.96.9) «Disinstalla»: il foglio aperto — la conferma, i passi, com'è andata (disinstallaRiga)
   };
   const MODO = "psassist.ponte.modo";
   // (un «dafare» ricordato da prima: Da fare non è più una scelta della testa — si torna alla Lista)
@@ -1045,6 +1046,8 @@
     if (d.evento === "stampa" && d.stampa && typeof d.stampa === "object") { if (S.catalogo) { S.catalogo = { ...S.catalogo, stampa: d.stampa }; render(); } return; }
     if (d.evento === "avviso") avviso(d.testo);
     if (d.evento === "esiti") return esitiControllati(d);
+    // (3.96.9) «Disinstalla»: i passi sul PC (o sulla sua stazione), uno alla volta, nel foglio aperto
+    if (d.evento === "disinstalla") return canale === S.canale ? disEvento(d) : undefined;
     // («Vedi»: il visualizzatore è aperto sul PC, adesso si aspetta il disegno)
     if (d.evento === "immagine") immEvento(d);
   }
@@ -2489,7 +2492,7 @@
     if (el && el !== document.body && $app.contains(el) && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return true;
     for (const x of S.sel.values()) if ((x && x.esami && x.esami.size) || (x && x.mio && String(x.q || "").trim())) return true;
     for (const m of S.cbozze.values()) for (const y of (m && m.values()) || []) if (y && y.testo !== y.base) return true;
-    return !!(S.tf || S.anag || S.eti || S.stazione || S.rinomina || S.eoSheet || S.dfFoglio || S.imm || S.arma || S.accArma || S.zipArma || S.viaArma
+    return !!(S.tf || S.anag || S.eti || S.stazione || S.rinomina || S.dis || S.eoSheet || S.dfFoglio || S.imm || S.arma || S.accArma || S.zipArma || S.viaArma
       || S.forseArma || String(S.promTesto || "").trim() || scan || S.menu || S.vista.nome === "dispositivi");
   }
   function accendi() {
@@ -2531,36 +2534,43 @@
   // (3.96.4) Una sessione breve con un PC che non è l'attivo, per un comando solo (`scollega`): la sua stanza, la prova
   // d'entrata, il saluto (non la sonda: serve la sessione), il comando cifrato, la risposta. Al più `ms`; true se il PC
   // ha risposto di sì. La presa si chiude subito. Niente di questa sessione va alle domande dell'attivo (S.attese).
-  async function sessioneBreve(p, cmd, ms) {
+  async function sessioneBreve(p, cmd, ms) { return !!(await sessioneCmd(p, cmd, ms)).ok; }
+  // (3.96.9) …la stessa, con quello che serve a «Disinstalla»: gli argomenti del comando (`args`), e dopo la risposta la presa
+  // resta aperta al più `dopo` ms per gli eventi del PC (`ascolta(d)`), finché uno non porta `fine` o il PC se ne va.
+  // → { stato: "giu" (il ripetitore dice che non c'è, o niente rete) | "muto" (c'è, ma non ha risposto) | "ok", ok, risposta }
+  async function sessioneCmd(p, cmd, ms, { args = {}, ascolta = null, dopo = 0 } = {}) {
+    const giu = { stato: "giu", ok: false, risposta: null };
     let ch, entra, k;
     try {
       k = p.prossima || p.k;
       ch = await P.chiaviCoppia(k);
       ch = { ...ch, stanza: stanzeDi(p, (await P.chiaviCoppia(p.k)).stanza)[0] || ch.stanza };
       entra = [(await P.chiaviEntra(p.k)).tel, p.prossima ? (await P.chiaviEntra(p.prossima)).tel : "", p.jkVecchia && p.jkVecchia.fino > Date.now() ? p.jkVecchia.tel : ""].filter(Boolean);
-    } catch { return false; }
-    if (!inLinea()) return false;
+    } catch { return giu; }
+    if (!inLinea()) return giu;
     return new Promise((fine) => {
-      let ws = null, n = null, canale = null, finito = false;
-      const chiudi = (r) => {
+      let ws = null, n = null, canale = null, finito = false, pari = false, risposta = null, t = 0;
+      const chiudi = () => {
         if (finito) return;
         finito = true;
         clearTimeout(t);
         if (ws) { ws.onmessage = null; ws.onclose = null; try { ws.close(1000); } catch { /* già chiusa */ } }
-        fine(r);
+        fine(risposta ? { stato: "ok", ok: !!risposta.ok, risposta } : pari ? { stato: "muto", ok: false, risposta: null } : giu);
       };
-      const t = setTimeout(() => chiudi(false), ms);
+      t = setTimeout(chiudi, ms);
       try { ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ponte/ws?r=${ch.stanza}&ruolo=tel`); }
-      catch { chiudi(false); return; }
+      catch { chiudi(); return; }
       ws.binaryType = "arraybuffer";
-      ws.onclose = () => chiudi(false);
+      ws.onclose = () => chiudi();
       ws.onmessage = async (e) => {
         try {
           if (typeof e.data === "string") {
             const m = JSON.parse(e.data);
             if (m && typeof m.sfida === "string") { rispondiSfida(ws, m.sfida, entra); return; }
             if (!m || typeof m.pari !== "boolean") return;
-            if (!m.pari) { if (!canale) chiudi(false); return; }
+            // (il PC se ne va: prima del saluto, non c'è; dopo la risposta, ha finito — «Disinstalla»)
+            if (!m.pari) { if (!canale || risposta) chiudi(); return; }
+            pari = true;
             if (n) return;
             n = P.casuale(16);
             ws.send(await P.sigilla(ch.salutoTel, P.TIPO.SALUTO_TEL, 0, { v: 1, n: P.b64u(n), dev: p.dev, entra: 1 }));
@@ -2571,14 +2581,21 @@
           if (h.tipo === P.TIPO.SALUTO_PC && !canale) {
             const m = (await P.apri(ch.salutoPc, b, P.TIPO.SALUTO_PC)).dati;
             if (!m || m.eco !== P.b64u(n)) return;
-            if (m.no || !m.n) { chiudi(false); return; }
+            if (m.no || !m.n) { chiudi(); return; }
             canale = P.canaleTel(await P.chiaviSessione(k, n, P.daB64u(m.n)));
-            ws.send(await canale.cifra({ id: 1, cmd, auto: true }));
+            ws.send(await canale.cifra({ ...args, id: 1, cmd, auto: true }));
             return;
           }
           if (h.tipo === P.TIPO.DATI_PC && canale) {
             const d = await canale.decifra(b);
-            if (d && d.re === 1) chiudi(!!d.ok);
+            if (d && d.re === 1 && !risposta) {
+              risposta = d;
+              if (!d.ok || !ascolta || !dopo) { chiudi(); return; }
+              clearTimeout(t); t = setTimeout(chiudi, dopo);
+              ascolta(d);
+              return;
+            }
+            if (d && d.evento && risposta && ascolta) { ascolta(d); if (d.fine) chiudi(); }
           }
         } catch { /* non è per noi */ }
       };
@@ -2671,6 +2688,8 @@
       ? `${x.agg.auto ? o("aggiornata da sola", "aggiornato da solo") : o("aggiornata", "aggiornato")} ${quando(x.agg.quando)}${x.agg.da ? ` (${x.agg.da} → ${x.agg.v})` : ""}` : "";
     if (x.tolta) {
       const q = quando(x.tolta.quando);
+      // (3.96.9) disinstallata dal telefono («Disinstalla» in Dispositivi): il segno esplicito che si aspettava
+      if (x.tolta.come === "telefono") return { stato: { tono: "no", testo: "disinstallata" }, vita: { tono: "", testo: `disinstallata dal telefono ${q}` }, agg, riga: "" };
       return x.tolta.come === "tolta"
         ? { stato: { tono: "no", testo: o("disinstallata", "disinstallato") }, vita: { tono: "", testo: `${o("si è tolta", "si è tolto")} da sola ${q}: 12 ore dopo l'installazione` }, agg, riga: "" }
         : { stato: { tono: "no", testo: "scaduta" }, vita: { tono: "", testo: `doveva togliersi da sola ${q} (12 ore dopo l'installazione): da allora non si sente` }, agg, riga: "" };
@@ -2743,7 +2762,7 @@
   // l'ultimo foglio; quando si toglie da sola. Si guarda e basta: nessun comando.
   function rigaStazione(y, reg, ref, rin = "", ora = Date.now()) {
     const fa = [y.sentitoFa, reg && reg.fa].filter((v) => Number.isFinite(v) && v >= 0);
-    const tolta = y.tolta ? { quando: ora - (Number(y.tolta.fa) || 0), come: y.tolta.come === "tolta" ? "tolta" : "scaduta" } : null;
+    const tolta = y.tolta ? { quando: ora - (Number(y.tolta.fa) || 0), come: y.tolta.come === "tolta" || y.tolta.come === "telefono" ? y.tolta.come : "scaduta" } : null;
     const ver = verOk(y.ver) || verOk(reg && reg.ver) || "";
     const h = salute({ vivo: !tolta && !!y.presente, ultimo: fa.length ? ora - Math.min(...fa) : 0, ver, agg: aggDa(y.agg, ora), tolta }, ref, ora, true);
     const tipo = y.solo === true || (reg && reg.kind === "stazione") ? "Stampa Infermeria" : y.solo === false ? "PC · stazione" : "";
@@ -2767,8 +2786,9 @@
     // (3.96.8) una postazione del PC attivo, collegato: trascinata a sinistra, «Dimentica» — il PC la scollega (come «Scollega»
     // nelle sue Impostazioni). Le altre (di un altro PC, o del PC che adesso non risponde) si guardano e basta, come «Rinomina».
     const via = (y) => S.dimVia.has(dimStaK(p, y));
+    // (3.96.9) …e, se è una Stampa Infermeria, «Disinstalla» (il PC passa il comando alla stazione)
     const riga = (y) => (qui && pronto() ? scorrevole(dimStaK(p, y), String(y.nome || "Stazione di stampa").slice(0, 40), rigaStazione(y, regStazione(r, y.nome), ref, rin(y)),
-      ` data-sta="${esc(y.id || "")}" data-nome="${esc(String(y.nome || "").slice(0, 40))}"`) : rigaStazione(y, regStazione(r, y.nome), ref, rin(y)));
+      ` data-sta="${esc(y.id || "")}" data-nome="${esc(String(y.nome || "").slice(0, 40))}"`, disPuoSta(p, y)) : rigaStazione(y, regStazione(r, y.nome), ref, rin(y)));
     if (ss.length) return [...ss.filter((y) => !via(y)).map(riga), ...tolte.map((y) => rigaStazione(y, null, ref))];
     // il PC adesso non risponde: le stazioni che ha annunciato nel registro (il nome; la versione e l'ultimo segno di vita, dalla loro riga)
     const l = r && Array.isArray(r.stas) && r.stas.length > 1 ? r.stas : r && r.sta ? [r.sta] : [];
@@ -2809,7 +2829,7 @@
     const usa = qui ? "" : `<button type="button" class="dbtn" data-a="pc" data-id="${esc(p.id)}"${blocco ? " disabled" : ""}>Usa questo</button>`;
     return scorrevole("pc:" + p.id, suo || tipo, `<div class="dsp${qui ? " qui" : ""}" data-pc="${esc(p.id)}"><div class="d1"><span class="em" aria-hidden="true">💻</span><b>${esc(suo || tipo)}</b>${
       suo ? `<span class="dtipo">${tipo}</span>` : ""}${qui ? `<span class="duso">in uso</span>` : ""}${ver ? `<span class="dver">v${esc(ver)}</span>` : ""}</div><div class="d2 ${tono}" role="status">${par}<i></i>${esc(stato)}</div>${
-      sta ? `<div class="d4">${sta}</div>` : ""}${usa ? `<div class="dazioni">${usa}</div>` : ""}</div>`);
+      sta ? `<div class="d4">${sta}</div>` : ""}${usa ? `<div class="dazioni">${usa}</div>` : ""}</div>`, "", disPuoPc(p));
   }
   // Le due stampanti del PC attivo (etichette e A4): il nome scelto sul PC e se l'aiutante di stampa le vede adesso
   // (il comando `dispositivo`: `stampanti`; un PC di prima non le dice)
@@ -2875,7 +2895,7 @@
     const post = conSta.length ? conSta.map(({ p, ss }) => `${l.length > 1 ? `<div class="dsotto">su ${esc(nomePc(p))}</div>` : ""}${ss.join("")}`).join("")
       : `<div class="dsp"><div class="d2"><i></i>Nessuna postazione installata</div></div>`;
     // (3.96.8) «Trascina a sinistra per dimenticare», le prime volte: sotto il titolo della prima carta con una riga da trascinare
-    const pcs = l.map((p) => rigaDispositivo(p, blocco, ref, ora)).join("");
+    const pcs = l.map((p) => rigaDispositivo(p, blocco, ref, ora)).join("") + disLeggi(ora).map((x) => rigaDisinstallato(x, ora)).join("");
     const sugg = S.dimHint ? [post, pcs, sotto].find((h) => h.includes('class="dsw')) : null;
     const hint = (h) => (sugg && h === sugg ? DIM_HINT : "");
     return `<main>${indietro}${stampaHtml()}<div class="carta dsps">${titolo("Postazioni infermiere")}${hint(post)}${post}</div>
@@ -2906,6 +2926,7 @@
   // stesso, col suo nome («Dimentica «Box 3»»): ci si arriva scorrendo i comandi della pagina, e il fuoco lo scopre.
   // Le funzioni del gesto e quelle che dimenticano: test/nodo/dimentica.mjs.
   const DIM_W = 96;          // quanto si apre la riga: il bottone rosso, largo per il pollice (e sempre più di 44 punti)
+  const DIM_W2 = 192;        // (3.96.9) …con «Disinstalla» accanto: due bottoni
   const DIM_SOGLIA = 10;     // px di dito prima di decidere la direzione
   const DIM_VEL = 0.3;       // px/ms: un colpo di dito decide da sé (verso sinistra apre, verso destra chiude)
   const DIM_VIA_MS = 260;    // la riga che se ne va (app.css, .dsw.va)
@@ -2919,8 +2940,10 @@
   const dimStaK = (p, y) => `sta:${p.id}:${(y && y.id) || ""}`;
   // La riga: il suo contenuto (che il dito porta) e, sotto, sul bordo destro, il bottone rosso — sempre nel documento, col
   // suo nome per VoiceOver; coperto finché la riga non si apre (o il fuoco non ci arriva). `attr`: quello che serve al comando.
-  function scorrevole(k, chi, dentro, attr = "") {
-    return `<div class="dsw${S.dimAperta === k ? " aperta" : ""}" data-dk="${esc(k)}">${dentro}<button type="button" class="dimbtn" data-a="dimvia" data-dk="${esc(k)}"${attr} aria-label="Dimentica «${esc(chi)}»">${ICO_DIM}<span>Dimentica</span></button></div>`;
+  // (3.96.9) `dis`: anche «Disinstalla», l'ultimo a destra — la riga si apre il doppio (DIM_W2), e «Dimentica» passa al grigio.
+  function scorrevole(k, chi, dentro, attr = "", dis = false) {
+    return `<div class="dsw${dis ? " due" : ""}${S.dimAperta === k ? " aperta" : ""}" data-dk="${esc(k)}">${dentro}<button type="button" class="dimbtn" data-a="dimvia" data-dk="${esc(k)}"${attr} aria-label="Dimentica «${esc(chi)}»">${ICO_DIM}<span>Dimentica</span></button>${
+      dis ? `<button type="button" class="dimbtn dis" data-a="disapri" data-dk="${esc(k)}"${attr} aria-label="Disinstalla PS Assist da «${esc(chi)}»">${ICO_DIS}<span>Disinstalla</span></button>` : ""}</div>`;
   }
   // ---- il gesto, senza il documento: la direzione (una volta sola), dove sta la riga sotto il dito, aperta o no a dito alzato
   // «x» la riga, «y» la pagina (la riga resta com'è), «» non ancora
@@ -2960,7 +2983,8 @@
     // una riga aperta e il dito altrove: si richiude (e il tocco su un'altra riga non fa altro)
     if (S.dimAperta && !aperta) { dimChiudi(); if (riga) dimTocco = Date.now(); }
     if (!riga || t.closest(".dimbtn, input, textarea") || S.dimVia.has(riga.dataset.dk)) return;
-    dimG = { k: riga.dataset.dk, el: riga, x0: e.clientX, y0: e.clientY, base: aperta ? -DIM_W : 0, dir: "", dx: 0, x: 0, t: e.timeStamp || Date.now(), v: 0, id: e.pointerId };
+    const w = riga.classList && riga.classList.contains("due") ? DIM_W2 : DIM_W;
+    dimG = { k: riga.dataset.dk, el: riga, x0: e.clientX, y0: e.clientY, base: aperta ? -w : 0, w, dir: "", dx: 0, x: 0, t: e.timeStamp || Date.now(), v: 0, id: e.pointerId };
   }
   function dimMuovi(e) {
     const g = dimG;
@@ -2977,11 +3001,12 @@
     }
     const t = e.timeStamp || Date.now();
     if (t > g.t) g.v = 0.7 * ((dx - g.dx) / (t - g.t)) + 0.3 * g.v;
-    g.dx = dx; g.t = t; g.x = dimPosto(g.base, dx);
+    g.dx = dx; g.t = t; g.x = dimPosto(g.base, dx, g.w);
     // (la riga e il bottone attaccato a lei: solo i loro transform, una volta per fotogramma)
     if (!dimRaf) dimRaf = requestAnimationFrame(() => { dimRaf = 0; if (dimG === g) dimSposta(g.el, `translate3d(${g.x}px,0,0)`); });
   }
-  const dimSposta = (el, t) => { const f = el.firstElementChild, b = el.lastElementChild; if (f) f.style.transform = t; if (b && b !== f) b.style.transform = t; };
+  // (la riga e i suoi bottoni — uno, o due con «Disinstalla»)
+  const dimSposta = (el, t) => { for (const x of el.children ? [...el.children] : [el.firstElementChild, el.lastElementChild]) if (x) x.style.transform = t; };
   function dimSu(e) {
     const g = dimG;
     if (!g || e.pointerId !== g.id) return;
@@ -2992,7 +3017,7 @@
     const t = e.timeStamp || Date.now(), v = t - g.t > 100 ? 0 : g.v;   // (fermo prima di alzare il dito: nessun colpo)
     g.el.classList.remove("tira");
     dimSposta(g.el, "");   // (la molla: da dove stanno a dove vanno, app.css)
-    if (e.type !== "pointercancel" && dimFine(g.base, g.dx, v)) dimApri(g.k);
+    if (e.type !== "pointercancel" && dimFine(g.base, g.dx, v, g.w)) dimApri(g.k);
     else if (S.dimAperta === g.k) dimChiudi();
     trascino = false;
     if (rinviato && !premuto && !dimAnima) { rinviato = false; render(); }
@@ -3175,6 +3200,191 @@
     nascostiAggiungi({ ["h:" + h]: { tel: x.tel || "", ts: Date.now() } });
     S.dimVia.delete(k);
     avviso(`«${String(x.nome || TIPO_REG[x.kind] || "PC").slice(0, 40)}» ${x.kind === "stazione" ? "nascosta" : "nascosto"} su questo iPhone: torna se si associa di nuovo`);
+    return true;
+  }
+
+  // ----------------------------------------------------- «Disinstalla» (3.96.9)
+  // Richiesta del medico: dal telefono, PS Assist via da un PC — l'estensione da Chrome, i suoi dati, le sue cartelle. La riga
+  // trascinata a sinistra scopre, accanto a «Dimentica», «Disinstalla» — solo dove questo telefono comanda: i suoi PC (l'attivo
+  // nella sua sessione, gli altri in una sessione breve nella loro stanza: sessioneCmd) e le Stampe Infermeria del PC attivo
+  // collegato (il PC passa il comando alla stazione nel suo canale cifrato). Mai fra gli «Altri PC», mai su un PC che ormai è
+  // di un altro telefono. Non si disfa: un foglio con una conferma esplicita, il bottone rosso col nome. Mai con un invio in
+  // corso. Il comando sta nella sessione di sempre (`disinstalla`, `stazioneDisinstalla`): il sì del PC, poi i suoi passi
+  // (l'evento `disinstalla`) — fuori dal registro, le cartelle con l'aiutante di stampa, i dati, via da Chrome
+  // (extension/disinstalla-sw.js) — e alla fine detto com'è andata davvero: che cosa è tolto, che cosa resta e come si toglie.
+  // Un PC disinstallato è dimenticato come con «Dimentica» (la chiave, la copia, la riga), e resta in Dispositivi 7 giorni:
+  // «disinstallata dal telefono oggi alle 14:32». Un PC (o una stazione) di prima risponde «Comando sconosciuto»: prima va
+  // aggiornato lì. Le funzioni: test/nodo/disinstalla.mjs.
+  const DIS_NO = "Finisce l'invio in corso, poi puoi disinstallarlo";
+  const DIS_SPENTO = "È spento: si può disinstallare solo quando è acceso";
+  const DIS_SPENTA = "È spenta: si può disinstallare solo quando è accesa";
+  const DIS_PC_MS = 8e3;         // il sì del PC
+  const DIS_PASSI_MS = 60e3;     // i passi sul PC (l'aiutante, i dati), dopo il sì
+  const DIS_STA_MS = 150e3;      // …su una stazione, attraverso il PC (finisce prima un foglio in stampa)
+  const DISINST = "psassist.ponte.disinstallati.v1", DISINST_MS = 7 * 864e5, DISINST_MAX = 10;   // i PC disinstallati da qui: il nome e quando, niente altro
+  const ICO_DIS = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M2 20h20M9.5 7.5l5 5M14.5 7.5l-5 5"/></svg>';
+  // un PC di questo telefono su cui «Disinstalla» si offre: suo (non uno appena inquadrato, non uno che vuole un QR nuovo, non
+  // uno che ormai è di un altro telefono)
+  const disPuoPc = (p) => !!p && !p.provvisoria && !p.qrNuovo && (DISP.get(p.id) || {}).stato !== "altro";
+  // …una postazione: del PC attivo collegato, e una Stampa Infermeria (un PC intero che fa da stazione ha il suo telefono)
+  const disPuoSta = (p, y) => !!S.coppia && p.id === S.coppia.id && pronto() && !!y && y.solo !== false;
+  // ---- i PC disinstallati da qui (7 giorni): { nome, quando }
+  function disLeggi(ora = Date.now()) {
+    try {
+      const l = JSON.parse(localStorage.getItem(DISINST) || "[]");
+      return Array.isArray(l) ? l.filter((x) => x && typeof x.nome === "string" && Number.isFinite(x.quando) && ora - x.quando < DISINST_MS && x.quando <= ora + 60e3).slice(0, DISINST_MAX) : [];
+    } catch { return []; }
+  }
+  function disRicorda(nome, ora = Date.now()) {
+    const l = [{ nome: String(nome || "PC").slice(0, 40), quando: ora }, ...disLeggi(ora)].slice(0, DISINST_MAX);
+    try { localStorage.setItem(DISINST, JSON.stringify(l)); } catch { /* solo finché l'app è aperta: niente */ }
+  }
+  function rigaDisinstallato(x, ora = Date.now()) {
+    const h = salute({ tolta: { quando: x.quando, come: "telefono" } }, "", ora, true);
+    return `<div class="dsp via"><div class="d1"><span class="em" aria-hidden="true">💻</span><b>${esc(x.nome)}</b><span class="dtipo">PC</span></div><div class="d2">${
+      pillola("no", h.stato.testo)}<i></i>${esc(h.vita.testo)}</div></div>`;
+  }
+  // ---- i passi, come li dice il PC (solo quello che si conosce)
+  const DIS_DISCO = new Set(["avviata", "senza", "no"]);
+  function disPulisci(q) {
+    const o = {};
+    if (!q || typeof q !== "object") return o;
+    for (const k of ["ricevuto", "registro", "dati"]) if (typeof q[k] === "boolean") o[k] = q[k];
+    if (DIS_DISCO.has(q.disco)) o.disco = q.disco;
+    if (Number.isSafeInteger(q.pagine)) o.pagine = q.pagine;
+    if (q.chrome === "ora" || q.chrome === false) o.chrome = q.chrome;
+    return o;
+  }
+  // Com'è andata, in parole: che cosa è tolto, che cosa resta e come si toglie (`tipo`: "pc" o "sta")
+  function disEsitoTesto(q, tipo) {
+    const f = [], cmd = tipo === "sta" ? "«Disinstalla Stampa Infermeria.cmd»" : "disinstalla.cmd";
+    const chrome = q.chrome === "ora" ? "Tolta da Chrome" : q.chrome === false ? "Non si è tolta da Chrome" : "";
+    const dati = q.dati === true ? "cancellati i dati" : q.dati === false ? "i dati non si sono cancellati tutti" : "";
+    if (chrome && dati) f.push(`${chrome} e ${dati}.`);
+    else if (chrome || dati) f.push(`${(chrome || dati).replace(/^./, (c) => c.toUpperCase())}.`);
+    if (q.chrome === undefined && q.dati === undefined) f.push("Ha ricevuto il comando, poi il collegamento si è chiuso: non so fin dove è arrivata.");
+    else if (q.chrome === undefined) f.push("Non so se si è tolta da Chrome: il collegamento si è chiuso prima.");
+    if (q.chrome === false) f.push("Toglila a mano su quel PC: chrome://extensions, «Rimuovi».");
+    if (q.disco === "avviata") f.push("Cartelle su disco: le sta cancellando l'aiutante di stampa.");
+    else if (q.disco === "senza") f.push("Cartelle su disco: su quel PC non c'è l'aiutante di stampa; la cartella da cui Chrome la caricava resta, e si cancella a mano.");
+    else if (q.disco === "no") f.push(`Sul disco resta la cartella di PS Assist: si toglie con ${cmd} su quel PC.`);
+    else f.push(`Cartelle su disco: non so; se restano, si tolgono con ${cmd} su quel PC.`);
+    if (tipo === "pc" && (q.pagine === 0 || q.pagine === -1)) f.push("Nel sito del gestionale restano le note del pannello (nessuna sua scheda era aperta): si tolgono da Chrome, «Cancella dati di navigazione».");
+    if (q.registro === false) f.push("Fra gli altri PC può restare fino a 7 giorni.");
+    if (tipo === "pc") f.push("Restano solo i file che avevi scaricato nella cartella Download.");
+    return f.join(" ");
+  }
+  // ---- il foglio: la conferma, i passi mentre arrivano, com'è andata
+  function disApri(b) {
+    const k = String((b && b.dataset && b.dataset.dk) || ""), i = k.indexOf(":"), tipo = k.slice(0, i), resto = k.slice(i + 1);
+    dimChiudi();
+    if (scritturaInVolo()) { avviso(DIS_NO, "warn"); return null; }
+    if (tipo === "pc") {
+      const p = S.pcs.find((x) => x.id === resto);
+      if (!disPuoPc(p)) return null;
+      S.dis = { fase: "conferma", tipo: "pc", id: p.id, nome: nomePc(p), passi: {} };
+    } else if (tipo === "sta") {
+      const pc = S.coppia;
+      if (!pc || !pronto() || !k.startsWith(`sta:${pc.id}:`)) { avviso("Il PC non risponde adesso: riprova quando è collegato", "warn"); return null; }
+      S.dis = { fase: "conferma", tipo: "sta", id: pc.id, sta: String(b.dataset.sta || ""), nome: String(b.dataset.nome || "Stazione di stampa").slice(0, 40), pc: nomePc(pc), passi: {} };
+    } else return null;   // (gli «Altri PC», le stampanti: mai)
+    render();
+    return S.dis;
+  }
+  function disChiudi() { if (S.dis && S.dis.fase !== "invio" && S.dis.fase !== "lavoro") { S.dis = null; render(); } }
+  function foglioDisinstalla() {
+    const x = S.dis;
+    if (!x) return "";
+    const chi = esc(x.nome), lavora = x.fase === "invio" || x.fase === "lavoro", inVolo = x.fase === "conferma" && scritturaInVolo();
+    const passo = (testo, v) => `<li class="${v === true ? "ok" : v === false ? "no" : ""}"><span aria-hidden="true">${v === true ? "✓" : v === false ? "—" : "…"}</span>${esc(testo)}</li>`;
+    const q = x.passi || {};
+    const passi = `<ul class="dispassi">${passo("Comando ricevuto", x.fase === "invio" ? undefined : true)}${passo("Fuori dall'elenco dei PC", q.registro)}${
+      passo(q.disco === "avviata" ? "Cartelle su disco: le cancella l'aiutante" : q.disco ? "Cartelle su disco: restano" : "Cartelle su disco", q.disco === undefined ? undefined : q.disco === "avviata")}${
+      passo("Dati di PS Assist cancellati", q.dati)}${passo("Tolta da Chrome", q.chrome === undefined ? undefined : q.chrome === "ora")}</ul>`;
+    const corpo = x.fase === "conferma"
+      ? `<p class="disdom">Disinstallo PS Assist da «${chi}»?</p><p class="stdesc">Tolgo l'estensione da Chrome e cancello i suoi dati e le sue cartelle su quel PC. Non si può annullare.</p>${
+        inVolo ? `<p class="stdesc warn" role="status">${esc(DIS_NO)}</p>` : ""}<button type="button" class="grande rosso" data-a="disok"${inVolo ? " disabled" : ""}>Disinstalla da «${chi}»</button><button type="button" class="grande quiet" data-a="dischiudi">Annulla</button>`
+      : lavora ? `<p class="disdom">Disinstallo da «${chi}»…</p>${passi}<p class="stdesc">Resta qui finché ${x.tipo === "sta" ? "la stazione" : "il PC"} non ha finito.</p>`
+      : x.fase === "esito" ? `<div class="stok" role="status">Disinstallata</div><p class="disesito" role="status">${esc(x.testo)}</p>${passi}<button type="button" class="grande" data-a="dischiudi">Fatto</button>`
+      : `<p class="stdesc err" role="alert">${esc(x.testo)}</p><button type="button" class="grande quiet" data-a="dischiudi">Chiudi</button>`;
+    return `<div class="foglio" role="dialog" aria-modal="true" aria-label="Disinstalla PS Assist"><button type="button" class="velo"${lavora ? "" : ' data-a="dischiudi"'} aria-label="Chiudi"${lavora ? " disabled" : ""}></button>
+      <div class="pannello" data-k="dis"><div class="capo"><b>${x.tipo === "sta" ? "🖨️" : "💻"} ${chi}</b>${lavora ? "" : `<button type="button" class="chiudi" data-a="dischiudi">${x.fase === "esito" ? "Fatto" : x.fase === "conferma" ? "Annulla" : "Chiudi"}</button>`}</div>
+      <div class="carta stcarta discarta">${corpo}</div></div></div>`;
+  }
+  function disErrore(x, testo) { if (S.dis === x) { x.fase = "errore"; x.testo = testo; render(); } return false; }
+  // i passi che arrivano dal PC (l'evento `disinstalla`, nella sessione dell'attivo o in quella breve)
+  function disEvento(d, x = S.dis) {
+    if (!x || (x.fase !== "invio" && x.fase !== "lavoro") || !d || !d.passi || typeof d.passi !== "object") return;
+    x.passi = { ...x.passi, ...disPulisci(d.passi) };
+    if (d.fine) x.fine = true;
+    render();
+  }
+  // fino ai passi finiti (`fine`), al tempo, o al PC che se ne va (`via()`)
+  function disAspetta(x, ms, via = () => false) {
+    return new Promise((ok) => {
+      const t0 = Date.now();
+      const giro = setInterval(() => { if (x.fine || Date.now() - t0 >= ms || via()) { clearInterval(giro); ok(); } }, 250);
+    });
+  }
+  const disVecchio = (nome) => `Prima aggiorna PS Assist su «${nome}»: questa versione non sa disinstallarsi dal telefono`;
+  // «Disinstalla da «Box 7»», toccato nel foglio. → true (il PC ha detto di sì), false, null (niente fatto)
+  async function disinstallaRiga() {
+    const x = S.dis;
+    if (!x || x.fase !== "conferma") return null;
+    if (scritturaInVolo()) { avviso(DIS_NO, "warn"); render(); return null; }
+    x.fase = "invio"; x.passi = {}; x.fine = false;
+    render();
+    return x.tipo === "sta" ? disStazione(x) : disPc(x);
+  }
+  async function disPc(x) {
+    const p = S.pcs.find((y) => y.id === x.id);
+    if (!disPuoPc(p)) return disErrore(x, "Questo PC non è più su questo iPhone");
+    const attivo = !!S.coppia && S.coppia.id === p.id;
+    let r;
+    if (attivo) {
+      if (!S.canale || !pronto()) return disErrore(x, DIS_SPENTO);
+      try { r = { stato: "ok", ok: true, risposta: { ok: true, dati: await chiedi("disinstalla", {}, DIS_PC_MS, false, { rq: nuovoRq() }) } }; }
+      catch (e) { r = e && e.dalPc ? { stato: "ok", ok: false, risposta: { ok: false, errore: e.message } } : { stato: e && e.inviata ? "muto" : "giu", ok: false }; }
+      if (r.ok && S.dis === x) { x.fase = "lavoro"; render(); }
+      if (r.ok) await disAspetta(x, DIS_PASSI_MS, () => !S.coppia || S.coppia.id !== p.id || !pronto());
+    } else {
+      r = await sessioneCmd(p, "disinstalla", DIS_PC_MS, { args: { rq: nuovoRq() }, dopo: DIS_PASSI_MS,
+        ascolta: (d) => { if (d.re === 1) { if (S.dis === x) { x.fase = "lavoro"; render(); } } else if (d.evento === "disinstalla") disEvento(d, x); } });
+    }
+    if (!r.ok) {
+      if (r.stato === "giu") return disErrore(x, DIS_SPENTO);
+      if (r.stato === "muto") return disErrore(x, `«${x.nome}» non ha risposto: non so se ha ricevuto il comando. Riprova fra poco`);
+      return disErrore(x, /sconosciuto/i.test(String(r.risposta && r.risposta.errore)) ? disVecchio(x.nome) : String((r.risposta && r.risposta.errore) || "Non riuscito sul PC"));
+    }
+    // il PC ha detto di sì: sul telefono è dimenticato come con «Dimentica», e ricordato «disinstallato» per 7 giorni
+    const vista = S.vista.nome === "dispositivi" ? { nome: "dispositivi", ep: "" } : null;
+    const ancora = !!S.coppia && S.coppia.id === p.id;
+    if (ancora) lasciaPc();
+    dimTogliPc(p);
+    disRicorda(x.nome);
+    x.passi = { ricevuto: true, ...x.passi };
+    x.fase = "esito"; x.testo = disEsitoTesto(x.passi, "pc");
+    if (ancora) await prossimoPc(vista);
+    render();
+    return true;
+  }
+  async function disStazione(x) {
+    const pc = S.coppia;
+    if (!pc || pc.id !== x.id || !pronto()) return disErrore(x, "Il PC non risponde adesso: riprova quando è collegato");
+    try { await chiedi("stazioneDisinstalla", { ...(x.sta ? { sta: x.sta } : {}), nome: x.nome }, 40e3, false, { rq: nuovoRq() }); }
+    catch (e) {
+      const d = (e && e.dati) || {};
+      if (/sconosciuto/i.test(String(e && e.message))) return disErrore(x, disVecchio(d.chi === "stazione" ? x.nome : x.pc));
+      if (d.spenta) return disErrore(x, DIS_SPENTA);
+      return disErrore(x, e && e.inviata && !e.dalPc ? nonSo(`«Disinstalla» di «${x.nome}»`) : String((e && e.message) || "Non riuscito"));
+    }
+    if (S.dis === x) { x.fase = "lavoro"; render(); }
+    await disAspetta(x, DIS_STA_MS, () => !S.coppia || S.coppia.id !== x.id);
+    x.passi = { ricevuto: true, ...x.passi };
+    x.fase = "esito"; x.testo = disEsitoTesto(x.passi, "sta");
+    // (l'elenco di adesso, dal PC: lei fra quelle «disinstallate dal telefono»)
+    if (S.coppia && S.coppia.id === x.id) caricaDispositivi(true).catch(() => {});
+    render();
     return true;
   }
 
@@ -4672,7 +4882,7 @@
     const mp = $app.querySelector(".mappa"), scorri = mp ? { x: mp.scrollLeft, y: mp.scrollTop } : null;
     const fg = $app.querySelector(".foglio .pannello"), fgy = fg ? { k: fg.dataset.k, y: fg.scrollTop } : null;   // (un foglio aperto resta dov'era)
     const corpo = vedeDati() ? (S.vista.nome === "paziente" ? vistaPaziente() : S.vista.nome === "registrazioni" ? vistaRegistrazioni() : S.vista.nome === "dispositivi" ? vistaDispositivi() : S.vista.nome === "etichetta" && S.eti ? vistaEtichetta() : S.vista.nome === "rivedere" ? vistaRivedere() : S.vista.nome === "dafare" ? vistaDafare() : vistaLista()) : S.vista.nome === "dispositivi" ? vistaDispositivi() : schermata();
-    const tutto = testata() + corpo + foglioStazione() + (S.avviso ? `<div class="avviso ${esc(S.avviso.tono)}${S.avviso.alto ? " alto" : ""}" role="alert"><span>${esc(S.avviso.testo)}</span>${S.avviso.azione ? `<button type="button" data-a="avvisoAz">${esc(S.avviso.azione.testo)}</button>` : ""}</div>` : "");
+    const tutto = testata() + corpo + foglioStazione() + foglioDisinstalla() + (S.avviso ? `<div class="avviso ${esc(S.avviso.tono)}${S.avviso.alto ? " alto" : ""}" role="alert"><span>${esc(S.avviso.testo)}</span>${S.avviso.azione ? `<button type="button" data-a="avvisoAz">${esc(S.avviso.azione.testo)}</button>` : ""}</div>` : "");
     // Le schermate senza sessione («Mi collego al PC…», «PC non raggiungibile»…) uguali a prima non si ridisegnano:
     // il PC che non c'è fa rifare la presa ogni 4–60 secondi (presenza, GIRO_MS), e ogni volta la schermata tornava
     // identica — con bottoni nuovi al posto di quelli sotto il dito. (Lì niente si ritocca fuori da qui.)
@@ -4891,6 +5101,10 @@
     else if (a === "pc") { if (S.vista.nome === "dispositivi" && !scritturaInVolo()) S.vista = { nome: "lista", ep: "" }; attivaPc(b.dataset.id); }
     // «Dimentica» (3.96.8): la riga trascinata a sinistra, e il tocco sul bottone rosso — il gesto e il tocco sono la conferma
     else if (a === "dimvia") dimenticaRiga(b);
+    // «Disinstalla» (3.96.9): il secondo bottone della riga apre il foglio; lì la conferma esplicita col nome
+    else if (a === "disapri") disApri(b);
+    else if (a === "disok") disinstallaRiga();
+    else if (a === "dischiudi") disChiudi();
     else if (a === "troppidisp") troppiVia(true);
     else if (a === "troppivia") troppiVia(false);
     else if (a === "regpc") { S.regAiuto = S.regAiuto === b.dataset.id ? "" : b.dataset.id; render(); }   // un PC non associato: come si collega

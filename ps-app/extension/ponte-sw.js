@@ -60,7 +60,7 @@
  * Mentre è aperta, ogni scheda del gestionale lo dice nell'intestazione del
  * pannello: «iPhone collegato · Chiudi la sessione».
  */
-/* global PonteCripto, PONTE_HOST_FISSO, ordLeggi, sulGestionale, leggibileOrd, corto, KEY, REF_TTL, stampaScelte, staDecidiOra, stampaDalTel, stampaTelVista, regElenco, regPezzo, regZipVia, stazioneCollega, Presa, fuoriRipiego, staCambio, cassaLeggi, cassaScrivi, cassaTogli, stazioneChiesta, stazioneDelTelefono, stazioneConferma, stazioneRinomina, ospite, stmTolteTel, stmSaluteTel, stmScollega */
+/* global PonteCripto, PONTE_HOST_FISSO, ordLeggi, sulGestionale, leggibileOrd, corto, KEY, REF_TTL, stampaScelte, staDecidiOra, stampaDalTel, stampaTelVista, regElenco, regPezzo, regZipVia, stazioneCollega, Presa, fuoriRipiego, staCambio, cassaLeggi, cassaScrivi, cassaTogli, stazioneChiesta, stazioneDelTelefono, stazioneConferma, stazioneRinomina, ospite, stmTolteTel, stmSaluteTel, stmScollega, stmDisinstalla, stmAttive, stzScollega, stz, disSgombera */
 
 const PONTE_HOST_PROVA = "ponte.host";      // storage.local: solo per le prove, e solo verso questo PC
 // storage.local, niente di segreto: { id, gen, stanza, creata, usata, dev, nTel, cambiata?, cambi?, rinnovata?, telProva?, suQr? (la chiave di adesso è ancora quella del QR), migrata? (dalla 3.86), rinnovaOk? (il rinnovo si può fare: P2-3), qrLungo? (l'ora in cui la chiave del QR è rimasta aperta oltre la finestra per il telefono entrato: ponteQrLungo), operatore?, pausa? }
@@ -1162,6 +1162,63 @@ async function ponteStazioneScollega(d) {
   await ponteScriviStato();
   return { ok: true, dati: { nome: corto(c.etichetta, 40) } };
 }
+// (3.96.9) «Disinstalla» dal telefono (⋯ → Dispositivi, la riga trascinata a sinistra, e la conferma). Solo il telefono di
+// questa associazione arriva qui: il comando sta nella sessione cifrata con la sua chiave (ponteComandoOra).
+//   `disinstalla`: questo PC. Mai con un ordine che lavora o aspetta (regola 19: mentre un motore manda esami, niente altro);
+//     non in sola lettura, non in pausa (un altro utente nel gestionale). Il sì, poi disinstalla-sw.js (disSgombera): fuori
+//     dal registro (e le sue stazioni scollegate, e la stazione che fa per un altro PC), le cartelle con l'aiutante, i dati,
+//     via da Chrome. Ogni passo è un evento `disinstalla` al telefono, l'ultimo con `fine`.
+//   `stazioneDisinstalla`: una sua Stampa Infermeria (il numero `sta`, o il nome se ce n'è una sola — come «Dimentica»):
+//     il PC la chiede alla stazione nel canale cifrato della coppia (stazione-sw.js, stmDisinstalla); il sì della stazione
+//     torna al telefono, poi i suoi passi come evento.
+// → { risposta, poi? } — `poi`: quello che va DOPO che il sì è partito.
+const PONTE_DIS_APERTO = new Set(["coda", "avvio", "corre", "stampo", "stampa"]);   // come AGG_APERTO (aggiorna.js)
+const ponteDisFatti = new Map();   // il numero della scrittura (rq) → la risposta (anche mentre arriva): rimandata, la stessa, niente due volte
+async function ponteDisinstalla(s, d) {
+  const rq = typeof d.rq === "string" && /^[\w-]{8,40}$/.test(d.rq) ? d.rq : "";
+  if (rq && ponteDisFatti.has(rq)) return { risposta: await ponteDisFatti.get(rq) };
+  const p = ponteDisinstallaOra(s, d).catch((e) => ({ risposta: { ok: false, errore: corto(e && e.message || e, 120) } }));
+  if (rq) { ponteDisFatti.set(rq, p.then((r) => r.risposta)); if (ponteDisFatti.size > 8) ponteDisFatti.delete(ponteDisFatti.keys().next().value); }
+  return p;
+}
+async function ponteDisinstallaOra(s, d) {
+  if (ponteSolaLettura()) return { risposta: { ok: false, errore: "Questo PC è in sola lettura", solaLettura: true } };
+  if (pt.coppia && pt.coppia.pausa) return { risposta: { ok: false, errore: PONTE_PAUSA, pausa: true } };
+  const dici = (chi) => (passi, fine) => ponteInvia(s, { evento: "disinstalla", chi, passi, ...(fine ? { fine: true } : {}) });
+  if (d.cmd === "stazioneDisinstalla") {
+    if (typeof stmDisinstalla !== "function") return { risposta: { ok: false, errore: "Comando sconosciuto" } };
+    const l = PsaArchivio.staNomi(await PsaArchivio.stazioniLeggi());
+    const nome = typeof d.nome === "string" ? d.nome.slice(0, 60) : "";
+    const c = typeof d.sta === "string" && d.sta ? (/^[\w-]{1,24}$/.test(d.sta) ? l.find((y) => y.id === d.sta) || null : null)
+      : l.length === 1 && corto(l[0].etichetta, 40) === nome ? l[0] : null;
+    if (!c) return { risposta: { ok: false, errore: "Questa stazione non è più collegata a questo PC" } };
+    const r = await stmDisinstalla(c.id);
+    ponteNota(r.ok ? `iPhone · stazione di stampa disinstallata: ${corto(c.etichetta, 40)}` : `iPhone · stazione non disinstallata: ${corto(r.errore, 100)}`);
+    await ponteScriviStato();
+    if (!r.ok) return { risposta: { ok: false, errore: r.errore, dati: { chi: "stazione", ...(r.vecchia ? { vecchia: true } : {}), ...(r.spenta ? { spenta: true } : {}) } } };
+    return { risposta: { ok: true, dati: { ricevuto: true, nome: r.dati.nome } }, poi: async () => {
+      const passi = await r.poi();
+      await dici("stazione")(passi ? { ricevuto: true, ...passi } : { ricevuto: true }, true);
+    } };
+  }
+  if (typeof disSgombera !== "function") return { risposta: { ok: false, errore: "Comando sconosciuto" } };
+  if (await ponteOccupato() || (await ordLeggi().catch(() => [])).some((x) => x && PONTE_DIS_APERTO.has(x.stato))) {
+    return { risposta: { ok: false, occupato: true, errore: "Un ordine sta lavorando sul PC: si disinstalla quando ha finito" } };
+  }
+  ponteNota("iPhone · PS Assist si disinstalla da questo PC");
+  await ponteScriviStato();
+  return { risposta: { ok: true, dati: { ricevuto: true } }, poi: async () => {
+    await disSgombera({
+      dici: dici("pc"),
+      pagine: true,
+      // quello che questo PC tiene con altri: le sue stazioni lo sanno (scollegate), e la stazione che fa per un altro PC
+      collegamenti: async () => {
+        if (typeof stmAttive === "function" && typeof stmScollega === "function") for (const c of stmAttive()) await stmScollega(c.id).catch(() => {});
+        if (typeof stz !== "undefined" && stz && stz.qui && typeof stzScollega === "function") await stzScollega().catch(() => {});
+      },
+    });
+  } };
+}
 // (3.96.7) L'ultimo aggiornamento di questo PC (aggiorna.js, `aggiornaUltima`), per «Dispositivi» sul telefono: la versione,
 // quella di prima, se l'ha fatto da solo, e da quanto (`fa`: l'orologio del telefono non è questo). Solo se è la versione
 // che gira adesso (dopo un ripristino, no). (Un `aggiornaUltima` di prima della 3.96.7 lo scriveva solo l'aggiornamento da sé.)
@@ -1206,6 +1263,14 @@ async function ponteComandoOra(s, d) {
   }
   // «Scollega» sul telefono (3.87): l'associazione finisce anche qui, come con «Scollega l'iPhone»
   if (d.cmd === "scollega") { await rispondi({ ok: true }); await ponteVia("scollegata dall'iPhone", "L'iPhone si è scollegato: associazione chiusa (per riassociarlo serve un QR nuovo)"); return; }
+  // «Disinstalla» dal telefono (3.96.9: questo PC, o una sua Stampa Infermeria): il sì parte per primo, poi i passi, ognuno
+  // detto al telefono finché la sessione c'è (ponteDisinstalla). Rimandato (la presa caduta): lo stesso sì, una volta sola.
+  if (d.cmd === "disinstalla" || d.cmd === "stazioneDisinstalla") {
+    const r = await ponteDisinstalla(s, d);
+    await rispondi(r.risposta);
+    if (r.poi) r.poi().catch(() => {});
+    return;
+  }
   // Una scrittura porta il suo numero (rq): rimandata dal telefono dopo una
   // presa caduta, non si rifà — si risponde com'è andata, o, se sta ancora
   // andando, quando finisce. Le letture si rifanno e basta. Anche dopo un

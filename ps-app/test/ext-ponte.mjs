@@ -1320,7 +1320,8 @@ const esitiDi = async (ep, re = /./) => {
   await trascinaTel(tel, rigaZ, -160);
   const aperta = await tel.locator('.dsw.aperta[data-dk="pc:ZZclone0001"]').count();
   const ids1 = await idsTel();
-  await tel.locator('.dsw[data-dk="pc:ZZclone0001"] .dimbtn').click({ position: { x: 40, y: 30 } });
+  // (3.96.9: la riga di un PC si apre su due bottoni, «Dimentica» e «Disinstalla»: qui «Dimentica»)
+  await tel.locator('.dsw[data-dk="pc:ZZclone0001"] [data-a="dimvia"]').click({ position: { x: 40, y: 30 } });
   const detto = await aspettaTel(tel, /Dimenticato\./, 15000);
   check(inVerticale === 0 && aperta === 1 && ids1 === [c0.id, "ZZclone0001"].join() && await finche(async () => await idsTel() === c0.id, 5000),
     `«Dimentica» di un PC non in uso: un trascinamento in verticale non apre niente, a sinistra sì, e un tocco su «Dimentica» lo toglie (${ids1} → ${await idsTel()})`);
@@ -3547,9 +3548,10 @@ sezione("⋯ → Dispositivi: i PC associati, chi c'è, chi è collegato a quest
     `quello spento: «Spento · visto acceso l'ultima volta ieri alle 18:40» (il suo ultimo messaggio vero), e come sta (${r2})`);
   const sezioni = await tel.evaluate(() => [...document.querySelectorAll(".dgruppo")].map((x) => x.textContent.trim().toUpperCase()));
   const tutto = await testoTel(tel);
-  const bottoni = (await tel.locator("#app button").allInnerTexts()).join(" | ");
+  // (3.96.9) «Disinstalla» c'è solo dietro la riga trascinata (data-a="disapri", e da lì il foglio con la conferma): fuori di lì, mai
+  const bottoni = (await tel.locator('#app button:not([data-a="disapri"])').allInnerTexts()).join(" | ");
   check(sezioni.slice(0, 3).join("|") === "POSTAZIONI INFERMIERE|PC DI QUESTO IPHONE|STAMPANTI" && /Infermeria\s+attiva\s+viva ora\s+ultimo foglio stampato alle \d\d:\d\d/.test(tutto) && !/[Dd]isinstall/.test(bottoni),
-    `tre sezioni in quest'ordine (3.96.7: le postazioni per prime) — Postazioni infermiere (la stazione installata: «attiva», «viva ora», l'ultimo foglio), PC, Stampanti —; nessun comando di disinstallazione (${sezioni.join(" · ")})`);
+    `tre sezioni in quest'ordine (3.96.7: le postazioni per prime) — Postazioni infermiere (la stazione installata: «attiva», «viva ora», l'ultimo foglio), PC, Stampanti —; «Disinstalla» solo dietro la riga trascinata (${sezioni.join(" · ")})`);
   check(/in uso: PC/.test(await tel.locator("header").innerText()), "nella testata di Dispositivi, il PC in uso");
   check(!/Lettura e stampa|Sola lettura|👁/.test(righe.map((r) => r.t).join(" ")), "nessuna riga dice «sola lettura»");
   check(sentito.slice(s0).filter((x) => x === "sonda").length <= 2, `aperta Dispositivi subito dopo l'app: le sonde di poco fa valgono (${sentito.slice(s0).filter((x) => x === "sonda").length} in tutto)`);
