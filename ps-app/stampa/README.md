@@ -204,6 +204,11 @@ serve più), o quello della cartella estratta dallo zip. Lo fa PowerShell, non
 `psassist-*.pdf` rimasti. Poi **controlla**: dice «Fatto» solo se non resta niente, se no dice che
 cosa resta. Dopo puoi cancellare la cartella dello zip. PS Assist torna al dialogo di stampa.
 
+**Dal telefono** (3.96.9: ⋯ → Dispositivi, «Disinstalla»): PS Assist si toglie da Chrome e cancella i suoi dati da
+sé. Le cartelle su disco le toglie l'aiutante (`{t:"togli"}`, lo stesso `installa.ps1 -Togli -Zitto`) **solo sulla
+Stampa Infermeria**: l'aiutante accetta quella domanda solo dal suo ID. Sul PC del medico la cartella
+`%LOCALAPPDATA%\PSAssist` resta, e il telefono lo dice: si toglie con `disinstalla.cmd` su quel PC.
+
 ### La Stampa Infermeria si toglie da sola, 12 ore dopo l'installazione
 
 Solo la build «Stampa Infermeria» (`ps-assist-lettura.zip`, l'ID `afheakecoidbgjomgfnjmnkblgfhehbl`);

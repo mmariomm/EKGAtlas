@@ -2871,6 +2871,11 @@ if (self.PSA_SOLO_STAZIONE === true) {
 try { importScripts("registro-sw.js"); }
 catch (e) { console.error("PS Assist: l'annuncio al registro non parte", e); try { segnaErrore("avvio", { modulo: "registro-sw.js", perche: String(e && e.message || e).slice(0, 200) }); } catch { /* niente */ } }
 
+// «Disinstalla» dal telefono (disinstalla-sw.js, 3.96.9): i passi sul PC — fuori dal registro, le cartelle con l'aiutante
+// (se lo fa), i dati dell'estensione, e via da Chrome. Dopo registro-sw.js, che usa. Un errore lì non tocca il resto.
+try { importScripts("disinstalla-sw.js"); }
+catch (e) { console.error("PS Assist: «Disinstalla» non parte", e); try { segnaErrore("avvio", { modulo: "disinstalla-sw.js", perche: String(e && e.message || e).slice(0, 200) }); } catch { /* niente */ } }
+
 // L'etichetta libera (etichetta-sw.js, con l'impaginazione di etichetta.js): dal pannello e dall'iPhone
 try { importScripts("etichetta.js", "etichetta-sw.js"); }
 catch (e) { console.error("PS Assist: l'etichetta libera non parte", e); try { segnaErrore("avvio", { modulo: "etichetta.js, etichetta-sw.js", perche: String(e && e.message || e).slice(0, 200) }); } catch { /* niente */ } }

@@ -162,7 +162,7 @@ async function mostraStazione() {
   if (!sta && !tolte.length) return;
   if (staRinomina && document.activeElement && document.activeElement.matches && document.activeElement.matches(".starig input") && !mostraStazione.forza) return;   // (mai sopra chi scrive)
   const tolteEl = tolte.map((y) => {
-    const h = salute({ ver: y.ver, tolta: { quando: Number(y.ts) || 0, come: y.come === "tolta" ? "tolta" : "scaduta" } }, ref);
+    const h = salute({ ver: y.ver, tolta: { quando: Number(y.ts) || 0, come: y.come === "tolta" || y.come === "telefono" ? y.come : "scaduta" } }, ref);
     return el("div", { className: "starig tolta" }, el("span", { className: "stato", textContent: `${y.nome || "Infermeria"}${y.ver ? ` · v${y.ver}` : ""}` }), ...righeSalute(h));
   });
   $("stalista").replaceChildren(...l.map((x) => {

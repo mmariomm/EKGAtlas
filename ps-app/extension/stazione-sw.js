@@ -33,7 +33,7 @@
  * stampato» se è arrivato e la risposta no. Mai stampato altrove da solo, mai
  * due volte.
  */
-/* global PonteCripto, ponteIndirizzo, corto, stampaPdf, ruotaDi, altaDi, STAMPA_PDF_MAX, ospite, Presa, fuoriRipiego, psaGestionale, cassaLeggi, cassaScrivi, cassaTogli */
+/* global PonteCripto, ponteIndirizzo, corto, stampaPdf, ruotaDi, altaDi, STAMPA_PDF_MAX, ospite, Presa, fuoriRipiego, psaGestionale, cassaLeggi, cassaScrivi, cassaTogli, disSgombera, infInCorso: writable */
 
 // (3.87) Le chiavi — K della coppia, sui due PC, e la chiave privata dell'offerta — stanno nella cassa
 // (cassa.js: l'IndexedDB del service worker, CryptoKey non estraibili), mai in chrome.storage: in
@@ -42,7 +42,7 @@ const STA = {
   // sul PC del medico
   coppie: PsaArchivio.CHIAVE.stazioneCoppie,      // storage.local: { [id]: { id, nome, dal, via, codice, cassa, presa, revoca?, staProva?, fino?, ver?, agg?, solo? } } — fino a 4 attive (la chiave: nella cassa, `cassa`)
   sentite: "stazione.sentite",   // storage.local: { [id]: ts } quando ognuna si è fatta sentire l'ultima volta (3.96.7: ⋯ → Dispositivi; al più ogni 5 minuti)
-  tolte: PsaArchivio.CHIAVE.stazioneTolte,       // storage.local: [{ id, nome, ts, come: "tolta" | "scaduta", ver? }] le stazioni che si sono tolte da sole (3.96.7: 7 giorni, al più 6)
+  tolte: PsaArchivio.CHIAVE.stazioneTolte,       // storage.local: [{ id, nome, ts, come: "tolta" | "scaduta" | "telefono", ver? }] le stazioni che si sono tolte da sole (3.96.7: 7 giorni, al più 6), o che il medico ha disinstallato dal telefono (3.96.9)
   coppia: PsaArchivio.CHIAVE.stazioneCoppia,      // storage.local: fino alla 3.9x la stazione, una sola: letta per portarla nell'elenco (resta per chi torna indietro; la sua chiave resta nella cassa con questo nome)
   avviso: PsaArchivio.CHIAVE.stazioneAvviso,      // storage.local: { ts, testo } la stazione scelta si è tolta da sola (lo dicono il pannello e le Impostazioni)
   pubblico: PsaArchivio.CHIAVE.stazionePubblico,  // "stazione", storage.session: quello che le pagine del PC mostrano (niente chiavi)
@@ -670,7 +670,7 @@ async function stmTolte(ora = staOra()) {
 // per il telefono (ponte-sw.js, ponteDispositivo): `fa`, non l'ora — l'orologio del telefono non è questo
 async function stmTolteTel() {
   const ora = staOra();
-  return (await stmTolte(ora)).map((y) => ({ nome: y.nome, tolta: { come: y.come === "tolta" ? "tolta" : "scaduta", fa: Math.max(0, ora - y.ts) }, ...(staVer(y.ver) ? { ver: y.ver } : {}),
+  return (await stmTolte(ora)).map((y) => ({ nome: y.nome, tolta: { come: y.come === "tolta" || y.come === "telefono" ? y.come : "scaduta", fa: Math.max(0, ora - y.ts) }, ...(staVer(y.ver) ? { ver: y.ver } : {}),
     ...(typeof y.solo === "boolean" ? { solo: y.solo } : {}) }));
 }
 // le altre cose di una stazione attiva, per il telefono (ponte-sw.js, ponteStazioniDi): `fa` e `tra`, mai un'ora
@@ -709,6 +709,37 @@ async function stmScollegaDa(msg) {
   if (!ids.length) return l.length ? { ok: false, why: "Quale stazione? Scollegala dalla sua riga" } : { ok: true };
   for (const id of ids) await stmScollega(id);
   return { ok: true };
+}
+// (3.96.9) «Disinstalla» una Stampa Infermeria dal telefono (⋯ → Dispositivi; ponte-sw.js, `stazioneDisinstalla`): la domanda
+// alla stazione, nel suo canale cifrato (la chiave K della coppia: solo questo PC la può fare). Prima `disinstalla` — la
+// stazione dice subito di sì (o «Comando sconosciuto»: una stazione di prima; o di no: un PC intero che fa da stazione) e
+// comincia da sé —, poi `disinstallaEsito`: i suoi passi, quando li ha fatti, prima di togliersi da Chrome. Da qui la si
+// toglie dall'elenco appena ha detto di sì (si toglie lei, comunque vada dopo), ricordata «disinstallata dal telefono»
+// qualche giorno (STA.tolte, come quelle che si tolgono da sole). → { ok, dati: { nome }, poi } — `poi()`: i suoi passi
+// (null se non li ha detti in tempo) — o { ok: false, errore, spenta?, vecchia? }.
+const STA_DIS_ESITO = 100e3;   // la stazione finisce un foglio in stampa (al più un minuto), l'aiutante, i dati
+async function stmDisinstalla(id) {
+  const x = stmDi(typeof id === "string" ? id : "");
+  if (!stmAttiva(x)) return { ok: false, errore: "Questa stazione non è più collegata a questo PC" };
+  const nome = stmEtichetta(x);
+  const spenta = { ok: false, spenta: true, errore: `«${nome}» è spenta: si può disinstallare solo quando è accesa` };
+  let s = await stmSessione(x);
+  // (una sessione che non si sente da un po': prima alla prova, come per un foglio — stazioneSonda)
+  if (s && staOra() - x.sentito > STA_ATTESA.fresco && !(await stmChiedi(x, s, { cmd: "esito", rq: "sondaviva" }, STA_ATTESA.vivo))) { stmFineSessione(x); s = await stmSessione(x); }
+  if (!s) return spenta;
+  const r = await stmChiedi(x, s, { cmd: "disinstalla" }, STA_ATTESA.esito);
+  if (!r) return { ok: false, errore: `«${nome}» non ha risposto: niente fatto, riprova` };
+  if (!r.ok) return { ok: false, errore: corto(String(r.errore || "Non riuscito sulla stazione"), 160), ...(/sconosciuto/i.test(String(r.errore)) ? { vecchia: true } : {}) };
+  const c = x.coppia;
+  stmNota(`${nome}: disinstallata dal telefono`);
+  const poi = async () => {
+    const e = await stmChiedi(x, s, { cmd: "disinstallaEsito" }, STA_DIS_ESITO).catch(() => null);
+    await stmTolta(c, nome, "telefono");
+    await stmTogli(x.id);
+    await stmAvvia();
+    return e && e.ok && e.dati && e.dati.passi && typeof e.dati.passi === "object" ? e.dati.passi : null;
+  };
+  return { ok: true, dati: { nome }, poi };
 }
 
 // ======================================================== la stazione
@@ -940,10 +971,57 @@ async function stzDati(b) {
 async function stzComando(s, d) {
   if (!d || typeof d !== "object" || !Number.isSafeInteger(d.id) || typeof d.cmd !== "string") return;
   let r;
-  try { r = d.cmd === "stampa" ? await stzStampa(d) : d.cmd === "esito" ? await stzEsito(d) : { ok: false, errore: "Comando sconosciuto" }; }
+  try {
+    r = d.cmd === "stampa" ? await stzStampa(d) : d.cmd === "esito" ? await stzEsito(d)
+      : d.cmd === "disinstalla" ? stzDisinstalla() : d.cmd === "disinstallaEsito" ? await stzDisinstallaEsito() : { ok: false, errore: "Comando sconosciuto" };
+  }
   catch (e) { r = { ok: false, errore: corto(e && e.message || e, 120) }; }
+  // (`poi`: quello che comincia solo DOPO che la risposta è partita — «Disinstalla»)
+  const poi = r && typeof r.poi === "function" ? r.poi : null;
+  if (poi) delete r.poi;
   if (stz.sessione !== s) return;
-  stz.presa.manda(await s.canale.cifra({ re: d.id, ...r }));
+  await stz.presa.manda(await s.canale.cifra({ re: d.id, ...r }));
+  if (poi) poi();
+}
+// (3.96.9) «Disinstalla» dal telefono, attraverso il PC del medico (il solo che ha la chiave di questa sessione): solo la
+// Stampa Infermeria — un PC con PS Assist intera che fa da stazione ha il suo telefono, e si disinstalla da lì. Il sì parte
+// per primo; poi i passi (disinstalla-sw.js: il registro, l'aiutante, i dati, Chrome), finito un foglio in stampa (al più
+// STZ_DIS_FOGLIO), senza prendere fogli nuovi. Prima di togliersi da Chrome aspetta che il PC del medico abbia avuto i passi
+// (`disinstallaEsito`), al più STZ_DIS_DETTO; poi via comunque.
+const STZ_DIS_FOGLIO = 60e3, STZ_DIS_DETTO = 20e3;
+let stzDis = null;   // { pronti: Promise<passi>, detto() } la disinstallazione cominciata
+function stzDisinstalla() {
+  if (!staSempre() || typeof disSgombera !== "function") return { ok: false, errore: "Questa postazione è un PC con PS Assist intera: si disinstalla dal suo telefono" };
+  if (stzDis) return { ok: true, dati: { gia: true } };
+  let pronti, detto;
+  const x = { pronti: new Promise((r) => { pronti = r; }), dettoP: new Promise((r) => { detto = r; }) };
+  x.detto = detto;
+  stzDis = x;
+  stz.chiusa = "la stazione si sta disinstallando (dal telefono del medico): qui non si stampa più";
+  try { if (typeof infInCorso !== "undefined") infInCorso = x.pronti; } catch { /* (la Stampa Infermeria: niente sgombero delle 12 ore intanto) */ }
+  return { ok: true, dati: { ricevuto: true }, poi: () => {
+    (async () => {
+      const fino = staOra() + STZ_DIS_FOGLIO;
+      while ((stz.stampa.size || stz.inCorso.size) && staOra() < fino) await staAttendi(1e3);
+      // (il segno delle 12 ore: un service worker che riparte a metà si toglie da sé — infermeria-sw.js)
+      const segno = async () => { try { await chrome.storage.local.set({ "infermeria.tolta": staOra() }); } catch { /* niente */ } };
+      await segno();
+      await disSgombera({
+        ultima: async (passi) => {
+          await segno();
+          pronti(passi);
+          await Promise.race([x.dettoP, staAttendi(STZ_DIS_DETTO)]);
+        },
+      });
+    })().catch(() => {});
+  } };
+}
+async function stzDisinstallaEsito() {
+  const x = stzDis;
+  if (!x) return { ok: false, errore: "Nessuna disinstallazione in corso" };
+  const passi = await Promise.race([x.pronti, staAttendi(STZ_DIS_FOGLIO + 40e3).then(() => null)]);
+  // (partita la risposta, la stazione si toglie: stzComando, `poi`)
+  return passi ? { ok: true, dati: { passi }, poi: () => x.detto() } : { ok: false, errore: "La stazione non ha finito in tempo", poi: () => x.detto() };
 }
 const stzRqValido = (rq) => (typeof rq === "string" && /^[\w-]{8,48}$/.test(rq) && !(rq in Object.prototype) ? rq : "");
 let stzFilaRq = Promise.resolve();

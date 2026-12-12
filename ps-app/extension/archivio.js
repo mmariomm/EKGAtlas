@@ -189,8 +189,8 @@ globalThis.PsaArchivio = globalThis.PsaArchivio || (function () {
   // Per «Dispositivi»: le Impostazioni di questo PC (stampanti.js) — le stesse regole e le stesse parole del telefono
   // (public/ponte/app.js, salute). Da quello che già si sa, senza chiedere niente a nessuno:
   //   x.vivo adesso c'è · x.ultimo l'ultimo segno di vita (ms, 0 = mai) · x.ver la versione · x.agg { v, da?, quando, auto }
-  //   x.tolta { quando, come: "tolta" | "scaduta" }: la stazione si è tolta da sola (andandosene l'ha detto, o l'ora che
-  //   aveva detto è passata) · ref la versione più nuova che si conosce · fem: una stazione (femminile), o un PC.
+  //   x.tolta { quando, come: "tolta" | "scaduta" | "telefono" }: la stazione si è tolta da sola (andandosene l'ha detto, o l'ora che
+  //   aveva detto è passata), o il medico l'ha disinstallata dal telefono (3.96.9) · ref la versione più nuova che si conosce · fem: una stazione (femminile), o un PC.
   // → { stato: { tono, testo } | null, vita: { tono, testo }, agg }. «disinstallata» SOLO col segno esplicito.
   const SILENZIO = 24 * 3600e3;
   const hhmm = (t) => { const d = new Date(t); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
@@ -211,6 +211,8 @@ globalThis.PsaArchivio = globalThis.PsaArchivio || (function () {
       ? `${x.agg.auto ? o("aggiornata da sola", "aggiornato da solo") : o("aggiornata", "aggiornato")} ${quando(x.agg.quando)}${x.agg.da ? ` (${x.agg.da} → ${x.agg.v})` : ""}` : "";
     if (x.tolta) {
       const q = quando(x.tolta.quando);
+      // (3.96.9) disinstallata dal telefono («Disinstalla» in Dispositivi): il segno esplicito che si aspettava
+      if (x.tolta.come === "telefono") return { stato: { tono: "no", testo: "disinstallata" }, vita: { tono: "", testo: `disinstallata dal telefono ${q}` }, agg };
       return x.tolta.come === "tolta"
         ? { stato: { tono: "no", testo: o("disinstallata", "disinstallato") }, vita: { tono: "", testo: `${o("si è tolta", "si è tolto")} da sola ${q}: 12 ore dopo l'installazione` }, agg }
         : { stato: { tono: "no", testo: "scaduta" }, vita: { tono: "", testo: `doveva togliersi da sola ${q} (12 ore dopo l'installazione): da allora non si sente` }, agg };

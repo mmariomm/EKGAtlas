@@ -192,7 +192,11 @@ sessione. Vedi:
   solo ieri alle 08:12 (3.96.6 → 3.96.7)»), con **Usa questo**. Ogni riga (un PC, una postazione del PC in uso, un altro
   PC del registro; le stampanti no) trascinata a sinistra scopre **Dimentica** (3.96.8): un PC se ne va dal telefono con
   tutto quello che il telefono ne teneva, e lo sa (`scollega`; se non risponde, lo si dice); una postazione la scollega il
-  PC (`stazioneScollega`); un altro PC si nasconde qui finché non si associa di nuovo. Una postazione: che cosa è (Stampa
+  PC (`stazioneScollega`); un altro PC si nasconde qui finché non si associa di nuovo. Un PC del telefono, o una Stampa
+  Infermeria del PC in uso, scopre anche **Disinstalla** (3.96.9): un foglio con la conferma, poi `disinstalla` (al PC,
+  nella sessione o in una breve) o `stazioneDisinstalla` (al PC in uso, che la passa alla stazione nel canale della coppia:
+  `disinstalla`, poi `disinstallaEsito`); il PC risponde sì e poi manda i passi come evento `disinstalla` (`{passi:
+  {ricevuto, registro, disco, dati, pagine?, chrome}, fine?}`). Una postazione: che cosa è (Stampa
   Infermeria, o un PC intero che fa da stazione), la versione, «viva ora» o l'ultimo segno di vita, come sta («attiva»,
   «silenziosa da N giorni — spenta o disinstallata, non lo so», «non aggiornata…»; «disinstallata» SOLO se andandosene
   l'ha detto al suo PC: la Stampa Infermeria che si toglie da sola, ricordata 7 giorni), l'ultimo aggiornamento, l'ultimo
@@ -675,7 +679,8 @@ aperti ed esiti guardati sul telefono: solo la memoria dell'estensione, anche su
 testo)`, `promemoria(ep, testo)`, `fatto(ep, id)`, `cartella(ep, rileggi?)`, `cartellaSalva(ep, campi: {NOME:
 {prima, dopo}})`, `terapie(ep, rileggi?)`, `terapiaCerca(ep, q)`, `terapiaAggiungi(ep, rq, voce, visti)`, `terapiaFine` (il foglio «＋ Farmaco» chiuso), `accetta(k | ep, rq)`, `areaApri(ep, rq)`, `ristampe(ep)` (per richiesta anche `et` e `fo`: quante etichette e quanti fogli), `ristampa(ep, rid, oid, dest?, quali?)` (`quali`: `etichette` | `foglio` | `tutto`), `pdf(ep, ref, i)`, `stampa(rid, i, n, size, b)`, `stampaReferto(ep, ref, rid, dest?)`, `stazioneCollega(sta, nome)`, `stazioneRinomina(sta?, nome)`, `stazioneScollega(sta?, nome)`
 (3.96.8, «Dimentica» in Dispositivi: come «Scollega» nelle Impostazioni; senza `sta` solo la stazione che c'è, e solo col nome che il
-telefono ha mostrato),
+telefono ha mostrato), `disinstalla(rq)` e `stazioneDisinstalla(sta?, nome, rq)` (3.96.9, «Disinstalla» in Dispositivi: il sì
+subito, poi i passi come evento `disinstalla`; una stazione di prima → `{ok:false, errore:"Comando sconosciuto", dati:{chi:"stazione"}}`),
 più `ciao`/`esci`/`tocco`/`ordini` per la sessione e lo stato degli ordini, e `dispositivo` (⋯ → Dispositivi: `{kind, nome,
 versione, stazione: {nome, presente, ultimo: {esito, fa}} | null}` — `presente` è la stazione nella sua stanza adesso,
 `ultimo` l'ultimo foglio finito mandato lì, dal giornale delle stampe, `fa` i millisecondi da allora —; una lettura, anche

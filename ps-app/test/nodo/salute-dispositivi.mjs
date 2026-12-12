@@ -70,9 +70,12 @@ const senza = casi.filter(([n]) => n !== "tolta da sola, l'ha detto").flatMap(([
 check(!senza.some((y) => /disinstallat[ao](?!, non lo so)/.test(JSON.stringify(y).replace(/spenta o disinstallata, non lo so|spento o disinstallato, non lo so/g, ""))),
   "«disinstallata» non compare MAI senza il segno — nemmeno dopo un mese di silenzio (lì: «spenta o disinstallata, non lo so»)");
 check(tel.salute({ vivo: false, ultimo: mese, ver: "3.96.6" }, "3.96.6", ora, false).stato.testo === "silenzioso da 31 giorni", "un PC: al maschile («silenzioso da 31 giorni»)");
-// il telefono non mostra comandi di disinstallazione, e nemmeno il PC (solo lettura, come prima)
+// (3.96.9) dal telefono si disinstalla solo dal foglio con la conferma (test/nodo/disinstalla.mjs); le Impostazioni del PC restano solo lettura
 const stampanti = readFileSync(join(radice, "ps-app/extension/stampanti.js"), "utf8");
-check(!/uninstall|disinstalla\(|data-a="(disinst|togli)/.test(APP) && !/uninstall/.test(stampanti), "nessun comando di disinstallazione, né sul telefono né nelle Impostazioni");
+check((APP.match(/data-a="disok"/g) || []).length === 1 && /function foglioDisinstalla\(\) \{[\s\S]*?data-a="disok"[\s\S]*?\n  \}/.test(APP) && !/uninstall/.test(APP) && !/uninstall/.test(stampanti),
+  "il telefono: «Disinstalla» solo dal foglio con la conferma; le Impostazioni del PC: nessun comando di disinstallazione");
+check(tel.salute({ tolta: { quando: ora - 2 * ORA, come: "telefono" } }, "", ora, true).vita.testo.startsWith("disinstallata dal telefono ") && PA.salute({ tolta: { quando: ora - 2 * ORA, come: "telefono" } }, "", ora, true).stato.testo === "disinstallata",
+  "(3.96.9) il segno esplicito che si aspettava: «disinstallata dal telefono oggi alle …», sul telefono e nelle Impostazioni");
 
 // ------------------------------------------------------------------ 2. da dove viene: la stazione, il PC del medico
 console.log("\nla stazione lo dice al PC del medico (stazione-sw.js vero)");
