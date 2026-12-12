@@ -1,0 +1,87 @@
+<!-- Pagina di ESEMPIO scritta a mano (non da tools/esempi.mjs): la lista dell'area (MVPG=PsoPazientiAmbulatorio) con le icone degli esami accanto a ogni paziente, nella struttura vista in una registrazione vera; dati inventati; inventati anche il titolo della presa in carico quando è presa e quelli delle icone a orologio (xOra.png: il loro significato non si sa ancora). -->
+<meta charset="utf-8">
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN">
+
+<html><head><meta http-equiv="Content-Type" content="text/html; charset=windows-1252">
+<title>ESEMPIO GESTIONALE — lista-ambulatorio</title>
+</head>
+<body onfocus="refreshOnFocus()" onload="refreshOnLoad()">
+<table class="AFCHeaderTable" border="0" cellspacing="0" cellpadding="0" width="100%">
+  <tbody>
+    <tr class="AFCHeaderTR">
+      <td width="15%" align="center"></td>
+      <td width="70%" nowrap="" align="center"><font style="font-size: 130%; font-weight: bolder; ">OSPEDALE ESEMPIO</font><br><font style="font-size: 110%; font-weight: bolder; ">AREA MEDIA - BASSA INTENSITA'</font><br><b>Salve! Sei connesso come Utente Medico: DOTTORE ESEMPIO 1</b></td>
+      <td valign="top" width="15%" nowrap="" align="right"><input value="PsoPazientiAmbulatorio" type="hidden" name="PAZIENTIHOME">00040001P<br>
+        <input value="1" type="hidden" name="RISORSA_GRUPPO_ID">voce<br></td>
+    </tr>
+  </tbody>
+</table>
+<table><tbody><tr><td class="SA4HeaderBarTDnoBold"><a class="SA4HeaderBarLinkSel" href="menuPso.do?MVPG=PsoPazienti">Pazienti</a> | <a class="SA4HeaderBarLink" href="menuPso.do?MVPG=PsoPsoImposta">Imposta</a></td></tr></tbody></table>
+<a class="shiny-button" href="menuPso.do?MVPG=PsoPazientiTriage">Triage</a> <a class="shiny-button-selected" href="menuPso.do?MVPG=PsoPazientiAmbulatorio">Ambulatorio (4)</a>
+<a class="shiny-button" href="menuPso.do?MVPG=PsoPazientiConsulenze">Consulenze (0)</a>
+<form method="post" name="PazientiFiltro" action="menuPso.do?ccsForm=PazientiFiltro:Edit&amp;MVPG=PsoPazientiAmbulatorio">
+  <table><tbody><tr><td>Assistito <input class="AFCInput" value="" name="s_ASSISTITO"></td></tr></tbody></table>
+</form>
+<table class="AFCFormTABLE" cellspacing="0" cellpadding="3" width="100%">
+  <tbody>
+    <tr>
+      <td class="AFCColumnTD"></td><td class="AFCColumnTD">Episodio</td><td class="AFCColumnTD">Paziente</td><td class="AFCColumnTD"></td><td class="AFCColumnTD">Ingresso</td><td class="AFCColumnTD">Medico</td>
+    </tr>
+    <tr>
+      <td class="AFCDataTD" width="1%"></td>
+      <td class="AFCDataTD" name="EPISODIO" nowrap="">PS-2026/0700001</td>
+      <td class="AFCDataTD"><a style="text-decoration: none" href="menuPsoEpisodio.do?MVPG=PsoEpisodioClinicoAmbulatorio&amp;EPISODIO_ID=700001" title="Apri Episodio"><div class="myLinguetta" style=" border=1; background-color: ORANGE; color: White; "><table cellpadding="3" cellspacing="0" width="100%"><tbody><tr>
+          <td nowrap="" width="1%"><img style="border-style: none" title="ARANCIONE" src="icona:2.gif" width="18" heigth="18"></td>
+          <td nowrap="" width="40%" title="ARANCIONE"><strong>ROSSI MARIO</strong><br>05/07/1947(79)</td>
+          <td width="50%" title="motivo di esempio"><strong>DOTTORE ESEMPIO 1</strong><br>DOLORE</td></tr></tbody></table></div></a></td>
+      <td class="AFCDataTD" nowrap=""><table cellpadding="0" cellspacing="0"><tbody><tr>
+          <td nowrap=""><a class="myButtonList" href="javascript:void(0)" onclick="window.open('menuPsoEpisodio.do?MVPG=PsoEpisodioAnteprima&amp;EPISODIO_ID=700001','Anteprima');"><img style="border-style: none" title="Anteprima" src="icona:preview.gif" width="18" heigth="18"></a>&nbsp;<img style="border-style: none" title="Presa in carico: DOTTORE ESEMPIO 1" src="icona:presa_in_carico.png" width="18" heigth="18"></td>
+          <td nowrap=""><a class="myButtonList" href="javascript:void(0)" onclick="window.open('/sa4rcs/restrict/RcsSession.do?PSO_ID=700001&amp;ASSISTITO_ID=7000019&amp;RICHIESTA_ID=880001&amp;REPARTO=001PS','Apri Prestazioni');"><img style="border-style: none" title="68-3 EMOGASANALISI VENOSA POC (POC2117)" src="icona:laboratorio.png" width="18" heigth="18"></a>&nbsp;<a class="myButtonList" href="javascript:void(0)" onclick="window.open('../../sa4/restrict2/Sa4ViewerExtRedirect.do?ASSISTITO_ID=7000019&amp;REFERTO_SISTEMA=HL7LIS&amp;REFERTO_ID=aaaa0001-0000-0000-0000-000000000001','HL7LIS');"><img style="border-style: none" title="REFERTO" src="icona:referto.gif" width="18" heigth="18"></a>&nbsp;<a class="myButtonList" href="javascript:void(0)" onclick="window.open('/sa4rcs/restrict/RcsSession.do?PSO_ID=700001&amp;ASSISTITO_ID=7000019&amp;RICHIESTA_ID=880005&amp;REPARTO=001PS','Apri Prestazioni');"><img style="border-style: none" title="69-28 RX TORACE (A701)" src="icona:radiologia.png" width="18" heigth="18"></a>&nbsp;<img style="border-style: none" title="titolo di esempio 3" src="icona:3Ora.png" width="18" heigth="18"></td></tr></tbody></table></td>
+      <td class="AFCDataTD" name="INGRESSO" nowrap="">08:48</td>
+      <td class="AFCDataTD" name="MEDICO" nowrap="">DOTTORE ESEMPIO 1</td>
+    </tr>
+    <tr>
+      <td class="AFCDataTD" width="1%"></td>
+      <td class="AFCDataTD" name="EPISODIO" nowrap="">PS-2026/0700003</td>
+      <td class="AFCDataTD"><a style="text-decoration: none" href="menuPsoEpisodio.do?MVPG=PsoEpisodioClinicoAmbulatorio&amp;EPISODIO_ID=700003" title="Apri Episodio"><div class="myLinguetta" style=" border=1; background-color: ORANGE; color: White; "><table cellpadding="3" cellspacing="0" width="100%"><tbody><tr>
+          <td nowrap="" width="1%"><img style="border-style: none" title="VERDE" src="icona:2.gif" width="18" heigth="18"></td>
+          <td nowrap="" width="40%" title="VERDE"><strong>BIANCHI ANNA</strong><br>12/03/1960(66)</td>
+          <td width="50%" title="motivo di esempio"><strong>DOTTORE ESEMPIO 2</strong><br>DOLORE</td></tr></tbody></table></div></a></td>
+      <td class="AFCDataTD" nowrap=""><table cellpadding="0" cellspacing="0"><tbody><tr>
+          <td nowrap=""><a class="myButtonList" href="javascript:void(0)" onclick="window.open('menuPsoEpisodio.do?MVPG=PsoEpisodioAnteprima&amp;EPISODIO_ID=700003','Anteprima');"><img style="border-style: none" title="Anteprima" src="icona:preview.gif" width="18" heigth="18"></a>&nbsp;<img style="border-style: none" title="Presa in carico: DOTTORE ESEMPIO 2" src="icona:presa_in_carico.png" width="18" heigth="18"></td>
+          <td nowrap=""><a class="myButtonList" href="javascript:void(0)" onclick="window.open('/sa4rcs/restrict/RcsSession.do?PSO_ID=700003&amp;ASSISTITO_ID=7000039&amp;RICHIESTA_ID=880011&amp;REPARTO=001PS','Apri Prestazioni');"><img style="border-style: none" title="0-320 EMOCROMOCITOMETRICO URGENTE (POCT1502)" src="icona:erogata.gif" width="18" heigth="18"></a>&nbsp;<a class="myButtonList" href="javascript:void(0)" onclick="window.open('/sa4rcs/restrict/RcsSession.do?PSO_ID=700003&amp;ASSISTITO_ID=7000039&amp;RICHIESTA_ID=880012&amp;REPARTO=001PS','Apri Prestazioni');"><img style="border-style: none" title="0-297 NT PRO-BNP (2040)
+0-53 GOT (1582)" src="icona:laboratorio.png" width="18" heigth="18"></a>&nbsp;<a class="myButtonList" href="javascript:void(0)" onclick="window.open('/sa4rcs/restrict/RcsSession.do?PSO_ID=700003&amp;ASSISTITO_ID=7000039&amp;RICHIESTA_ID=880018&amp;REPARTO=001PS','Apri Prestazioni');"><img style="border-style: none" title="69-28 RX ADDOME SENZA CONTRASTO (A692)" src="icona:radiologia.png" width="18" heigth="18"></a>&nbsp;<a class="myButtonList" href="javascript:void(0)" onclick="window.open('../../sa4/restrict2/Sa4ViewerExtRedirect.do?ASSISTITO_ID=7000039&amp;REFERTO_SISTEMA=HL7RIS&amp;REFERTO_ID=aaaa0011-0000-0000-0000-000000000001','HL7RIS');"><img style="border-style: none" title="IMMAGINE" src="icona:foto.png" width="18" heigth="18"></a>&nbsp;<a class="myButtonList" href="javascript:void(0)" onclick="window.open('../../sa4/restrict2/Sa4ViewerExtRedirect.do?ASSISTITO_ID=7000039&amp;REFERTO_SISTEMA=HL7RIS&amp;REFERTO_ID=aaaa0012-0000-0000-0000-000000000001','HL7RIS');"><img style="border-style: none" title="REFERTO" src="icona:referto.gif" width="18" heigth="18"></a>&nbsp;<img style="border-style: none" title="titolo di esempio 6" src="icona:6Ora.png" width="18" heigth="18"></td></tr></tbody></table></td>
+      <td class="AFCDataTD" name="INGRESSO" nowrap="">09:12</td>
+      <td class="AFCDataTD" name="MEDICO" nowrap="">DOTTORE ESEMPIO 2</td>
+    </tr>
+    <tr>
+      <td class="AFCDataTD" width="1%"></td>
+      <td class="AFCDataTD" name="EPISODIO" nowrap="">PS-2026/0700105</td>
+      <td class="AFCDataTD"><a style="text-decoration: none" href="menuPsoEpisodio.do?MVPG=PsoEpisodioClinicoAmbulatorio&amp;EPISODIO_ID=700105" title="Apri Episodio"><div class="myLinguetta" style=" border=1; background-color: ORANGE; color: White; "><table cellpadding="3" cellspacing="0" width="100%"><tbody><tr>
+          <td nowrap="" width="1%"><img style="border-style: none" title="AZZURRO" src="icona:2.gif" width="18" heigth="18"></td>
+          <td nowrap="" width="40%" title="AZZURRO"><strong>COLOMBO LUIGI</strong><br>01/01/1980(46)</td>
+          <td width="50%" title="motivo di esempio"><strong></strong><br>DOLORE</td></tr></tbody></table></div></a></td>
+      <td class="AFCDataTD" nowrap=""><table cellpadding="0" cellspacing="0"><tbody><tr>
+          <td nowrap=""><a class="myButtonList" href="javascript:void(0)" onclick="window.open('menuPsoEpisodio.do?MVPG=PsoEpisodioAnteprima&amp;EPISODIO_ID=700105','Anteprima');"><img style="border-style: none" title="Anteprima" src="icona:preview.gif" width="18" heigth="18"></a>&nbsp;<img style="border-style: none" title="Prendi in Carico" src="icona:presa_in_carico.png" width="18" heigth="18"></td>
+          <td nowrap=""><a class="myButtonList" href="javascript:void(0)" onclick="window.open('/sa4rcs/restrict/RcsSession.do?PSO_ID=700105&amp;ASSISTITO_ID=7001059&amp;RICHIESTA_ID=880120&amp;REPARTO=001PS','Apri Prestazioni');"><img style="border-style: none" title="0-176 CREATININEMIA (POC1206)
+0-220 PT (POC1401)
+0-134 PTT POC (POC1402)" src="icona:laboratorio.png" width="18" heigth="18"></a>&nbsp;<a class="myButtonList" href="javascript:void(0)" onclick="window.open('/sa4rcs/restrict/RcsSession.do?PSO_ID=700105&amp;ASSISTITO_ID=7001059&amp;RICHIESTA_ID=880121&amp;REPARTO=001PS','Apri Prestazioni');"><img style="border-style: none" title="CONSULENZA CARDIOLOGICA (C0101)" src="icona:consulenza.png" width="18" heigth="18"></a>&nbsp;<img style="border-style: none" title="titolo di esempio 0" src="icona:0Ora.png" width="18" heigth="18"></td></tr></tbody></table></td>
+      <td class="AFCDataTD" name="INGRESSO" nowrap="">10:31</td>
+      <td class="AFCDataTD" name="MEDICO" nowrap=""></td>
+    </tr>
+    <tr>
+      <td class="AFCDataTD" width="1%"></td>
+      <td class="AFCDataTD" name="EPISODIO" nowrap="">PS-2026/0700106</td>
+      <td class="AFCDataTD"><a style="text-decoration: none" href="menuPsoEpisodio.do?MVPG=PsoEpisodioClinicoAmbulatorio&amp;EPISODIO_ID=700106" title="Apri Episodio"><div class="myLinguetta" style=" border=1; background-color: ORANGE; color: White; "><table cellpadding="3" cellspacing="0" width="100%"><tbody><tr>
+          <td nowrap="" width="1%"><img style="border-style: none" title="BIANCO" src="icona:2.gif" width="18" heigth="18"></td>
+          <td nowrap="" width="40%" title="BIANCO"><strong>RICCI GIULIA</strong><br>02/02/1990(36)</td>
+          <td width="50%" title="motivo di esempio"><strong>Dott. ESEMPIO 1</strong><br>DOLORE</td></tr></tbody></table></div></a></td>
+      <td class="AFCDataTD" nowrap=""><table cellpadding="0" cellspacing="0"><tbody><tr>
+          <td nowrap=""><a class="myButtonList" href="javascript:void(0)" onclick="window.open('menuPsoEpisodio.do?MVPG=PsoEpisodioAnteprima&amp;EPISODIO_ID=700106','Anteprima');"><img style="border-style: none" title="Anteprima" src="icona:preview.gif" width="18" heigth="18"></a>&nbsp;<img style="border-style: none" title="Presa in carico: Dott. ESEMPIO 1" src="icona:presa_in_carico.png" width="18" heigth="18"></td>
+          <td nowrap=""><img style="border-style: none" title="titolo di esempio 12" src="icona:12Ora.png" width="18" heigth="18"></td></tr></tbody></table></td>
+      <td class="AFCDataTD" name="INGRESSO" nowrap="">07:05</td>
+      <td class="AFCDataTD" name="MEDICO" nowrap="">Dott. ESEMPIO 1</td>
+    </tr>
+  </tbody>
+</table>
+</body></html>
