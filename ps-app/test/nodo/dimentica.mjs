@@ -353,9 +353,13 @@ console.log("\nil PC in uso, dimenticato: la sessione si chiude, e si passa a un
   await m.f.discoScrivi({ v: 1, pc: "A", ts: Date.now(), pazienti: [], esiti: [] });
   Object.assign(m.S, { pcs: [A], coppia: A, attivo: "A", canale: {}, pari: true });
   m.f.salvaPcs();
+  m.localStorage.setItem("psassist.ponte.nascosti.v1", JSON.stringify({ "h:h-x": { tel: "", ts: 1 } }));
+  m.localStorage.setItem("psassist.ponte.dimentica.v1", "2");
   const r = await m.f.dimenticaRiga({ dataset: { dk: "pc:A" } });
   check(r === true && m.S.fase === "senza" && m.S.pcs.length === 0 && !m.T.attiva.length && m.cassaM.size === 0 && m.localStorage.getItem("psassist.ponte.pcs.v1") === null,
     "l'ultimo PC dimenticato: la schermata per associarne uno (Scansiona il QR), e niente resta — né chiavi, né copie, né la lista");
+  check(m.localStorage.getItem("psassist.ponte.nascosti.v1") === null && m.localStorage.getItem("psassist.ponte.dimentica.v1") === null && !m.f.nascosta({ h: "h-x" }),
+    "…né gli altri PC nascosti, né il conto della riga «Trascina…»: sul telefono niente di Dispositivi");
   check(m.T.avvisi.some(([t]) => t === "«Box 3» dimenticato: lo sa anche il PC"), "…con la nota di quello che è successo");
 }
 
