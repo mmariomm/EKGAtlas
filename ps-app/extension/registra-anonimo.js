@@ -1608,7 +1608,7 @@
     // dei farmaci (AIC) e delle prestazioni, non identificativi: restano. Come la diagnosi, niente COGNOME NOME
     // indovinati dal maiuscolo (sono farmaci); i nomi veri visti altrove si tolgono lo stesso, come ovunque.
     // Così anche il diario delle icone degli esami (diario-icone.js): impronte, codici del catalogo e forme
-    // di titoli («Aaaaa Aaaaa»), mai un identificativo né un nome — e le forme non sono persone.
+    // di titoli («Aa+ Aa+»), mai un identificativo né un nome — e le forme non sono persone.
     const traccia = (x) => /^(?:traccia-|icone-esami\.txt$)/i.test(String(x.nome || ""));
     // fn sul testo fuori dal markup; il markup resta com'è, byte per byte (o passa da fnM)
     const fuoriDalMarkup = (s, fn, fnM = (m) => m) => { let out = "", i = 0; for (const m of s.matchAll(MARKUP_RE)) { out += fn(s.slice(i, m.index)) + fnM(m[0]); i = m.index + m[0].length; } return out + fn(s.slice(i)); };

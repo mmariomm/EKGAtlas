@@ -1096,6 +1096,8 @@ const bgComandi = (msg, _sender, reply) => {
       // ponte tiene in memoria per il telefono (cartella, terapie, le sue note)
       if (typeof regCancella === "function") await regCancella().catch(() => {});
       if (typeof ponteDimentica === "function") await ponteDimentica().catch(() => {});
+      // e il diario delle icone degli esami (diario-icone.js) col suo sale: impronte, ma di questo turno
+      if (self.DiarioIcone?.sw?.dimentica) await self.DiarioIcone.sw.dimentica().catch(() => {});
       // e gli zip salvati (anonimizzati, ma di questo turno), e del registro degli
       // errori le voci che portano un paziente — un episodio, una richiesta, un
       // referto, il testo di una pagina (la ricetta del SISS, la Terapia, di chi

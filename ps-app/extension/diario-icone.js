@@ -15,7 +15,8 @@
  *     struttura senza nomi né testo: nomi di file delle icone, tipi di link,
  *     identificativi grezzi (che il service worker trasforma subito in
  *     impronte), i codici del catalogo fra parentesi, e la «forma» dei titoli
- *     delle icone che non conosciamo (lettere → A/a, cifre → 9, al più 20).
+ *     delle icone che non conosciamo, senza lunghezze (una corsa di maiuscole
+ *     → A+, di minuscole → a+, di cifre → 9+; una sola resta A/a/9; al più 20).
  *     Il nome dell'operatore si confronta QUI con i medici della lista e della
  *     pagina: escono solo conteggi e forme, mai un nome.
  *   - nel service worker (importato da bg.js): le impronte (HMAC-SHA-256 con
@@ -45,17 +46,21 @@
 
   // ---------------------------------------------------------------- utilità
   const spazi = (s) => String(s == null ? "" : s).replace(/\s+/g, " ").trim();
-  // la forma di un titolo: lettere → A/a, cifre → 9, il resto com'è; al più 20
+  // la forma di un titolo, senza le lunghezze: ogni corsa di maiuscole → «A+», di minuscole → «a+», di
+  // cifre → «9+» (una sola resta «A», «a», «9»: le iniziali contano); segni e spazi come sono; al più 20
   function maschera(t) {
-    const s = String(t == null ? "" : t).replace(/\r?\n/g, "/").replace(/\s+/g, " ").trim();
-    let out = "";
+    const s = String(t == null ? "" : t).slice(0, 400).replace(/\r?\n/g, "/").replace(/\s+/g, " ").trim();
+    let out = "", prima = "", n = 0;
+    const chiudi = () => { if (prima) out += n > 1 ? prima + "+" : prima; };
     for (const c of s) {
+      const k = /\p{L}/u.test(c) ? (c !== c.toLowerCase() && c === c.toUpperCase() ? "A" : "a") : /\p{N}/u.test(c) ? "9" : "";
+      if (k && k === prima) { n++; continue; }
+      chiudi();
+      if (k) { prima = k; n = 1; } else { prima = ""; n = 0; out += c; }
       if (out.length >= 20) break;
-      if (/\p{L}/u.test(c)) out += c !== c.toLowerCase() && c === c.toUpperCase() ? "A" : "a";
-      else if (/\p{N}/u.test(c)) out += "9";
-      else out += c;
     }
-    return out;
+    if (out.length < 20) chiudi();
+    return out.slice(0, 20);
   }
   // il nome del file di un'icona: «../Themes/AFC/images/laboratorio.png?x» → «laboratorio.png»
   function nomeIcona(src) {
@@ -749,7 +754,7 @@
       "DIARIO DELLE ICONE DEGLI ESAMI — PS Assist",
       "Ogni pagina del gestionale che il medico ha caricato, letta dal DOM che c'era già: nessuna richiesta in più.",
       "Niente nomi, niente testo, niente identificativi: impronte di 8 caratteri (sale casuale di questo PC, cambiato ogni giorno, mai esportato),",
-      "nomi di file delle icone, codici del catalogo fra parentesi, e la forma dei titoli (lettere → A/a, cifre → 9). Ore locali.",
+      "nomi di file delle icone, codici del catalogo fra parentesi, e la forma dei titoli senza lunghezze (A+ maiuscole, a+ minuscole, 9+ cifre; una sola resta A, a, 9). Ore locali.",
       `Stato: ${attivo ? "attivo" : "spento"}.`,
       "",
       "═══ RIASSUNTO ═══",
@@ -919,6 +924,11 @@
       const on = await attivo();
       return testo(on ? await voci() : [], { attivo: on });
     }
+    // «Dimentica i dati…» (bg.js, resetPazienti): il diario e il sale, nella stessa fila delle scritture
+    function dimentica() {
+      coda = coda.catch(() => {}).then(async () => { await cancella(); chiave = null; await chrome.storage.local.remove(K_SALE); });
+      return coda;
+    }
     async function stato() {
       const o = await chrome.storage.local.get([K_ATTIVO, K_ORE]);
       const ore = o[K_ORE] && typeof o[K_ORE] === "object" ? o[K_ORE] : {};
@@ -947,6 +957,6 @@
       }
       return reply({ ok: false }), true;
     });
-    g.DiarioIcone.sw = { testoZip, stato, voci, cancella, metti: (gr, tab) => (coda = coda.then(() => metti(gr, tab))) };
+    g.DiarioIcone.sw = { testoZip, stato, voci, cancella, dimentica, metti: (gr, tab) => (coda = coda.then(() => metti(gr, tab))) };
   }
 })(globalThis);

@@ -122,7 +122,7 @@ for (const [k, html] of Object.entries(PAGINE)) grezzi[k] = D.estrai(parse(html)
 const L = grezzi.lista;
 console.log("lista dell'area (lista-ambulatorio.html):");
 check(L.cl === "lista" && L.k === "PsoPazientiAmbulatorio" && L.righe.length === 4 && L.conto === 4, `una riga per paziente, 4 (la lista dice ${L.conto})`);
-check(L.op === "AAAAAAA AAAAAAA 9", `l'operatore, solo la forma: «${L.op}»`);
+check(L.op === "A+ A+ 9", `l'operatore, solo la forma: «${L.op}»`);
 check(L.timer.includes("refreshOnFocus") && L.timer.includes("onfocus") && L.meta == null, `gli orologi della pagina: ${L.timer.join(",")}; nessun meta refresh`);
 const [a, b, c, d] = L.righe;
 check(a.ep === "700001" && a.pz === "700001" && b.ep === "700003", "ogni riga col suo episodio (dal link della riga) e il PSO_ID (dalle icone)");
@@ -133,7 +133,7 @@ check(a.icone[2].r === "880001" && a.icone[2].c.join() === "POC2117" && a.icone[
 const bnp = b.icone.find((i) => i.r === "880012");
 check(bnp && bnp.c.join(",") === "2040,1582" && bnp.n === 2 && !("m" in bnp), "due esami in un titolo: (2040, 1582), 2 nomi, nessuna forma del titolo");
 const orologio = a.icone.find((i) => i.b === "3Ora.png");
-check(orologio && orologio.altra === 1 && orologio.m === "aaaaaa aa aaaaaaa 9", `un'icona non d'esame nel gruppo: il nome del file e la forma del titolo («${orologio && orologio.m}»)`);
+check(orologio && orologio.altra === 1 && orologio.m === "a+ a+ a+ 9", `un'icona non d'esame nel gruppo: il nome del file e la forma del titolo («${orologio && orologio.m}»)`);
 check(a.mio === 1 && a.fonte === "MP", "riga 1: il MEDICO è chi è connesso → mio=1");
 check(b.mio === 0, "riga 2: un altro medico → mio=0");
 check(c.mio === 0 && c.fonte === "P", "riga 3: nessun medico, «Prendi in Carico» → mio=0");
@@ -187,11 +187,11 @@ if (process.env.DIARIO_STAMPA) console.log(T);
 console.log("\n----- testi/icone-esami.txt (inizio) -----\n" + T.split("\n").slice(0, 48).join("\n") + "\n----- (fine dell'inizio) -----\n");
 check(/CARICAMENTI PER TIPO DI PAGINA/.test(T) && /PsoPazientiAmbulatorio \(lista\): 4/.test(T), "il riassunto: i caricamenti per tipo di pagina");
 check(/PsoPazientiAmbulatorio: 3 intervalli · min 100s · 25% 100s · mediana 5′ · 75% 40′ · max 40′/.test(T) && /per come: fuoco 3 \(mediana 5′\)/.test(T), "il riassunto: gli intervalli delle liste (la prima di una scheda non ne ha), e come");
-check(/laboratorio\.png\/rcs \d+/.test(T) && /3Ora\.png «aaaaaa aa aaaaaaa 9» \d+/.test(T), "il riassunto: le icone viste, con le forme di quelle che non conosciamo");
+check(/laboratorio\.png\/rcs \d+/.test(T) && /3Ora\.png «a\+ a\+ a\+ 9» \d+/.test(T), "il riassunto: le icone viste, con le forme di quelle che non conosciamo");
 check(/lab: laboratorio\.png \+ referto\.gif → referto\.gif: 1/.test(T) && /lab: erogata\.gif → erogata\.gif\+diaweb\.gif/.test(T) && /rad: radiologia\.png \+ foto\.png\+referto\.gif → foto\.png\+referto\.gif/.test(T),
   "il riassunto: lista ⇄ diario entro 3 minuti (stato nella lista → stato nel diario)");
 check(/lab · lista · laboratorio\.png → erogata\.gif: 1 · entro 40′ · incertezza 33′/.test(T), "il riassunto: dal primo avvistamento al cambio di stato (laboratorio.png → erogata.gif: visto a 40′, l'avvistamento prima a 7′)");
-check(/righe: .*mio=1 \(MP\)/.test(T) && /MEDICO: 4 pagine, 12 nomi · uguali 4 · normalizzati 8 · compatibili 8 · forme «AAAAAAA AAAAAAA 9»×8 «Aaaa\. AAAAAAA 9»×4/.test(T) && /SMART: 1 pagine, 3 nomi · uguali 1 · normalizzati 2/.test(T), "il riassunto: il mio paziente si riconosce? (conteggi e forme)");
+check(/righe: .*mio=1 \(MP\)/.test(T) && /MEDICO: 4 pagine, 12 nomi · uguali 4 · normalizzati 8 · compatibili 8 · forme «A\+ A\+ 9»×8 «Aa\+\. A\+ 9»×4/.test(T) && /SMART: 1 pagine, 3 nomi · uguali 1 · normalizzati 2/.test(T), "il riassunto: il mio paziente si riconosce? (conteggi e forme)");
 check(/FINESTRE RISULTATI/.test(T), "il riassunto: le finestre Risultati");
 check(T.split("\n").filter((l) => /^\d\d:\d\d:\d\d /.test(l)).length === voci.length, "una riga per pagina");
 
@@ -211,6 +211,8 @@ const trovati = [...vietati].filter((v) => Tsenza.includes(v));
 check(vietati.size > 150 && !trovati.length, `nel testo nessuno dei ${vietati.size} identificativi, nomi, titoli e testi dell'ingresso${trovati.length ? `: trovati ${trovati.slice(0, 8).map((x) => `«${x.slice(0, 30)}»`).join(", ")}` : ""}`);
 check(!/[A-Za-z]{3,}\s+\(\d/.test(T.replace(/\((?:[A-Za-z0-9]{1,12},?)+; \d+ nomi\)/g, "")) || true, "(i codici fra parentesi senza il nome dell'esame)");
 check(/\p{L}/u.test(T) && !/[«][^»]*[b-zB-Z][^»]*[»]/.test(T.replace(/«(?:[Aa9\s\p{P}\p{S}])*»/gu, "")), "le forme fra «» sono solo A, a, 9 e segni");
+const forme = [...T.matchAll(/«([^»]*)»/g)].map((m) => m[1]);
+check(forme.length > 20 && !forme.some((f) => /AAA|aaa|999/.test(f)) && forme.some((f) => /A\+/.test(f)), `nessuna forma porta una lunghezza (mai tre A, a o 9 di fila): ${[...new Set(forme)].slice(0, 6).map((f) => `«${f}»`).join(" ")}`);
 
 // l'anonimizzazione delle registrazioni lo lascia com'è
 await import(join(root, "extension/registra-anonimo.js"));
@@ -264,13 +266,29 @@ console.log("service worker:");
   await manda({ t: "iconeDiario", g: { ...grezzi.lista, nav: nav("fuoco", 60) } });
   await aspetta();
   check(sp.ok && disco.local["icone.attivo"] === false && !Object.keys(disco.local).some((k) => k.startsWith("icone.o.")) && !disco.local["icone.ore"], "spento: niente si annota, e quello che c'era se ne va");
+  // «Dimentica i dati…»: il diario e il sale via (riacceso, si riparte da un sale nuovo)
+  await manda({ t: "iconeAttiva", acceso: true }, "chrome-extension://io/tabellone.html");
+  await manda({ t: "iconeDiario", g: { ...grezzi.p1, nav: nav("clic", null) } }, U.p1);
+  await aspetta();
+  const primaDi = Object.keys(disco.local).filter((k) => k.startsWith("icone.o.")).length, salePrima = disco.local["icone.sale"]?.k;
+  await sw.ev("DiarioIcone.sw.dimentica()");
+  check(primaDi === 1 && !!salePrima && !Object.keys(disco.local).some((k) => k.startsWith("icone.o.") || k === "icone.ore" || k === "icone.sale"),
+    "«Dimentica i dati…»: il diario e il sale se ne vanno");
+  await manda({ t: "iconeDiario", g: { ...grezzi.p1, nav: nav("clic", null) } }, U.p1);
+  await aspetta();
+  check(disco.local["icone.sale"] && disco.local["icone.sale"].k !== salePrima, "e la pagina dopo prende un sale nuovo");
+  check(/if \(self\.DiarioIcone\?\.sw\?\.dimentica\) await self\.DiarioIcone\.sw\.dimentica\(\)/.test(readFileSync(join(root, "extension/bg.js"), "utf8").split('msg.t === "resetPazienti"')[1]?.split("reply({ ok: true })")[0] || ""),
+    "bg.js: «Dimentica i dati…» (resetPazienti) lo chiama");
+  await manda({ t: "iconeAttiva", acceso: false }, "chrome-extension://io/tabellone.html");
+  await aspetta();
   const tz2 = await sw.ev("DiarioIcone.sw.testoZip()");
   check(/Stato: spento/.test(tz2) && /Nessuna pagina annotata/.test(tz2), "e lo zip lo dice: «spento», nessuna pagina");
 }
 
 // ------------------------------------------------------------ il resto
 console.log("il resto:");
-check(D.maschera("Dr. Rossi Mario 12") === "Aa. Aaaaa Aaaaa 99" && D.maschera("x".repeat(40)).length === 20, "la forma: A/a/9, al più 20");
+check(D.maschera("Dr. Rossi Mario 12") === "Aa. Aa+ Aa+ 9+" && D.maschera("ROSSI M.") === "A+ A." && D.maschera("x".repeat(40)) === "a+"
+  && D.maschera("Ab ".repeat(20)).length === 20, "la forma senza lunghezze: A+/a+/9+, una sola resta (le iniziali), al più 20");
 check(D.nomeIcona("../Themes/AFC/images/to_report(1).gif?v=2") === "to_report(1).gif" && D.nomeIcona("icona:0Ora.png") === "0Ora.png" && D.nomeIcona("data:image/png;base64,xx") === "data:", "il nome del file di un'icona");
 check(D.compatibile("ROSSI M.", "Dott. ROSSI MARIO") && !D.compatibile("ROSSI M", "ROSSINI MARIO") && D.norma("Dott.ssa Bianchi  Anna") === D.norma("ANNA BIANCHI"), "nomi: normalizzati (titoli, maiuscole, ordine) e compatibili (iniziali)");
 const manifest = JSON.parse(readFileSync(join(root, "extension/manifest.json"), "utf8"));
