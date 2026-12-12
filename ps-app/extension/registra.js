@@ -437,7 +437,10 @@ async function regSalvaOra({ fonte, st, motivo, errore = "", quando, da = 0, tes
   const tutti = (Array.isArray(reg["errori.v1"]) ? reg["errori.v1"] : []).filter(Boolean);
   const errori = fonte === REG_ST ? tutti.filter((x) => x.ts > (reg["errori.esportati"] || 0)) : tutti.filter((x) => x.ts >= da);
   const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-  const r = await regFuori({ t: "regFuoriEsporta", fonte, st, errori, da, nomi: await regNomiNoti(), opz: REG_PROVA || {}, testi: Array.isArray(testi) ? testi : [],
+  // il diario delle icone degli esami (diario-icone.js): le ultime 24 ore, in ogni zip — già senza nomi né identificativi
+  const icone = await (self.DiarioIcone?.sw?.testoZip?.() || Promise.resolve("")).catch(() => "");
+  testi = [...(Array.isArray(testi) ? testi : []), ...(icone ? [{ nome: "icone-esami.txt", testo: icone }] : [])];
+  const r = await regFuori({ t: "regFuoriEsporta", fonte, st, errori, da, nomi: await regNomiNoti(), opz: REG_PROVA || {}, testi,
     meta: { id, base: regNomeZip(quando || st.inizio, motivo === "auto"), motivo, errore, quando: quando || st.inizio } });
   if (!r || !r.ok) throw new Error((r && r.why) || "lo zip non è stato salvato");
   if (fonte === REG_ST && errori.length) await chrome.storage.local.set({ "errori.esportati": Math.max(...errori.map((x) => x.ts)) });
@@ -623,7 +626,8 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg.t === "registraVia") return fai(async () => ({ ok: true, stato: await regAvvia() }));
   if (msg.t === "registraFerma") return fai(async () => ({ ...(await regFermaESalva("fermata a mano")), stato: regStato }));
   if (msg.t === "registraSalva") return fai(async () => ({ ...(await regSalvaManuale()), stato: regStato }));
-  if (msg.t === "registraLista") return fai(async () => ({ ok: true, stato: regStato, auto: regAuto, finestra: REG_FINESTRA, lista: await regElenco() }));
+  if (msg.t === "registraLista") return fai(async () => ({ ok: true, stato: regStato, auto: regAuto, finestra: REG_FINESTRA, lista: await regElenco(),
+    icone: await (self.DiarioIcone?.sw?.stato?.() || Promise.resolve(null)).catch(() => null) }));
   if (msg.t === "registraAuto") return fai(async () => {
     regAuto = msg.acceso !== false;
     await chrome.storage.local.set({ [REG_AUTO]: regAuto });

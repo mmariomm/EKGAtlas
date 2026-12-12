@@ -510,6 +510,8 @@
           <label class="regauto"><input type="checkbox" id="regauto" role="switch"${auto ? " checked" : ""}><span><b>Registrazione automatica</b> · ${auto ? "accesa" : "spenta"}</span></label>
           <div class="hint">${auto ? `Tiene in memoria gli ultimi ${min} minuti di lavoro (su questo PC; spariscono chiudendo il browser) e, quando un ordine finisce male, li salva da sola, anonimizzati.`
             : "Spenta: niente in memoria, niente salvato da solo."}${r && r.stato === "rec" ? " Mentre registri a mano, vale la tua." : ""}</div>
+          ${L.icone ? `<label class="regauto"><input type="checkbox" id="regicone" role="switch"${L.icone.attivo ? " checked" : ""}><span><b>Diario delle icone degli esami</b>: ${L.icone.attivo
+            ? "attivo — nessun nome, nessuna richiesta in più; finisce nella prossima registrazione" : "spento"}</span></label>` : ""}
           <div class="lbl">Salvate (${(L.lista || []).length})${tot ? `<span class="ttot">${esc(kb(tot))}</span>` : ""}</div>
           ${righe ? `<div class="reglist">${righe}</div>` : `<div class="hint">Nessuna registrazione salvata.</div>`}
           ${(L.lista || []).length > 1 ? `<button class="mini via${this.armatoDi("reg:*") ? " armato" : ""}" id="regtutte">${this.armatoDi("reg:*")
@@ -547,6 +549,11 @@
       $("#regbutta")?.addEventListener("click", async () => {
         if (!arma("grezzo")) return;
         dopo(await ask({ t: "registraButta" }), () => ({ ok: "Registrazione cancellata da questo PC." }));
+      });
+      // il diario delle icone degli esami (diario-icone.js): spento, niente si annota e quello che c'era se ne va
+      $("#regicone")?.addEventListener("change", async (e) => {
+        const x = await ask({ t: "iconeAttiva", acceso: e.target.checked });
+        dopo(x, (y) => ({ ok: y.attivo ? "Diario delle icone degli esami attivo." : "Diario delle icone degli esami spento: quello che aveva annotato è cancellato." }));
       });
       $("#regauto")?.addEventListener("change", async (e) => {
         const x = await ask({ t: "registraAuto", acceso: e.target.checked });

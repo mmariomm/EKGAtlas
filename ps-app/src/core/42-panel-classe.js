@@ -566,8 +566,8 @@
         chrome.storage.onChanged.addListener((ch, area) => {
           if (area !== "local") return;
           if (ch.registra) leggi();
-          // gli zip salvati, o la registrazione automatica accesa o spenta: la vista si rilegge
-          else if ((ch["registra.elenco"] || ch["registra.auto"]) && this.view === "registrazioni") this.caricaRegistrazioni();
+          // gli zip salvati, la registrazione automatica o il diario delle icone accesi o spenti: la vista si rilegge
+          else if ((ch["registra.elenco"] || ch["registra.auto"] || ch["icone.attivo"]) && this.view === "registrazioni") this.caricaRegistrazioni();
         });
       } catch { /* niente */ }
     }
