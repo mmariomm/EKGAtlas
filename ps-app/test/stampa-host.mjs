@@ -16,7 +16,7 @@
  *   node test/stampa-host.mjs
  */
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, readFileSync, copyFileSync, chmodSync, existsSync, readdirSync, rmSync, mkdirSync, utimesSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync, copyFileSync, chmodSync, existsSync, readdirSync, rmSync, mkdirSync, utimesSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -32,7 +32,7 @@ const check = (c, m) => { console.log((c ? "  ✓ " : "  ✗ ") + m); if (!c) fa
 {
   const ps = readFileSync(join(root, "stampa/host.ps1"), "utf8");
   console.log("\naiutante di stampa (host.ps1), senza PowerShell: le copie, e lo scambio della cartella");
-  check(/^\$VERSIONE = '4'/m.test(ps), "la versione è la 4 (l'estensione manda le copie in un foglio solo dalla 4)");
+  check(/^\$VERSIONE = '5'/m.test(ps), "la versione è la 5 (le copie in un foglio solo dalla 4; «togli» anche dalla build intera dalla 5)");
   check(/\$copie = 1\r?\n\s*if \(\(\$d\.copie -is \[int\] -or \$d\.copie -is \[long\]\) -and \$d\.copie -ge 1 -and \$d\.copie -le 10\) \{ \$copie = \[int\]\$d\.copie \}/.test(ps),
     "copie: un intero da 1 a 10, qualunque altra cosa è 1");
   check(/if \(\$copie -gt 1\) \{ \$opzioni = '\{0\},\{1\}x' -f \$opzioni, \$copie \}/.test(ps) && ps.indexOf("$copie -gt 1") < ps.indexOf("-print-settings"),
@@ -206,7 +206,7 @@ check(OPZIONI.includes("-InputFormat") && OPZIONI[OPZIONI.indexOf("-InputFormat"
   `host.cmd avvia PowerShell col percorso intero e -InputFormat None (got ${riga.trim()})`);
 {
   const { r, intero, fermato } = await chiedi({ t: "ping" });
-  check(r && r.ok === true && r.versione === "4" && intero && !fermato,
+  check(r && r.ok === true && r.versione === "5" && intero && !fermato,
     `ping → la versione, su stdout solo la risposta, con stdin aperto come lo tiene Chrome (got ${JSON.stringify(r)}${fermato ? ", non ha risposto" : ""})`);
 }
 {
@@ -238,8 +238,8 @@ check(OPZIONI.includes("-InputFormat") && OPZIONI[OPZIONI.indexOf("-InputFormat"
   // le copie (l'etichetta anagrafica ×3): un lavoro solo, «3x» nelle opzioni, e la risposta lo ridice
   togliArgomenti();
   const { r } = await chiedi(foglio("Zebra ZD421", { ruota: "no", copie: 3 }));
-  check(r && r.ok && r.esito === "stampato" && r.copie === 3 && r.versione === "4" && argomenti()[3] === "noscale,disable-auto-rotation,3x" && argomenti().length === 6,
-    `copie: 3 → SumatraPDF -print-settings "noscale,disable-auto-rotation,3x", un lavoro; risponde copie: 3, versione 4 (got ${JSON.stringify(r)} · ${argomenti()[3]})`);
+  check(r && r.ok && r.esito === "stampato" && r.copie === 3 && r.versione === "5" && argomenti()[3] === "noscale,disable-auto-rotation,3x" && argomenti().length === 6,
+    `copie: 3 → SumatraPDF -print-settings "noscale,disable-auto-rotation,3x", un lavoro; risponde copie: 3, versione 5 (got ${JSON.stringify(r)} · ${argomenti()[3]})`);
   togliArgomenti();
   const a4 = await chiedi({ t: "stampa", tipo: "a4", stampante: "HP LaserJet A4", copie: 2, pdf: pdf("lista").toString("base64") });
   check(a4.r && a4.r.ok && a4.r.copie === 2 && argomenti()[3] === "fit,2x", `A4, copie: 2 → «fit,2x» (got ${argomenti()[3]})`);
@@ -348,7 +348,7 @@ console.log("\naiutante: «Aggiorna app» (chi, aggiorna)");
   const versioneIn = (d) => { try { return JSON.parse(readFileSync(join(d, "manifest.json"), "utf8")).version; } catch { return ""; } };
   const agg = () => readdirSync(TMP).filter((f) => /^psassist-agg-/.test(f)).length;
   let r = (await chiedi({ t: "chi" })).r;
-  check(r && r.ok === true && r.versione === "4" && r.estensione === "" && r.cartella === EST, `chi, senza estensione installata: «estensione» vuota, e la cartella (got ${JSON.stringify(r)})`);
+  check(r && r.ok === true && r.versione === "5" && r.estensione === "" && r.cartella === EST, `chi, senza estensione installata: «estensione» vuota, e la cartella (got ${JSON.stringify(r)})`);
   mkdirSync(EST, { recursive: true }); mkdirSync(STAMPA, { recursive: true });
   writeFileSync(join(EST, "manifest.json"), JSON.stringify({ manifest_version: 3, name: "PS Assist — prova", version: "1.0.0", key: CHIAVE }));
   writeFileSync(join(EST, "content.js"), "// vecchio\n");
@@ -581,6 +581,22 @@ for (const [cosa, env, re] of [
   writeFileSync(join(DOVE, "SumatraPDF.exe"), "#!/bin/sh\n# SUMATRA-FINTO-GIUSTO\nexit 1\n");
   writeFileSync(join(CASA, "PSAssist", "stampa.log"), "riga\n");
   writeFileSync(join(TMP, "psassist-" + "c".repeat(32) + ".pdf"), "%PDF- etichette");
+  // (3.97.0) -Togli guarda prima di cancellare: senza i nostri file dentro, con un collegamento, o senza LOCALAPPDATA, niente
+  const FUORI = join(D, "fuori"); mkdirSync(FUORI, { recursive: true }); writeFileSync(join(FUORI, "da-non-toccare.txt"), "resta\n");
+  let no = installa({}, true);
+  check(no.status === 1 && /non cancello niente: in .*PSAssist non ci sono i file di PS Assist/.test(no.out) && existsSync(join(DOVE, "SumatraPDF.exe")) && Object.keys(registro()).length === 2,
+    `-Togli senza stampa\\installa.ps1 e stampa\\host.ps1 dentro: non cancella niente, nemmeno il registro (got ${no.out.trim().split("\n").slice(-1)})`);
+  writeFileSync(join(DOVE, "installa.ps1"), "# PS Assist\n");
+  writeFileSync(join(DOVE, "host.ps1"), "# PS Assist\n");
+  symlinkSync(FUORI, join(DOVE, "collegamento"));
+  no = installa({}, true);
+  check(no.status === 1 && /non cancello niente: .*collegamento \(junction o symlink\)/.test(no.out) && existsSync(join(FUORI, "da-non-toccare.txt")) && existsSync(join(DOVE, "SumatraPDF.exe")) && Object.keys(registro()).length === 2,
+    `-Togli con un collegamento dentro: non cancella niente, e quello a cui porta resta (got ${no.out.trim().split("\n").slice(-1)})`);
+  rmSync(join(DOVE, "collegamento"));
+  no = installa({ LOCALAPPDATA: "" }, true);
+  check(no.status === 1 && /LOCALAPPDATA è vuota/.test(no.out) && existsSync(join(DOVE, "SumatraPDF.exe")) && Object.keys(registro()).length === 2, `LOCALAPPDATA vuota: non tocca niente (got ${no.out.trim().split("\n").slice(-1)})`);
+  no = installa({ LOCALAPPDATA: CASA + "/../casa" }, true);
+  check(no.status === 1 && /non cancello niente: la cartella da togliere non è proprio/.test(no.out) && existsSync(join(DOVE, "SumatraPDF.exe")), `LOCALAPPDATA con «..»: non tocca niente (got ${no.out.trim().split("\n").slice(-1)})`);
   const r = installa({}, true);
   check(r.status === 0 && /Fatto\..*tolta/.test(r.out) && Object.keys(registro()).length === 0 && !existsSync(join(CASA, "PSAssist")) && temporanei().length === 0,
     `disinstalla.cmd: via le due chiavi, %LOCALAPPDATA%\\PSAssist (copia, SumatraPDF, registro, estensione ed estensione.prima) e i fogli temporanei, controllato (got ${r.out.trim().split("\n").slice(-1)})`);

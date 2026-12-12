@@ -683,7 +683,8 @@ telefono ha mostrato), `disinstalla(rq)` e `stazioneDisinstalla(sta?, nome, rq)`
 subito, poi i passi come evento `disinstalla`; una stazione di prima → `{ok:false, errore:"Comando sconosciuto", dati:{chi:"stazione"}}`),
 più `ciao`/`esci`/`tocco`/`ordini` per la sessione e lo stato degli ordini, e `dispositivo` (⋯ → Dispositivi: `{kind, nome,
 versione, stazione: {nome, presente, ultimo: {esito, fa}} | null}` — `presente` è la stazione nella sua stanza adesso,
-`ultimo` l'ultimo foglio finito mandato lì, dal giornale delle stampe, `fa` i millisecondi da allora —; una lettura, anche
+`ultimo` l'ultimo foglio finito mandato lì, dal giornale delle stampe, `fa` i millisecondi da allora —; dalla 3.97.0 anche
+`togli: "tutto" | "aiutante" | "no"`, che cosa farebbe «Disinstalla» col disco, per la conferma sul telefono; una lettura, anche
 sulla build mini; `ciao` dice anche `versione`). Niente navigazione libera, niente script, niente appunti. L'ordine passa per
 `ordineNuovo` come «Conferma e stampa», col numero `"tel" + oid` (l'`oid` lo fa il telefono quando
 arma «Conferma», `^[\w-]{8,24}$`: chiesto due volte, è un ordine solo — `ordiniVisti` in `bg.js`),

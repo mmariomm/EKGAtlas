@@ -162,6 +162,17 @@ battito a cui risponde il ripetitore da sé — nessuna riconnessione a vuoto. S
 `npm run dist`: `dist/ps-assist-lettura.zip` (il nome di sempre), con in cima i due `.cmd` e
 `LEGGIMI.txt` (da `infermeria/`).
 
+**Uno zip per tutt'e due** (3.97.0, richiesta del medico): `dist/ps-assist.zip`, link corto
+`https://ekg-atlas.whirly.workers.dev/ps` (`public/ps/index.html`, un rimando e basta). In cima solo
+`1 - Installa PC completo del medico.cmd`, `2 - Installa Stampa Infermeria.cmd`, `3 - Disinstalla.cmd` e
+`LEGGIMI.txt` (da `unico/`); il resto in `pacchetto\completo` (extension + stampa, come
+`ps-assist-latest.zip`) e `pacchetto\infermeria` (come `ps-assist-lettura.zip`). I tre `.cmd` guardano che
+i file ci siano («Prima estrai tutto lo zip, poi riapri questo file», se no) e chiamano gli installatori di
+sempre: `stampa\installa.cmd` (la build intera va così in `%LOCALAPPDATA%\PSAssist\estensione`, non si
+carica dalla cartella estratta), «Installa Stampa Infermeria.cmd», `installa.ps1 -Togli`. Gli altri due zip
+restano quelli (i PC si aggiornano da lì). `tools/unico.mjs`, `tools/verifica-build.mjs`,
+`test/nodo/zip-unico.mjs`.
+
 **Fino alla 3.87 era la mini «Lettura e stampa»**, anche un PC di sola lettura per l'iPhone. Quel
 ruolo non c'è più. Una mini già installata **si aggiorna da sola** in questa (stessa chiave, stesso
 zip): il collegamento della stazione e le stampanti restano; l'iPhone associato a quel PC come
@@ -1832,7 +1843,7 @@ che non può leggere niente: cifrato da un capo all'altro, nessun dato su nessun
   stanza, come «Dimentica») e le **Stampe Infermeria del PC in uso, collegato** (il PC passa il comando alla stazione nel
   canale cifrato della coppia). Mai fra gli «Altri PC con PS Assist», mai sulle postazioni di un altro PC, mai su un PC
   intero che fa da stazione (ha il suo telefono), mai su un PC ormai di un altro telefono. Non si disfa: il bottone apre un
-  foglio — «Disinstallo PS Assist da «Box 7»? Tolgo l'estensione da Chrome e cancello i suoi dati e le sue cartelle su quel
+  foglio — «Disinstallo PS Assist da «Box 7»? Tolgo l'estensione da Chrome e cancello i suoi dati e la sua cartella su quel
   PC. Non si può annullare.» — col bottone rosso **Disinstalla da «Box 7»** e **Annulla**. Mai con un invio in corso
   («Finisce l'invio in corso, poi puoi disinstallarlo»); sul PC, mai con un ordine che lavora o aspetta. Il PC spento: «È
   spento: si può disinstallare solo quando è acceso». Un PC (o una stazione) di prima risponde «Comando sconosciuto»:
@@ -1844,9 +1855,15 @@ che non può leggere niente: cifrato da un capo all'altro, nessun dato su nessun
   IndexedDB — chiavi, registrazioni, zip —, la Cache Storage; nella build intera anche le note del pannello nel sito del
   gestionale, dalle sue schede aperte); per ultimo **via da Chrome** (`chrome.management.uninstallSelf`, senza dialogo).
   Il telefono dice com'è andata davvero, es. «Tolta da Chrome e cancellati i dati. Cartelle su disco: le sta cancellando
-  l'aiutante di stampa.» (la Stampa Infermeria) o «… Sul disco resta la cartella di PS Assist: si toglie con
-  disinstalla.cmd su quel PC.» (la build intera: l'aiutante di stampa fa «togli» solo per la Stampa Infermeria — vedi
-  `stampa/README.md`, «Togliere»). I file nei Download (registrazioni, fogli scaricati) restano: l'estensione non ha il
+  l'aiutante di stampa.» o «… Sul disco resta la cartella di PS Assist: si toglie con disinstalla.cmd su quel PC.» (un
+  aiutante di prima della 5 fa «togli» solo per la Stampa Infermeria — vedi `stampa/README.md`, «Togliere»). **La
+  conferma promette solo quello che succederà** (3.97.0): il PC dice nel `dispositivo` che cosa farebbe col disco
+  (`togli`: `"tutto"` — l'aiutante 5 o più, e l'estensione caricata da `%LOCALAPPDATA%\PSAssist\estensione`, cioè con
+  `installata.json`; `"aiutante"` — l'aiutante sì, ma la build intera caricata da uno zip estratto, che resta; `"no"` —
+  nessun aiutante che lo faccia), senza chiedere niente all'aiutante (l'ultima versione che ha detto); la domanda dice
+  «…e la sua cartella», «…la cartella dell'aiutante; quella dello zip estratto resta», «Le cartelle su disco restano», o,
+  per un PC di prima che non lo dice, «solo se l'aiutante di stampa di quel PC lo sa fare». E i passi dicono da dove
+  girava (`installata`): la cartella di uno zip estratto resta, e lo si dice. I file nei Download (registrazioni, fogli scaricati) restano: l'estensione non ha il
   permesso di toccarli. Poi il PC è dimenticato sul telefono come con «Dimentica», e resta in Dispositivi 7 giorni:
   «disinstallata dal telefono oggi alle 14:32». Prova: `test/nodo/disinstalla.mjs`.
 - **Prova la rete** (⋯ → iPhone): dal PC dell'ospedale, sulla presa vera del ponte, in pochi secondi
@@ -3305,7 +3322,8 @@ cd ps-app
 npm install        # solo playwright e ws, solo per i test
 npm run build      # rigenera extension/content.js + bookmarklet (+ ponte-cripto.js, ponte-host.js) dopo modifiche a src/
 npm run esempi     # rigenera esempi-gestionale/ dagli originali e verifica che sia pulito
-npm run dist       # al rilascio: build, fogli di dimissione, dist/ps-assist-latest.zip (con stampa/ e SumatraPDF)
+npm run dist       # al rilascio: build, fogli di dimissione, dist/ps-assist-latest.zip (con stampa/ e SumatraPDF),
+                   # ps-assist-lettura.zip (Stampa Infermeria) e ps-assist.zip (tutt'e due, 3.97.0)
 npm run verifica-build   # al rilascio, dopo dist e il commit: build fresca = build committata? zip e versioni giusti?
 npm test           # = node tools/prove.mjs: prima la build, poi ogni prova una alla volta (con PSA_CHROMIUM_ARGS), senza
                    # fermarsi alla prima rossa; alla fine una tabella con esito e tempi, uscita 1 se una è rossa.

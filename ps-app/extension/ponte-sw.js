@@ -60,7 +60,7 @@
  * Mentre è aperta, ogni scheda del gestionale lo dice nell'intestazione del
  * pannello: «iPhone collegato · Chiudi la sessione».
  */
-/* global PonteCripto, PONTE_HOST_FISSO, ordLeggi, sulGestionale, leggibileOrd, corto, KEY, REF_TTL, stampaScelte, staDecidiOra, stampaDalTel, stampaTelVista, regElenco, regPezzo, regZipVia, stazioneCollega, Presa, fuoriRipiego, staCambio, cassaLeggi, cassaScrivi, cassaTogli, stazioneChiesta, stazioneDelTelefono, stazioneConferma, stazioneRinomina, ospite, stmTolteTel, stmSaluteTel, stmScollega, stmDisinstalla, stmAttive, stzScollega, stz, disSgombera */
+/* global PonteCripto, PONTE_HOST_FISSO, ordLeggi, sulGestionale, leggibileOrd, corto, KEY, REF_TTL, stampaScelte, staDecidiOra, stampaDalTel, stampaTelVista, regElenco, regPezzo, regZipVia, stazioneCollega, Presa, fuoriRipiego, staCambio, cassaLeggi, cassaScrivi, cassaTogli, stazioneChiesta, stazioneDelTelefono, stazioneConferma, stazioneRinomina, ospite, stmTolteTel, stmSaluteTel, stmScollega, stmDisinstalla, stmAttive, stzScollega, stz, disSgombera, disCartelle */
 
 const PONTE_HOST_PROVA = "ponte.host";      // storage.local: solo per le prove, e solo verso questo PC
 // storage.local, niente di segreto: { id, gen, stanza, creata, usata, dev, nTel, cambiata?, cambi?, rinnovata?, telProva?, suQr? (la chiave di adesso è ancora quella del QR), migrata? (dalla 3.86), rinnovaOk? (il rinnovo si può fare: P2-3), qrLungo? (l'ora in cui la chiave del QR è rimasta aperta oltre la finestra per il telefono entrato: ponteQrLungo), operatore?, pausa? }
@@ -1233,7 +1233,9 @@ async function ponteDispositivo() {
   const l = await ponteStazioniDi(), agg = await ponteAggUltimo();
   // (3.96.7) e le stazioni che si sono tolte da sole da poco (stazione-sw.js, stmTolte): «disinstallata» solo per quelle
   const tolte = typeof stmTolteTel === "function" ? await stmTolteTel().catch(() => []) : [];
-  return { kind, nome, ...(versione ? { versione } : {}), ...(agg ? { agg } : {}), stazione: l[0] || null, ...(l.length > 1 ? { stazioni: l } : {}), ...(tolte.length ? { tolte } : {}) };
+  // (3.97.0) che cosa farebbe «Disinstalla» col disco qui (disinstalla-sw.js): la conferma sul telefono promette solo quello
+  const togli = typeof disCartelle === "function" ? await disCartelle().catch(() => "no") : "";
+  return { kind, nome, ...(togli ? { togli } : {}), ...(versione ? { versione } : {}), ...(agg ? { agg } : {}), stazione: l[0] || null, ...(l.length > 1 ? { stazioni: l } : {}), ...(tolte.length ? { tolte } : {}) };
 }
 async function ponteSonda(m, chiavi = pt.chiavi) {
   ponteManda(await PonteCripto.sigilla(chiavi.salutoPc, PonteCripto.TIPO.SALUTO_PC, 0, { v: 1, eco: m.n, sonda: await ponteDispositivo() }));

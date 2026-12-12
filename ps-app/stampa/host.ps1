@@ -15,9 +15,10 @@
 #   {t:"aggiorna", zip, versione}               → l'aggiornamento: lo zip (scaricato da Chrome)
 #                                                 al posto di quella cartella, la vecchia in
 #                                                 estensione.prima, e i file di questa cartella
-#   {t:"togli"}                                 → solo dalla Stampa Infermeria, alla fine delle sue
-#                                                 12 ore: «ok», e 10 secondi dopo installa.ps1
-#                                                 -Togli -Zitto (come disinstalla.cmd, senza finestre)
+#   {t:"togli"}                                 → dalla Stampa Infermeria (alla fine delle sue 12 ore, o
+#                                                 «Disinstalla» dal telefono) e, dalla 5, dalla build intera
+#                                                 («Disinstalla» dal telefono): «ok», e 10 secondi dopo
+#                                                 installa.ps1 -Togli -Zitto (come disinstalla.cmd, senza finestre)
 # e per la stampa un esito, detto onestamente — uno per il lavoro, cioè per tutte
 # le sue copie — con la versione e le copie mandate (chi aspetta tre copie e non
 # legge «copie: 3» ha davanti un aiutante di prima, che ne ha stampata una):
@@ -35,7 +36,7 @@
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'   # stdout è di Chrome: niente barre, niente testo
 $INIZIO = Get-Date
-$VERSIONE = '4'          # 4: le copie in un lavoro solo
+$VERSIONE = '5'          # 4: le copie in un lavoro solo; 5: «togli» anche dalla build intera
 $MAX_MESSAGGIO = 40MB    # il PDF (o lo zip dell'aggiornamento) in base64 e poco altro
 $MAX_PDF = 25MB
 $TETTO_S = 35            # tutto il lavoro di una stampa; con l'avvio di PowerShell, sotto i 40
@@ -51,6 +52,7 @@ $partito = $false        # SumatraPDF è partito: da qui in poi un guaio non è 
 # Chi chiama: Chrome dà a host.cmd l'origine dell'estensione (chrome-extension://<id>/), e host.cmd la passa qui.
 $ORIGINE = [string]$args[0]
 $STAZIONE = 'chrome-extension://afheakecoidbgjomgfnjmnkblgfhehbl/'   # PS Assist · Stampa Infermeria
+$COMPLETA = 'chrome-extension://jhhlgabilanhhnncahahclcjbefaofij/'   # PS Assist (la build intera, del medico)
 
 function Annota([string]$riga) {
   try {
@@ -341,8 +343,9 @@ try {
     }
     'togli' {
       # Tutto via, come disinstalla.cmd: da %TEMP% (la cartella di questo file se ne va), senza finestre,
-      # fra 10 secondi (la risposta esce, Chrome lascia la cartella). Solo per la Stampa Infermeria.
-      if ($ORIGINE -cne $STAZIONE) { throw 'domanda sconosciuta' }
+      # fra 10 secondi (la risposta esce, Chrome lascia la cartella). Solo per le due build di PS Assist, coi loro ID
+      # scritti qui (3.97.0: anche la build intera); installa.ps1 -Togli controlla la cartella prima di cancellare.
+      if ($ORIGINE -cne $STAZIONE -and $ORIGINE -cne $COMPLETA) { throw 'domanda sconosciuta' }
       $via = "Start-Sleep -Seconds 10; & '{0}' -Togli -Zitto" -f ((Join-Path $PSScriptRoot 'installa.ps1') -replace "'", "''")
       Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', ('"{0}"' -f $via) -WorkingDirectory $TEMP -WindowStyle Hidden
       Annota 'togli: tutto via fra 10 secondi'

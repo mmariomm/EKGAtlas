@@ -3204,7 +3204,8 @@
   }
 
   // ----------------------------------------------------- «Disinstalla» (3.96.9)
-  // Richiesta del medico: dal telefono, PS Assist via da un PC — l'estensione da Chrome, i suoi dati, le sue cartelle. La riga
+  // Richiesta del medico: dal telefono, PS Assist via da un PC — l'estensione da Chrome, i suoi dati, le sue cartelle (dove
+  // l'aiutante di stampa lo fa: la conferma lo dice, disPromessa). La riga
   // trascinata a sinistra scopre, accanto a «Dimentica», «Disinstalla» — solo dove questo telefono comanda: i suoi PC (l'attivo
   // nella sua sessione, gli altri in una sessione breve nella loro stanza: sessioneCmd) e le Stampe Infermeria del PC attivo
   // collegato (il PC passa il comando alla stazione nel suo canale cifrato). Mai fra gli «Altri PC», mai su un PC che ormai è
@@ -3249,7 +3250,7 @@
   function disPulisci(q) {
     const o = {};
     if (!q || typeof q !== "object") return o;
-    for (const k of ["ricevuto", "registro", "dati"]) if (typeof q[k] === "boolean") o[k] = q[k];
+    for (const k of ["ricevuto", "registro", "dati", "installata"]) if (typeof q[k] === "boolean") o[k] = q[k];
     if (DIS_DISCO.has(q.disco)) o.disco = q.disco;
     if (Number.isSafeInteger(q.pagine)) o.pagine = q.pagine;
     if (q.chrome === "ora" || q.chrome === false) o.chrome = q.chrome;
@@ -3265,7 +3266,9 @@
     if (q.chrome === undefined && q.dati === undefined) f.push("Ha ricevuto il comando, poi il collegamento si è chiuso: non so fin dove è arrivata.");
     else if (q.chrome === undefined) f.push("Non so se si è tolta da Chrome: il collegamento si è chiuso prima.");
     if (q.chrome === false) f.push("Toglila a mano su quel PC: chrome://extensions, «Rimuovi».");
-    if (q.disco === "avviata") f.push("Cartelle su disco: le sta cancellando l'aiutante di stampa.");
+    // (3.97.0) la build intera caricata da uno zip estratto (niente installata.json): quella cartella l'aiutante non la tocca
+    if (q.disco === "avviata" && tipo === "pc" && q.installata === false) f.push("Cartelle su disco: l'aiutante di stampa sta cancellando la sua; la cartella da cui Chrome caricava PS Assist (uno zip estratto) resta, e si cancella a mano.");
+    else if (q.disco === "avviata") f.push("Cartelle su disco: le sta cancellando l'aiutante di stampa.");
     else if (q.disco === "senza") f.push("Cartelle su disco: su quel PC non c'è l'aiutante di stampa; la cartella da cui Chrome la caricava resta, e si cancella a mano.");
     else if (q.disco === "no") f.push(`Sul disco resta la cartella di PS Assist: si toglie con ${cmd} su quel PC.`);
     else f.push(`Cartelle su disco: non so; se restano, si tolgono con ${cmd} su quel PC.`);
@@ -3291,6 +3294,18 @@
     render();
     return S.dis;
   }
+  // (3.97.0) La conferma promette solo quello che succederà. Un PC lo dice nel `dispositivo` (`togli`, extension/
+  // disinstalla-sw.js, disCartelle): "tutto" (l'aiutante toglie %LOCALAPPDATA%\PSAssist, e l'estensione gira da lì),
+  // "aiutante" (la toglie, ma Chrome la carica da un'altra cartella), "no" (nessun aiutante che lo faccia). Un PC di prima
+  // non lo dice: allora «se l'aiutante lo sa fare». Una Stampa Infermeria è sempre installata lì, con l'aiutante.
+  function disPromessa(x) {
+    if (x.tipo === "sta") return "Tolgo l'estensione da Chrome e cancello i suoi dati e, con l'aiutante di stampa, la sua cartella su quel PC.";
+    const t = ((DISP.get(x.id) || {}).info || {}).togli;
+    if (t === "tutto") return "Tolgo l'estensione da Chrome e cancello i suoi dati e la sua cartella su quel PC.";
+    if (t === "aiutante") return "Tolgo l'estensione da Chrome e cancello i suoi dati e la cartella dell'aiutante di stampa. La cartella da cui Chrome la carica (uno zip estratto) resta: si cancella a mano.";
+    if (t === "no") return "Tolgo l'estensione da Chrome e cancello i suoi dati. Le cartelle su disco restano: si cancellano a mano su quel PC.";
+    return "Tolgo l'estensione da Chrome e cancello i suoi dati. Le cartelle su disco solo se l'aiutante di stampa di quel PC lo sa fare: alla fine ti dico com'è andata.";
+  }
   function disChiudi() { if (S.dis && S.dis.fase !== "invio" && S.dis.fase !== "lavoro") { S.dis = null; render(); } }
   function foglioDisinstalla() {
     const x = S.dis;
@@ -3302,7 +3317,7 @@
       passo(q.disco === "avviata" ? "Cartelle su disco: le cancella l'aiutante" : q.disco ? "Cartelle su disco: restano" : "Cartelle su disco", q.disco === undefined ? undefined : q.disco === "avviata")}${
       passo("Dati di PS Assist cancellati", q.dati)}${passo("Tolta da Chrome", q.chrome === undefined ? undefined : q.chrome === "ora")}</ul>`;
     const corpo = x.fase === "conferma"
-      ? `<p class="disdom">Disinstallo PS Assist da «${chi}»?</p><p class="stdesc">Tolgo l'estensione da Chrome e cancello i suoi dati e le sue cartelle su quel PC. Non si può annullare.</p>${
+      ? `<p class="disdom">Disinstallo PS Assist da «${chi}»?</p><p class="stdesc">${disPromessa(x)} Non si può annullare.</p>${
         inVolo ? `<p class="stdesc warn" role="status">${esc(DIS_NO)}</p>` : ""}<button type="button" class="grande rosso" data-a="disok"${inVolo ? " disabled" : ""}>Disinstalla da «${chi}»</button><button type="button" class="grande quiet" data-a="dischiudi">Annulla</button>`
       : lavora ? `<p class="disdom">Disinstallo da «${chi}»…</p>${passi}<p class="stdesc">Resta qui finché ${x.tipo === "sta" ? "la stazione" : "il PC"} non ha finito.</p>`
       : x.fase === "esito" ? `<div class="stok" role="status">Disinstallata</div><p class="disesito" role="status">${esc(x.testo)}</p>${passi}<button type="button" class="grande" data-a="dischiudi">Fatto</button>`

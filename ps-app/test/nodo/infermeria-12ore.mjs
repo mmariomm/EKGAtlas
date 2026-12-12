@@ -273,8 +273,8 @@ console.log("\nhost.ps1 / host.cmd: «togli» solo dalla Stampa Infermeria");
 {
   const host = leggi("stampa/host.ps1"), cmd = leggi("stampa/host.cmd");
   check(/-File "%~dp0host\.ps1" "%~1"\r\n/.test(cmd), "host.cmd passa a host.ps1 l'origine di chi chiama (%1)");
-  check(host.includes(`$STAZIONE = '${STAZIONE}'`) && /'togli' \{[\s\S]*?if \(\$ORIGINE -cne \$STAZIONE\) \{ throw 'domanda sconosciuta' \}/.test(host),
-    "host.ps1: un'altra origine ha «domanda sconosciuta»");
+  check(host.includes(`$STAZIONE = '${STAZIONE}'`) && /'togli' \{[\s\S]*?if \(\$ORIGINE -cne \$STAZIONE -and \$ORIGINE -cne \$COMPLETA\) \{ throw 'domanda sconosciuta' \}/.test(host),
+    "host.ps1: un'altra origine ha «domanda sconosciuta» (dalla 3.97.0 le origini accettate sono due: la stazione e la build intera, test/nodo/disinstalla.mjs)");
   check(/'togli' \{[\s\S]*?-Togli -Zitto[\s\S]*?-WorkingDirectory \$TEMP -WindowStyle Hidden[\s\S]*?Rispondi @\{ ok = \$true \}/.test(host), "installa.ps1 -Togli -Zitto da %TEMP%, senza finestre, poi «ok»");
   const ins = leggi("stampa/installa.ps1");
   check(/if \(-not \$Zitto\) \{ try \{ Start-Process -FilePath 'chrome' -ArgumentList 'chrome:\/\/extensions'/.test(ins) && /"quando":' \+ \[long\]/.test(ins), "installa.ps1: -Zitto non apre chrome://extensions; installata.json con «quando»");
