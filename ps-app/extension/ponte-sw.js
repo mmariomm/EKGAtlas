@@ -60,7 +60,7 @@
  * Mentre è aperta, ogni scheda del gestionale lo dice nell'intestazione del
  * pannello: «iPhone collegato · Chiudi la sessione».
  */
-/* global PonteCripto, PONTE_HOST_FISSO, ordLeggi, sulGestionale, leggibileOrd, corto, KEY, REF_TTL, stampaScelte, staDecidiOra, stampaDalTel, stampaTelVista, regElenco, regPezzo, regZipVia, stazioneCollega, Presa, fuoriRipiego, staCambio, cassaLeggi, cassaScrivi, cassaTogli, stazioneChiesta, stazioneDelTelefono, stazioneConferma, stazioneRinomina, ospite, stmTolteTel, stmSaluteTel */
+/* global PonteCripto, PONTE_HOST_FISSO, ordLeggi, sulGestionale, leggibileOrd, corto, KEY, REF_TTL, stampaScelte, staDecidiOra, stampaDalTel, stampaTelVista, regElenco, regPezzo, regZipVia, stazioneCollega, Presa, fuoriRipiego, staCambio, cassaLeggi, cassaScrivi, cassaTogli, stazioneChiesta, stazioneDelTelefono, stazioneConferma, stazioneRinomina, ospite, stmTolteTel, stmSaluteTel, stmScollega */
 
 const PONTE_HOST_PROVA = "ponte.host";      // storage.local: solo per le prove, e solo verso questo PC
 // storage.local, niente di segreto: { id, gen, stanza, creata, usata, dev, nTel, cambiata?, cambi?, rinnovata?, telProva?, suQr? (la chiave di adesso è ancora quella del QR), migrata? (dalla 3.86), rinnovaOk? (il rinnovo si può fare: P2-3), qrLungo? (l'ora in cui la chiave del QR è rimasta aperta oltre la finestra per il telefono entrato: ponteQrLungo), operatore?, pausa? }
@@ -1143,6 +1143,25 @@ async function ponteStazioniDi() {
     return { ...(l.length > 1 ? { id: c.id } : {}), nome: corto(c.etichetta, 40), presente: presente(c, i), ...(ultimo ? { ultimo } : {}), ...salute };
   }));
 }
+// (3.96.8) «Dimentica» una stazione di stampa dal telefono (⋯ → Dispositivi, la riga trascinata a sinistra): la strada di
+// «Scollega» nelle Impostazioni di questo PC — stazione-sw.js, stmScollega: la sua chiave non vale più da subito, la
+// stazione lo sa adesso o appena si collega, non tiene più un posto dei quattro, e sparisce dall'elenco qui e sul telefono.
+// Quale: il suo numero (`sta`, che il telefono ha con più stazioni); senza, la sola che c'è, e solo se ha il nome che il
+// telefono ha mostrato (`nome`) — mai un'altra al suo posto (il telefono può avere un elenco di prima).
+async function ponteStazioneScollega(d) {
+  const l = PsaArchivio.staNomi(await PsaArchivio.stazioniLeggi());
+  const nome = typeof d.nome === "string" ? d.nome.slice(0, 60) : "";
+  const c = typeof d.sta === "string" && d.sta ? (/^[\w-]{1,24}$/.test(d.sta) ? l.find((y) => y.id === d.sta) || null : null)
+    : l.length === 1 && corto(l[0].etichetta, 40) === nome ? l[0] : null;
+  if (!c || !(await stmScollega(c.id))) {
+    ponteNota("iPhone · stazione di stampa non dimenticata: non è (più) collegata a questo PC");
+    await ponteScriviStato();
+    return { ok: false, errore: "Questa stazione non è più collegata a questo PC" };
+  }
+  ponteNota(`iPhone · stazione di stampa dimenticata: ${corto(c.etichetta, 40)}`);
+  await ponteScriviStato();
+  return { ok: true, dati: { nome: corto(c.etichetta, 40) } };
+}
 // (3.96.7) L'ultimo aggiornamento di questo PC (aggiorna.js, `aggiornaUltima`), per «Dispositivi» sul telefono: la versione,
 // quella di prima, se l'ha fatto da solo, e da quanto (`fa`: l'orologio del telefono non è questo). Solo se è la versione
 // che gira adesso (dopo un ripristino, no). (Un `aggiornaUltima` di prima della 3.96.7 lo scriveva solo l'aggiornamento da sé.)
@@ -1328,6 +1347,8 @@ async function ponteRisposta(s, d) {
       await ponteScriviStato();
       return r;
     }
+    // (3.96.8) «Dimentica» una stazione di stampa (⋯ → Dispositivi): come «Scollega» nelle Impostazioni (stazione-sw.js)
+    if (d.cmd === "stazioneScollega" && typeof stmScollega === "function") return await ponteStazioneScollega(d);
     if (["pazienti", "mappa", "eo", "triage", "esiti", "richieste", "ristampe", "nota", "promemoria", "fatto", "dfAggiungi", "dfSpunta", "dfTogli", "posto", "visto"].includes(d.cmd)) {
       const a = ponteArgomenti(d);
       const r = d.cmd === "esiti" ? await ponteConLista(d, a, (x) => ponteSuScheda("esiti", x)) : await ponteSuScheda(d.cmd, a);

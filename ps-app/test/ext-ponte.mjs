@@ -294,6 +294,18 @@ async function aspettaTel(t, re, timeout = 20000) {
   return ok ? testoTel(t) : "";
 }
 const tocca = (t, sel) => t.locator(sel).first().click();
+// (3.96.8) il dito che trascina una riga, come sull'iPhone: eventi touch veri (col loro touch-action), da 3/4 della riga, a passi
+async function trascinaTel(t, sel, dx, dy = 0) {
+  await t.locator(sel).first().scrollIntoViewIfNeeded();
+  const r = await t.locator(sel).first().boundingBox(), cdp = await t.context().newCDPSession(t);
+  const x0 = r.x + r.width * 0.75, y0 = r.y + Math.min(26, r.height / 2);
+  const dito = (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+  await dito("touchStart", x0, y0);
+  for (let i = 1; i <= 10; i++) { await dito("touchMove", x0 + (dx * i) / 10, y0 + (dy * i) / 10); await sospendi(16); }
+  await dito("touchEnd");
+  await cdp.detach().catch(() => {});
+  await sospendi(450);
+}
 // (la scelta in testa all'elenco, senza la scheda «Triage» in fondo — c'è quando il PC la dà, col numero se è fresca)
 const senzaTri = (s) => String(s).replace(/\|Triage( \d+)?\*?$/, "");
 // (3.95) L'app ricaricata (iOS la riapre da capo): la copia la rimette subito dov'eri — anche su un paziente — e intanto
@@ -1283,9 +1295,9 @@ const esitiDi = async (ep, re = /./) => {
   await sospendi(8000);
   check(perso && rifatta && aperteB() === n2 + 1, `una navigazione davvero persa: dopo qualche secondo la pagina del paziente si chiede di nuovo, una volta sola (${aperteB() - n2} richieste, dopo ${dopo2} ms)`);
   check(await finche(async () => await dietroSu("999002") === 0, 60000), "…e la lettura finisce lo stesso: la scheda dietro si chiude");
-  // «Scollega» di un PC non in uso (Dispositivi): non si disfa (serve un QR nuovo), due tocchi. Qui l'«altro PC» ha una
-  // chiave sua che nessun PC ha (la stessa del PC vero lo scollegherebbe davvero): nessuno risponde nella sua stanza —
-  // tolto dal telefono lo stesso, e lo si dice.
+  // «Dimentica» di un PC non in uso (Dispositivi, 3.96.8, al posto del «Scollega» di ogni riga): la riga trascinata a sinistra
+  // scopre il bottone rosso, un tocco lì lo fa. Qui l'«altro PC» ha una chiave sua che nessun PC ha (la stessa del PC vero lo
+  // scollegherebbe davvero): nessuno risponde nella sua stanza — dimenticato sul telefono lo stesso, e lo si dice.
   const idsTel = () => tel.evaluate(() => JSON.parse(localStorage.getItem("psassist.ponte.pcs.v1")).v.map((p) => p.id).join());
   const lontano = { ...clone, k: P.b64u(P.casuale(32)), nome: "Box 9" };
   delete lontano.stanza;
@@ -1294,18 +1306,23 @@ const esitiDi = async (ep, re = /./) => {
   await aspettaTel(tel, /BIANCHI ANNA/, 20000);
   await tocca(tel, '[data-a="menu"]');
   await tocca(tel, '.menu [data-a="dispositivi"]');
-  await tel.locator('.dsp [data-a="pcvia"][data-id="ZZclone0001"]').waitFor({ timeout: 15000 });
-  await tocca(tel, '[data-a="pcvia"][data-id="ZZclone0001"]');
-  await tocca(tel, '[data-a="pcvia"][data-id="ZZclone0001"]');   // (un doppio tocco per sbaglio: conta uno)
-  const armato = (await tel.locator('[data-a="pcvia"][data-id="ZZclone0001"]').innerText().catch(() => "")).trim();
-  await sospendi(900);
+  const rigaZ = '.dsw[data-dk="pc:ZZclone0001"] > .dsp';
+  await tel.locator(rigaZ).waitFor({ timeout: 15000 });
+  const testiPc = (await tel.locator(".dsp[data-pc]").allInnerTexts()).join(" ");
+  check(!(await tel.locator('[data-a="pcvia"]').count()) && !/\bScollega\b/.test(testiPc) && /Usa questo/.test(testiPc),
+    "(3.96.8) sulle righe dei PC niente più «Scollega» («Usa questo» resta): dimenticarlo è la riga trascinata a sinistra");
+  await trascinaTel(tel, rigaZ, 4, -160);   // (in verticale: la pagina scorre, la riga no)
+  const inVerticale = await tel.locator(".dsw.aperta").count();
+  await tel.evaluate(() => scrollTo(0, 0));
+  await trascinaTel(tel, rigaZ, -160);
+  const aperta = await tel.locator('.dsw.aperta[data-dk="pc:ZZclone0001"]').count();
   const ids1 = await idsTel();
-  await tocca(tel, '[data-a="pcvia"][data-id="ZZclone0001"]');
-  const detto = await aspettaTel(tel, /Fatto sul telefono/, 15000);
-  check(/^Scollego\? Tocca di nuovo$/.test(armato) && ids1 === [c0.id, "ZZclone0001"].join() && await finche(async () => await idsTel() === c0.id, 5000),
-    `«Scollega» di un PC non in uso: il primo tocco arma («${armato}»), un doppio tocco non toglie niente, il secondo tocco sì (${ids1} → ${await idsTel()})`);
-  check(/Fatto sul telefono\. Su «Box 9» resta «iPhone associato» finché non premi «Scollega l'iPhone» lì/.test(detto) && /BIANCHI ANNA|PC di questo iPhone/i.test(await testoTel(tel)),
-    "…quel PC non risponde: tolto dal telefono lo stesso, e lo si dice («Fatto sul telefono. Su «Box 9» resta «iPhone associato»…»); il PC in uso resta");
+  await tel.locator('.dsw[data-dk="pc:ZZclone0001"] .dimbtn').click({ position: { x: 40, y: 30 } });
+  const detto = await aspettaTel(tel, /Dimenticato\./, 15000);
+  check(inVerticale === 0 && aperta === 1 && ids1 === [c0.id, "ZZclone0001"].join() && await finche(async () => await idsTel() === c0.id, 5000),
+    `«Dimentica» di un PC non in uso: un trascinamento in verticale non apre niente, a sinistra sì, e un tocco su «Dimentica» lo toglie (${ids1} → ${await idsTel()})`);
+  check(/Dimenticato\. Sul PC resta l'associazione finché non fai «Scollega l'iPhone» lì o un QR nuovo/.test(detto) && /BIANCHI ANNA|PC di questo iPhone/i.test(await testoTel(tel)),
+    "…quel PC non risponde: dimenticato dal telefono lo stesso, e lo si dice («Dimenticato. Sul PC resta l'associazione…»); il PC in uso resta");
   await tocca(tel, '[data-a="indietro"]');
   // com'era: un PC solo in lista
   await tel.evaluate((c) => localStorage.setItem("psassist.ponte.pcs.v1", JSON.stringify({ v: [c], attivo: c.id })), c0);
@@ -3519,11 +3536,11 @@ sezione("⋯ → Dispositivi: i PC associati, chi c'è, chi è collegato a quest
   const [r0 = "", r1 = "", r2 = ""] = righe.map((r) => r.t);
   // (3.96.7) com'è ogni PC: «Collegato ora», «Acceso ora», «Spento · visto acceso l'ultima volta …»; e come sta — «attivo», o
   // indietro con la versione («non aggiornato (fermo alla …)»: qui il PC vero è il più nuovo), o «silenzioso» dopo un giorno
-  check(new RegExp(`^💻 PC in uso v${versionePc.replace(/\./g, "\\.")} Associato a questo iPhone Collegato ora attivo Scollega$`).test(r0),
-    `il PC attivo: «PC», «in uso», la sua versione, «Collegato ora», «attivo», e solo «Scollega» (${r0})`);
-  check(/^💻 Infermeria PC v3\.85\.3 Associato a questo iPhone Acceso ora non aggiornato \(fermo alla 3\.85\.3\) Usa questo Scollega$/.test(r1),
+  check(new RegExp(`^💻 PC in uso v${versionePc.replace(/\./g, "\\.")} Associato a questo iPhone Collegato ora attivo$`).test(r0),
+    `il PC attivo: «PC», «in uso», la sua versione, «Collegato ora», «attivo» — nessun bottone (3.96.8: dimenticarlo è la riga trascinata a sinistra) (${r0})`);
+  check(/^💻 Infermeria PC v3\.85\.3 Associato a questo iPhone Acceso ora non aggiornato \(fermo alla 3\.85\.3\) Usa questo$/.test(r1),
     `l'altro PC acceso: il suo nome, «PC», la versione che dice adesso, «Acceso ora», indietro di una serie, «Usa questo» (${r1})`);
-  check(/^💻 Studio medici PC v3\.84\.0 Associato a questo iPhone Spento · visto acceso l'ultima volta ieri alle 18:40 (non aggiornato \(fermo alla 3\.84\.0\)|silenzioso da 1 giorno · spento o disinstallato, non lo so) Usa questo Scollega$/.test(r2),
+  check(/^💻 Studio medici PC v3\.84\.0 Associato a questo iPhone Spento · visto acceso l'ultima volta ieri alle 18:40 (non aggiornato \(fermo alla 3\.84\.0\)|silenzioso da 1 giorno · spento o disinstallato, non lo so) Usa questo$/.test(r2),
     `quello spento: «Spento · visto acceso l'ultima volta ieri alle 18:40» (il suo ultimo messaggio vero), e come sta (${r2})`);
   const sezioni = await tel.evaluate(() => [...document.querySelectorAll(".dgruppo")].map((x) => x.textContent.trim().toUpperCase()));
   const tutto = await testoTel(tel);

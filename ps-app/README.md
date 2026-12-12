@@ -1740,12 +1740,12 @@ che non può leggere niente: cifrato da un capo all'altro, nessun dato su nessun
 - **Più PC su un iPhone** (3.96.4, al più 5): un QR nuovo **aggiunge** un PC, sempre chiedendolo col codice
   da guardare sul PC («Aggiungo «Box 3»?»); lo stesso PC inquadrato di nuovo rifà solo la sua associazione.
   Uno alla volta è in uso (lo dice la riga piccola dell'elenco: «Box 3 · aggiornato alle …»): in **⋯ →
-  Dispositivi** ogni PC ha **Usa questo** e **Scollega**, e sotto le **Postazioni infermiere** (solo quelle
+  Dispositivi** ogni PC ha **Usa questo** (e si dimentica trascinando la sua riga a sinistra: **Dimentica**, 3.96.8), e sotto le **Postazioni infermiere** (solo quelle
   installate, connesse o no, con l'ultimo foglio) e le **Stampanti** del PC in uso (etichette e A4, e se
   l'aiutante di stampa le vede). Con un invio in corso il PC non si cambia («Finisce l'invio in corso, poi
   puoi cambiare PC»). **Se perdi il telefono, premi «Scollega l'iPhone» (⋯ → iPhone sul PC) su ognuno dei PC associati.**
-- **I PC ricordati, e il ricollegamento da solo** (3.96.7): ogni PC associato resta sul telefono finché non tocchi
-  «Scollega» — un QR nuovo aggiunge, mai toglie; l'app chiusa e riaperta, un PC spento per giorni: restano. In **⋯ →
+- **I PC ricordati, e il ricollegamento da solo** (3.96.7): ogni PC associato resta sul telefono finché non lo
+  dimentichi («Dimentica» in Dispositivi, o «Scollega il PC» nel ⋯) — un QR nuovo aggiunge, mai toglie; l'app chiusa e riaperta, un PC spento per giorni: restano. In **⋯ →
   Dispositivi** ognuno ha la sua riga, anche quando è uno solo: «Collegato ora» (quello in uso), «Acceso ora», o
   «Spento · visto acceso l'ultima volta ieri alle 14:32» — l'ultimo messaggio vero che il telefono ha avuto da lui, mai il
   «c'è» del ponte da solo; «non ancora visto» se mai. Aprendo l'app, o tornandoci, il telefono si ricollega da solo al PC
@@ -1764,11 +1764,29 @@ che non può leggere niente: cifrato da un capo all'altro, nessun dato su nessun
   so»), «non aggiornata (ferma alla 3.95.4)» (rispetto alla versione più nuova che si conosce). **«Disinstallata» solo con
   un segno esplicito**: la Stampa Infermeria che si toglie da sola (le sue 12 ore) lo dice al suo PC andandosene, e resta
   in elenco 7 giorni; passata l'ora che aveva detto senza che il PC l'abbia sentita: «scaduta». Una disinstallazione a mano
-  non la sa nessuno. Si guarda e basta: nessun comando in più.
-- **«Scollega»** (⋯ sul telefono, o in Dispositivi per ogni PC): due tocchi, come ogni cosa che non si disfa
-  (servirà un QR nuovo); un doppio tocco per sbaglio non vale. Un PC non in uso lo sa subito, se risponde
-  entro 8 secondi; se no, sul telefono è tolto lo stesso e su quel PC resta «iPhone associato» finché non
-  premi «Scollega l'iPhone» lì (⋯ → iPhone sul PC).
+  non la sa nessuno. Si guarda e basta: nessun comando in più (salvo «Dimentica», qui sotto).
+- **«Scollega il PC»** (⋯ sul telefono, il PC in uso): due tocchi, come ogni cosa che non si disfa (servirà un QR
+  nuovo); un doppio tocco per sbaglio non vale.
+- **«Dimentica»** (3.96.8, richiesta del medico; ⋯ → Dispositivi): una riga trascinata a sinistra scopre sul bordo
+  destro il bottone rosso **Dimentica**, e un tocco lì lo fa — il gesto e il tocco sono la conferma. Una riga aperta alla
+  volta; il dito verso destra, un tocco altrove o la pagina che scorre la richiudono; un trascinamento in verticale fa
+  scorrere la pagina e non apre niente (la direzione si decide una volta, nei primi 10 px). Le prime 3 volte una riga dice
+  «Trascina a sinistra per dimenticare». Senza dito (VoiceOver, una tastiera) il bottone c'è lo stesso, col suo nome
+  («Dimentica «Box 3»»), e il fuoco lo scopre. Mai con un invio in corso («Finisce l'invio in corso, poi puoi
+  dimenticarlo»). Che cosa fa:
+  - **un PC di questo iPhone**: il telefono butta tutto quello che ha di lui — la chiave (IndexedDB), la sua riga
+    (versione, quando si è fatto sentire, quando lo si è usato), la copia su disco e i PDF e le radiografie aperti, dove
+    stampava con lui, le sonde — e il PC lo sa («scollega», come il vecchio «Scollega» della riga, che non c'è più: nella
+    sessione, o in una breve nella sua stanza, al più 8 secondi). Se non risponde: «Dimenticato. Sul PC resta
+    l'associazione finché non fai «Scollega l'iPhone» lì o un QR nuovo». Il PC in uso: la presa si chiude pulita e si
+    passa a un altro PC acceso (come all'apertura; nessuno acceso: l'ultimo usato, poi il ricollegamento da sé), restando
+    in Dispositivi; era l'ultimo: la schermata per associarne uno. Fra gli «Altri PC» non ricompare da solo;
+  - **una postazione infermiere** (del PC in uso, collegato): il PC la scollega come **Scollega** nelle sue Impostazioni
+    (`stazioneScollega` nella sessione → `stmScollega`): sparisce dal telefono e da Impostazioni → Stazione di stampa;
+  - **un altro PC con PS Assist** (il registro, sul ripetitore): nascosto su questo iPhone finché non si associa di nuovo
+    (sul telefono solo impronte opache del registro, niente nomi; sul ripetitore non cambia niente);
+  - **le stampanti**: niente da trascinare (sono della loro postazione).
+  Prova: `test/nodo/dimentica.mjs`, e per il PC `test/nodo/stazioni.mjs`.
 - **Prova la rete** (⋯ → iPhone): dal PC dell'ospedale, sulla presa vera del ponte, in pochi secondi
   dice se si raggiunge e quanto ci mette; «Tieni aperto 15 minuti» dice se e perché cade; il testo da
   copiare ha un blocco «Per l'IT». Si apre in una scheda sua: un quarto d'ora deve reggere i cambi di
@@ -2084,7 +2102,8 @@ telefono), li stampa sulle sue stampanti e dice com'è andata.
   chiave, la sua stanza e la sua sessione (`stazione.coppie` sul PC del medico; la coppia di prima,
   una sola, ci entra da sé, senza ricollegare). Il nome è quello della sua pagina; due uguali si
   distinguono con le ultime tre cifre del codice («Infermeria 482»). **Rinomina**, nelle Impostazioni
-  (una riga per stazione, con **Scollega**) o sul telefono in ⋯ → Dispositivi: un nome solo per il PC
+  (una riga per stazione, con **Scollega**; sul telefono la stessa cosa è **Dimentica**, la riga trascinata a sinistra)
+  o sul telefono in ⋯ → Dispositivi: un nome solo per il PC
   del medico, che vale dappertutto da questa parte; vuoto, torna il suo. La quinta: «Sul PC ci sono
   già 4 stazioni: scollegane una». La Stampa Infermeria dice al PC quando si toglie (le sue 12 ore):
   passata l'ora (e dieci minuti), il PC la toglie da sé dall'elenco, e — se era quella scelta — lo
