@@ -90,6 +90,8 @@ function pc() {
       // (il laboratorio della pagina: a metà, una finestra Risultati; finito, il referto del LIS)
       esiti: pag.lab ? [{ kind: pag.aMeta ? "valori" : "referto", id: "L1", tipo: "lab", storico: false, ts: pag.tsLab || 0 }] : [],
       collapsed: pannello !== "aperto", fissata: pannello === "aperto", refCache: {}, storico: copia.valori ? { righe: [1], letto: copia.letto || 0 } : null,
+      // (le finestre Risultati mai lette: la regola «finestre» della 3.98.7 la prova tabella-completa.mjs; qui nessuna)
+      finestreMancanti: () => [], rottiTab: new Set(),
       epDiQuesta: () => "E7", ordineInCorso: () => false, refreshRefCache: async () => {}, caricaStorico: async () => {}, conPortale: () => pag.portale !== false,
       log: (x) => righe.push(x), render() {}, refertiMostrati: () => [], risKey: (id) => `ris.E7.${id}`, datiEsiti: () => (copia.valori ? { righe: [1] } : null),
       caricaValori: async () => {

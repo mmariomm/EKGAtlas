@@ -50,7 +50,7 @@ function pc() {
       // (il laboratorio della pagina: a metà, una finestra Risultati; finito, il referto del LIS)
       esiti: [...(pag.lab ? [pag.aMeta ? { kind: "valori", storico: false, tipo: "lab" } : { kind: "referto", id: "L1", tipo: "lab" }] : []), ...(pag.referti || []).map((id) => ({ kind: "referto", id, tipo: "rx" }))],
       refCache: Object.fromEntries((pag.salvati || []).map((id) => [id, 1])),
-      epDiQuesta: () => "E7", ordineInCorso: () => false, refreshRefCache: async () => {}, caricaStorico: async () => {}, conPortale: () => true, log() {}, render() {},
+      epDiQuesta: () => "E7", finestreMancanti: () => [], ordineInCorso: () => false, refreshRefCache: async () => {}, caricaStorico: async () => {}, conPortale: () => true, log() {}, render() {},
       refertiMostrati() { return this.esiti.filter((e) => e.kind === "referto" && e.tipo !== "lab"); },
       caricaValori: async () => { conta.valori++; return pag.riesce !== false; }, caricaReferti: async () => { conta.referti++; },
       conta,

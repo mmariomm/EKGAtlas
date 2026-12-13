@@ -74,6 +74,21 @@
     }
     return meglio;
   }
+  // (3.98.7) …e se questa scheda non l'ha letta (un'altra scheda, il telefono, «Aggiorna da solo», una pagina
+  // ricaricata dopo che il referto ha tolto la finestra): la COPIA SALVATA, dove ogni prelievo sa di che richiesta
+  // è — la colonna con lo stesso accesso (la finestra della riga) o, per un referto di laboratorio, lo stesso numero
+  // di richiesta. Mai per nome e ora. `st`: la tabella del pannello (datiEsiti). → { rows, ts } come icoValori, o null.
+  function icoDaCopia(st, d) {
+    if (!st || !Array.isArray(st.date)) return null;
+    const i = st.date.findIndex((c) => c && ((d.accesso && String(c.id || "") === String(d.accesso)) || (d.via !== "risultati" && d.rid && String(c.rid || "") === String(d.rid))));
+    if (i < 0) return null;
+    const rows = (st.righe || []).filter((r) => r.valori[i] && r.valori[i].v).map((r) => {
+      const v = r.valori[i];
+      return { nome: r.etichetta || r.nome, valore: v.v, um: v.um || "", range: v.range || "", stato: v.parziale || st.date[i].parziale ? "parziale" : "" };
+    });
+    const ts = Math.max(0, ...(st.righe || []).map((r) => Number(r.valori[i] && r.valori[i].ts) || 0));
+    return rows.length ? { rows, ts, copia: true } : null;
+  }
   // le righe da mostrare: nome, valore, unità, intervallo; fuori norma come la Tabella (outOfRange: -1, 0, +1)
   const icoRighe = (rows) => (rows || []).filter((r) => r && r.nome && String(r.valore ?? "").trim()).map((r) => ({
     nome: String(r.nome).replace(/\s+/g, " ").trim(), v: String(r.valore).trim(), um: String(r.um || "").trim(), range: String(r.range || "").trim(),
@@ -272,7 +287,7 @@
   // Che cosa si mostra, dalla memoria e basta: nessuna lettura.
   function icoModello(panel, d) {
     if (d.tipo === "lab") {
-      const v = icoValori(tabStore, panel.episodeId, d);
+      const v = icoValori(tabStore, panel.episodeId, d) || (typeof panel.datiEsiti === "function" ? icoDaCopia(panel.datiEsiti(), d) : null);
       if (v) return { vista: "lab", righe: icoRighe(v.rows), letto: v.ts || 0, scartate: (v.scartate || []).length };
       if (d.via === "risultati") {
         const busy = panel.refBusy?.[d.accesso] === true || !!(panel._refreshAll);

@@ -375,14 +375,13 @@
     const col = st.date.map((d, i) => ({ ...d, i })).reverse();
     const righe = righeTabella(st.righe);
     const ambS = sigleAmbigue(righe);
-    const inatteso = (r) => !siglaCurata(r.nome) || ambS.has(chiaveAmbigua(r));
     const d0 = new Date();
     const oggi = `${String(d0.getDate()).padStart(2, "0")}/${String(d0.getMonth() + 1).padStart(2, "0")}/${d0.getFullYear()}`;
     return {
       colonne: col.map((c) => ({ cima: c.ignota ? "?" : c.data === oggi ? c.ora || "oggi" : c.data.slice(0, 5), sotto: c.ignota ? "ora ignota" : c.data === oggi ? "" : c.ora || "",
-        parziale: righe.some((r) => r.valori[c.i] && r.valori[c.i].v && r.valori[c.i].parziale) })),
+        parziale: !!c.parziale || righe.some((r) => r.valori[c.i] && r.valori[c.i].v && r.valori[c.i].parziale) })),
       gruppi: raggruppaStorico(righe).map((g) => ({ nome: g.nome, righe: g.righe.map((r) => ({
-        nome: inatteso(r) ? String(r.nome).replace(/\s+/g, " ").trim() : sigla(r.nome),
+        nome: etichettaRiga(r, ambS),
         um: unitaChiara((r.valori.find((v) => v && v.um) || {}).um || "", r.nome),
         valori: col.map((c) => { const v = r.valori[c.i]; return v && v.v ? [v.v, v.stato || 0, v.parziale ? 1 : 0, v.pct || ""] : null; }),
       })) })),
@@ -424,7 +423,7 @@
     const x = scelta ? await ask({ t: "getStorico", chiave: scelta.chiave }) : null;
     const st = x && x.ok ? x.dati : null;
     if (!st) return null;
-    const dati = st.righe && st.righe.length ? normalizzaStorico(st) : null;
+    const dati = st.righe && st.righe.length ? presentaLab(normalizzaStorico(st)) : null;
     const tabella = dati && dati.righe.length ? ponteTabella(dati) : null;
     const salvati = (st.referti || []).filter((y) => y && y.id && y.ep === p.ep && y.mostrato && typeof y.testo === "string" && Number(y.letto) > 0 && !fallito(p.ep, y.id)?.altro).slice(0, 40);
     if (!tabella && !salvati.length) return null;
@@ -493,7 +492,7 @@
         if (Number(x.letto) > 0) testiOra.set(x.id, Number(x.letto)); else testiOra.delete(x.id);   // (quando è stato letto: il telefono lo dice)
       }
     }
-    const dati = st && st.righe && st.righe.length ? normalizzaStorico(st) : null;
+    const dati = st && st.righe && st.righe.length ? presentaLab(normalizzaStorico(st)) : null;
     const tabella = dati && dati.righe.length ? ponteTabella(dati) : null;
     let resta = 400000;   // il telefono riceve un messaggio solo, mai oltre 1 MB
     // Il PDF si offre al telefono solo se c'è la copia salvata per questo

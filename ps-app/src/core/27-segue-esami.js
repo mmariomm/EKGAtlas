@@ -551,7 +551,8 @@
     const cf = cfImpronta(doc);
     // (la data e il nome del prelievo come li dava la pagina: il passo dell'arrivo li porta, una rilettura li ritrova)
     const meta = { id: j.a, url: j.url, label: "", exams: [], when: "", ts: 0, rid: "", ...(j.meta && typeof j.meta === "object" ? j.meta : m?.meta || {}), id: j.a, url: j.url };
-    const t = prelievoComeTabella(meta, rows, cf, scartate);
+    // (l'episodio: le letture dello stesso episodio si sommano nella scheda — unisciStorico, 3.98.7)
+    const t = prelievoComeTabella({ ...meta, ep: j.ep }, rows, cf, scartate);
     const chiave = t ? chiaveArchivio(t) : "";
     if (chiave && chiave !== "nome:") { segnaChiave(j.ep, chiave); await mettiInScheda(chiave, t).catch(() => {}); }
     segRisLetto(j.ep, j.a, rows, j.url, meta);

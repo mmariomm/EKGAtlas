@@ -36,7 +36,9 @@
     [/^mcv|vol\.? glob/i, "MCV"], [/^mchc/i, "MCHC"], [/^mch\b|cont\.? media/i, "MCH"], [/^rdw/i, "RDW"],
     [/^(granulociti\s+)?eosinofil/i, "Eos"], [/^(granulociti\s+)?basofil/i, "Bas"], [/^granulociti|neutrofil/i, "Neu"], [/^linfocit/i, "Lin"], [/^monocit/i, "Mon"],
     [/^eosinofil/i, "Eos"], [/^basofil/i, "Bas"], [/altre popolazioni/i, "Altre"],
-    [/^creatinin/i, "Cr"], [/^azotemia|^urea/i, "Az"], [/^sodio|^na\b/i, "Na"], [/^potassio|^k\b/i, "K"],
+    // (la creatinina del POC si scrive «POCT CREATININA»: è creatinina, e sta nella riga della creatinina —
+    // se nello stesso prelievo dice un altro numero di quella del laboratorio, le righe restano due)
+    [/^(?:poct\s+)?creatinin/i, "Cr"], [/^azotemia|^urea/i, "Az"], [/^sodio|^na\b/i, "Na"], [/^potassio|^k\b/i, "K"],
     [/^cloro|^cl\b/i, "Cl"], [/calcio ioniz/i, "Ca++"], [/^calcio/i, "Ca"], [/^magnesio/i, "Mg"],
     [/^glucosio|glicemia/i, "Glu"], [/proteina c reattiva|^pcr\b/i, "PCR"], [/procalcitonin/i, "PCT"],
     [/troponina/i, "Trop"], [/d.?dimero/i, "DD"], [/^inr/i, "INR"], [/^pt\b|protrombin/i, "PT"],
@@ -169,10 +171,14 @@
     const per = new Map();
     for (const r of rows || []) {
       const nome = String(r.nome || "").trim();
-      if (!nome) continue;
+      // (una seconda misura dello stesso analita nello stesso prelievo ha già la sua etichetta: etichettaRiga)
+      if (!nome || r.etichetta) continue;
       const k = chiaveAmbigua(r);
       const set = per.get(k) || new Set();
-      set.add(nome + (eEga(r.esame) ? "|ega" : ""));
+      // Due nomi che sono LO STESSO analita («Leucociti» della finestra Risultati, «WBC» del portale) non
+      // sono un'ambiguità: hanno la stessa identità (chiaveAnalita) e stanno già in una riga sola. Prima si
+      // contavano i nomi: bastava leggere una seconda fonte per far scrivere per esteso mezza tabella.
+      set.add(chiaveAnalita(nome, r.esame, umRiga(r)));
       per.set(k, set);
     }
     const out = new Set();
@@ -195,7 +201,7 @@
     const out = [];
     for (const r of righe || []) {
       const sg = sigla(r.nome);
-      if (!FORMULA.has(sg)) { out.push(r); continue; }
+      if (!FORMULA.has(sg) || r.etichetta) { out.push(r); continue; }
       const stelo = valKey(String(r.nome).replace(/[%#]/g, " "));   // «Granulociti %» → «granulociti»
       const c = coppie.get(stelo) || {};
       const lato = ePct(r) ? "pct" : "abs";
@@ -243,6 +249,7 @@
     };
     const out = [];
     for (const r of righe || []) {
+      if (r.etichetta) { out.push({ k: null, r }); continue; }   // (una seconda misura: mai fusa)
       const k = chiaveAmbigua(r) + (ePct(r) ? "|%" : "") + (eEga(r.esame) ? "|ega" : "");
       const gemella = out.find((x) => x.k === k && stessa(x.r, r));
       if (!gemella) { out.push({ k, r }); continue; }
@@ -280,29 +287,40 @@
   const SEGNI = ["*", "†", "‡", "§"];
   // `simboli` è condiviso da tutta la tabella (esame → segno): così «*» vuol
   // dire lo stesso esame in ogni riga, e la legenda lo spiega una volta sola.
+  // (3.98.7) Si confrontano solo i valori della STESSA fonte: il portale e la finestra Risultati chiamano lo stesso
+  // esame in due modi («EMOCROMO», «EMOCROMOCITOMETRICO URGENTE»), e da quando le due fonti stanno nella stessa
+  // riga ogni valore del portale prendeva un «*» che non diceva niente. Il portale col portale, la finestra con la
+  // finestra.
   function provenienze(r, simboli = new Map()) {
-    const conta = new Map();
+    const fonte = (v) => (v.fonte || ("range" in v || "um" in v || "parziale" in v ? "ris" : "portale"));
+    const conti = new Map();   // fonte → esame → { n, ultimo }
     (r.valori || []).forEach((v, i) => {
       if (!v || !v.v) return;
       const e = String(v.esame || r.esame || "").trim();
       if (!e) return;
+      const conta = conti.get(fonte(v)) || new Map();
       const c = conta.get(e) || { n: 0, ultimo: -1 };
       c.n++; c.ultimo = i;                       // date: dal più vecchio al più recente
       conta.set(e, c);
+      conti.set(fonte(v), conta);
     });
-    const nulla = { solita: "", segno: () => "", legenda: [] };
-    if (conta.size < 2) return nulla;
-    const ord = [...conta.entries()].sort((a, b) => (b[1].n - a[1].n) || (b[1].ultimo - a[1].ultimo));
-    const solita = ord[0][0];
-    const marchi = new Map();
-    ord.slice(1).forEach(([e]) => {
-      if (!simboli.has(e)) simboli.set(e, SEGNI[simboli.size] || "•");
-      marchi.set(e, simboli.get(e));
-    });
+    const marchi = new Map(), legenda = [];
+    let solita = "";
+    for (const [f, conta] of conti) {
+      if (conta.size < 2) continue;
+      const ord = [...conta.entries()].sort((a, b) => (b[1].n - a[1].n) || (b[1].ultimo - a[1].ultimo));
+      solita = solita || ord[0][0];
+      ord.slice(1).forEach(([e]) => {
+        if (!simboli.has(e)) simboli.set(e, SEGNI[simboli.size] || "•");
+        marchi.set(f + "|" + e, simboli.get(e));
+        legenda.push({ segno: simboli.get(e), esame: e, solita: ord[0][0] });
+      });
+    }
+    if (!marchi.size) return { solita: "", segno: () => "", legenda: [] };
     return {
       solita,
-      segno: (v) => marchi.get(String((v && v.esame) || r.esame || "").trim()) || "",
-      legenda: [...marchi.entries()].map(([esame, segno]) => ({ segno, esame, solita })),
+      segno: (v) => (v ? marchi.get(fonte(v) + "|" + String(v.esame || r.esame || "").trim()) || "" : ""),
+      legenda,
     };
   }
 
@@ -314,6 +332,37 @@
     }
     return out;
   };
+
+  // ---- L'IDENTITÀ DI UN ANALITA, una per tutto il programma (3.98.7)
+  // Il medico: «manca la troponina… e se clicco Visualizza esami cambia tutti gli esami». Le due fonti — il
+  // portale e la finestra Risultati — scrivono lo stesso analita con nomi diversi («WBC», «Leucociti»,
+  // «S-Creatinina», «P- POCT CREATININA»): per nome erano due righe, e la regola delle sigle ambigue le
+  // scriveva per esteso tutte e due. L'identità è la SIGLA curata (con il campione che la cambia: U·Hb,
+  // l'emogas a parte, la percentuale della formula a parte); un nome che l'elenco non conosce resta sé stesso
+  // (valKey: «S-100» resta intero) e finisce in «Altri», mai perso. La usano la fusione (fondiStorico) e la
+  // presentazione (presentaLab, etichettaRiga): lo stesso analita ha lo stesso nome, lo stesso gruppo e la
+  // stessa unità prima e dopo ogni lettura.
+  const umRiga = (r) => String(((r && r.valori) || []).find((v) => v && v.um)?.um || "").trim();
+  function chiaveAnalita(nome, esame, um = "") {
+    const n = String(nome || "").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+    if (!n) return "";
+    const ega = eEga(esame) ? "|ega" : "";
+    if (!siglaCurata(n)) return "n:" + valKey(n) + ega;
+    const sg = sigla(n);
+    const pct = FORMULA.has(sg) && (/%/.test(n) || String(um || "").trim() === "%");
+    return "s:" + sg + (pct ? "|%" : "") + ega;
+  }
+  // Il nome che si legge in tabella: la sigla; un nome fuori elenco per esteso (sottolineato a puntini);
+  // una seconda misura dello stesso analita nello stesso prelievo con la SUA etichetta («GB · 2ª misura»,
+  // «Hb · tHb»), mai due righe anonime. `ambS`: le sigle ambigue rimaste (sigleAmbigue) — dopo la fusione
+  // per identità non ne resta quasi nessuna.
+  const rigaGrezza = (r, ambS) => !r.etichetta && (!siglaCurata(r.nome) || !!(ambS && ambS.has(chiaveAmbigua(r))));
+  function etichettaRiga(r, ambS) {
+    if (r.etichetta) return r.etichetta;
+    const nome = String(r.nome || "").replace(/\s+/g, " ").trim();
+    if (!rigaGrezza(r, ambS)) return sigla(nome);
+    return nome + (eEga(r.esame) && ambS && ambS.has(chiaveAmbigua(r)) ? " (EGA)" : "");
+  }
 
   // ---- comparing draws -----------------------------------------------------
   // The identity of an analyte across draws: the same name however the

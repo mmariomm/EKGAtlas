@@ -1149,6 +1149,12 @@
     .ctv .fr { display: inline-block; width: 15px; margin-left: 1px; text-align: left; font-style: normal; white-space: nowrap; }
     .ctv .pct { font-size: 10.5px; font-weight: 400; }
     .ctv .ap .pz::after { content: "p"; }
+    /* (3.98.7) il portale dice un altro valore per la stessa cella: un segno discreto, il valore nel tooltip */
+    .ctv .ap .alt, .sttab .alt { font-style: normal; font-weight: 600; color: #7F8D9A; }
+    .ctv .ap .alt::after, .sttab i.alt::after { content: "≠"; }
+    .sttab i.alt { font-size: 10px; vertical-align: super; margin-left: 1px; cursor: help; }
+    /* un prelievo tutto parziale: una volta, in testa alla colonna */
+    .sttab.ctv thead th small.pzc, .sttab th .pzc { color: #8A5A00; font-style: italic; font-weight: 600; }
     /* il fumetto della legenda, sul valore segnato (legaSpiega) */
     .ctspiega { position: absolute; z-index: 30; max-width: 320px; padding: 5px 9px; border-radius: 6px; background: #16232E; color: #fff;
                 font-size: 12px; line-height: 1.4; pointer-events: none; box-shadow: 0 4px 14px rgba(22,35,46,.18); }

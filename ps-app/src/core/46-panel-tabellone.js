@@ -342,7 +342,7 @@
       const da = p.arrivo || Date.now() - 24 * 3600e3, dd = new Date(da);
       const lim = Date.UTC(dd.getFullYear(), dd.getMonth(), dd.getDate(), dd.getHours(), dd.getMinutes());
       let lab = [];
-      const st = dati && dati.righe && dati.righe.length ? normalizzaStorico(dati) : null;
+      const st = dati && dati.righe && dati.righe.length ? presentaLab(normalizzaStorico(dati)) : null;
       if (st) {
         const tieni = st.date.map((d, i) => [d, i]).filter(([d]) => !d.ignota && ordData(d.label) >= lim).map(([, i]) => i);
         if (tieni.length) lab = fuoriRangeUltimi({ ...st, date: tieni.map((i) => st.date[i]), righe: st.righe.map((r) => ({ ...r, valori: tieni.map((i) => r.valori[i]) })) });

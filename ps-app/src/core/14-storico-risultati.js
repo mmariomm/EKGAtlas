@@ -46,11 +46,13 @@
       const label = m[1] + (m[2] ? " " + m[2] : "");
       const n = (visti.get(label) || 0) + 1;
       visti.set(label, n);
-      date.push({ data: m[1], ora: m[2] || "", label, chiave: label + "#" + n });
+      // («#p»: una colonna del PORTALE — mai la stessa chiave di una finestra Risultati allo stesso minuto, che è
+      // «#1»: le due fonti si tengono separate nella scheda e si incontrano solo nella presentazione, presentaLab)
+      date.push({ data: m[1], ora: m[2] || "", label, chiave: label + "#p" + n });
     }
     if (!date.some(Boolean)) return null;
 
-    const righe = [], scartate = [];
+    const righe = [], scartate = [], letto = Date.now();
     const nCol = dx.rows[0] ? dx.rows[0].cells.length : 0;
     for (let i = 1; i < sx.rows.length; i++) {
       const tdE = sx.rows[i].querySelector("td.exam");
@@ -78,7 +80,7 @@
         // the page already knows what is out of range: SUP above, INF below
         const stato = !v || !d.classList.contains("out-of-range") ? 0
           : d.classList.contains("SUP") ? 1 : d.classList.contains("INF") ? -1 : 0;
-        valori.push({ v, stato });
+        valori.push({ v, stato, fonte: "portale", ts: letto });
       }
       if (valori.some((x) => x.v)) righe.push({ nome, esame, codice, mnem, pos: i, valori });
     }
@@ -106,7 +108,7 @@
     return normalizzaStorico({
       paziente: { idMPI: campo("idMPI"), cognome: campo("Cognome"), nome: campo("Nome") },
       cf: cfImpronta(doc),
-      periodo, date: date.filter(Boolean), righe, scartate, letto: Date.now(),
+      periodo, date: date.filter(Boolean), righe, scartate, letto,
     });
   }
 
@@ -158,6 +160,20 @@
 
   function unisciStorico(vecchio, nuovo) {
     if (!vecchio || !nuovo) return nuovo || vecchio || null;
+    // Lo stesso EPISODIO (la finestra Risultati letta dalla pagina di questo episodio, il portale aperto col
+    // clic da questa pagina), nomi compatibili, nessun codice fiscale che contraddice: è lo stesso paziente, e
+    // le due letture si SOMMANO. Prima una scheda senza codice fiscale (la chiave «nome:») veniva sostituita a
+    // ogni scrittura — la finestra Risultati portava via il portale, il portale la finestra (e la troponina).
+    const epDi = (x) => String(x.ep || x.epRis || "");
+    const stessoEp = !!(epDi(vecchio) && epDi(nuovo) && epDi(vecchio) === epDi(nuovo));
+    const cfContro = !!(vecchio.cf && nuovo.cf && vecchio.cf !== nuovo.cf);
+    if (stessoEp && !cfContro && nomiCompatibili(chiavePaziente(vecchio.paziente), nuovo.paziente)) return fondiStorico(vecchio, nuovo);
+    // Lo stesso codice fiscale (la chiave della scheda): il nome scritto in un altro modo («ROSSI MARIO» del
+    // gestionale, «ROSSI» + «MARIO ANNA» del portale) non fa un altro paziente — la stessa regola con cui la
+    // scheda si attribuisce (scegliScheda: codice fiscale e nomi compatibili). Un nome che non ha niente in
+    // comune, sì: lì il codice contraddice il nome, e si riparte come prima.
+    if (vecchio.cf && nuovo.cf && vecchio.cf === nuovo.cf && !stessoPaziente(vecchio.paziente, nuovo.paziente)
+      && nomiCompatibili(chiavePaziente(vecchio.paziente), nuovo.paziente) && chiavePaziente(vecchio.paziente) && chiavePaziente(nuovo.paziente)) return fondiStorico(vecchio, nuovo);
     // Un altro paziente: si ricomincia. Il nome NON basta a dire «è lo
     // stesso»: sul portale si passa da un omonimo all'altro senza ricaricare
     // la pagina, e due persone con lo stesso nome finirebbero in un unico
@@ -175,66 +191,76 @@
   // scheda del browser sono tutti della pagina aperta.
   function fondiStorico(vecchio, nuovo) {
     if (!vecchio || !nuovo) return nuovo || vecchio || null;
-    const date = [...vecchio.date];
-    // Due prelievi allo stesso minuto (POC e laboratorio centrale: una
-    // mattina qualunque) NON sono lo stesso prelievo: se l'accesso è un
-    // altro, la colonna è un'altra e prende il primo numero libero. Senza
-    // accesso (la tabella del portale) vale la chiave com'è.
-    const rinomina = new Map();
-    for (const d of nuovo.date) {
-      const k = chiaveCol(d);
-      const gia = date.find((x) => chiaveCol(x) === k);
-      if (!gia) { date.push(d); continue; }
-      if (!d.id || !gia.id || d.id === gia.id) continue;
-      const stesso = date.find((x) => x.id && x.id === d.id);
-      if (stesso) { rinomina.set(k, chiaveCol(stesso)); continue; }
+    // LE COLONNE. Una colonna è un prelievo: una finestra Risultati (l'accesso, `id`: una RICHIESTA) o una
+    // colonna del portale (senza `id`, «#p»). Due richieste allo stesso minuto (POC e laboratorio centrale:
+    // una mattina qualunque) NON sono lo stesso prelievo: l'accesso è un altro, la colonna è un'altra e prende
+    // il primo numero libero. Il portale e la finestra della stessa richiesta restano DUE colonne qui, nella
+    // scheda: si incontrano in presentaLab, che sa quale fonte vale (la finestra) e tiene l'altra nel tooltip.
+    // (una scheda salvata prima: una colonna senza accesso è del portale, «#1» diventa «#p1»)
+    const norm = (d) => (!d.id && !d.ignota && /#\d+$/.test(chiaveCol(d)) ? { ...d, chiave: chiaveCol(d).replace(/#(\d+)$/, "#p$1") } : d);
+    const date = [];
+    const metti = (d0) => {
+      const d = norm(d0), k = chiaveCol(d);
+      const gia = d.id ? date.find((x) => x.id && x.id === d.id) : date.find((x) => !x.id && chiaveCol(x) === k);
+      if (gia) {
+        if (!gia.rid && d.rid) gia.rid = d.rid;
+        if (!gia.titolo && d.titolo) gia.titolo = d.titolo;
+        return chiaveCol(gia);
+      }
+      if (!date.some((x) => chiaveCol(x) === k)) { date.push({ ...d }); return k; }
       let n = 2;
       while (date.some((x) => chiaveCol(x) === d.label + "#" + n)) n++;
-      const nuova = { ...d, chiave: d.label + "#" + n };
-      date.push(nuova); rinomina.set(k, nuova.chiave);
-    }
+      date.push({ ...d, chiave: d.label + "#" + n });
+      return d.label + "#" + n;
+    };
+    const colV = vecchio.date.map(metti), colN = nuovo.date.map(metti);
     date.sort((a, b) => ordData(a.label) - ordData(b.label));   // stable: same minute keeps its order
     const perEsame = new Map();
-    const versa = (dati, mappa) => {
-      const colDi = (d) => (mappa && mappa.get(chiaveCol(d))) || chiaveCol(d);
+    const versa = (dati, cols) => {
       const qui = new Map();   // chiave → { nome, celle }, dentro QUESTA tabella
       for (const r of dati.righe) {
-        // HB is both blood haemoglobin and the urine dipstick: the analyte
-        // alone is not an identity, the ordered exam is part of it
-        // La chiave di una riga è l'ANALITA, la stessa identità che il
-        // programma usa già per dire «è lo stesso esame» fra due prelievi.
-        // Così l'emoglobina letta dalla finestra Risultati del gestionale e
-        // quella della tabella del portale finiscono nella stessa riga,
-        // invece di diventarne due. Quando l'analita non c'è (il nome ricade
-        // sulla prestazione) solo la posizione distingue le righe.
+        // L'identità di una riga è l'ANALITA (chiaveAnalita): la sigla curata, col campione che la cambia
+        // (U·Hb), l'emogas a parte, la percentuale della formula a parte; un nome fuori elenco resta sé
+        // stesso. Così «Leucociti» della finestra Risultati e «WBC» del portale sono una riga sola, e il
+        // nome che si legge non cambia con la fonte. L'emogas fa riga a sé (eEga), valore per valore: una
+        // tabella salvata prima di questa regola può avere nella stessa riga valori dell'emocromo e
+        // dell'emogas — qui si separano. Quando l'analita non c'è (il nome ricade sulla prestazione) solo
+        // la posizione distingue le righe.
         const anonima = !r.mnem && r.nome === r.esame;
-        const base = valKey(r.nome) + (anonima ? "|#" + (r.pos ?? 0) : "");
-        // L'emogas fa riga a sé (vedi eEga). Si decide valore per valore: una
-        // tabella salvata prima di questa regola può avere nella stessa riga
-        // valori dell'emocromo e dell'emogas — qui si separano.
         const gruppi = new Map();   // chiave → indici dei valori
         r.valori.forEach((v, i) => {
           if (!(v && v.v && dati.date[i])) return;
-          const kv = base + (eEga(v.esame || r.esame) ? "|ega" : "");
+          const es = v.esame || r.esame;
+          const kv = anonima ? "n:" + valKey(r.nome) + "|#" + (r.pos ?? 0) + (eEga(es) ? "|ega" : "") : chiaveAnalita(r.nome, es, v.um);
           if (!gruppi.has(kv)) gruppi.set(kv, []);
           gruppi.get(kv).push(i);
         });
-        if (!gruppi.size) gruppi.set(base + (eEga(r.esame) ? "|ega" : ""), []);
+        if (!gruppi.size) gruppi.set(anonima ? "n:" + valKey(r.nome) + "|#" + (r.pos ?? 0) : chiaveAnalita(r.nome, r.esame), []);
         for (const [k0, idx] of gruppi) {
-          let k = k0;
-          // due righe della stessa tabella con la stessa chiave (S-Sodio e
-          // P-Sodio, o lo stesso nome due volte nello stesso prelievo) si
-          // fondono solo se non si contraddicono: un valore non ne copre mai
-          // un altro
-          const gia = qui.get(k);
-          if (gia && idx.some((i) => gia.celle.has(colDi(dati.date[i])) && gia.celle.get(colDi(dati.date[i])) !== r.valori[i].v)) {
-            k += gia.nome !== r.nome ? "|" + r.nome : "|#" + (r.pos ?? 0);
+          // Lo stesso analita due volte nello stesso prelievo della STESSA fonte (l'Hb dell'emocromo e la
+          // tHb dell'emogasanalizzatore finita nello stesso esame, una misura ripetuta, S-Sodio e P-Sodio):
+          // se i valori coincidono (anche «131» e «131.0») è una riga sola; se no MAI fusi e MAI persi — la
+          // seconda è una riga sua, con l'etichetta che la pagina permette: il suo nome se è un altro
+          // («Hb · tHb»), se no l'ordine («GB · 2ª misura»).
+          let k = k0, etichetta = "";
+          const urta = (kk) => { const g = qui.get(kk); return !!g && idx.some((i) => g.celle.has(cols[i]) && !stessoValore(g.celle.get(cols[i]), r.valori[i].v)); };
+          if (urta(k)) {
+            const primo = qui.get(k0).nome;
+            const base = siglaCurata(r.nome) ? sigla(r.nome) : String(r.nome).replace(/\s+/g, " ").trim();
+            const crudo = (x) => String(x || "").replace(/\s+/g, " ").trim();
+            if (crudo(primo).toLowerCase() !== crudo(r.nome).toLowerCase()) { k = k0 + "|" + crudo(r.nome).toLowerCase(); etichetta = `${base} · ${crudo(r.nome)}`; }
+            let n = 2;
+            while (urta(k)) { k = k0 + "|#" + n; etichetta = `${base} · ${n}ª misura`; n++; }
           }
           const mio = qui.get(k) || { nome: r.nome, celle: new Map() };
-          idx.forEach((i) => mio.celle.set(colDi(dati.date[i]), r.valori[i].v));
+          idx.forEach((i) => mio.celle.set(cols[i], r.valori[i].v));
           qui.set(k, mio);
           const primo = idx.length ? r.valori[idx[0]] : null;
-          const cur = perEsame.get(k) || { nome: r.nome, esame: (primo && primo.esame) || r.esame, codice: r.codice, mnem: r.mnem, pos: r.pos, per: new Map() };
+          const cur = perEsame.get(k) || { nome: r.nome, esame: (primo && primo.esame) || r.esame, codice: r.codice, mnem: r.mnem, pos: r.pos,
+            etichetta, per: new Map() };
+          // il nome che la riga porta (nel passaggio del mouse; la sigla è la stessa): quello della finestra
+          // Risultati quando c'è — la fonte che vale, e la stessa identità di «nuovo» (novita)
+          if (primo && fonteCella(primo) === "ris" && cur.nomeFonte !== "ris") { cur.nome = r.nome; cur.nomeFonte = "ris"; if (primo.esame || r.esame) cur.esame = primo.esame || r.esame; }
           // La provenienza viaggia CON il valore. Due prelievi possono aver
           // fatto lo stesso esame con macchine diverse (POC e laboratorio):
           // stessa riga, ma si deve poter dire quale cella viene da dove.
@@ -242,14 +268,17 @@
           // tabella già fusa non deve riscrivere ogni cella con l'esame della
           // riga, o la provenienza (POC vs laboratorio) sparisce alla seconda
           // passata.
-          idx.forEach((i) => { const v = r.valori[i]; cur.per.set(colDi(dati.date[i]), v.esame ? v : r.esame ? { ...v, esame: r.esame } : v); });
+          // Due letture della stessa colonna: niente si perde (un analita che una lettura non ha resta quello
+          // dell'altra); dove tutt'e due hanno un valore vince la più recente della stessa fonte, e la finestra
+          // Risultati sul portale (scegliCella).
+          idx.forEach((i) => { const v = r.valori[i]; cur.per.set(cols[i], scegliCella(cur.per.get(cols[i]), v.esame ? v : r.esame ? { ...v, esame: r.esame } : v)); });
           perEsame.set(k, cur);
         }
       }
     };
-    versa(vecchio); versa(nuovo, rinomina);
-    const righe = [...perEsame.values()].map((e) => ({
-      nome: e.nome, esame: e.esame, codice: e.codice, mnem: e.mnem, pos: e.pos,
+    versa(vecchio, colV); versa(nuovo, colN);
+    const righe = [...perEsame.entries()].map(([k, e]) => ({
+      nome: e.nome, esame: e.esame, codice: e.codice, mnem: e.mnem, pos: e.pos, chiave: k, ...(e.etichetta ? { etichetta: e.etichetta } : {}),
       valori: date.map((d) => e.per.get(chiaveCol(d)) || { v: "", stato: 0 }),
     }));
     // i referti già letti per questo paziente non si perdono in una fusione
@@ -263,7 +292,7 @@
     const strutturata = (p) => !!(p && (p.cognome || p.idMPI));
     const paziente = strutturata(vecchio.paziente) && !strutturata(nuovo.paziente) ? vecchio.paziente : nuovo.paziente;
     return { paziente, cf: nuovo.cf || vecchio.cf || "",
-             ep: nuovo.ep || vecchio.ep || "", nomeSa4: nuovo.nomeSa4 || vecchio.nomeSa4 || "",
+             ep: nuovo.ep || vecchio.ep || "", ...(nuovo.epRis || vecchio.epRis ? { epRis: nuovo.epRis || vecchio.epRis } : {}), nomeSa4: nuovo.nomeSa4 || vecchio.nomeSa4 || "",
       periodo: nuovo.periodo || vecchio.periodo || "", date, righe, referti,
              // le stesse righe rifiutate arrivano da tutt'e due i lati quando
              // una tabella viene rifusa: una volta sola
@@ -278,6 +307,73 @@
   // scheda salvata prima che l'emogas avesse righe sue si divide.
   function normalizzaStorico(st) {
     return st ? fondiStorico(st, { ...st, righe: [], date: [], referti: [], scartate: [] }) : null;
+  }
+  // «131» e «131.0» sono lo stesso numero; «<0.01» e «< 0.01» lo stesso testo
+  const stessoValore = (a, b) => {
+    const x = String(a ?? "").replace(/\s+/g, "").replace(",", "."), y = String(b ?? "").replace(/\s+/g, "").replace(",", ".");
+    return x === y || (/^-?\d+(?:\.\d+)?$/.test(x) && /^-?\d+(?:\.\d+)?$/.test(y) && Number(x) === Number(y));
+  };
+  // Da dove viene un valore: «ris» (la finestra Risultati del gestionale) o «portale». Una scheda salvata prima
+  // non lo scriveva: un valore della finestra porta sempre unità, range e «parziale» (prelievoComeTabella), uno
+  // del portale no.
+  const fonteCella = (v) => (v && (v.fonte || ("range" in v || "um" in v || "parziale" in v ? "ris" : "portale"))) || "";
+  // Due valori per la stessa cella (lo stesso analita, la stessa colonna). Della stessa fonte vince la lettura
+  // più recente (`ts`; a parità, quella arrivata dopo). Fra le due fonti vince la finestra Risultati — è quello
+  // che il medico stesso vede nel gestionale — e il valore del portale, se è un altro, resta accanto (`altro`):
+  // la tabella lo dice con un segno discreto, «portale: 12.2». Mai due righe anonime.
+  function scegliCella(a, b) {
+    if (!a || !a.v) return b || a;
+    if (!b || !b.v) return a;
+    const fa = fonteCella(a), fb = fonteCella(b);
+    if (fa === fb) return (Number(b.ts) || 0) >= (Number(a.ts) || 0) ? b : a;
+    const ris = fa === "ris" ? a : b, po = ris === a ? b : a;
+    const { altro: _via, ...base } = ris;
+    if (stessoValore(ris.v, po.v)) {
+      // lo stesso numero: una cella sola; il fuori range del portale vale se la finestra non dava il range
+      return !base.stato && !base.range && po.stato ? { ...base, stato: po.stato } : base;
+    }
+    return { ...base, altro: { fonte: "portale", v: po.v, stato: po.stato || 0 } };
+  }
+
+  // LA PRESENTAZIONE (3.98.7): la scheda tiene le fonti separate (le colonne del portale e quelle delle finestre
+  // Risultati); qui diventano UNA tabella, la stessa per la Tabella esami, gli Esiti, il telefono e il tabellone.
+  //  · una colonna del portale allo stesso minuto di una (o più) finestre Risultati è lo stesso prelievo visto
+  //    dal portale: i suoi valori entrano nella colonna della finestra — ognuno in quella che ha lo stesso
+  //    analita; se non ce l'ha nessuna, in quella che ne ha di più in comune —, e la colonna del portale sparisce;
+  //    dove la finestra ha un valore, vale la finestra (scegliCella: «portale: …» nel tooltip se diverso), dove
+  //    non ce l'ha resta quello del portale: niente si perde.
+  //  · le colonne del portale senza una finestra (i giorni prima, i prelievi già refertati) restano: la storia.
+  //  · una colonna di finestra tutta «parziale» lo dice UNA volta, in testa (`parziale`), non su ogni valore.
+  function presentaLab(st) {
+    if (!st || !Array.isArray(st.date) || !Array.isArray(st.righe)) return st;
+    const conValore = (r, i) => !!(r.valori[i] && r.valori[i].v);
+    const finestre = st.date.map((d, i) => ({ d, i })).filter((x) => x.d.id && !x.d.ignota);
+    const assorbite = new Map();   // indice della colonna del portale → le finestre dello stesso minuto
+    st.date.forEach((d, i) => {
+      if (d.id || d.ignota) return;
+      const cand = finestre.filter((x) => x.d.label === d.label);
+      if (cand.length) assorbite.set(i, cand);
+    });
+    let righe = st.righe.map((r) => ({ ...r, valori: [...r.valori] }));
+    for (const [p, cand] of assorbite) {
+      // quanti analiti la colonna del portale ha in comune con ciascuna finestra
+      const comuni = cand.map((c) => righe.reduce((n, r) => n + (conValore(r, p) && conValore(r, c.i) ? 1 : 0), 0));
+      const meglio = cand[comuni.indexOf(Math.max(...comuni))];
+      for (const r of righe) {
+        if (!conValore(r, p)) continue;
+        const dove = cand.find((c) => conValore(r, c.i) && stessoValore(r.valori[c.i].v, r.valori[p].v)) || cand.find((c) => conValore(r, c.i)) || meglio;
+        r.valori[dove.i] = scegliCella(r.valori[dove.i], r.valori[p]);
+      }
+    }
+    const resta = st.date.map((d, i) => i).filter((i) => !assorbite.has(i));
+    const date = resta.map((i) => {
+      const d = st.date[i];
+      if (!d.id) return d;
+      const ris = righe.map((r) => r.valori[i]).filter((v) => v && v.v && fonteCella(v) === "ris");
+      return ris.length && ris.every((v) => v.parziale) ? { ...d, parziale: true } : d;
+    });
+    righe = righe.map((r) => ({ ...r, valori: resta.map((i) => r.valori[i] || { v: "", stato: 0 }) })).filter((r) => r.valori.some((v) => v && v.v));
+    return { ...st, date, righe };
   }
   const chiaveCol = (d) => (d && (d.chiave || d.label)) || "";
   const ordData = (label) => {
