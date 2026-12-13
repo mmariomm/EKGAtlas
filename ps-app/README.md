@@ -1806,6 +1806,17 @@ che non può leggere niente: cifrato da un capo all'altro, nessun dato su nessun
   trascinamento sulla sua mappa: un posto per paziente, un letto uno solo, le aree molti). Si vede subito e il
   prossimo si trascina subito, con la rete o senza: va nella coda qui sotto. Un PC che non lo conosce: mappa in
   sola lettura, o niente scelta, senza errori.
+- **La testata, due righe al più su ogni schermata** (3.99.2; dall'iPhone del medico, Dispositivi col PC che non
+  risponde: la pillola «PC non raggiungibile aggiornato alle 17:38» stringeva il titolo a una lettera per riga, alta
+  700 px). In alto «‹», il titolo, il solo pallino verde del PC, «Da fare» e ⋯ (44 pt, sempre interi nello schermo); il
+  titolo prende il resto (a 320 px almeno 132 px), al più due righe e poi i puntini (con la riga piccola sotto, «in uso:
+  …» o «Episodio precedente», una riga ciascuno), le parole intere nel `title`. **Uno stato con le parole** («Senza
+  rete», «Mi collego…», «Ricollego…», «PC non raggiungibile», «Il PC non risponde», il gestionale chiuso, «aggiornato
+  alle …») **scende sempre sulla riga sotto**, con la coda: lì va a capo in due righe o finisce coi puntini, intero nel
+  `title`. La testata è alta al più 112 px (più la tacca). Lo stesso per i fogli del ⋯ (il titolo in due righe al più,
+  «Chiudi» intero) e per le schermate piene (un nome di PC di 40 lettere senza spazi va a capo, non esce). I caratteri
+  sono in px: l'app non segue la dimensione del testo di iOS. Prova: `test/telefono-testata.mjs` (le funzioni vere e
+  app.css in Chromium: ogni schermata × ogni stato × la coda × 320/360/390/430 px, chiaro e scuro).
 - **Senza rete, le modifiche aspettano** (3.97.1, richiesta del medico): il posto sulla mappa e «Da fare» (una voce
   nuova, spuntata, cancellata) non aspettano il PC. Si vedono subito, col segno di un orologio piccolo sul nome o sulla
   voce, e vanno in coda; in testata una riga sola — «3 in attesa di connessione», «Il PC non risponde», «Salvo…»,
