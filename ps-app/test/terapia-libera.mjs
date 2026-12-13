@@ -104,7 +104,7 @@ const giro = (voce) => page.evaluate(async (v) => {
   const r = await M.riempiTerapia(form, v, Date.now());
   const val = (k) => { const el = form.querySelector(`[name="${k}_${n}"]`); return el.type === "checkbox" ? el.checked : el.value; };
   return { r, riletta: r.ok ? M.rilettaTer(form, n, v) : null, n,
-    campi: { DESCRIZIONE: val("DESCRIZIONE"), CODICE: val("CODICE"), QUANTITA: val("QUANTITA"), UM: val("UM"), VIA: val("SOMMINISTRAZIONE_VIA"), DIL: val("TERAPIA_DILUIZIONE_ID"), DURATA: val("DURATA"), NOTE: val("NOTE") },
+    campi: { DESCRIZIONE: val("DESCRIZIONE"), CODICE: val("CODICE"), QUANTITA: val("QUANTITA"), UM: val("UM"), VIA: val("SOMMINISTRAZIONE_VIA"), DIL: val("TERAPIA_DILUIZIONE_ID"), DURATA: val("DURATA"), NOTE: val("NOTE"), FREQ: val("FREQUENZA"), AB: val("AL_BISOGNO") },
     tendina: window.__tendina, scelte: window.__scelte.slice(), esc: window.__esc, aperta: [...document.querySelectorAll("ul.ui-autocomplete")].some((u) => getComputedStyle(u).display !== "none") };
 }, voce);
 const fuori = (x) => JSON.stringify(x);
@@ -126,6 +126,18 @@ await apri();
 x = await giro(voceDi("furosemide 20mg", { ...OPZ, via: OPZ.via.filter((o) => o.t !== "ev") }));
 check(x.r.ok && x.riletta === "" && x.campi.VIA === "" && x.campi.DIL === "" && x.campi.QUANTITA === "20",
   `senza UNA voce «EV» fra le vie (solo «ev lenta», «ev inf»): la via resta vuota, per il medico (${fuori(x.campi)})`);
+
+// la frequenza non si legge (che cosa vuol dire FREQUENZA non si sa): resta nella descrizione, il campo com'è;
+// «al bisogno» spunta AL_BISOGNO solo se la pagina chiama la spunta proprio così (lo legge terapieLette)
+await apri();
+const ab = await page.evaluate(() => window.__M.terapieLette(window.__M.formTerapia(), "700001").opz.bisogno);
+x = await giro(voceDi("paracetamolo 1 g os ogni 8 ore al bisogno", { ...OPZ, bisogno: ab }));
+check(ab === "Al bisogno" && x.r.ok && x.riletta === "" && x.campi.DESCRIZIONE === "PARACETAMOLO 1 G OGNI 8 ORE" && x.campi.FREQ === "" && x.campi.AB === true,
+  `«… ogni 8 ore al bisogno»: la frequenza resta nella descrizione e il campo vuoto com'era; la spunta «${ab}» messa (${fuori(x.campi)})`);
+await apri();
+x = await giro(voceDi("tramadolo 100 mg im al bisogno", { ...OPZ, bisogno: "AB" }));
+check(x.r.ok && x.riletta === "" && x.campi.DESCRIZIONE === "TRAMADOLO 100 MG AL BISOGNO" && x.campi.AB === false,
+  `una spunta che la pagina non chiama «Al bisogno»: le parole restano nella descrizione, la spunta com'era (${fuori(x.campi)})`);
 
 console.log("\n2. la tendina che la pagina apre da sé: chiusa senza scegliere");
 await apri({ apre: true });

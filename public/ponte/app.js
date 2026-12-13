@@ -1885,11 +1885,17 @@
   // public/ponte/app.js e in ps-app/src/core/54-tabella-esami.js (test/nodo/farmaco-libero.mjs lo controlla) ----
   // Deciso dal medico: il farmaco si inserisce come l'ha scritto («furosemide 20mg»), senza la tendina del
   // gestionale (il suo autocomplete è solo un suggerimento). La descrizione è il suo testo, in maiuscolo come le
-  // scritte del gestionale. Dose e unità restano nella descrizione e vanno ANCHE nei loro campi; via, diluizione,
-  // «ogni N ore» e «al bisogno» vanno nel loro campo ed escono dalla descrizione. Solo quello che è UNA voce delle
-  // tendine della pagina (le scritte che il PC ha letto): il resto resta nella descrizione, e il campo lo sceglie
-  // lui. Mai un numero cambiato o arrotondato, mai un'unità convertita, mai una parola persa o aggiunta. La via,
+  // scritte del gestionale. Dose e unità restano nella descrizione e vanno ANCHE nei loro campi; via, diluizione e
+  // «al bisogno» (solo se la spunta della pagina si chiama proprio così) vanno nel loro campo ed escono dalla
+  // descrizione. Solo quello che è UNA voce delle tendine della pagina (le scritte che il PC ha letto): il resto resta
+  // nella descrizione, e il campo lo sceglie lui. La frequenza («ogni 8 ore», «x3», «bid»…) NON si legge: resta nella
+  // descrizione, e il campo FREQUENZA com'è nella pagina — finché non si sa che cosa vuol dire (LIB_FREQ).
+  // Mai un numero cambiato o arrotondato, mai un'unità convertita, mai una parola persa o aggiunta. La via,
   // se non l'ha scritta, è EV di serie (se la pagina ha UNA voce «EV»: segnata «di serie»); la diluizione mai.
+  // Che cosa vuol dire FREQUENZA nella pagina: non si sa ancora (ore fra una dose e l'altra, o volte al giorno?), e
+  // sbagliare è un errore clinico. "" = spenta: la frequenza scritta resta nella descrizione. Accesa solo con UN
+  // significato deciso dal medico: "ore" («ogni 8 ore», «ogni 8h» → 8) o "volte" («x3», «3 volte al giorno» → 3).
+  const LIB_FREQ = "";
   const LIB_UM = [["mcg", "µg", "ug"], ["cp", "cpr"]];
   const LIB_VIA = [["ev", "e.v.", "endovena"], ["im", "i.m.", "intramuscolo"], ["sc", "s.c.", "sottocute"], ["os", "per os"], ["sl", "sublinguale"],
     ["inal", "aerosol"], ["rett", "rettale"]];
@@ -1933,13 +1939,16 @@
     const vie = [];
     for (let i = 0; i < p.length; i++) { const m = libera(i, 1) && viaIn(i); if (m && libera(i, m.n)) { vie.push({ i, ...m }); i += m.n - 1; } }
     if (vie.length === 1) { x.via = vie[0].v; dove.fill("via", vie[0].i, vie[0].i + vie[0].n); }
-    // «ogni 8 ore» / «ogni 8h» (la frequenza, 4 cifre al più) e «al bisogno»: una volta sola
-    const freq = [], bis = [];
+    // la frequenza (solo con LIB_FREQ acceso, col suo significato; 4 cifre al più) e «al bisogno» (solo se la spunta
+    // della pagina si chiama proprio «Al bisogno»: `opz.bisogno`, letta dal PC): una volta sola
+    const freq = [], bis = [], abSi = libBasso(o.bisogno).replace(/\s+/g, " ").trim() === "al bisogno";
     for (let i = 0; i < p.length; i++) {
-      const a = libBasso(p[i]), b = libBasso(p[i + 1]), c = libBasso(p[i + 2]);
-      if (a === "ogni" && /^\d{1,4}h$/.test(b) && libera(i, 2)) freq.push({ i, n: 2, f: p[i + 1].slice(0, -1) });
-      else if (a === "ogni" && /^\d{1,4}$/.test(b) && (c === "ore" || c === "h") && libera(i, 3)) freq.push({ i, n: 3, f: p[i + 1] });
-      if (a === "al" && b === "bisogno" && libera(i, 2)) bis.push(i);
+      const a = libBasso(p[i]), b = libBasso(p[i + 1]), c = libBasso(p[i + 2]), d = libBasso(p[i + 3]);
+      if (LIB_FREQ === "ore" && a === "ogni" && /^\d{1,4}h$/.test(b) && libera(i, 2)) freq.push({ i, n: 2, f: p[i + 1].slice(0, -1) });
+      else if (LIB_FREQ === "ore" && a === "ogni" && /^\d{1,4}$/.test(b) && (c === "ore" || c === "h") && libera(i, 3)) freq.push({ i, n: 3, f: p[i + 1] });
+      else if (LIB_FREQ === "volte" && /^x\d{1,4}$/.test(a) && libera(i, 1)) freq.push({ i, n: 1, f: p[i].slice(1) });
+      else if (LIB_FREQ === "volte" && /^\d{1,4}$/.test(a) && b === "volte" && c === "al" && d === "giorno" && libera(i, 4)) freq.push({ i, n: 4, f: p[i] });
+      if (abSi && a === "al" && b === "bisogno" && libera(i, 2)) bis.push(i);
     }
     if (freq.length === 1) { x.freq = freq[0].f; dove.fill("freq", freq[0].i, freq[0].i + freq[0].n); }
     if (bis.length === 1) { x.bisogno = true; dove.fill("bisogno", bis[0], bis[0] + 2); }
@@ -1969,6 +1978,7 @@
   // la descrizione come va nella riga: quella di un farmaco scritto a mano in maiuscolo, gli spazi in fila
   const farmacoTesto = (v) => (v && v.nuovo ? libAlto(String(v.descr == null ? "" : v.descr).replace(/\s+/g, " ").trim()) : (v && v.descr) || "");
   // il farmaco scritto a mano, pronto per la dose (come un preferito: poi si corregge tutto)
+  // (la frequenza: con LIB_FREQ spento x.freq è sempre "", e il campo resta com'è nella pagina)
   const farmacoDaLibero = (x) => ({ descr: x.descr, codice: "", qta: x.qta, um: x.um, via: x.via, dil: x.dil, continua: false, bisogno: x.bisogno, freq: x.freq, durata: "",
     nuovo: true, ...(x.viaSerie ? { viaSerie: true } : {}) });
   // le etichette della riga «Inserisci» (Dose 20 · Unità mg · Via ev · di serie)

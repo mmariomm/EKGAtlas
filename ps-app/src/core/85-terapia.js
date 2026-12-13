@@ -74,8 +74,14 @@
         return { prog: normTer(campoTer(form, "TERAPIA_PROG", r.n)?.value).slice(0, 20), descr: x.descr, qta: x.qta, um: x.um?.t || "", via: x.via?.t || "", dil: x.dil?.t || "",
           continua: x.continua, bisogno: x.bisogno, freq: x.freq, ora: normTer(campoTer(form, "PRESC_DATA", r.n)?.value).slice(0, 11) };
       }),
-      opz: { um: opz("UM"), via: opz("SOMMINISTRAZIONE_VIA"), dil: opz("TERAPIA_DILUIZIONE_ID") },
+      // (\`bisogno\`: come la pagina chiama la spunta AL_BISOGNO della riga nuova — la sua <label>, il title, o quello
+      // della sua cella: «Al bisogno»; il farmaco scritto a mano la spunta solo se si chiama proprio così)
+      opz: { um: opz("UM"), via: opz("SOMMINISTRAZIONE_VIA"), dil: opz("TERAPIA_DILUIZIONE_ID"), bisogno: etichettaSpuntaTer(form, nuova) },
     };
+  }
+  function etichettaSpuntaTer(form, nuova) {
+    const el = nuova ? campoTer(form, "AL_BISOGNO", nuova.n) : null;
+    return el ? normTer((el.labels && el.labels[0] && el.labels[0].textContent) || el.title || (el.closest("td") && el.closest("td").getAttribute("title")) || "").slice(0, 40) : "";
   }
   const chiaveTer = (p) => JSON.stringify([normTer(p.descr).toUpperCase(), p.codice || "", p.qta || "", p.um?.v || "", p.via?.v || "", p.dil?.v || "",
     !!p.continua, !!p.bisogno, p.freq || "", p.durata || ""]);
