@@ -56,6 +56,60 @@
   const FINITE = new Set(["nuova associazione", "revocata", "scaduta"]);
 
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  // ---- Mentre il medico scrive (3.98.6) ----
+  // «A ogni tasto un ritardo, e il Bloc Maiusc si azzera»: su iOS un campo rifatto (o ripreso col fuoco) torna
+  // con la tastiera di partenza — Maiusc e Bloc Maiusc spenti — e la tastiera stessa scende e risale. Le regole,
+  // come sul PC (src/core/05-utili.js): niente di pesante nel tasto; il campo resta lo STESSO nodo, sempre (un
+  // ridisegno lo tiene: rifaiTenendo); quello che ha scritto non si tocca; quello che chiede al PC parte mezzo
+  // secondo dopo l'ultimo tasto e una risposta per un testo vecchio non si mostra; le anteprime locali una volta
+  // per fotogramma; «Cerco…» nell'elenco, mai nel campo.
+  const CERCA_PAUSA_MS = 500;
+  const TIPI_TESTO = /^(text|search|tel|email|url|number|password)$/i;
+  const eTesto = (el) => !!el && (el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && TIPI_TESTO.test(el.type || "text")));
+  function dopoPausa(fn, ms = CERCA_PAUSA_MS) {
+    let t = 0, gen = 0;
+    const via = () => { t = 0; const g = gen; return fn(() => g === gen); };
+    const f = () => { clearTimeout(t); gen++; t = setTimeout(via, ms); };
+    f.ora = () => { clearTimeout(t); gen++; return via(); };
+    f.annulla = () => { clearTimeout(t); t = 0; gen++; };
+    f.inAttesa = () => !!t;
+    return f;
+  }
+  function perFotogramma(fn) {
+    let r = 0;
+    const f = () => { if (!r) r = requestAnimationFrame(() => { r = 0; fn(); }); };
+    f.ora = () => { if (r) cancelAnimationFrame(r); r = 0; fn(); };
+    return f;
+  }
+  // ---- rifaiTenendo: il contenuto di `box` rifatto da `html`, ma il campo dove si sta scrivendo (`campo`,
+  // ritrovato per id) resta lo STESSO nodo, e con lui i suoi contenitori: niente si stacca sotto le dita — né il
+  // fuoco, né il cursore, né le maiuscole, né (sul telefono) la tastiera. Del campo non si tocca il valore né lo
+  // stile; gli altri attributi si aggiornano. Se nel nuovo html quel campo non c'è (o non è dove era), false: il
+  // contenuto è rifatto intero. Chi lega gli ascolti per elemento li lega una volta sola al campo tenuto.
+  // (Lo stesso testo nel pannello, src/core/05-utili.js, e nell'app del telefono, public/ponte/app.js.)
+  function rifaiTenendo(box, html, campo) {
+    const t = document.createElement("template");
+    t.innerHTML = html;
+    const nuovo = campo && campo.id && box.contains(campo) ? t.content.querySelector("#" + CSS.escape(campo.id)) : null;
+    const catena = (a, fine) => { const l = []; for (let x = a; x && x !== fine; x = x.parentNode) l.push(x); return l; };
+    const vecchi = nuovo ? catena(campo, box) : [], nuovi = nuovo ? catena(nuovo, t.content) : [];
+    if (!nuovo || vecchi.length !== nuovi.length || vecchi.some((x, i) => x.nodeName !== nuovi[i].nodeName) || (campo.type || "") !== (nuovo.type || "")) {
+      box.innerHTML = html;
+      return false;
+    }
+    let pv = box, pn = t.content;
+    for (let i = vecchi.length - 1; i >= 0; i--) {
+      const v = vecchi[i], n = nuovi[i], tieni = i === 0 ? ["value", "style"] : [];
+      for (const x of [...pv.childNodes]) if (x !== v) pv.removeChild(x);
+      while (pn.firstChild && pn.firstChild !== n) pv.insertBefore(pn.firstChild, v);
+      while (n.nextSibling) pv.appendChild(n.nextSibling);
+      for (const a of [...v.attributes]) if (!tieni.includes(a.name) && !n.hasAttribute(a.name)) v.removeAttribute(a.name);
+      for (const a of [...n.attributes]) if (!tieni.includes(a.name) && v.getAttribute(a.name) !== a.value) v.setAttribute(a.name, a.value);
+      pv = v; pn = n;
+    }
+    return true;
+  }
+  // ---- fine rifaiTenendo
   const hhmm = (ts) => { const d = new Date(ts); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
   // I tempi si scrivono in un modo solo: una durata «50′», «1h40»; un'ora «11:30» (con «domani» o «ieri» se non è oggi)
   const durata = (min) => (min >= 60 ? `${Math.floor(min / 60)}h${min % 60 ? String(min % 60).padStart(2, "0") : ""}` : `${min}′`);
@@ -2031,21 +2085,34 @@
   // Da 3 lettere, quando il medico smette di scrivere; una alla volta, e alla fine l'ultima scritta.
   // (con un PC che sa inserire il farmaco scritto: solo il nome — via dose, unità, via e diluizione —, e solo col tocco su «Cerca anche…»)
   const nomeCercaTer = (f) => (S.terapiaLibero ? farmacoLibero(f.q, opzTer(S.terapie.get(f.ep))).nome : f.q).replace(/\s+/g, " ").trim();
-  let tCerca = 0;
-  const cercaPresto = () => { clearTimeout(tCerca); tCerca = setTimeout(cercaFarmaco, 700); };
+  // (3.98.6) mezzo secondo dopo l'ultimo tasto (dopoPausa: un tasto nuovo la rimanda); una risposta per un nome
+  // che non è più quello scritto non si mostra; e il foglio non si ridisegna: si rifà quello sotto la casella
+  const cercaPresto = dopoPausa(() => cercaFarmaco());
   async function cercaFarmaco() {
-    clearTimeout(tCerca);
+    cercaPresto.annulla();
     const f = S.tf, q = f ? nomeCercaTer(f) : "";
-    if (!f || f.passo !== "scegli" || q.length < 3 || q.toLowerCase() === f.qVoci.toLowerCase()) return;
+    if (!f || f.passo !== "scegli" || q.length < 3 || q.toLowerCase() === f.qVoci.toLowerCase()) return tSotto();
     if (f.cerca) { f.ancora = true; return; }
-    f.cerca = q; f.errVoci = ""; render();
-    try { const d = await chiedi("terapiaCerca", { ep: f.ep, q }, ATTESA_TERAPIE); f.voci = Array.isArray(d && d.voci) ? d.voci : []; f.qVoci = q; }
-    catch (e) { f.errVoci = e.offline ? "Senza collegamento col PC" : e.message; if (e.area) terAreaMetti(f.ep, e); }
+    f.cerca = q; f.errVoci = ""; tSotto();
+    let d = null, e = null;
+    try { d = await chiedi("terapiaCerca", { ep: f.ep, q }, ATTESA_TERAPIE); } catch (x) { e = x; }
     f.cerca = "";
     if (S.tf !== f) return;
-    render();
+    if (nomeCercaTer(f).toLowerCase() !== q.toLowerCase()) f.ancora = !S.terapiaLibero;   // (un nome vecchio: via; il nuovo si cerca)
+    else if (!e) { f.voci = Array.isArray(d && d.voci) ? d.voci : []; f.qVoci = q; }
+    else { f.errVoci = e.offline ? "Senza collegamento col PC" : e.message; if (e.area) terAreaMetti(f.ep, e); }
+    tSotto();
     if (f.ancora) { f.ancora = false; cercaFarmaco(); }
   }
+  // quello che sta sotto la casella del farmaco, rifatto sul posto (mai il foglio, mai la casella: la tastiera resta su)
+  function tSotto() {
+    const f = S.tf, el = document.getElementById("tsotto"), l = f && S.terapie.get(f.ep);
+    if (!f || !l || f.passo !== "scegli" || !el) return render();
+    if (S.terapiaLibero) { if (nomeCercaTer(f).toLowerCase() !== f.qVoci.toLowerCase()) Object.assign(f, { voci: null, qVoci: "", errVoci: "" }); }
+    else if (f.q.trim().length < 3) Object.assign(f, { voci: null, qVoci: "", errVoci: "" });   // (le voci di prima non sono di queste lettere)
+    el.innerHTML = sottoSceltaHtml(f, l);
+  }
+  const tAnteprima = perFotogramma(tSotto);
   // «Conferma per ROSSI M.»: una terapia, una volta. Il numero (rq) resta finché non si sa com'è andata:
   // rimandato (la rete, un tocco di nuovo) il PC risponde com'è andata e non la rifà.
   async function confermaFarmaco(ep) {
@@ -5667,6 +5734,13 @@
       <div class="pannello" data-k="${f.passo}">${f.passo === "dose" && f.v ? doseHtml(p, f, l) : sceltaHtml(f, l)}</div></div>`;
   }
   function sceltaHtml(f, l) {
+    // (3.98.6) la casella, e sotto quello che si rifà da solo mentre si scrive (tAnteprima): la casella resta quella
+    return `<div class="capo"><b>Farmaco</b><button type="button" class="chiudi" data-a="tchiudi">Chiudi</button></div>
+      ${S.terapiaLibero ? `<input id="tq" type="search" enterkeyhint="done" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="es. furosemide 20 mg ev" aria-label="Scrivi il farmaco" value="${esc(f.q)}">`
+        : `<input id="tq" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Cerca un farmaco" aria-label="Cerca un farmaco" value="${esc(f.q)}">`}
+      <div id="tsotto">${sottoSceltaHtml(f, l)}</div>`;
+  }
+  function sottoSceltaHtml(f, l) {
     const q = f.q.replace(/\s+/g, " ").trim().toLowerCase();
     if (S.terapiaLibero) return sceltaLiberaHtml(f, l);
     const pref = l.pref.map((v, i) => ({ v, i })).filter(({ v }) => !q || v.descr.toLowerCase().includes(q)).slice(0, 30);
@@ -5677,13 +5751,11 @@
     const voci = [...new Set(f.voci || [])].map((t) => conta.get(t.toLowerCase()) > 1
       ? `<div class="voce no"><b>${esc(t)}</b><span>Più voci uguali nella tendina: si sceglie sul PC</span></div>`
       : voce(`data-a="tvoce" data-t="${esc(t)}"`, t, "")).join("");
-    const tendina = f.cerca ? `<div class="carica"><div class="giro"></div></div>`
+    const tendina = f.cerca || cercaPresto.inAttesa() ? `<div class="carica" role="status"><div class="giro"></div><span class="cerco">Cerco…</span></div>`
       : f.errVoci ? `<div class="vuoto stretto">${esc(f.errVoci)}${S.terArea.has(f.ep) ? terAreaHtml(f.ep) : ""}</div>`
       : f.voci && f.qVoci ? (voci ? `<div class="carta">${voci}</div>` : `<div class="vuoto stretto">Niente nella tendina per «${esc(f.qVoci)}».</div>`)
       : `<div class="vuoto stretto">Da 3 lettere cerco nella tendina della pagina Terapia sul PC.</div>`;
-    return `<div class="capo"><b>Farmaco</b><button type="button" class="chiudi" data-a="tchiudi">Chiudi</button></div>
-      <input id="tq" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Cerca un farmaco" aria-label="Cerca un farmaco" value="${esc(f.q)}">
-      ${pref.length ? `<div class="lbl">Preferiti</div><div class="carta">${pref.map(({ v, i }) => voce(`data-a="tpref" data-i="${i}"`, v.descr, doseTer(v) || "senza dose")).join("")}</div>` : ""}
+    return `${pref.length ? `<div class="lbl">Preferiti</div><div class="carta">${pref.map(({ v, i }) => voce(`data-a="tpref" data-i="${i}"`, v.descr, doseTer(v) || "senza dose")).join("")}</div>` : ""}
       ${q.length >= 3 || f.voci || f.cerca ? `<div class="lbl">Tendina del gestionale</div>${tendina}` : !pref.length ? tendina : ""}`;
   }
   // Con un PC che sa inserire il farmaco scritto (3.98.3): la prima riga è il farmaco com'è scritto, subito, senza
@@ -5700,14 +5772,12 @@
     const voci = [...new Set(f.voci || [])].map((t) => conta.get(t.toLowerCase()) > 1
       ? `<div class="voce no"><b>${esc(t)}</b><span>Più voci uguali nella tendina: si sceglie sul PC</span></div>`
       : voce(`data-a="tvoce" data-t="${esc(t)}"`, t, "")).join("");
-    const tendina = f.cerca ? `<div class="carica"><div class="giro"></div></div>`
+    const tendina = f.cerca ? `<div class="carica" role="status"><div class="giro"></div><span class="cerco">Cerco…</span></div>`
       : f.errVoci ? `<div class="vuoto stretto">${esc(f.errVoci)}${S.terArea.has(f.ep) ? terAreaHtml(f.ep) : ""}</div>`
       : f.voci && f.qVoci ? (voci ? `<div class="carta">${voci}</div>` : `<div class="vuoto stretto">Niente nella tendina per «${esc(f.qVoci)}».</div>`) : "";
     const cerca = nome.length >= 3 && nome.length <= 60 && !f.cerca && nome.toLowerCase() !== f.qVoci.toLowerCase()
       ? `<button type="button" class="tcerca" data-a="tcerca">Cerca anche nella tendina del gestionale: «${esc(nome)}»</button>` : "";
-    return `<div class="capo"><b>Farmaco</b><button type="button" class="chiudi" data-a="tchiudi">Chiudi</button></div>
-      <input id="tq" type="search" enterkeyhint="done" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="es. furosemide 20 mg ev" aria-label="Scrivi il farmaco" value="${esc(f.q)}">
-      ${ins || (pref.length ? "" : `<div class="vuoto stretto">Scrivi il farmaco come va nella terapia: lo inserisco così, senza la tendina.</div>`)}
+    return `${ins || (pref.length ? "" : `<div class="vuoto stretto">Scrivi il farmaco come va nella terapia: lo inserisco così, senza la tendina.</div>`)}
       ${pref.length ? `<div class="lbl">Preferiti</div><div class="carta">${pref.map(({ v, i }) => voce(`data-a="tpref" data-i="${i}"`, v.descr, doseTer(v) || "senza dose")).join("")}</div>` : ""}
       ${tendina ? `<div class="lbl">Tendina del gestionale</div>${tendina}` : ""}${cerca}`;
   }
@@ -5782,7 +5852,10 @@
     if (senza && tutto === disegnata) return;
     disegnata = senza ? tutto : "";
     disegno = true;   // (un campo tolto dal ridisegno non è un campo lasciato)
-    try { $app.innerHTML = tutto; }
+    // (3.98.6) il campo dove scrive resta lo stesso nodo: si rifà tutto il resto (rifaiTenendo). Così la tastiera
+    // non scende, e il Maiusc e il Bloc Maiusc restano come li aveva messi — su iOS un campo nuovo li azzera.
+    let tenuto = false;
+    try { tenuto = eTesto(att) && rifaiTenendo($app, tutto, att); if (!tenuto) $app.innerHTML = tutto; }
     finally { disegno = false; }
     immMetti($app);   // («Vedi»: l'immagine già aperta torna nella sua cornice)
     for (const t of $app.querySelectorAll(".cc textarea")) alza(t);
@@ -5806,11 +5879,19 @@
       }
     }
     salvaCopiaPresto();   // (dati freschi del PC: su disco, un poco dopo)
-    if (fuoco) {
+    if (fuoco && !tenuto) {
       const el = document.getElementById(fuoco.id);
       if (el) { el.focus({ preventScroll: true }); try { el.setSelectionRange(fuoco.a, fuoco.b); } catch { /* non un campo di testo */ } }
     }
   }
+  // (3.98.6) i ritocchi mentre si scrive: al più uno per fotogramma, fuori dal tasto
+  const renderPresto = perFotogramma(() => render());
+  const ctaPresto = perFotogramma(() => ritoccaCta());
+  const riepPresto = perFotogramma(() => ritoccaRiep());
+  const perPresto = perFotogramma(() => { const pb = document.getElementById("perbox"); if (pb) pb.innerHTML = perBoxHtml(S.vista.ep); });
+  const daAlzare = new Set();
+  const alzaFotogramma = perFotogramma(() => { for (const t of daAlzare) if (t.isConnected) alza(t); daAlzare.clear(); ritoccaCta(); });
+  const alzaPresto = (t) => { daAlzare.add(t); alzaFotogramma(); };
   // Il pizzico dentro la mappa (non su tutta la pagina): due dita cambiano `zoom`
   // (da 1 a 3) e la mappa resta ferma sotto le dita.
   {
@@ -6146,7 +6227,7 @@
       s.q = t.value; s.mio = true; s.oid = "";   // scritto a mano: è il quesito del medico
       if (s.pacchetto && t.value.trim().toLowerCase() !== s.pacchetto.toLowerCase()) { s.pacchetto = ""; s.pkgDa = new Set(); }
       S.arma = null;
-      ritoccaCta();
+      ctaPresto();   // (3.98.6: il bottone al prossimo fotogramma)
     } else if (t.id.startsWith("cc-") && !t.readOnly) {
       // una bozza ricorda da che testo è partita: è quello che il PC deve avere ancora, per salvarla
       const nome = t.id.slice(3), c = S.cartelle.get(ep), x = c && c.campi.find((y) => y.nome === nome);
@@ -6156,21 +6237,18 @@
       b.set(nome, { base: b.has(nome) ? b.get(nome).base : x.v, testo: t.value });
       const st = S.cstato.get(ep);
       if (st && !st.ricarica) S.cstato.delete(ep);
-      alza(t);
-      ritoccaCta();
-    } else if (t.id === "eocerca") { S.eoQ = t.value; render(); }
-    else if (t.id === "etitesto" && S.eti) { S.eti.testo = t.value; S.eti.rq = ""; S.eti.esito = null; render(); }
+      alzaPresto(t);   // (3.98.6: la misura del campo e il bottone Salva al prossimo fotogramma, non nel tasto)
+    } else if (t.id === "eocerca") { S.eoQ = t.value; renderPresto(); }   // (3.98.6: un ridisegno per fotogramma, la casella tenuta)
+    else if (t.id === "etitesto" && S.eti) { S.eti.testo = t.value; S.eti.rq = ""; S.eti.esito = null; renderPresto(); }
     else if (t.id === "eticopie" && S.eti) { const n = Math.trunc(Number(t.value)); if (n >= 1 && n <= 10) { S.eti.copie = n; S.eti.rq = ""; } }
     else if (t.id === "tq" && S.tf) {
+      // (3.98.6) un tasto: il testo, e basta. Sotto la casella la riga «Inserisci» e i preferiti al prossimo
+      // fotogramma (tAnteprima); la tendina del gestionale, senza la riga «Inserisci», mezzo secondo dopo l'ultimo
+      // tasto (cercaPresto). Il foglio non si ridisegna: la tastiera, il Maiusc e il Bloc Maiusc restano come sono.
+      // (scrivere col PC che sa inserire il farmaco scritto non chiede niente al PC: la riga «Inserisci» è di qui)
       S.tf.q = t.value;
-      if (S.terapiaLibero) {
-        // (scrivere non chiede niente al PC: la riga «Inserisci» è di qui; le voci cercate valgono per il loro nome)
-        if (nomeCercaTer(S.tf).toLowerCase() !== S.tf.qVoci.toLowerCase()) Object.assign(S.tf, { voci: null, qVoci: "", errVoci: "" });
-        render();
-      } else {
-        if (t.value.trim().length < 3) Object.assign(S.tf, { voci: null, qVoci: "", errVoci: "" });   // (le voci di prima non sono di queste lettere)
-        render(); cercaPresto();
-      }
+      if (!S.terapiaLibero) cercaPresto();
+      tAnteprima();
     }
     else if (S.tf && S.tf.v && /^t(qta|freq|dur|um|via|dil|cont|bis|descr)$/.test(t.id)) {
       // la dose: si scrive nel foglio, e si rifà solo il riepilogo (un ridisegno chiuderebbe la tastiera)
@@ -6180,9 +6258,9 @@
       else if (t.tagName === "SELECT") v[k] = (l && t.value !== "" && l.opz[k][Number(t.value)]) || null;
       else v[k] = t.value;
       if (S.tf.esito && S.tf.esito.tono === "err") S.tf.esito = null;
-      ritoccaRiep();
+      riepPresto();
     }
-    else if (t.id === "promin") { S.promTesto = t.value; const pb = document.getElementById("perbox"); if (pb) pb.innerHTML = perBoxHtml(S.vista.ep); }
+    else if (t.id === "promin") { S.promTesto = t.value; perPresto(); }
   });
   $app.addEventListener("keydown", (e) => {
     if (e.key !== "Enter") return;

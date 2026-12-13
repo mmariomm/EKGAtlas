@@ -365,10 +365,26 @@
 
     // la ricerca nella pagina esami (là non c'è un quesito)
     viewBrowse(cat) {
+      return `<div class="ac"><input id="acq" type="search" autocomplete="off" placeholder="altri esami…" value="${esc(this.acq || "")}">${this.acDropHtml(cat)}</div>`;
+    }
+    // le tendine sotto le due caselle (3.98.6: rifatte da sole dopo la pausa, la casella resta quella — acCerca, qCerca)
+    acDropHtml(cat) {
       const q = (this.acq || "").trim().toUpperCase();
-      const hits = this.cercaEsami(q, cat);
-      const drop = q.length >= 2 ? `<div class="acdrop">${this.vociEsami(hits, cat) || `<div class="acempty">Nessun esame trovato</div>`}</div>` : "";
-      return `<div class="ac"><input id="acq" type="search" autocomplete="off" placeholder="altri esami…" value="${esc(this.acq || "")}">${drop}</div>`;
+      if (q.length < 2) return "";
+      return `<div class="acdrop">${this.vociEsami(this.cercaEsami(q, cat), cat) || `<div class="acempty">Nessun esame trovato</div>`}</div>`;
+    }
+    qDropHtml(cat) {
+      const qTesto = (this._q || "").trim();
+      const qHits = this._cerca ? this.esamiDalQuesito(qTesto, cat) : [];
+      return qHits.length ? `<div class="acdrop" id="qdrop">
+          <button type="button" class="acquesito" id="usaq" title="Tieni il testo come quesito (Invio)">Quesito: «${esc(qTesto)}»</button>
+          ${this.vociEsami(qHits, cat)}</div>` : "";
+    }
+    // «Cerco…» al posto delle voci di un elenco già aperto (mai nella casella): la ricerca aspetta la pausa, e le
+    // voci di prima — di un testo che non c'è più — non si toccano più (una sola scrittura, al primo tasto)
+    acCerco(drop) {
+      if (!drop || drop.firstElementChild?.classList.contains("accerco")) return;
+      drop.innerHTML = `<div class="accerco" role="status">Cerco…</div>`;
     }
     vociEsami(hits, cat) {
       return hits.slice(0, 12).map((h) => `<button class="acitem ${this.isSel(h.res, h.code) ? "on" : ""}" data-res="${esc(h.res)}" data-code="${esc(h.code)}" title="${esc(h.label)}">

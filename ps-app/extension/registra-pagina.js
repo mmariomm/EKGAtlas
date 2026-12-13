@@ -274,7 +274,7 @@
     if (!ascolta) {
       ascolta = true;
       // i campi compilati non cambiano il DOM: li dice l'evento
-      for (const ev of ["change", "input"]) addEventListener(ev, (e) => { if (attivo && !(e.target && e.target.closest && e.target.closest(NOI))) quiete(); }, true);
+      for (const ev of ["change", "input"]) addEventListener(ev, (e) => { if (attivo && !(e.target && e.target.closest && e.target.closest(NOI))) quiete(); }, { capture: true, passive: true });
       addEventListener("popstate", () => attivo && rotta());
       addEventListener("hashchange", () => attivo && rotta());
       try { if (globalThis.navigation) globalThis.navigation.addEventListener("currententrychange", () => attivo && setTimeout(rotta, 0)); } catch { /* niente */ }

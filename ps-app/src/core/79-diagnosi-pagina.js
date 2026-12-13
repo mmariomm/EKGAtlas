@@ -137,6 +137,14 @@
     Object.assign(x.tendina.style, { left: left + "px", width: w + "px", maxHeight: h + "px",
       top: su ? "" : r.bottom + 3 + "px", bottom: su ? innerHeight - r.top + 3 + "px" : "" });
   }
+  // «Cerco…» al posto delle voci (le voci di un testo che non c'è più non si scelgono); aperta, se era chiusa — la
+  // misura del posto una volta sola, al primo tasto, non a ogni tasto
+  function dpagCerco(x) {
+    if (x.tendina.firstElementChild?.classList.contains("dpcerco")) return;
+    x.tendina.innerHTML = `<div class="dpv dpcerco" role="status">Cerco…</div>`;
+    x.righe = [];
+    if (x.tendina.hidden) { x.tendina.hidden = false; dpagPosto(x); }
+  }
   function dpagChiudi(x) { x.tendina.hidden = true; x.tendina.innerHTML = ""; x.sel = 0; }
 
   function dpagLega(panel, x) {
@@ -149,8 +157,17 @@
     };
     x.campo.addEventListener("focus", carica);
     x.campo.addEventListener("mousedown", () => { carica(); setTimeout(() => { if (x.tendina.hidden) dpagDisegna(panel, x); }, 0); });
-    x.campo.addEventListener("input", () => { x.sel = 0; x.nota.hidden = true; dpagDisegna(panel, x); });
-    x.campo.addEventListener("blur", () => setTimeout(() => { if (!x.root.activeElement) dpagChiudi(x); }, 120));
+    // (3.98.6) un tasto: il testo, e «Cerco…» nella tendina; la ricerca nel catalogo mezzo secondo dopo l'ultimo
+    // tasto (una risposta per un testo vecchio non si mostra). A campo vuoto «Le tue», subito.
+    const cerca = (x.cerca = dopoPausa((vale) => { if (vale() && x.campo.isConnected) dpagDisegna(panel, x); }));
+    x.campo.addEventListener("input", () => {
+      x.sel = 0;
+      if (!x.nota.hidden) x.nota.hidden = true;
+      if (!diagParole(x.campo.value).length) { cerca.annulla(); dpagDisegna(panel, x); return; }
+      dpagCerco(x);
+      cerca();
+    });
+    x.campo.addEventListener("blur", () => setTimeout(() => { if (!x.root.activeElement) { x.cerca?.annulla(); dpagChiudi(x); } }, 120));
     // i tasti restano qui: né Invio al modulo, né le scorciatoie della pagina
     const ferma = (e) => e.stopPropagation();
     x.campo.addEventListener("keyup", ferma);
@@ -159,6 +176,8 @@
       e.stopPropagation();
       if (!["ArrowDown", "ArrowUp", "Enter", "Escape"].includes(e.key)) return;
       e.preventDefault();
+      // (prima della pausa: la ricerca adesso, sul testo scritto — mai la voce di un testo vecchio; Esc la lascia)
+      if (e.key === "Escape") cerca.annulla(); else if (cerca.inAttesa()) cerca.ora();
       // ↓ a tendina chiusa la apre (e basta)
       if (e.key === "ArrowDown" && x.tendina.hidden) { carica(); x.sel = 0; return dpagDisegna(panel, x); }
       const t = diagPagTasto(e.key, x.righe.length, x.sel, !x.campo.value);
@@ -175,8 +194,8 @@
       if (r) dpagScegli(panel, x, Number(r.getAttribute("data-dpi")));
     });
     const riposiziona = () => { for (const y of DPAG) dpagPosto(y); };
-    addEventListener("scroll", riposiziona, true);
-    addEventListener("resize", riposiziona);
+    addEventListener("scroll", riposiziona, { capture: true, passive: true });
+    addEventListener("resize", riposiziona, { passive: true });
   }
 
   // La scelta: il codice nella casella di QUELLA riga (sostituisce), negli appunti, fra «Le tue»; la nota accanto.

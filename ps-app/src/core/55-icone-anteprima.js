@@ -160,9 +160,9 @@
     addEventListener("mouseup", (e) => { icoPunto.tasti = e.buttons || 0; }, true);
     addEventListener("keydown", (e) => {
       icoPunto.tasto = Date.now();
-      clearTimeout(icoPunto.tAp); icoPunto.tAp = 0;
+      if (icoPunto.tAp) { clearTimeout(icoPunto.tAp); icoPunto.tAp = 0; }
       if (e.key === "Escape" && ICA) icoChiudi();
-    }, true);
+    }, { capture: true, passive: true });
     // uno scorrimento della pagina (non del riquadro): si chiude, e per aprire serve di nuovo un movimento vero
     addEventListener("scroll", (e) => {
       if (icoNostro(e)) return;

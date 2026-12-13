@@ -455,8 +455,8 @@
       segInputUltimo = ora;
       ask({ t: "segueInput", ...(scrive ? { scrive: true } : {}) }).catch(() => {});
     };
-    document.addEventListener("pointerdown", dici, true);
-    document.addEventListener("keydown", dici, true);
+    document.addEventListener("pointerdown", dici, { capture: true, passive: true });
+    document.addEventListener("keydown", dici, { capture: true, passive: true });
   }
 
   // ---- le letture che chiede il service worker: una GET, da questa scheda

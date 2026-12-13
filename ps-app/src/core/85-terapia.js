@@ -140,7 +140,7 @@
     // quello che scrive lui nel campo (le frecce della tendina lo cambiano senza «input»: non contano)
     document.addEventListener("input", (e) => {
       if (e.isTrusted && e.target && e.target.id === "DESCRIZIONE") { TERMINE_TER = normTer(e.target.value).slice(0, 60); SCELTA_TER = null; }
-    }, true);
+    }, { capture: true, passive: true });
     document.addEventListener("click", (e) => {
       const li = e.isTrusted && e.target && e.target.closest ? e.target.closest("ul.ui-autocomplete li.ui-menu-item") : null;
       if (li && visibileTer(li.closest("ul.ui-autocomplete"))) prendi(li);
@@ -150,7 +150,7 @@
       const menu = [...document.querySelectorAll("ul.ui-autocomplete")].filter(visibileTer);
       const att = menu.length === 1 ? [...menu[0].querySelectorAll("li.ui-menu-item")].filter((li) => li.matches(ATTIVA_TER) || li.querySelector(ATTIVA_TER)) : [];
       if (att.length === 1) prendi(att[0]);
-    }, true);
+    }, { capture: true, passive: true });   // (3.98.6: passivi; la pagina si guarda solo a Invio o Tab nel campo del farmaco, mai a ogni lettera)
   }
   // la riga confermata, con la scelta del medico se è ancora quella (stesso campo, stesso CODICE)
   function conSceltaTer(x, n) {
@@ -309,7 +309,7 @@
         const att = [...document.querySelectorAll("ul.ui-autocomplete li.ui-menu-item")].filter((li) => visibileTer(li) && (li.matches(ATTIVA_TER) || li.querySelector(ATTIVA_TER)));
         terT("medico", `${e.key} nella tendina dei farmaci${att.length === 1 ? `: «${normTer(att[0].textContent).slice(0, 100)}»` : ""}`);
       } catch { /* niente */ }
-    }, true);
+    }, { capture: true, passive: true });
   }
   // la fine di un giro che merita il resoconto: fermo, errore, o tocca al medico — mai un giro riuscito
   const resocontoTer = (fine) => fine === "fermo" || fine === "errore" || fine === "tocca al medico";
