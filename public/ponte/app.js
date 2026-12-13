@@ -2289,8 +2289,7 @@
   // «Vedi» (Esiti): la prima immagine di uno studio, copiata dallo schermo del PC — il PC apre il suo
   // visualizzatore col link della pagina, copia quello che disegna e chiude la finestra. Il telefono non sa
   // l'indirizzo né il numero dello studio: manda il gettone che il PC ha dato con gli esiti (`immagini`).
-  // L'immagine arriva a pezzi come un referto PDF (un blob: in questo foglio, via quando il foglio si chiude o
-  // non si vede più); vista, resta nella copia (3.95: fileScrivi, cifrata, 12 ore — mai il gettone) e la volta
+  // L'immagine arriva a pezzi come un referto PDF; vista, resta nella copia (3.95: fileScrivi, cifrata, 12 ore — mai il gettone) e la volta
   // dopo si apre da lì, anche senza PC; «Ricopia» la rifà. Una richiesta alla volta: un doppio tocco è un tocco.
   const IMM_MAX = 3 * 1024 * 1024;   // come il PC (immagine-sw.js, PONTE_IMM_BYTE)
   const IMM_ATTESA = 150e3;          // il PC: la pagina del paziente (25 s), il visualizzatore (al più 40 s), l'attesa della quiete al PC prima della riserva (al più 45 s), e la rete
@@ -2309,7 +2308,73 @@
     }
     return null;
   }
-  const nonLastra = (u) => { const m = jpegMisure(u); return !!m && m.w > 0 && m.h > 0 && (Math.max(m.w, m.h) > 5 * Math.min(m.w, m.h) || Math.min(m.w, m.h) < 200); };
+  const nonLastra = (u) => { const m = immMisure(u); return !!m && m.w > 0 && m.h > 0 && (Math.max(m.w, m.h) > 5 * Math.min(m.w, m.h) || Math.min(m.w, m.h) < 200); };
+  // (3.98.2) Il formato dai primi byte — JPEG (FF D8 FF) o PNG —, le misure dall'intestazione (il SOF, l'IHDR), e
+  // se finisce come deve (FF D9, il blocco IEND): quello che il telefono ricompone si confronta con quello che il PC
+  // dice di aver mandato (`tipo`, `w`, `h`, `size`).
+  const IMM_TIPI = { "image/jpeg": "JPEG", "image/png": "PNG" };
+  const PNG_SEGNO = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  function immTipo(u) {
+    if (u && u.length > 3 && u[0] === 0xff && u[1] === 0xd8 && u[2] === 0xff) return "image/jpeg";
+    if (u && u.length > 24 && PNG_SEGNO.every((b, i) => u[i] === b)) return "image/png";
+    return "";
+  }
+  function immMisure(u, tipo = immTipo(u)) {
+    if (tipo === "image/jpeg") return jpegMisure(u);
+    if (tipo === "image/png" && String.fromCharCode(u[12], u[13], u[14], u[15]) === "IHDR") {
+      const r = (i) => ((u[i] << 24) | (u[i + 1] << 16) | (u[i + 2] << 8) | u[i + 3]) >>> 0;
+      return { w: r(16), h: r(20) };
+    }
+    return null;
+  }
+  function immIntera(u, tipo) {
+    let n = u.length;
+    while (n > 2 && u.length - n < 16 && u[n - 1] === 0) n--;   // (qualche zero dopo la fine: va bene)
+    if (tipo === "image/jpeg") return n > 4 && u[n - 2] === 0xff && u[n - 1] === 0xd9;
+    if (tipo === "image/png") return n > 12 && String.fromCharCode(u[n - 8], u[n - 7], u[n - 6], u[n - 5]) === "IEND";
+    return false;
+  }
+  const immB64 = (u) => { let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+  // «1100×835 · 212 KB · JPEG»: la riga sotto l'immagine (e nei due stati che non la mostrano), soli numeri
+  const immKB = (b) => `${Math.max(1, Math.round(b / 1024))} KB`;
+  const immFattiTesto = (f) => !f ? "" : [f.w > 0 && f.h > 0 ? `${f.w}×${f.h}` : "", f.size > 0 ? immKB(f.size) : "", IMM_TIPI[f.tipo] || ""].filter(Boolean).join(" · ");
+  // (3.98.2) L'immagine si apre PRIMA di mostrarla: un <img> suo, decodificato (decode, o load/error), con misure
+  // sane e uguali a quelle dell'intestazione. { img, w, h } o null — mai un'immagine rotta sullo schermo (il riquadro
+  // nero col titolo dell'esame, 3.97). L'indirizzo è un data: — la pagina del telefono (Worker, intestazioniApp)
+  // permette `img-src 'self' data:` e NON blob: — fatto una volta per immagine, e l'<img> resta lo stesso finché
+  // il foglio è aperto: un ridisegno lo rimette al suo posto (immMetti), non lo rifà.
+  const IMM_LATO_MAX = 8192, IMM_APRI_MS = 15e3;
+  function immApri(src, attese, titolo = "") {
+    return new Promise((fine) => {
+      let fatto = false;
+      const img = new Image();
+      const esci = (ok) => {
+        if (fatto) return;
+        fatto = true; clearTimeout(t);
+        const w = img.naturalWidth, h = img.naturalHeight;
+        const va = ok && w > 0 && h > 0 && Math.max(w, h) <= IMM_LATO_MAX && !(attese && attese.w > 0 && attese.h > 0 && (w !== attese.w || h !== attese.h));
+        if (!va) { try { img.removeAttribute("src"); } catch { /* niente */ } }
+        fine(va ? { img, w, h } : null);
+      };
+      const t = setTimeout(() => esci(false), IMM_APRI_MS);
+      img.alt = titolo; img.draggable = false;
+      try { img.decoding = "async"; } catch { /* un browser che non lo conosce */ }
+      if (typeof img.decode === "function") { img.src = src; img.decode().then(() => esci(true), () => esci(false)); }
+      else { img.onload = () => esci(true); img.onerror = () => esci(false); img.src = src; }
+    });
+  }
+  // Il foglio ridisegnato (render): l'<img> già aperto torna nella sua cornice, con lo zoom di adesso.
+  function immMetti(radice) {
+    const x = S.imm, v = x && x.img && x.stato === "pronta" && radice && radice.querySelector ? radice.querySelector(".immvista[data-imm]") : null;
+    if (!v) return;
+    const z = x.z;
+    x.img.style.transform = `translate(${z.x}px, ${z.y}px) scale(${z.s})`;
+    if (x.img.parentNode !== v) v.appendChild(x.img);
+  }
+  // Un'immagine che non si mostra: «incompleta» (meno byte, un altro formato, altre misure di quelle che il PC ha
+  // detto, o senza la sua fine) o «nonapre» (il telefono non la decodifica). Mai tenuta nella copia.
+  const IMM_ROTTA = { incompleta: "Immagine arrivata incompleta", nonapre: "Il PC ha mandato un'immagine che il telefono non riesce ad aprire" };
+  const immRotta = (rotta, fatti) => Object.assign(new Error(IMM_ROTTA[rotta]), { rotta, fatti });
   // I passi che il PC dice mentre lavora (3.95.4: `rq` è quello del nostro «Vedi»; senza, un PC di prima)
   const IMM_PASSI = { apro: "Apro il visualizzatore sul PC…", carica: "Il visualizzatore carica lo studio…", aspetto: "Aspetto che la lastra sia disegnata…",
     copio: "Copio la lastra…", davanti: "Riprovo mostrando la finestra sul PC…",
@@ -2400,8 +2465,7 @@
     const x = S.imm;
     immFerma(x);
     S.imm = null;
-    if (x && x.url) try { URL.revokeObjectURL(x.url); } catch { /* già via */ }
-    if (x) x.url = "";
+    if (x) x.img = null;   // (l'<img> e il suo data: vanno col foglio)
     if (ridisegna) render();
   }
   function vediApri(ep, tok, cid = "") {
@@ -2411,27 +2475,35 @@
     immChiudi(false);
     // (l'ora della richiesta e se è refertata: sotto il titolo, sempre — una radiografia non refertata lo dice)
     S.imm = { ep, tok: x.tok || "", cid: x.cid || cidImm(x), copia: 0, titolo: immTitolo(x.titolo) || "Immagini", esame: typeof x.quando === "string" ? x.quando : "", attesa: !!x.attesa,
-      passi: x.passi === 1, stato: "apro", errore: "", url: "", z: { s: 1, x: 0, y: 0 } };
+      passi: x.passi === 1, stato: "apro", errore: "", img: null, info: null, rotta: "", fatti: "", z: { s: 1, x: 0, y: 0 } };
     immCarica(S.imm);
   }
   // (`nuova`: «Ricopia» — il PC rifà la copia dallo schermo, anche se ne ha una di meno di 2 ore)
   // (`davanti`: «Riprova mostrando la finestra sul PC» — il PC porta davanti il visualizzatore per quel giro)
   async function immCarica(x, nuova = false, davanti = false) {
     if (S.occupato.has("imm") || S.imm !== x) return;
-    if (x.url) { try { URL.revokeObjectURL(x.url); } catch { /* già via */ } x.url = ""; }
+    x.img = null; x.info = null; x.rotta = ""; x.fatti = ""; x.z = { s: 1, x: 0, y: 0 };
     S.occupato.add("imm"); x.stato = "apro"; x.errore = ""; x.pezzo = false; x.pezzoDavanti = false; x.quando = 0; x.copia = 0; x.size = 0;
     x.inizio = Date.now(); x.vivo = 0; x.tornata = 0; x.rifai = false; x.rq = ""; render();
     const qui = () => S.imm === x;   // (chiuso intanto: quello che arriva si butta)
     const pc = S.coppia && S.coppia.id;
     try {
       // (3.95) già vista, sta nella copia: da lì, subito, con o senza PC — «Ricopia» la rifà dal PC
+      // (3.98.2) solo se si apre davvero: una copia che non si apre (o una striscia) va via dal telefono, e si chiede al PC
       if (!nuova && pc) {
         const c = await fileLeggi(pc, x.ep, "i", x.cid);
         if (!qui()) return;
-        if (c && c.bytes[0] === 0xff && c.bytes[1] === 0xd8 && c.bytes[2] === 0xff && !nonLastra(c.bytes)) {
-          x.url = URL.createObjectURL(new Blob([c.bytes], { type: "image/jpeg" }));
-          x.quando = c.q || c.ts; x.copia = c.ts; x.stato = "pronta";
-          return;
+        if (c && c.bytes) {
+          const tipo = immTipo(c.bytes), m = tipo ? immMisure(c.bytes, tipo) : null;
+          const a = m && immIntera(c.bytes, tipo) && !nonLastra(c.bytes) ? await immApri(`data:${tipo};base64,${immB64(c.bytes)}`, m, x.titolo) : null;
+          if (!qui()) return;
+          if (a) {
+            x.img = a.img; x.info = { w: a.w, h: a.h, size: c.bytes.length, tipo };
+            x.quando = c.q || c.ts; x.copia = c.ts; x.stato = "pronta";
+            return;
+          }
+          fileTogli((k) => k === fileId(pc, x.ep, "i", x.cid));
+          if (!x.tok) throw immRotta("nonapre", `copia sul telefono · ${immFattiTesto({ ...(m || {}), size: c.bytes.length, tipo })} · tolta`);
         }
       }
       if (!x.tok) throw new Error("Questa radiografia non è nella copia del telefono: riapri gli esiti col PC collegato");
@@ -2450,24 +2522,37 @@
         const p = await pezzo(() => chiedi("immaginePezzo", { i }, 40e3 + perRete(PEZZO_B64), false, { grosso: PEZZO_B64 }), entro, "Immagine non arrivata: la rete è troppo lenta, riprova");
         if (!qui()) return;
         if (!p || p.i !== i || typeof p.b !== "string" || p.n !== d.n || p.size !== d.size) throw new Error("Immagine non arrivata bene: riprova");
-        const bin = atob(p.b), u = new Uint8Array(bin.length);
+        let bin;
+        try { bin = atob(p.b); } catch { throw immRotta("incompleta", `pezzo ${i + 1} di ${d.n} illeggibile`); }
+        const u = new Uint8Array(bin.length);
         for (let k = 0; k < bin.length; k++) u[k] = bin.charCodeAt(k);
         tot += u.length; parti.push(u);
       }
-      if (tot !== d.size || parti[0][0] !== 0xff || parti[0][1] !== 0xd8 || parti[0][2] !== 0xff) throw new Error("Immagine non arrivata bene: riprova");
+      const tutto = new Uint8Array(tot);
+      { let o = 0; for (const u of parti) { tutto.set(u, o); o += u.length; } }
+      // (3.98.2) quello che è arrivato contro quello che il PC ha detto: i byte, il formato, le misure, la fine
+      const detto = { w: d.w > 0 ? d.w : 0, h: d.h > 0 ? d.h : 0, size: d.size, tipo: IMM_TIPI[d.tipo] ? d.tipo : "" };
+      const tipo = immTipo(tutto), m = tipo ? immMisure(tutto, tipo) : null;
+      const visto = { ...(m || {}), size: tot, tipo };
+      if (tot !== d.size || (detto.tipo && detto.tipo !== tipo) || (tipo && !immIntera(tutto, tipo))
+        || (m && detto.w && (m.w !== detto.w || m.h !== detto.h))) throw immRotta("incompleta", `arrivati ${immFattiTesto(visto)} · il PC diceva ${immFattiTesto(detto)}${tipo && !immIntera(tutto, tipo) ? " · manca la fine" : ""}`);
+      if (!tipo || !m || !(m.w > 0 && m.h > 0)) throw immRotta("nonapre", `${immKB(tot)} · formato sconosciuto`);
       // (una striscia da un PC di prima: non si mostra né si tiene, e si offre di mostrare la finestra sul PC)
-      if (nonLastra(parti[0])) throw Object.assign(new Error(IMM_DIETRO), { dati: { pezzo: true } });
+      if (nonLastra(tutto)) throw Object.assign(new Error(IMM_DIETRO), { dati: { pezzo: true } });
+      const a = await immApri(`data:${tipo};base64,${immB64(tutto)}`, m, x.titolo);
       if (!qui()) return;
-      x.url = URL.createObjectURL(new Blob(parti, { type: "image/jpeg" }));
+      if (!a) throw immRotta("nonapre", `${immFattiTesto(visto)} · non si apre sul telefono`);
+      x.img = a.img; x.info = { w: a.w, h: a.h, size: tot, tipo };
       // quando il PC l'ha copiata (l'ora del PC, riportata a quella del telefono); un PC che non lo dice: adesso
       x.quando = Number.isFinite(d.quando) && d.quando > 0 ? d.quando - (S.scarto || 0) : Date.now();
       x.stato = "pronta";
-      // (3.95) vista: nella copia (il JPEG come è arrivato)
-      if (pc) { const tutto = new Uint8Array(tot); let o = 0; for (const u of parti) { tutto.set(u, o); o += u.length; } fileScrivi(pc, x.ep, "i", x.cid, tutto, { q: x.quando }); }
+      // (3.95) vista: nella copia (i byte come sono arrivati) — solo un'immagine che si è aperta
+      if (pc) fileScrivi(pc, x.ep, "i", x.cid, tutto, { q: x.quando });
     } catch (e) {
       if (qui() && e && e.annullata) { x.stato = "errore"; x.errore = "Annullata"; }
       else if (qui()) {
         x.stato = "errore";
+        x.rotta = (e && e.rotta) || ""; x.fatti = (e && e.fatti) || "";   // (3.98.2: incompleta, o non si apre)
         x.pezzo = !!(e.dati && e.dati.pezzo);   // (il PC: non è venuta una lastra)
         x.pezzoDavanti = !!(e.dati && e.dati.pezzo && e.dati.davanti);   // (…nemmeno con la finestra davanti)
         x.errore = /sconosciuto/i.test(e.message) ? IMM_VECCHIO
@@ -2483,6 +2568,12 @@
   // L'errore, nello stesso riquadro dell'attesa e coi bottoni allo stesso posto (il foglio non salta). «A pezzo» con la
   // finestra nascosta: «Mostra sul PC e riprova» (davanti) davanti a tutto; già provata davanti: solo «Riprova».
   function immErroreHtml(x) {
+    // (3.98.2) l'immagine è arrivata ma non si mostra: la frase, i fatti (cosa è arrivato, cosa diceva il PC) e «Ricopia»
+    if (x.rotta) {
+      return `<div class="immattesa errore rotta"><div class="immbarra" aria-hidden="true"></div>
+      <p class="immpassoat" role="alert"><b>${esc(IMM_ROTTA[x.rotta] || x.errore)}</b></p><p class="immsecbox immfatti">${esc(x.fatti)}</p>
+      <div class="immazioni">${x.tok ? `<button type="button" class="btnmini pri" data-a="immricopia">Ricopia</button>` : `<small class="immnota">Riapri gli esiti col PC collegato per ricopiarla</small>`}</div></div>`;
+    }
     const testo = !x.pezzo ? x.errore : x.pezzoDavanti ? "La lastra non si è lasciata copiare, nemmeno mostrandola sul PC." : "Con la finestra nascosta la lastra non si copia.";
     const bot = x.pezzo && !x.pezzoDavanti
       ? `<button type="button" class="btnmini pri" data-a="immdavanti">Mostra sul PC e riprova</button><button type="button" class="btnmini" data-a="immriprova">Riprova</button>`
@@ -2491,9 +2582,11 @@
       <p class="immpassoat" role="alert"><b>${esc(testo)}</b></p><p class="immsecbox"></p><div class="immazioni">${bot}</div></div>`;
   }
   function foglioImm(p) {
-    const x = S.imm, z = x.z;
-    const corpo = x.stato === "pronta" && x.url
-      ? `<div class="immvista"><img src="${esc(x.url)}" alt="${esc(x.titolo)}" draggable="false" style="transform: translate(${z.x}px, ${z.y}px) scale(${z.s})"></div>
+    const x = S.imm;
+    // (3.98.2) la cornice soltanto: l'<img> già aperto lo rimette render (immMetti) — mai rifatto da un ridisegno
+    const corpo = x.stato === "pronta" && x.img
+      ? `<div class="immvista" data-imm="1"></div>
+        <p class="immnota immfatti">${esc(immFattiTesto(x.info))}</p>
         ${x.copia ? `<p class="immnota copiat" role="status"><b>Copia delle ${esc(hhmm(x.copia))}</b>, sul telefono</p>` : ""}
         <p class="immnota">Copiata dal PC ${esc(alle(x.quando || Date.now()))}${x.tok ? ` · <button type="button" class="btnmini" data-a="immricopia"${S.occupato.has("imm") ? " disabled" : ""}>Ricopia</button>` : ""}</p>
         <p class="immnota">Copia dallo schermo del PC: la prima immagine dello studio. Non per la diagnosi.</p>`
@@ -5411,6 +5504,7 @@
     disegno = true;   // (un campo tolto dal ridisegno non è un campo lasciato)
     try { $app.innerHTML = tutto; }
     finally { disegno = false; }
+    immMetti($app);   // («Vedi»: l'immagine già aperta torna nella sua cornice)
     for (const t of $app.querySelectorAll(".cc textarea")) alza(t);
     misureMappa();
     const mp2 = scorri && $app.querySelector(".mappa");
