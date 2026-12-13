@@ -69,13 +69,18 @@
 
   // ================================================================ CONFIG
   const APP = "PS Assist";
-  const VERSION = "3.99.2";
+  const VERSION = "3.99.3";
   const NS = "psassist:"; // storage namespace
   // La build «mini» (PS Assist · Lettura e stampa): sola lettura. La bandiera
   // la mette sola-lettura.js, caricato prima di content.js (vedi manifest). Qui
   // niente pannello degli ordini — solo un distintivo e le letture per il
   // telefono — e ogni comando di SCRITTURA del ponte è rifiutato sul PC.
   const SOLA_LETTURA = (() => { try { return typeof self !== "undefined" && self.PSA_SOLA_LETTURA === true; } catch { return false; } })();
+  // (3.99.3) La build «Stampa Infermeria» con la Tabella esami: nel gestionale solo la Tabella (la scheda «Esami»), in
+  // sola lettura, sotto il login di chi è nel gestionale — bootInfermeria (80-avvio.js). Niente pannello, niente
+  // ordini, niente telefono, niente portale; le richieste solo GET, solo le pagine dei risultati e dei referti che la
+  // pagina stessa indica (infPorta, 05-utili.js). La mette sola-lettura.js (tools/lettura.mjs), con SOLA_LETTURA.
+  const INFERMERIA = (() => { try { return typeof self !== "undefined" && self.PSA_INFERMERIA === true; } catch { return false; } })();
   // I comandi del ponte che una scheda in sola lettura esegue: letture e
   // ristampa (legge la pagina aperta e stampa, non scrive). Tutto il resto è
   // già fermato nel service worker; questo è il secondo muro, nella scheda.
@@ -308,7 +313,7 @@
     try { sessionStorage.setItem("psassist:navPannello.v1", JSON.stringify(Date.now())); } catch { /* niente */ }
     location.href = url;
   };
-  const openTab = (url, name) => window.open(url, name);
+  const openTab = (url, name) => { if (INFERMERIA) infRifiuta("scheda", "nessuna scheda si apre da questa build"); return window.open(url, name); };
 
   // Il medico sta scrivendo nel gestionale? Una navigazione decisa dal
   // programma (errore → carrello, revisione, conferma sospesa) non deve mai
@@ -607,7 +612,84 @@
       return r;
     } catch (e) { annota(e, null); throw e; }
   }
+  // ------------------------------------------------ LA PORTA DELLA BUILD INFERMERIA (3.99.3)
+  // In questa build ogni richiesta della pagina passa di qui (fetchDocVero, fetchPdf; openTab e la replica del
+  // visualizzatore sono chiuse del tutto): solo GET, senza corpo, nell'origine della pagina, e solo questi indirizzi —
+  //   1. «pagina»: una finestra Risultati che QUESTA pagina indica (il link «Visualizza Risultati» di una sua riga:
+  //      …/RcsAccessiRisultatiElenco.do con un solo RCS_ACCESSO_ID=<numero>, identico al link della pagina);
+  //   2. «pdf», il primo passo: il rinvio di un referto che QUESTA pagina indica (il link «REFERTO» di una sua riga:
+  //      …/Sa4ViewerExtRedirect.do?…, identico al link della pagina);
+  //   3. «pdf», i passi dopo (al più due, dal visualizzatore che quel rinvio ha dato): un indirizzo dello stesso sito
+  //      che è un documento — uploaddownloadservlet, jasperservlet, get_pdf, refertostream, mimetype=application/pdf, o
+  //      un percorso che finisce in .pdf (INF_PDF) —, mai un modulo che scrive (ccsForm, Insert, Delete, Update) né
+  //      un'uscita. I passi si prendono solo dal meta refresh e dai src di frame/iframe/embed/object (fetchPdf), mai da
+  //      un link, un modulo, un window.open o il testo di uno script; e un rinvio HTTP non si segue mai da sé
+  //      (redirect: "manual": il rinvio è un'eccezione, annotata — infRinvio).
+  // Tutto il resto: un'eccezione, nel Registro e in INF_RIFIUTI. Niente POST, niente moduli, niente clic sui bottoni
+  // del gestionale, niente schede, niente portale (un rinvio fuori dal sito si ferma in fetchPdf, come sempre).
+  const INF_RIFIUTI = [];
+  // chi è nel gestionale (un'impronta del nome della testata, mai il nome) e l'episodio della pagina: le chiavi di
+  // quello che il service worker tiene per questa build (infCache, i referti). Vuoti: niente si tiene.
+  let INF_OP = "", INF_EP = "";
+  // (i soli punti d'arrivo di un documento: niente «viewer», «report», «stampa» — nomi che anche una pagina qualunque ha)
+  const INF_PDF = /uploaddownloadservlet|jasperservlet|get_pdf|refertostream|mimetype=application\/pdf/i;
+  const INF_SCRIVE = /[?&](ccsForm|Insert|Delete|Update|Save|Salva|Conferma)=|logout|logoff|signout|esci\b/i;
+  function infRifiuta(cosa, dettaglio) {
+    const d = String(dettaglio || "").slice(0, 160);
+    INF_RIFIUTI.push({ ts: Date.now(), cosa, dettaglio: d });
+    if (INF_RIFIUTI.length > 50) INF_RIFIUTI.shift();
+    try { console.warn(`PS Assist · Stampa Infermeria: rifiutato (${cosa}) — ${d}`); } catch { /* niente */ }
+    try { if (PANNELLO) PANNELLO.log(`${now()}  Infermeria: rifiutato (${cosa}) — ${d}`); } catch { /* niente */ }
+    throw Object.assign(new StopError("Non in questa build", `${cosa}: ${d}`), { infermeria: true });
+  }
+  // Il solo indirizzo, senza i numeri del paziente: per il Registro e le eccezioni.
+  const infDove = (u) => { try { const x = new URL(u, location.href); return x.origin + x.pathname; } catch { return "indirizzo non valido"; } };
+  // `pagina`: { risultati: [url…], referti: [url…] } — i link della pagina aperta (la scheda del paziente)
+  function infPermessa({ url, method = "GET", body = null, tipo = "pagina", hop = 0, base = location.href, pagina = null } = {}) {
+    if (String(method).toUpperCase() !== "GET") return `metodo ${method}`;
+    if (body != null) return "con un corpo";
+    let u;
+    try { u = new URL(url, base); } catch { return "indirizzo non valido"; }
+    let origine = "";
+    try { origine = new URL(base).origin; } catch { /* sotto */ }
+    if (u.origin !== origine) return `fuori dal gestionale (${u.origin})`;
+    if (INF_SCRIVE.test(u.href)) return "un indirizzo che scrive o esce";
+    const p = pagina || { risultati: [], referti: [] };
+    if (tipo === "pagina") {
+      if (!/\/RcsAccessiRisultatiElenco\.do$/i.test(u.pathname)) return "non è una finestra Risultati";
+      if (u.searchParams.getAll("RCS_ACCESSO_ID").length !== 1 || !/^\d{1,20}$/.test(u.searchParams.get("RCS_ACCESSO_ID"))) return "finestra Risultati senza il suo numero";
+      if (!p.risultati.includes(u.href)) return "finestra Risultati che questa pagina non indica";
+      return "";
+    }
+    if (tipo === "pdf") {
+      if (hop === 0) {
+        if (!/\/Sa4ViewerExtRedirect\.do$/i.test(u.pathname)) return "non è il rinvio di un referto";
+        if (!p.referti.includes(u.href)) return "referto che questa pagina non indica";
+        return "";
+      }
+      if (hop > 2) return "troppi passi";
+      if (!INF_PDF.test(u.href) && !/\.pdf$/i.test(u.pathname)) return "un passo che non è un documento";
+      return "";
+    }
+    return `richiesta di tipo ${tipo}`;
+  }
+  // I link della pagina aperta (letti a ogni richiesta: la pagina non cambia sotto, ma non si tiene niente di vecchio)
+  const infPagina = () => ({
+    risultati: risultatiModel(document, location.href).map((r) => r.url),
+    referti: refertiModel(document, location.href).map((r) => r.url),
+  });
+  // un rinvio HTTP (302…) nella build Infermeria: non si segue (redirect: "manual" dà una risposta opaca), si dice
+  function infRinvio(res, url) {
+    if (INFERMERIA && res && (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400))) infRifiuta("rinvio", `il server rimanda altrove: non lo seguo · ${infDove(url)}`);
+  }
+  function infPorta(o) {
+    if (!INFERMERIA) return;
+    const no = infPermessa({ ...o, pagina: infPagina() });
+    if (no) infRifiuta(o.tipo === "pdf" ? "referto" : "richiesta", `${no} · ${String(o.method || "GET").toUpperCase()} ${infDove(o.url)}`);
+  }
+
   async function fetchDocVero(url, { method = "GET", body = null, signal } = {}) {
+    infPorta({ url, method, body, tipo: "pagina" });   // (la build Infermeria: solo le finestre Risultati della pagina)
     // Enforce, not just promise, that nothing ever leaves the hospital origin.
     const target = new URL(url, location.href);
     if (target.origin !== location.origin) {
@@ -629,9 +711,10 @@
         method, body, signal: ctl.signal,
         credentials: "same-origin",
         cache: "no-store",
-        redirect: "follow",
+        redirect: INFERMERIA ? "manual" : "follow",   // (la build Infermeria: nessun rinvio seguito da sé — infRinvio)
         headers: method === "POST" ? { "Content-Type": "application/x-www-form-urlencoded" } : undefined,
       });
+      infRinvio(res, target.href);
       // La scadenza e lo STOP devono coprire ANCHE il corpo: il vecchio
       // finally li spegneva appena arrivavano le intestazioni, e un corpo che
       // non arriva mai lasciava la corsa appesa senza modo di fermarla.
@@ -1095,6 +1178,36 @@
   // venuto male (la riga che non si vede, l'elenco di un'altra risorsa).
   const ritentabile = (err) => { err.ritentabile = true; return err; };
 
+  // (3.99.3) La pagina di UN paziente, certa, anche senza i pulsanti delle richieste (un login che non ordina, la build
+  // Infermeria): il modulo della scheda clinica (form AmbulatorioPSO con MVPG=PsoEpisodioClinicoAmbulatorio e il suo
+  // EPISODIO_ID), l'indirizzo che non dice un altro episodio, e nessun altro episodio nominato nella pagina (una lista
+  // ne nomina tanti). → { ep, tipo } o { motivo, tipo }. `tipo`: l'MVPG della pagina; nel motivo solo nomi di pagine e
+  // di moduli, mai un dato del paziente.
+  const PAGINA_SCHEDA = "PsoEpisodioClinicoAmbulatorio";
+  function paginaPaziente(doc, baseUrl) {
+    const mvpgUrl = param(baseUrl, "MVPG") || "";
+    const f = doc.querySelector('form[name="AmbulatorioPSO"]');
+    let mvpgForm = "", epForm = "";
+    try { const u = new URL(f ? f.getAttribute("action") || "" : "", baseUrl); mvpgForm = u.searchParams.get("MVPG") || ""; epForm = u.searchParams.get("EPISODIO_ID") || ""; } catch { /* sotto */ }
+    const tipo = mvpgUrl || mvpgForm || "";
+    const nome = `pagina «${tipo || "senza MVPG"}»`;
+    if (!f) return { motivo: `${nome} senza il modulo AmbulatorioPSO della scheda clinica: questa pagina non la conosco`, tipo };
+    if (mvpgForm !== PAGINA_SCHEDA) return { motivo: `${nome}: il modulo AmbulatorioPSO non è della scheda clinica (MVPG «${mvpgForm || "nessuno"}»)`, tipo };
+    if (!epForm) return { motivo: `${nome}: il modulo AmbulatorioPSO senza EPISODIO_ID`, tipo };
+    const epUrl = param(baseUrl, "EPISODIO_ID");
+    if (epUrl && epUrl !== epForm) return { motivo: `${nome}: l'episodio dell'indirizzo non è quello del modulo`, tipo };
+    // gli episodi che la pagina nomina: nei link, nelle azioni dei moduli, negli onclick (window.open(…)), nei campi
+    // nascosti EPISODIO_ID — uno diverso, e la pagina non è certa
+    const altro = (v) => { let x = ""; try { x = decodeURIComponent(v); } catch { x = v; } return !!x && x !== epForm; };
+    for (const el of doc.querySelectorAll('a[href*="EPISODIO_ID="], form[action*="EPISODIO_ID="], [onclick*="EPISODIO_ID="]')) {
+      for (const at of ["href", "action", "onclick"]) {
+        for (const m of String(el.getAttribute(at) || "").matchAll(/[?&]EPISODIO_ID=([^&#'"\s;)]*)/g)) if (altro(m[1])) return { motivo: `${nome}: la pagina nomina più di un episodio`, tipo };
+      }
+    }
+    for (const el of doc.querySelectorAll('input[name="EPISODIO_ID"]')) if (altro(String(el.getAttribute("value") ?? el.value ?? "").trim())) return { motivo: `${nome}: un campo EPISODIO_ID della pagina dice un altro episodio`, tipo };
+    return { ep: epForm, tipo: tipo || mvpgForm };
+  }
+
   // Patient page: entry links to open a new richiesta.
   function patientModel(doc, baseUrl) {
     const link = (title) => {
@@ -1499,6 +1612,7 @@
   // asked for. This never hangs and never hijacks the page.
   let harvestSeq = 0;
   function harvestInlinePdf(url, { html, baseUrl, signal, timeoutMs = 6000 } = {}) {
+    if (INFERMERIA) return Promise.reject(new StopError("Non in questa build", "la replica del visualizzatore"));
     return new Promise((resolve, reject) => {
       // (il segno dei messaggi della replica: a caso, non un contatore che uno script della pagina indovina)
       const cb = `__psaH${++harvestSeq}_${[...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
@@ -2620,6 +2734,7 @@
   // funzione ogni ricorsione ripartiva da zero e il tetto vero era 6+6×6 = 43.
   const MAX_TENTATIVI = 6;
   async function fetchPdf(url, { signal, hop = 0, budget } = {}) {
+    infPorta({ url, method: "GET", tipo: "pdf", hop });   // (la build Infermeria: il rinvio del referto della pagina, e i suoi passi)
     budget = budget || { n: 0 };
     const target = new URL(url, location.href);
     if (target.origin !== location.origin) {
@@ -2639,7 +2754,7 @@
     let res, buf;
     try {
       try {
-        res = await fetch(target.href, { signal: ctl.signal, credentials: "same-origin", cache: "no-store", redirect: "follow" });
+        res = await fetch(target.href, { signal: ctl.signal, credentials: "same-origin", cache: "no-store", redirect: INFERMERIA ? "manual" : "follow" });
       } catch (e) {
         // Solo l'errore di rete (TypeError) si traduce: timeout e stop
         // restano quello che sono. Quasi sempre è un rinvio verso un ALTRO
@@ -2649,6 +2764,7 @@
         if (!(e instanceof TypeError)) throw e;
         throw new StopError("Non raggiungibile da qui", "rete, o rinvio a un altro server");
       }
+      infRinvio(res, target.href);   // (la build Infermeria: un rinvio HTTP non si segue)
       if (new URL(res.url || target.href).origin !== location.origin) {
         // si dice DOVE (solo il server: nell'indirizzo ci sono gli id del paziente)
         throw new StopError("Il documento sta su un altro server", `rimanda a ${new URL(res.url).origin}`);
@@ -2690,12 +2806,13 @@
         try {
           const r = await fetchPdf(u.href, { signal, hop: hop + 1, budget });
           return r ? { ...r, via: r.via || via } : r;
-        } catch (e) { if (e?.name === "AbortError") throw e; return null; }
+        } catch (e) { if (e?.name === "AbortError" || e?.infermeria) throw e; return null; }   // (un passo che la porta rifiuta ferma la lettura)
       };
 
       // 1. explicit references in the markup (old apps still use <frameset>)
+      // (la build Infermeria: solo i src di frame, iframe, embed e object — mai un link, un modulo, un window.open, uno script)
       const domCands = [];
-      for (const el of doc.querySelectorAll('frame[src], iframe[src], embed[src], object[data], a[href], form[action]')) {
+      for (const el of doc.querySelectorAll(INFERMERIA ? "frame[src], iframe[src], embed[src], object[data]" : 'frame[src], iframe[src], embed[src], object[data], a[href], form[action]')) {
         const v = el.getAttribute("src") || el.getAttribute("data") || el.getAttribute("href") || el.getAttribute("action");
         const loose = el.tagName === "FRAME" || el.tagName === "IFRAME" || el.tagName === "EMBED" || el.tagName === "OBJECT";
         if (v && (loose || /jasperservlet|uploaddownload|\.pdf|report|stampa/i.test(v))) domCands.push(v);
@@ -2722,11 +2839,12 @@
         }
       }
       domCands.push(rinvio ? rinvio[1].trim().replace(/^(["'])([\s\S]*)\1$/, "$2").trim() : undefined);
-      for (const m of text.matchAll(/window\.open\(\s*["']([^"']+)["']/gi)) domCands.push(m[1]);
+      if (!INFERMERIA) for (const m of text.matchAll(/window\.open\(\s*["']([^"']+)["']/gi)) domCands.push(m[1]);
       for (const c of domCands) { const r = await attempt(c, "link nella pagina"); if (r) return r; }
 
       // 2. a whole direct-pdf URL sitting in the viewer's own script
-      for (const c of pdfCandidates(text)) { const r = await attempt(c, "URL nello script"); if (r) return r; }
+      // (la build Infermeria no: il testo di uno script non è una pagina che il gestionale indica)
+      if (!INFERMERIA) for (const c of pdfCandidates(text)) { const r = await attempt(c, "URL nello script"); if (r) return r; }
 
       // Qui prima c'era una terza strada: prendere l'id del documento dalla
       // pagina e COSTRUIRE l'indirizzo del PDF. È stata tolta. Un indirizzo
@@ -2735,6 +2853,8 @@
       // indirizzi si prendono dalla pagina, e questa era l'unica eccezione.
 
       // 3. replay the viewer (sandboxed) and take the URL/Blob it produces
+      // (la build Infermeria no: la replica fa girare gli script del visualizzatore, e quelli chiedono quello che vogliono)
+      if (INFERMERIA) throw new ViewerError(target.href);
       try { return { ...(await harvestInlinePdf(target.href, { html: text, baseUrl: base, signal })), via: "replay del visualizzatore" }; }
       catch (e) {
         if (e?.name === "AbortError") throw e;
@@ -3030,7 +3150,21 @@
     }
     return t;
   }
-  const store = TABELLONE ? magazzino(MEM, inoltra) : magazzino(localStorage, specchia);
+  // (3.99.3) La build Infermeria non scrive NIENTE nel sito del gestionale: né localStorage, né sessionStorage. I suoi
+  // due magazzini (quello «di PC» e quello «di scheda») stanno in memoria, e quello che deve sopravvivere al
+  // ricaricarsi della pagina (il gestionale ricarica a ogni clic) va al service worker, nel SUO storage.session —
+  // per episodio E per chi è nel gestionale (infCache, infermeria-sw.js): un altro utente sullo stesso PC non
+  // ritrova niente. Senza sapere chi è nel gestionale, niente si tiene (resta in memoria finché la pagina c'è).
+  // (INF_NS: il prefisso che una copia 3.99.3 di prova usava nel sessionStorage — lo sgombero lo toglie ancora)
+  const INF_NS = "psassist-inf:";
+  const memInf = (segna) => {
+    const m = new Map();
+    return { m, dep: { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { m.set(k, String(v)); }, removeItem: (k) => { m.delete(k); }, chiavi: () => [...m.keys()] }, segna };
+  };
+  const INF_MEM = { s: memInf(), t: memInf() };
+  let infSalvaT = 0;
+  const infScritto = () => { clearTimeout(infSalvaT); infSalvaT = setTimeout(() => infSalva(), 400); };
+  const store = TABELLONE ? magazzino(MEM, inoltra) : INFERMERIA ? magazzino(INF_MEM.s.dep, infScritto) : magazzino(localStorage, specchia);
   // il presidio del giro: chi lo tiene, su quale richiesta, e da quando
   const presidioLibero = (rid, token) => {
     const p = store.get(PRESIDIO, null);
@@ -3044,7 +3178,7 @@
   // flag): sessionStorage survives the same-tab navigation but is invisible
   // to other tabs, so two patients in two tabs can never clobber or clear
   // each other's pending confirm.
-  const tabStore = magazzino(sessionStorage);
+  const tabStore = INFERMERIA ? magazzino(INF_MEM.t.dep, infScritto) : magazzino(sessionStorage);
 
   // ------------------------------------------------- IL CANCELLO DEL MOTORE
   // Mentre un motore manda gli esami di un ordine, nient'altro chiede pagine
@@ -3071,7 +3205,7 @@
   let MOTORE_SW = null;            // il motore che il service worker dice preso, da chi
   let MIA_SCHEDA = null;           // il numero di questa scheda, detto dal service worker
   const motoreAttivo = (x) => !!x && (x.stato === "avvio" || x.stato === "corre");
-  try {
+  if (!INFERMERIA) try {   // (la build Infermeria: storage.session non è della pagina — bg.js; niente ordini da seguire)
     chrome.storage.session.get(["ordini", "motore"]).then((o) => {
       if (Array.isArray(o && o.ordini)) ORDINI_VIVI = o.ordini;
       MOTORE_SW = (o && o.motore) || null;
@@ -9143,7 +9277,24 @@
   const EXT_AVVIO = hasExt();
   const extPersa = () => EXT_AVVIO && !hasExt();
   // (nessuna risposta = `perso`: il service worker non l'ha detta, non ha detto di no)
+  // (3.99.3) La build Infermeria chiede al service worker solo questo (il secondo muro: il primo è bg.js, BG_INF_TIPI):
+  // gli errori, pdf.js per leggere un referto, e i referti salvati su questo PC (cacheRef coi byte già letti, mai un
+  // indirizzo). Tutto il resto non parte: {ok:false, infermeria:true}, e si annota (INF_RIFIUTI).
+  const INF_ASK = new Set(["errore", "pdfjs", "infCache", "cacheRef", "getRef", "listRef", "chiRef", "delRef"]);
+  const INF_CON_OP = new Set(["infCache", "cacheRef", "getRef", "listRef", "chiRef", "delRef"]);
+  const infAskPermesso = (msg) => !!msg && typeof msg === "object" && INF_ASK.has(msg.t) && !(msg.t === "cacheRef" && typeof msg.data !== "string");
   const ask = (msg) => new Promise((res) => {
+    if (INFERMERIA && !infAskPermesso(msg)) {
+      const t = msg && typeof msg === "object" ? String(msg.t || "?").slice(0, 40) : "?";
+      INF_RIFIUTI.push({ ts: Date.now(), cosa: "messaggio", dettaglio: t });
+      if (INF_RIFIUTI.length > 50) INF_RIFIUTI.shift();
+      return res({ ok: false, infermeria: true, why: "non in questa build" });
+    }
+    // (quello che si tiene, si tiene per chi è nel gestionale: senza saperlo, niente)
+    if (INFERMERIA && INF_CON_OP.has(msg.t)) {
+      if (!INF_OP) return res({ ok: false, infermeria: true, why: "non so chi è nel gestionale: niente si tiene" });
+      msg = { ...msg, op: INF_OP };
+    }
     try { chrome.runtime.sendMessage(msg, (r) => { void chrome.runtime.lastError; res(r || { ok: false, perso: true }); }); }
     catch { res({ ok: false, perso: true }); }
   });
@@ -10066,7 +10217,7 @@
     // clic): quelle dell'ultimo secondo e mezzo non si perdono. Tutte, a
     // mucchi di 200.
     registroAlRegistratore(riga) {
-      if (!hasExt() || TABELLONE) return;
+      if (!hasExt() || TABELLONE || INFERMERIA) return;   // (la build Infermeria non ha registratore)
       (this._regRighe = this._regRighe || []).push(senzaQuesito(String(riga)).slice(0, 2000));
       if (!this._regVia) {
         this._regVia = true;
@@ -12552,6 +12703,13 @@
     // l'episodio della pagina aperta. La lista del PS non ne ha uno suo: i
     // suoi link portano quello del primo in elenco, che non è «qui».
     epDiQuesta() { return this.episodeId && !this.listaPs() ? this.episodeId : ""; }
+    // (3.99.3) L'episodio da LEGGERE (la Tabella esami, la lettura del laboratorio all'apertura): quello di epDiQuesta,
+    // o — sulla pagina di un paziente certa ma senza i pulsanti delle richieste (paginaPaziente: un login che non
+    // ordina, o la build Infermeria) — il suo. Mai per ordinare: ordini, Richieste e telefono guardano epDiQuesta.
+    // (3.99.3) Una pagina «solo Esami» della build del medico (un login che non ordina): quello che si legge resta in
+    // questa scheda — niente portale, niente archivio del PC, niente copie dei referti salvate, niente per il telefono.
+    soloQui() { return !INFERMERIA && !!this.soloEsami && !this.epDiQuesta(); }
+    epLettura() { return this.epDiQuesta() || (this.soloEsami && this.soloEsami.ep && this.soloEsami.ep === this.episodeId ? this.episodeId : ""); }
     listaPs() { return this.pageType === "patient" && !(this.entry && (this.entry.labUrl || this.entry.radioUrl)); }
     // Richieste | Esiti nella fila delle schede: dove c'è un paziente — la sua
     // pagina, una sua pagina «altra», il carrello di una sua richiesta (lì
@@ -14616,6 +14774,7 @@
     // quello che il programma sa di lui, non solo i numeri.
     // (`verificato`: l'intestazione del PDF è stata confrontata col paziente; `letto`: quando — la copia lo dice)
     async archiviaReferto(e, righe, verificato = false) {
+      if (INFERMERIA || this.soloQui()) return;   // (la build Infermeria: nessuna scheda clinica nell'archivio dell'estensione)
       if (!hasExt() || !righe || !righe.length) return;
       const chiave = this.chiavePaz();
       if (!chiave || chiave === "nome:") return;
@@ -14631,6 +14790,7 @@
     }
     // …e la toglie, se il PDF si è rivelato di un altro paziente
     togliRefertoDaScheda(id) {
+      if (INFERMERIA || this.soloQui()) return Promise.resolve();
       if (this.storico && Array.isArray(this.storico.referti)) this.storico = { ...this.storico, referti: this.storico.referti.filter((r) => r && r.id !== id) };
       const chiave = this.chiavePaz();
       if (!hasExt() || !chiave || chiave === "nome:") return Promise.resolve();
@@ -14641,7 +14801,7 @@
     // quello che il pannello sa di lui sta in un posto solo: la tabella del
     // portale e le finestre Risultati del gestionale, parziali comprese.
     async archiviaPrelievo(e, rows, cf, scartate, letto = 0) {
-      if (!hasExt() || !rows || !rows.length) return;
+      if (INFERMERIA || this.soloQui() || !hasExt() || !rows || !rows.length) return;   // (la build Infermeria: i valori restano nella scheda, sessionStorage)
       // (l'episodio: la finestra è della pagina di questo episodio — le letture dello stesso episodio si sommano,
       // unisciStorico; e il codice fiscale che l'episodio ha già, se la finestra non lo scrive: la stessa scheda
       // del portale, non una seconda «per nome» che nessuno avrebbe più mostrato)
@@ -15786,12 +15946,12 @@
     // Dice se i valori sono arrivati (una finestra, o lo storico).
     // (riuscita: la firma del laboratorio di quando è partita — labLetto —, e l'ora della lettura)
     async caricaValori(opts = {}) {
-      const ep = this.epDiQuesta(), firma = hasExt() && ep && this.pageType === "patient" ? firmaLab(document, location.href) : null;
+      const ep = this.epLettura(), firma = hasExt() && ep && this.pageType === "patient" ? firmaLab(document, location.href) : null;
       const letto = await this.leggiValori(opts);
       if (letto) {
         this._labLetto = Date.now();
         this._autoEsito = null;   // (riuscita: l'errore della lettura da sé, nella barra della Tabella, non vale più)
-        if (firma != null && this.epDiQuesta() === ep) labLetto(ep, firma);
+        if (firma != null && this.epLettura() === ep) labLetto(ep, firma);
       }
       return letto;
     }
@@ -15811,9 +15971,10 @@
       const storico = await this.storicoInSottofondo();
       return lette || !!storico;
     }
-    conPortale() { return this.pageType !== "vista" && hasExt() && !!this.nomePaziente() && !!this.linkStorico(); }
+    conPortale() { return !INFERMERIA && !this.soloQui() && this.pageType !== "vista" && hasExt() && !!this.nomePaziente() && !!this.linkStorico(); }
 
     async caricaStorico() {
+      if (INFERMERIA || this.soloQui()) return;   // (né la build Infermeria, né una pagina «solo Esami»: niente archivio del PC)   // (la build Infermeria: niente scheda clinica né portale)
       // (anche su una pagina «altra» del suo paziente: la scheda in archivio, da leggere e basta)
       if (!(this.pageType === "patient" || (this.pageType === "vista" && this.epDiQuesta())) || !hasExt()) return;
       const prima = (this.storico?.letto || 0) + "|" + this.storicoAltri;
@@ -15833,6 +15994,7 @@
     }
 
     async refreshRefCache() {
+      if (this.soloQui()) return;   // (una pagina «solo Esami»: le copie salvate dal medico non si mostrano qui)
       const ids = this.refertiMostrati().map((e) => e.id);
       if (!hasExt() || !ids.length) return;
       const r = await ask({ t: "listRef", ep: this.episodeId, ids });
@@ -15993,10 +16155,13 @@
         // un sistema che si è già visto stare nel portale (ECG, RIS) ci va
         // diretto: chiedere di nuovo il link al gestionale solo per scoprire
         // che rimanda là sarebbe una richiesta in più
-        if (nelPortale(e)) return { buf: await this.refertoDalPortale(e), salvato: true };
+        if (!INFERMERIA && !this.soloQui() && nelPortale(e)) return { buf: await this.refertoDalPortale(e), salvato: true };
         buf = await (await fetchPdf(e.url, {})).blob.arrayBuffer();
       } catch (err) {
         if (err?.name === "AbortError" || !hasExt()) throw err;
+        // (3.99.3) la build Infermeria, e una pagina «solo Esami» della build del medico: né il portale (una scheda dietro),
+        // né il service worker che segue l'indirizzo
+        if (INFERMERIA || this.soloQui()) throw err && err.portale ? new StopError("Il referto sta nel portale", "si apre dall'icona del gestionale") : err;
         if (err && err.portale) {
           segnaPortale(e);
           return { buf: await this.refertoDalPortale(e), salvato: true };
@@ -16013,6 +16178,9 @@
         return { buf: bufDaB64(g.data), salvato: true };
       }
       if (!hasExt()) return { buf, salvato: false };
+      // (la build Infermeria senza sapere chi è nel gestionale, o una pagina «solo Esami» della build del medico: letto,
+      // mostrato in questa pagina, e non tenuto — niente copia per il PC né per il telefono)
+      if ((INFERMERIA && !INF_OP) || this.soloQui()) return { buf, salvato: true, soloQui: true };
       const res = await ask({ t: "cacheRef", id, ep, pk, data: bufB64(buf), size: buf.byteLength });
       if (res && res.ok) {
         this.refCache = { ...(this.refCache || {}), [id]: res.size || 1 };
@@ -16096,11 +16264,13 @@
     // (`referti: false`: solo i valori — il ⟳ del tabellone, che rilegge dietro chi è stato aperto: lo stato e il laboratorio, niente PDF)
     // (`apertura`: la chiamata dell'avvio della pagina — con la Tabella esami accesa decide anche lei, una volta per pagina: tabellaApertura)
     async autoCarica({ referti = true, apertura = false } = {}) {
-      const ep = this.epDiQuesta();
+      // (3.99.3) la build Infermeria: all'apertura MAI un referto — solo i valori, dalle finestre Risultati
+      if (INFERMERIA) referti = false;
+      const ep = this.epLettura();
       if (!hasExt() || !ep || this._auto || this._salva || this._refreshAll || this._sotto) return;
       if (this.ordineInCorso()) return this.autoDopoOrdine({ referti, apertura });
       await Promise.all([this.refreshRefCache().catch(() => {}), this.caricaStorico().catch(() => {})]);
-      if (this.epDiQuesta() !== ep || this._auto || this._salva || this._refreshAll || this._sotto) return;
+      if (this.epLettura() !== ep || this._auto || this._salva || this._refreshAll || this._sotto) return;
       const tutti = store.get(AUTO_CARICA, {}) || {};
       const prima = tutti[ep] || {};
       const ora = Date.now();
@@ -16124,7 +16294,7 @@
       store.set(AUTO_CARICA, tutti);
       const au = this._auto = { ep, nLab: leggiVal ? (this.conPortale() ? 1 : 0) + this.finestreMancanti({ incomplete: true }).length : 0,
         nRef: daSalvare.length, labFatto: !leggiVal, stop: false };
-      const ferma = () => au.stop || this.epDiQuesta() !== ep;
+      const ferma = () => au.stop || this.epLettura() !== ep;
       // un ordine partito intanto: chi è già in volo finisce, il resto aspetta
       const aspetta = async () => { while (this.ordineInCorso() && !ferma()) await sleep(2000); };
       const via = () => { au.stop = true; };
@@ -16182,6 +16352,7 @@
     // pagina lo scarica e lo mostra da sé, e lo script del portale ne passa
     // una copia; la scheda si chiude. Nessuna richiesta nostra.
     async refertoDalPortale(e) {
+      if (INFERMERIA || this.soloQui()) throw new StopError("Non in questa build", "il portale");
       // con chi è e cosa si è chiesto: là, fra i PDF che il portale mostra, si tiene il suo
       const chi = this.identitaPaz();
       const r = await ask({ t: "apriRefertoSotto", url: e.url, id: e.id, ep: this.episodeId, pk: this.chiavePaz(),
@@ -17296,8 +17467,9 @@
       }
       const lib = await pdfjsPronto().catch(() => null);
       if (!lib) return false;
+      // (la build Infermeria: il visore in sola lettura — niente «Stampa»)
       return apriVisore(lib, buf, [this.nomePaziente(), shortLabel(e.label), e.when].filter(Boolean).join(" · "),
-        { stampa: () => this.stampaReferto(e, buf) });
+        { stampa: INFERMERIA ? null : () => this.stampaReferto(e, buf) });
     }
 
     // «Stampa» nel visore: sull'A4 del medico con la stampa automatica (lo
@@ -17490,7 +17662,7 @@
       const ts = Date.now();
       const tutte = tenute.length ? [...rows, ...tenute] : rows;
       tabStore.set(key, { ts, rows: tutte, scartate, cf, meta: risMeta(e) });
-      segRisLetto(this.episodeId, e.id, rows, e.url, risMeta(e));   // (il segno di «letta» per tutti: Aggiorna da solo non la rilegge, 27)
+      if (!this.soloQui()) segRisLetto(this.episodeId, e.id, rows, e.url, risMeta(e));   // (il segno di «letta» per tutti: Aggiorna da solo non la rilegge, 27; una pagina «solo Esami»: niente per gli altri)
       // in scheda PRIMA di rileggerla, o la riga «Storico» negli Esiti
       // comparirebbe solo alla prossima visita. Un archivio che fallisce non
       // è un prelievo non letto: i valori sono già qui sopra.
@@ -19079,21 +19251,50 @@
   // dove il riquadro può esserci: la pagina di un paziente (che ordina: non la
   // lista di un'area), la scheda del medico — non quella di un ordine o del ponte.
   // `tabellaPerche`: "" se può, se no quale pezzo manca (per il Registro).
+  // (3.99.3) Senza i pulsanti delle richieste («Richieste Laboratorio/Radiologia»: un login che non ordina, o la build
+  // Infermeria) la Tabella c'è lo stesso, sulla pagina di un paziente CERTA (paginaPaziente, 10-pagine.js), con la
+  // sola scheda «Esami»: niente Richieste, niente Farmaci. Il perché sta nel Registro: «pagina senza i pulsanti delle
+  // richieste: solo Esami», e l'MVPG.
   function tabellaPerche(panel) {
     if (!panel) return "nessun pannello";
     if (!hasExt()) return "senza estensione";
-    if (SOLA_LETTURA) return "build di sola lettura";
+    if (SOLA_LETTURA && !INFERMERIA) return "build di sola lettura";
     if (TABELLONE) return "tabellone";
     if (LAVORO) return "scheda di un ordine";
     if (PONTE_VALORI) return "scheda del ponte";
-    if (panel.pageType !== "patient") return `pagina «${panel.pageType}», non del paziente`;
+    const tipo = param(location.href, "MVPG") || "";
+    if (panel.pageType !== "patient") {
+      const pp = paginaPaziente(document, location.href);
+      return `pagina «${panel.pageType}», non del paziente (${pp.motivo || `MVPG «${tipo || "nessuno"}»`})`;
+    }
     if (!panel.entry) return "modello della pagina non letto";
-    if (!(panel.entry.labUrl || panel.entry.radioUrl)) return "nessun link a[title=\"Richieste Laboratorio\"] né a[title=\"Richieste Radiologia\"]: per il pannello è una lista, non un paziente";
-    if (!panel.epDiQuesta()) return "nessun episodio della pagina";
+    if (!(panel.entry.labUrl || panel.entry.radioUrl) && !panel.soloEsami) {
+      return `pagina senza i pulsanti delle richieste (a[title="Richieste Laboratorio"], a[title="Richieste Radiologia"]) e non certa come pagina di un paziente: ${
+        panel.soloEsamiPerche || `pagina «${tipo || "senza MVPG"}»`}`;
+    }
+    if (!panel.epLettura()) return `nessun episodio della pagina (pagina «${tipo || "senza MVPG"}»)`;
     return "";
   }
+  // Le schede del riquadro: «Esami» sempre; «Richieste» e «Farmaci» solo dove la pagina ordina (i suoi pulsanti): su una
+  // pagina «solo Esami» Farmaci non farebbe niente (farmaciIncerto non riconosce l'episodio), e non c'è. Nella build
+  // Infermeria solo «Esami».
+  function tabellaSchede(panel) {
+    if (INFERMERIA) return ["esami"];
+    const ordina = !!(panel && panel.entry && (panel.entry.labUrl || panel.entry.radioUrl));
+    return ordina ? ["esami", "richieste", "farmaci"] : ["esami"];
+  }
+  // una scheda che qui non c'è: mai costruita, mai raggiunta (le prove ci provano)
+  function tabellaSchedaQui(panel, k) {
+    if (tabellaSchede(panel).includes(k)) return true;
+    if (INFERMERIA) infRifiuta("scheda della Tabella", `«${k}» non c'è in questa build`);
+    throw new StopError("Non da questa pagina", `«${k}»: la pagina non ha i pulsanti per farlo`);
+  }
   const tabellaPossibile = (panel) => !tabellaPerche(panel);
-  const tabellaAccesa = () => store.get(TAB_ON, false) === true;
+  // (la build Infermeria: l'interruttore sta nella pagina della stazione, «Tabella esami nel gestionale» — in
+  // chrome.storage.local, INF_TAB_ON —, letto all'avvio da bootInfermeria; spento finché non lo si è letto)
+  let INF_TAB_ACCESA = false;
+  const INF_TAB_ON = "infermeria.tabella";
+  const tabellaAccesa = () => (INFERMERIA ? INF_TAB_ACCESA : store.get(TAB_ON, false) === true);
   const tabellaFissa = () => store.get(TAB_FISSA, false) === true;
   // il corpo è in vista: tenuto aperto, o aperto al passaggio
   const tabellaCorpoSu = () => !!TB && (tabellaFissa() || !!TB.sovra);
@@ -19230,7 +19431,7 @@
     // scheda clinica solo se è una lettura del laboratorio — valori, o il portale —: una scheda nata da un referto
     // archiviato (archiviaReferto) porta l'ora di quel referto, e non diceva «letti alle» di un laboratorio mai letto)
     const lettiAlle = Math.max(oraCopiaLab(panel), Number(panel._labLetto) || 0,
-      Number(((store.get(AUTO_CARICA, {}) || {})[panel.epDiQuesta()] || {}).letto) || 0);
+      Number(((store.get(AUTO_CARICA, {}) || {})[panel.epLettura()] || {}).letto) || 0);
     const legge = !!(panel._refreshAll || panel._sotto || (panel._auto && !panel._auto.labFatto));
     const occupato = !!(panel._refreshAll || panel._sotto || panel._auto || panel._salva);
     // in arrivo: il pannello sta leggendo da sé (o sta per farlo, all'apertura) — la riserva d'altezza
@@ -19296,7 +19497,8 @@
   // il comando che dice in che modo si è: «📌 Tieni aperta» (fa quello che fa il clic sul bottone) o «Riduci».
   function tabellaTesta(panel, fissa) {
     const scheda = TB.scheda;
-    const tabs = `<span class="tbtabs" role="tablist">${[["esami", "Esami"], ["richieste", "Richieste"], ["farmaci", "Farmaci"]].map(([k, t]) =>
+    const qui = tabellaSchede(panel);
+    const tabs = `<span class="tbtabs" role="tablist">${[["esami", "Esami"], ["richieste", "Richieste"], ["farmaci", "Farmaci"]].filter(([k]) => qui.includes(k)).map(([k, t]) =>
       `<button type="button" role="tab" class="tbtab${scheda === k ? " on" : ""}" data-tbtab="${k}" aria-selected="${scheda === k}">${t}</button>`).join("")}</span>`;
     const n = panel.selected ? panel.selected.size : 0;
     const carrello = scheda === "richieste" && n ? `<span class="tbcarr"><b>${n} ${n === 1 ? "esame" : "esami"}</b> nel carrello</span>` : "";
@@ -19339,7 +19541,9 @@
       const concl = grave ? GRAVE_ALTRO
         : t && t.stato === "testo" ? anteprimaReferto(t.righe)
         : t && t.stato === "macchina" ? "Solo il tracciato della macchina: nessun referto scritto."
-        : busy ? "leggo…" : err ? "non letto" : salvato ? "salvato su questo PC" : "testo non ancora letto";
+        : busy ? "leggo…" : err ? "non letto" : salvato ? "salvato su questo PC"
+        // (la build Infermeria: lo stato che dice il diario — il referto c'è, e da quando; il testo solo dopo «⭳ Carica i referti»)
+        : INFERMERIA ? `refertato${/\d{1,2}:\d{2}$/.test(e.when || "") ? ` alle ${String(e.when).slice(-5)}` : ""}` : "testo non ancora letto";
       const intero = t && t.stato === "testo" ? t.righe.join("\n") : "";
       const aperto = espansi.has(e.id) && !!intero;
       const apri = apribileTabella(e.id, panel.refCache, hasExt())
@@ -19358,10 +19562,18 @@
         <span class="tbcn">${x.eseguita ? "in corso · immagini pronte, referto non ancora" : `in corso${attesaDa(x.ts) ? ` da ${esc(attesaDa(x.ts, true))}` : ""}`}</span><span class="tbaz"></span>
       </div>`;
     const nRef = m.referti.length + m.attAltre.length;
+    // (3.99.3) la build Infermeria: i referti si leggono SOLO col bottone «⭳ Carica i referti» (mai all'apertura), sotto il
+    // login di chi è nel gestionale; quelli già salvati su questo PC mostrano il testo e «Apri» (il visore, in sola lettura)
+    const daCaricare = INFERMERIA ? m.referti.filter((e) => !(panel.refCache || {})[e.id]).length : 0;
+    const carRef = INFERMERIA && m.referti.length ? `<button type="button" class="tbleggi" data-tbrefcar="1"${busy || panel._salva || !daCaricare ? " disabled" : ""} title="${
+      esc(daCaricare ? `Legge ${daCaricare === 1 ? "il referto" : `i ${daCaricare} referti`} di questo paziente non ancora salvati su questo PC` : "Tutti i referti sono già salvati su questo PC")}">${
+      panel._salva ? "Leggo i referti…" : "⭳ Carica i referti"}</button>` : "";
+    const quieta = INFERMERIA && nRef ? `<div class="tbleg">Il referto si apre dall'icona del gestionale.</div>` : "";
     const ref = `<section class="tbsez" aria-label="Referti">
         <div class="tbh">Referti${nRef ? ` <span class="m">${[m.referti.length ? `${m.referti.length} ${m.referti.length === 1 ? "referto" : "referti"}` : "",
-          m.attAltre.length ? `${m.attAltre.length} in corso` : ""].filter(Boolean).join(" · ")}</span>` : ""}</div>
+          m.attAltre.length ? `${m.attAltre.length} in corso` : ""].filter(Boolean).join(" · ")}</span>` : ""}${carRef ? ` ${carRef}` : ""}</div>
         ${nRef ? `<div class="tbrefs">${m.referti.map(rigaRef).join("")}${m.attAltre.map(rigaIn).join("")}</div>` : `<div class="tbvuoto">Nessun referto.</div>`}
+        ${quieta}
       </section>`;
     return lab + ref;
   }
@@ -19371,6 +19583,7 @@
   // casella «Quesito o esame…» coi quesiti, in mezzo (scorre) i profili e gli esami in colonne, in
   // fondo, sempre in vista, la riga dell'ordine, il carrello e la Conferma.
   function tabellaRichieste(panel) {
+    tabellaSchedaQui(panel, "richieste");
     const t = document.createElement("template");
     t.innerHTML = panel.viewIdle(nomeInPagina(), panel.epDiQuesta());
     const via = (sel) => { const el = t.content.querySelector(sel); if (!el) return ""; const h = el.outerHTML; el.remove(); return h; };
@@ -19487,6 +19700,7 @@
   // Leggere (caricaTerapie): come il telefono, quando il medico apre «Farmaci» o tocca ↻ Rileggi. Senza un iPhone
   // associato il PC non tiene l'ultima lettura: la scheda dietro apre la pagina Terapia, legge, e si chiude.
   async function farmaciLeggi(panel, auto = false, rileggi = false) {
+    tabellaSchedaQui(panel, "farmaci");
     const f = farmaciStato(), chi = farmaciChi(panel);
     if (f.legge || chi.perche) return;
     f.legge = true;
@@ -19553,6 +19767,7 @@
   // «Conferma per ROSSI M.» (confermaFarmaco): una terapia, una volta. Il numero (rq) resta finché non si sa
   // com'è andata: rimandato, il PC risponde com'è andata e non la rifà. Il paziente si ricontrolla qui, adesso.
   async function farmaciConferma(panel) {
+    tabellaSchedaQui(panel, "farmaci");
     const f = farmaciStato(), s = f.tf, l = f.l;
     if (!s || s.ep !== f.ep || !s.v || !l || s.stato || (s.esito && s.esito.tono !== "err")) return;
     if (farmacoTesto(s.v).length < 3) { s.esito = { tono: "err", testo: "Scrivi la descrizione del farmaco (almeno 3 caratteri)" }; return farmaciRidisegna(); }
@@ -19617,6 +19832,7 @@
     ? `<div class="${cl}${p.allergie.k === "ros" ? " ros" : ""}">${esc(p.allergie.t)}</div>` : "");
   const farmaciChiHtml = (p) => `<div class="tfchi">${p.omonimo ? '<span class="tfom">⚠ </span>' : ""}${esc(farmaciChiTesto(p))}</div>`;
   function tabellaFarmaci(panel) {
+    tabellaSchedaQui(panel, "farmaci");
     const f = farmaciStato(), chi = farmaciChi(panel), p = chi.p;
     if (!p) return `<div class="tf"><div class="tfno" role="alert">${esc(chi.perche)}</div></div>`;
     return `<div class="tf">${farmaciChiHtml(p)}${farmaciAllergie(p)}${f.tf && f.tf.ep === chi.ep && f.l ? farmaciFoglio(p, f) : farmaciLista(p, f)}</div>`;
@@ -19711,6 +19927,7 @@
   }
   // i gesti del medico nella scheda «Farmaci» (dal clic della Tabella)
   function farmaciAzione(panel, el) {
+    tabellaSchedaQui(panel, "farmaci");
     const a = el.getAttribute("data-tf"), f = farmaciStato();
     if (a === "leggi") return farmaciLeggi(panel);
     if (a === "rileggi") return farmaciLeggi(panel, false, true);
@@ -19774,11 +19991,12 @@
       if (!tabellaAccesa() || extPersa()) return tabellaTogli();
       const perche = tabellaPerche(panel);
       if (perche) {
-        // (accesa, sulla pagina di un paziente: perché qui no — le altre pagine non sono notizie)
-        if (panel && panel.pageType === "patient" && !LAVORO && !PONTE_VALORI) tabellaDice(panel, `non la metto: ${perche}`);
+        // (accesa, sulla pagina di un paziente — o una pagina di un episodio che non riconosco, PsoEpisodio…: perché qui
+        // no; le altre pagine non sono notizie)
+        if (panel && (panel.pageType === "patient" || /^PsoEpisodio/.test(param(location.href, "MVPG") || "")) && !LAVORO && !PONTE_VALORI) tabellaDice(panel, `non la metto: ${perche}`);
         return tabellaTogli();
       }
-      const ep = panel.epDiQuesta();
+      const ep = panel.epLettura();
       if (TB && (TB.ep !== ep || !TB.host.isConnected)) tabellaTogli();
       const ricordata = Number(tabStore.get(TAB_ALT + ep, 0)) || 0;
       // la prima volta su questo episodio si aspetta la memoria (un attimo): la
@@ -19803,7 +20021,10 @@
           sovra: false, verso: null, suggerisci: false, tAp: 0, tCh: 0, blocco: false, fuoriDa: null };   // (si parte sempre dagli Esiti: le Richieste sono un'azione, non uno stato da ricordare)
         tabellaLega(panel);
         p.dopo.parentNode.insertBefore(host, p.dopo);
-        tabellaDice(panel, `montata — ${p.via}`);
+        const solo = tabellaSchede(panel);
+        tabellaDice(panel, `montata — ${INFERMERIA ? "build Infermeria, solo Esami (sola lettura) · " : solo.length === 1 || !solo.includes("richieste")
+          ? "pagina senza i pulsanti delle richieste: solo Esami · " : ""}pagina «${
+          param(location.href, "MVPG") || (panel.soloEsami && panel.soloEsami.tipo) || "senza MVPG"}» · ${p.via}`);
         if (typeof ResizeObserver === "function") { try { new ResizeObserver(() => tabellaAdatta()).observe(TB.bar); } catch { /* niente */ } }
       }
       tabellaDisegna(panel);
@@ -19828,6 +20049,7 @@
     TB.box.classList.toggle("corposu", su);
     if (!su) { TB.pan.hidden = true; TB.box.classList.remove("su"); if (misura) TB.h = 0; return; }
     TB.pan.hidden = false;
+    if (!tabellaSchede(panel).includes(TB.scheda)) TB.scheda = "esami";   // (una scheda che qui non c'è: si torna agli Esami)
     const testa = tabellaTesta(panel, fissa);
     if (testa !== TB.testa) { TB.testaEl.innerHTML = testa; TB.testa = testa; }
     const rich = TB.scheda === "richieste", farm = TB.scheda === "farmaci";
@@ -19989,12 +20211,14 @@
       // «+N»: apre il corpo (i valori ci sono tutti)
       if (t.closest("#tbpiu")) { if (!tabellaFissa() && !TB.sovra) tabellaApriSovra(panel, { come: "piu" }); return; }
       if (t.closest("#tbcar")) return tabellaCarica(panel);
+      if (t.closest("[data-tbrefcar]")) return tabellaCaricaReferti(panel);
       if (t.closest("[data-tbmanca]")) return tabellaLeggiMancanti(panel);
       // le schede: Esami | Richieste | Farmaci (l'altezza non cambia). Aprire «Farmaci» è il tocco sulla scheda
       // Terapia del telefono: si legge (la prima volta; poi da sé, senza errori) — non col foglio «＋ Farmaco» aperto
       const tab = t.closest("[data-tbtab]");
       if (tab) {
         const k = tab.getAttribute("data-tbtab");
+        if (!tabellaSchede(panel).includes(k)) { try { tabellaSchedaQui(panel, k); } catch { /* detto nel Registro */ } return; }
         if (k !== TB.scheda) {
           TB.scheda = k;
           tabellaDisegna(panel);
@@ -20007,6 +20231,7 @@
       if (tf) { if (!tf.disabled) farmaciAzione(panel, tf); return; }
       // la riga dell'ordine: «Stampa» (le etichette pronte: un tocco, è il medico che vuole il dialogo) e «Apri il carrello»
       const az = t.closest("[data-tbord]");
+      if (az && INFERMERIA) return;   // (nella build Infermeria non c'è nessun ordine: niente da stampare né da aprire)
       if (az) {
         const id = az.getAttribute("data-id"), o = (panel.ordini || []).find((x) => x.id === id);
         if (az.getAttribute("data-tbord") === "stampa") ask({ t: "ordineStampaQui", id });
@@ -20172,7 +20397,8 @@
     tabellaDisegna(panel);
     try {
       await panel.caricaValori().catch(() => {});
-      await panel.caricaReferti().catch(() => {});
+      // (la build Infermeria: i referti solo col loro bottone, «⭳ Carica i referti»)
+      if (!INFERMERIA) await panel.caricaReferti().catch(() => {});
     } finally {
       if (TB) {
         TB.carica = false;
@@ -20180,6 +20406,26 @@
         const nonLab = !!panel.notaPortale || panel.esiti.some((e) => e.kind === "valori" && panel.rottiTab.has(e.id));
         TB.esito = [nonLab ? "Valori non letti" : "", nonRef ? `${nonRef} ${nonRef === 1 ? "referto non letto" : "referti non letti"}` : ""].filter(Boolean).join(" · ");
         if (!nonLab && nonRef) TB.esito = TB.esito.charAt(0).toUpperCase() + TB.esito.slice(1);
+      }
+      panel.render();
+    }
+  }
+
+  // (3.99.3) «⭳ Carica i referti» (solo la build Infermeria): i referti di QUESTO paziente non ancora salvati su questo PC,
+  // col lettore di sempre (caricaReferti → saveAllReferti: la fila, la pausa, l'identità guardata — regola 18: un referto
+  // di un altro paziente non si tiene e non si mostra). Solo da un clic; mai il portale, mai una scheda.
+  async function tabellaCaricaReferti(panel) {
+    if (!INFERMERIA || !TB || TB.carica || panel._salva) return;
+    TB.carica = true; TB.esito = ""; TB.esitoPdf = false;
+    panel.log(`${now()}  Tabella esami: «⭳ Carica i referti» — i referti non ancora salvati su questo PC`);
+    tabellaDisegna(panel);
+    try { await panel.caricaReferti().catch(() => {}); }
+    finally {
+      if (TB) {
+        TB.carica = false;
+        const nonRef = panel.refertiMostrati().filter((e) => typeof panel.refBusy?.[e.id] === "string").length;
+        TB.esito = nonRef ? `${nonRef} ${nonRef === 1 ? "referto non letto" : "referti non letti"}` : "";
+        if (TB.esito) TB.esito = TB.esito.charAt(0).toUpperCase() + TB.esito.slice(1);
       }
       panel.render();
     }
@@ -20224,6 +20470,8 @@
     segnaVisti(panel.episodeId, [id]);
     const buf = bufDaB64(g.data);
     if (!(await panel.vediReferto(e, buf).catch(() => false))) {
+      // (la build Infermeria: niente scheda — il visore, o niente)
+      if (INFERMERIA) { panel.log(`${now()}  Tabella esami: ${shortLabel(e.label)} — il visore non si apre`); panel.render(); return; }
       const url = URL.createObjectURL(new Blob([buf], { type: "application/pdf" }));
       openTab(url, "_blank");
       setTimeout(() => URL.revokeObjectURL(url), 60000);
@@ -23353,6 +23601,23 @@
       })),
     };
   }
+  // (3.99.3) La mappa condivisa con la stazione di stampa (stazione-sw.js, stmMappaGiro): com'è fatta la stanza e, per ogni
+  // paziente di oggi e chi è al triage, l'episodio (o la chiave del triage), il nome come lo mostra la mappa, il colore
+  // del triage e il posto («letto:id@mappa», «area:id@mappa», «tray»). NIENT'ALTRO: né esami, né note, né «Da fare»,
+  // né età, né allergie (staMappaPulita lo ripulisce di nuovo, sui due PC).
+  function ponteMappaStazione() {
+    const M = ponteMappe(), P = pannelloPonte();
+    const dove = new Map();
+    for (const m of M.mappe) for (const x of [...(m.posti || []), ...(m.ospiti || [])]) dove.set(x.ep, `${x.tipo}:${x.id}@${m.k}`);
+    // (solo chi è adesso nella lista del PS: non un episodio precedente, non uno «spento» — non più visto nelle liste)
+    const pazienti = pontePazienti().filter((x) => !x.prec && !x.spento).map((x) => ({ ep: x.ep, nome: x.breve, triage: x.triage || "", dove: dove.get(x.ep) || "tray" }));
+    const noti = new Set(pazienti.map((x) => x.ep));
+    for (const r of triageOspiti(P.pazModello().pazienti)) {
+      if (!r.k || noti.has(r.k) || !dove.has(r.k) || !(r.breve || r.nome)) continue;   // (al triage: solo chi è sulla mappa, col suo nome)
+      pazienti.push({ ep: r.k, nome: r.breve || r.nome, triage: TRIAGE_COLORI.includes(r.triage) ? r.triage : "", dove: dove.get(r.k) });
+    }
+    return { cols: M.cols, rows: M.rows, mappe: M.mappe.map((m) => ({ k: m.k, nome: m.nome, letti: m.letti, aree: m.aree })), pazienti };
+  }
   // (3.97.1) La coda del telefono (richiesta del medico): le modifiche ai dati di PS Assist — il posto sulla mappa, le
   // voci di «Da fare» — fatte sul telefono anche senza rete, e mandate quando la sessione torna (anche ore dopo).
   // Ognuna porta quello che il telefono aveva visto (`base`): qui si fa solo se è ancora vero; se no «rifiutata»
@@ -23950,6 +24215,7 @@
     };
     if (cmd === "pazienti") return fatto({ ok: true, dati: pontePazienti(), registro: "elenco dei pazienti" });
     if (cmd === "mappa") return { ok: true, dati: ponteMappe() };
+    if (cmd === "mappaStazione") return { ok: true, dati: ponteMappaStazione() };   // (3.99.3: per la stazione di stampa, stazione-sw.js)
     if (cmd === "eo") return { ok: true, dati: ponteEo() };
     // l'app aperta (o tornata davanti) sull'iPhone: la smart si rilegge dietro, e lo si dice al telefono, che richiede fra poco
     if (cmd === "triage") {
@@ -25571,7 +25837,97 @@
     specchia(null);   // lo specchio, appena arrivati
   }
 
+  // ============================================================ BUILD INFERMERIA (3.99.3)
+  // La build «Stampa Infermeria» nel gestionale (PSA_INFERMERIA): SOLO la Tabella esami, scheda «Esami», in sola
+  // lettura, sotto il login di chi è nel gestionale. Parte per prima, prima di tutto il resto di boot(): niente
+  // smartSync, niente «Aggiorna da solo» (segueAvvia), niente ordini, niente conferme sorvegliate, niente stampe, niente
+  // telefono, niente schede dietro, niente portale, niente pill né pannello, niente anteprime sulle icone, niente diagnosi.
+  // Del pannello si costruisce solo il MODELLO che la Tabella legge (Object.create: niente costruttore — nessun ospite
+  // nella pagina, nessun tasto, nessun ascolto); il suo render è la Tabella. Le richieste: infPorta (05-utili.js).
+  //  0. la stazione si sta togliendo (12 ore, o «Disinstalla»): via quello che questa build ha nel sito, e basta;
+  //  1. l'interruttore della pagina della stazione («Tabella esami nel gestionale»): spento, niente;
+  //  2. la pagina di UN paziente, certa (paginaPaziente) — se no, niente;
+  //  3. la Tabella, e all'apertura i valori dalle finestre Risultati (la regola di sempre); i referti solo col loro bottone.
+  function infPulisciPagina() {
+    for (const m of [sessionStorage, localStorage]) {
+      try { for (const k of Object.keys(m)) if (k.startsWith(INF_NS) || (m === sessionStorage && k.startsWith(NS))) m.removeItem(k); } catch { /* niente */ }
+    }
+    try { if (self.caches) caches.keys().then((l) => Promise.all(l.filter((k) => /^psassist/i.test(k)).map((k) => caches.delete(k)))).catch(() => {}); } catch { /* niente */ }
+  }
+  const INF_VIA = ["infermeria.tolta", "disinstalla.via"];
+  function infModello(pp) {
+    const panel = Object.create(Panel.prototype);
+    Object.assign(panel, {
+      pageType: "patient", episodeId: findEpisodeId(document, location.href),
+      // (mai i pulsanti delle richieste, anche se il login li ha: qui l'episodio viene solo da paginaPaziente — certo)
+      entry: { labUrl: null, radioUrl: null }, soloEsami: pp, soloEsamiPerche: pp.motivo || "",
+      esiti: esitiModel(document, location.href), selected: new Map(), ordini: [], logLines: [], rottiTab: new Set(), refBusy: {}, refCache: {},
+      storico: null, storicoAltri: "", soloAlterati: false, collapsed: true, view: null, message: null, runState: null, portale: "", striscia: null,
+      root: document.createElement("div").attachShadow({ mode: "open" }),
+    });
+    panel.render = () => tabellaEsami(panel);
+    panel.segnala = () => {};   // (niente striscia: c'è solo la Tabella)
+    return panel;
+  }
+  async function bootInfermeria() {
+    let o = {};
+    try { o = await chrome.storage.local.get([INF_TAB_ON, ...INF_VIA]); } catch { o = {}; }
+    if (INF_VIA.some((k) => o[k])) { infPulisciPagina(); return; }
+    if (!SA4PSO || !IN_PSO) return;
+    try {
+      chrome.storage.onChanged.addListener((ch, area) => {
+        if (area !== "local") return;
+        if (INF_VIA.some((k) => ch[k] && ch[k].newValue)) { INF_TAB_ACCESA = false; tabellaTogli(); infPulisciPagina(); return; }
+        if (ch[INF_TAB_ON]) { INF_TAB_ACCESA = ch[INF_TAB_ON].newValue === true; if (PANNELLO) tabellaEsami(PANNELLO); else if (INF_TAB_ACCESA) infMonta().catch(() => {}); }
+      });
+    } catch { /* estensione ricaricata */ }
+    INF_TAB_ACCESA = o[INF_TAB_ON] === true;
+    if (INF_TAB_ACCESA) await infMonta();
+  }
+  // l'impronta dell'operatore: SHA-256 del nome (in maiuscolo, spazi uniti), 24 cifre esadecimali — il nome non esce mai
+  async function infImpronta(nome) {
+    const b = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("psa-inf/" + String(nome).toUpperCase().replace(/\s+/g, " ").trim())));
+    return Array.from(b.slice(0, 12), (x) => x.toString(16).padStart(2, "0")).join("");
+  }
+  // i due magazzini in memoria (20-magazzino-cancello.js) → al service worker, per episodio e operatore
+  function infSalva() {
+    if (!INFERMERIA || !INF_OP || !INF_EP) return;
+    clearTimeout(infSalvaT);
+    ask({ t: "infCache", cosa: "scrivi", ep: INF_EP, kv: { s: Object.fromEntries(INF_MEM.s.m), t: Object.fromEntries(INF_MEM.t.m) } });
+  }
+  function infRimetti(kv) {
+    for (const [w, x] of [["s", INF_MEM.s], ["t", INF_MEM.t]]) {
+      const o = kv && kv[w] && typeof kv[w] === "object" ? kv[w] : {};
+      for (const [k, v] of Object.entries(o)) if (typeof k === "string" && k.startsWith(NS) && typeof v === "string") x.m.set(k, v);
+    }
+  }
+  let infMontando = false;
+  async function infMonta() {
+    if (PANNELLO || infMontando || document.getElementById("psassist-host")) return;
+    if (classify(document) === "login") return;
+    const pp = paginaPaziente(document, location.href);
+    if (!pp.ep || pp.ep !== findEpisodeId(document, location.href) || eListaArea(document, location.href)) {
+      try { console.info(`PS Assist · Stampa Infermeria: la Tabella esami non si mette — ${pp.motivo || "l'episodio della pagina non è certo"}`); } catch { /* niente */ }
+      return;
+    }
+    infMontando = true;
+    // chi è nel gestionale, e quello che il service worker tiene per lui e per questo episodio (niente, se non si legge)
+    INF_EP = pp.ep;
+    const nome = operatoreInPagina();
+    INF_OP = nome ? await infImpronta(nome).catch(() => "") : "";
+    if (INF_OP) { const r = await ask({ t: "infCache", cosa: "leggi", ep: INF_EP }); if (r && r.ok && r.kv) infRimetti(r.kv); }
+    window.addEventListener("pagehide", () => infSalva());
+    const panel = infModello(pp);
+    PANNELLO = panel;
+    tabellaEsamiAvvia(panel, Promise.resolve());
+    // all'apertura: i referti già salvati su questo PC (e il loro testo), poi i valori se servono (serveLab, letturaApertura)
+    panel.refreshRefCache().catch(() => {});
+    panel.autoCarica({ referti: false, apertura: true }).catch(() => {});
+  }
+
   function boot() {
+    // (3.99.3) la build Infermeria: per prima, prima di ogni lettura, scrittura, scheda o telefono
+    if (INFERMERIA) { bootInfermeria().catch(() => {}); return; }
     if (TABELLONE) { bootTabellone(); return; }
     if (document.getElementById("psassist-host")) return;
     // The portal's multi-day table: here the panel does not order anything and
@@ -25675,18 +26031,22 @@
   // («Salve! Sei connesso come Utente Medico: NOME»): lo si dice al service
   // worker per la testata «Sola lettura · gestionale di …» del telefono. Solo
   // il nome, e solo se si legge: non blocca mai una lettura.
-  function reportOperatore() {
-    if (!hasExt()) return;
+  // (3.99.3) il nome dell'operatore dalla testata («connesso come …»), solo dal suo testo; "" se non si legge
+  function operatoreInPagina() {
     try {
-      // (nel suo testo soltanto: il textContent di tutta la pagina incolla la cella dopo — l'episodio, il nome
-      // e il codice fiscale del paziente — come se fossero il nome dell'operatore)
       const giro = document.body ? document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT) : null;
       let testo = "";
       for (let n = giro && giro.nextNode(), k = 0; n && k < 4000; n = giro.nextNode(), k++) if (/connesso come/i.test(n.nodeValue)) { testo = n.nodeValue; break; }
       const m = /connesso come[^:]*:\s*([^<\n]{1,60})/i.exec(testo);
-      const nome = m ? m[1].replace(/\s+/g, " ").trim() : "";
-      if (nome) ask({ t: "ponteOperatore", nome }).catch(() => {});
-    } catch { /* niente: la testata è solo informativa */ }
+      return m ? m[1].replace(/\s+/g, " ").trim() : "";
+    } catch { return ""; }
+  }
+  function reportOperatore() {
+    if (!hasExt()) return;
+    // (nel suo testo soltanto: il textContent di tutta la pagina incolla la cella dopo — l'episodio, il nome
+    // e il codice fiscale del paziente — come se fossero il nome dell'operatore: operatoreInPagina)
+    const nome = operatoreInPagina();
+    if (nome) ask({ t: "ponteOperatore", nome }).catch(() => {});
   }
 
   // La scheda del gestionale nella build mini: nessun pannello degli ordini,
@@ -25893,6 +26253,13 @@
       // la lista di un'area ha, riga per riga, i link per ordinare di ognuno:
       // non è la pagina di un paziente (quello del primo in elenco)
       if (eListaArea(document, location.href)) panel.entry = { labUrl: null, radioUrl: null };
+      // (3.99.3) senza i pulsanti delle richieste (un login che non ordina): la pagina di UN paziente certa? Allora la
+      // Tabella esami c'è lo stesso, solo «Esami» (epLettura). Niente ordini: il pannello la tratta come prima.
+      else if (!(panel.entry.labUrl || panel.entry.radioUrl)) {
+        const pp = paginaPaziente(document, location.href);
+        if (pp.ep && pp.ep === panel.episodeId) panel.soloEsami = pp;
+        else panel.soloEsamiPerche = pp.motivo || "l'episodio della pagina non è certo";
+      }
       panel.esiti = esitiModel(document, location.href);
       // le richieste che la pagina elenca, con il loro stato: per la riga dei
       // Pazienti, le Dimissioni e le Richieste (solo la pagina del paziente,
@@ -25999,7 +26366,8 @@
       // (all'apertura, e basta: nessun orologio che ricontrolla — un laboratorio a metà si rilegge aprendo il
       // paziente o i suoi Esiti dopo 30 minuti, serveLab; i referti salvati non cambiano più; ↻ subito)
       // (con la Tabella esami accesa, l'apertura decide anche con la sua regola — letturaApertura, 54 — e lo dice nel Registro)
-      if (daSolo) panel.autoCarica({ apertura: true }).catch(() => {});
+      // (una pagina senza i pulsanti delle richieste: i valori sì, i referti solo da un clic)
+      if (daSolo) panel.autoCarica({ apertura: true, ...(panel.soloEsami ? { referti: false } : {}) }).catch(() => {});
       else tabellaAperturaNo(panel, ripresa ? "un giro da riprendere in questa scheda" : pending ? "una richiesta da confermare in questa scheda" : "scheda di un ordine o del ponte");
       // (la scheda dei valori del ponte legge e basta: niente conferme né stampe da qui)
       if (PONTE_VALORI) { ponteValoriQui(panel); return; }
