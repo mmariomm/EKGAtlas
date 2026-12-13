@@ -1822,7 +1822,17 @@ che non può leggere niente: cifrato da un capo all'altro, nessun dato su nessun
   Il PC non fa nessuna richiesta al visualizzatore e il telefono non sa né l'indirizzo né il numero dello studio
   (un gettone, che vale per quella sessione). L'immagine arriva a pezzi come un PDF e **non si salva da nessuna
   parte**: sta in memoria finché il foglio è aperto (sul PC al più un minuto e mezzo, solo per i pezzi). Limiti: è
-  **la prima immagine dello studio**, com'è sullo schermo (JPEG, al più 1600 px, 3 MB) — «Non per la diagnosi».
+  **la prima immagine dello studio**, com'è sullo schermo (JPEG baseline, al più 1600 px; sopra 1,5 MB rifatto a qualità
+  0,72 e poi 0,6; mai oltre 3 MB) — «Non per la diagnosi». Il PC controlla il JPEG prima di mandarlo (intero, e il suo
+  SOF con le misure del ritaglio) e dice al telefono tipo, misure e byte; nel Registro «immagine copiata · JPEG baseline
+  836×835 · 212 KB · qualità 0,85 · guardia: lastra (luce …, scarto …) · strada …» (dalla copia del PC: «immagine dalla
+  copia del PC (di N min) · …»). Il telefono la mostra con un indirizzo `data:` (la sua pagina permette `img-src 'self'
+  data:`, non `blob:`: fino alla 3.98.1 il `blob:` era bloccato e sull'iPhone restava il riquadro nero col nome
+  dell'esame), **la apre prima di mostrarla** (decode, misure uguali a quelle dell'intestazione) e tiene lo stesso
+  `<img>` finché il foglio è aperto: un ridisegno lo rimette, non lo rifà. Sotto, piccolo: «836×835 · 212 KB · JPEG».
+  Se i byte, il tipo, le misure o la fine non tornano con quelli detti dal PC: «Immagine arrivata incompleta»; se non si
+  apre: «Il PC ha mandato un'immagine che il telefono non riesce ad aprire» — tutte e due coi fatti e «Ricopia», e niente
+  nella copia del telefono (una copia che non si apre si toglie).
   Se con la finestra nascosta non viene: «Con la finestra nascosta la lastra non si copia.», con «Mostra sul PC e
   riprova» (davanti da subito) e «Riprova»; se non viene nemmeno davanti: «La lastra non si è lasciata copiare,
   nemmeno mostrandola sul PC.», con «Riprova». Nel registro «immagine mandata al telefono» o il perché, mai il nome. Un PC più vecchio: niente «Vedi», o «aggiorna PS Assist sul PC».
