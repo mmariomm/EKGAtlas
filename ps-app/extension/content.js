@@ -69,7 +69,7 @@
 
   // ================================================================ CONFIG
   const APP = "PS Assist";
-  const VERSION = "3.97.0";
+  const VERSION = "3.97.1";
   const NS = "psassist:"; // storage namespace
   // La build «mini» (PS Assist · Lettura e stampa): sola lettura. La bandiera
   // la mette sola-lettura.js, caricato prima di content.js (vedi manifest). Qui
@@ -6066,6 +6066,10 @@
     [hidden] { display: none !important; }
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
     .wrap { position: fixed; top: 10px; right: 10px; z-index: 2147483647; color: var(--testo); }
+    /* la pill e la striscia: mai più larghe della pagina che si vede (100% di un fixed: la finestra SENZA la barra di
+       scorrimento); quello che non ci sta va a capo o si accorcia coi puntini — dentroSchermo() fa il resto */
+    .wrap:not(.win) { max-width: calc(100% - 16px); }
+    .wrap:not(.win) > .pill { max-width: 100%; }
     .pill { display: flex; align-items: center; gap: 8px; background: var(--azione); color: #fff; border: 0; border-radius: 999px;
             padding: 9px 15px 9px 11px; font-size: 13px; font-weight: 600; cursor: pointer; box-shadow: 0 4px 14px rgba(9,42,74,.22);
             touch-action: none; }
@@ -6076,8 +6080,9 @@
     .pill.run .dot { animation: none; }   /* durante un ordine si muove solo il pallino della striscia: il resto sta fermo */
     /* La striscia del giro in corso: due righe in un angolo, e sotto ci lavori
        come se il pannello non ci fosse. */
-    .strip { display: flex; align-items: center; gap: 6px; }
-    .pill.run { border-radius: 12px; padding: 7px 13px 7px 11px; max-width: min(380px, 82vw); text-align: left; }
+    .strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: 100%; }
+    /* (un tetto in px e vw, non in %: un max-width in % non conta nella misura della pill, che si allargava a tutto il testo) */
+    .pill.run { border-radius: 12px; padding: 7px 13px 7px 11px; max-width: min(380px, calc(100vw - 40px)); min-width: 0; text-align: left; }
     .pill.run.alt, .pill.run.warn { background: var(--att); }
     .pill.run.alt:hover, .pill.run.warn:hover { background: #764d00; }
     /* errore: si completa a mano, nel gestionale */
@@ -6107,7 +6112,7 @@
     .stopmini:hover { background: var(--err); }
     /* Sotto la striscia, una riga per foglio (e per la richiesta che gira):
        il nome corto, una barretta, il ✕ — o la stampantina, se è già dell'aiutante. */
-    .pjobs { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; width: 168px; }
+    .pjobs { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; width: 168px; max-width: 100%; }
     .pjob { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 6px; row-gap: 2px;
             background: #fff; border: 1px solid #C4D0DC; border-radius: 8px; padding: 3px 4px 4px 8px;
             font-size: 11.5px; font-weight: 700; color: #0B2A4A; box-shadow: 0 4px 14px rgba(9,42,74,.14); }
@@ -8078,6 +8083,20 @@
     if (f === "colonna") { store.set(FORMA, "affianca"); store.set("win.v1", { ...AFFIANCA }); }
     else if (f === "finestra") store.set(FORMA, eAffiancata(store.get("win.v1", null)) ? "affianca" : "passaggio");
   } catch { /* niente */ }
+  // La pagina che si vede davvero, senza la barra di scorrimento: clientWidth/Height della radice (del <body>
+  // nelle pagine in quirks mode, come certe del gestionale). innerWidth la comprende: una pill messa a
+  // innerWidth − 80 finiva sotto la barra e fuori dal bordo (3.97.1, una striscia a zoom 150%).
+  function vistaPagina() {
+    const d = document, el = d.compatMode === "BackCompat" ? d.body || d.documentElement : d.documentElement;
+    const iw = window.innerWidth || 1000, ih = window.innerHeight || 800;
+    return { w: el && el.clientWidth > 0 ? Math.min(el.clientWidth, iw) : iw, h: el && el.clientHeight > 0 ? Math.min(el.clientHeight, ih) : ih };
+  }
+  const BORDO_PILL = 8;   // px fra la pill (con la striscia e le righe dei fogli) e il bordo della pagina
+  // Dove mettere un riquadro (left/top, largo w, alto h) perché stia tutto nella vista, spostandolo il meno
+  // possibile; più grande della vista: dal margine. (pura: test/nodo/pill-dentro.mjs)
+  function dentroVista({ left = 0, top = 0, w = 0, h = 0 } = {}, vista = { w: 1000, h: 800 }, m = BORDO_PILL) {
+    return { left: Math.max(m, Math.min(left, vista.w - m - w)), top: Math.max(m, Math.min(top, vista.h - m - h)) };
+  }
   const PASSAGGIO_APRE_MS = 250, PASSAGGIO_CHIUDE_MS = 500;
   const geometriaPropria = (win) => !!win && [win.x, win.y, win.w, win.h].every(Number.isFinite);
   function geometriaFinestra(win) {
@@ -8188,6 +8207,8 @@
       if ((this.pageType === "patient" || this.pageType === "vista") && !TABELLONE) this.caricaStorico();
     };
     document.addEventListener("visibilitychange", this._visibile);
+    // una finestra più stretta, o lo zoom (Chrome manda «resize»): la pill e la finestra di nuovo tutte dentro
+    window.addEventListener("resize", () => { try { this.dentroSchermo(); } catch { /* niente */ } }, { passive: true });
     this._unload = (e) => { e.preventDefault(); e.returnValue = ""; };
       this._esc = (e) => {
         if (e.key !== "Escape") return;
@@ -10833,6 +10854,7 @@
         const f = this.root.getElementById ? this.root.getElementById(this._fuocoId) : null;
         if (f && !/^(INPUT|TEXTAREA)$/.test(f.tagName)) f.focus({ preventScroll: true });
       }
+      this.dentroSchermo();    // la pill (e la striscia, le righe dei fogli) e la finestra: tutte dentro la pagina che si vede
       this.pubblicaLavoro();   // la scheda di sottofondo racconta a che punto è
       tabellaEsami(this);      // la Tabella esami nella pagina del paziente, se accesa (54)
       iconeEsami(this);        // con la Tabella accesa: l'anteprima sulle icone dei risultati e dei referti del diario (55)
@@ -14481,6 +14503,7 @@
       const letto = await this.leggiValori(opts);
       if (letto) {
         this._labLetto = Date.now();
+        this._autoEsito = null;   // (riuscita: l'errore della lettura da sé, nella barra della Tabella, non vale più)
         if (firma != null && this.epDiQuesta() === ep) labLetto(ep, firma);
       }
       return letto;
@@ -14781,10 +14804,11 @@
     // prepara, parte, si conferma o stampa (di qualunque paziente): aspetta e
     // riprende da sé. Si ferma se il medico lascia il paziente.
     // (`referti: false`: solo i valori — il ⟳ del tabellone, che rilegge dietro chi è stato aperto: lo stato e il laboratorio, niente PDF)
-    async autoCarica({ referti = true } = {}) {
+    // (`apertura`: la chiamata dell'avvio della pagina — con la Tabella esami accesa decide anche lei, una volta per pagina: tabellaApertura)
+    async autoCarica({ referti = true, apertura = false } = {}) {
       const ep = this.epDiQuesta();
       if (!hasExt() || !ep || this._auto || this._salva || this._refreshAll || this._sotto) return;
-      if (this.ordineInCorso()) return this.autoDopoOrdine();
+      if (this.ordineInCorso()) return this.autoDopoOrdine({ referti, apertura });
       await Promise.all([this.refreshRefCache().catch(() => {}), this.caricaStorico().catch(() => {})]);
       if (this.epDiQuesta() !== ep || this._auto || this._salva || this._refreshAll || this._sotto) return;
       const tutti = store.get(AUTO_CARICA, {}) || {};
@@ -14796,31 +14820,42 @@
       const cambiato = labInPagina && firma !== prima.lab;
       // (la regola sola — serveLab: mai letto, la firma cambiata, a metà da più di 30 minuti; una riprova sola)
       const leggiLab = serveLab(ep, firma, labInPagina, aMeta, ora);
+      const perServe = !prima.lab ? "mai letti" : cambiato ? "la pagina è cambiata" : "a metà, letti più di 30 minuti fa";
+      // …e con la Tabella esami accesa, all'apertura: anche quando la copia che la Tabella mostra non ha quello che la
+      // pagina mostra (letturaApertura, 54) — una volta per pagina, detto nel Registro, mai ripetuta dalle ricariche
+      const tab = apertura ? this.aperturaTabella({ ep, firma, labInPagina, serve: leggiLab, perServe, prima }) : null;
+      const leggiVal = tab ? tab.leggi : leggiLab;
       const daSalvare = !referti ? [] : this.refertiMostrati().filter((e) => !(this.refCache || {})[e.id] && riprovaDaSolo(ep, e.id));
-      if (!leggiLab && !daSalvare.length) return;
+      if (!leggiVal && !daSalvare.length) return;
       for (const k of Object.keys(tutti)) if (ora - (tutti[k]?.ts || 0) > 24 * 3600e3) delete tutti[k];
       // la firma del laboratorio si scrive solo a lettura riuscita (qui sotto):
       // una lettura fallita non deve sembrare fatta
-      tutti[ep] = { ...prima, ts: ora, ...(leggiLab ? { parz: ora } : {}) };
+      tutti[ep] = { ...prima, ts: ora, ...(leggiVal ? { parz: ora } : {}) };
       store.set(AUTO_CARICA, tutti);
-      const au = this._auto = { ep, nLab: leggiLab ? (this.conPortale() ? 1 : this.esiti.filter((e) => e.kind === "valori" && !e.storico).length) : 0,
-        nRef: daSalvare.length, labFatto: !leggiLab, stop: false };
+      const au = this._auto = { ep, nLab: leggiVal ? (this.conPortale() ? 1 : this.esiti.filter((e) => e.kind === "valori" && !e.storico).length) : 0,
+        nRef: daSalvare.length, labFatto: !leggiVal, stop: false };
       const ferma = () => au.stop || this.epDiQuesta() !== ep;
       // un ordine partito intanto: chi è già in volo finisce, il resto aspetta
       const aspetta = async () => { while (this.ordineInCorso() && !ferma()) await sleep(2000); };
       const via = () => { au.stop = true; };
       window.addEventListener("pagehide", via, { once: true });
-      this.log(`${now()}  apertura: carico da solo ${[leggiLab ? `i valori (${!prima.lab ? "mai letti" : cambiato ? "la pagina è cambiata" : "a metà, letti più di 30 minuti fa"})` : "", daSalvare.length ? `${daSalvare.length} referti` : ""].filter(Boolean).join(" e ")}`);
+      this.log(`${now()}  apertura: carico da solo ${[leggiVal ? `i valori (${tab && tab.codice !== "serve" ? tab.motivo.replace(/^sì: /, "") : perServe})` : "", daSalvare.length ? `${daSalvare.length} referti` : ""].filter(Boolean).join(" e ")}`);
+      if (leggiVal) this._autoEsito = null;
       this.render();
       let letto = false;
       try {
-        if (leggiLab) {
+        if (leggiVal) {
           await aspetta();
           if (!ferma()) letto = await this.caricaValori({ ferma, aspetta }).catch(() => false);
           if (letto) {
             labLetto(ep, firma);
             togliFallito(ep, "lab");
-          } else if (!ferma()) segnaFallito(ep, "lab", { firma });   // (una pagina cambiata: si riconta da uno — segnaFallito)
+          } else if (!ferma()) {
+            segnaFallito(ep, "lab", { firma });   // (una pagina cambiata: si riconta da uno — segnaFallito)
+            // (la Tabella lo dice nella barra, col perché e «↻ Riprova»)
+            this._autoEsito = this.notaPortale ? `Valori non letti: ${this.notaPortale}` : "Valori non letti";
+          }
+          if (tab && !ferma()) this.aperturaFine(ep, firma, letto);
         }
         au.labFatto = true;
         if (!ferma() && referti) await this.caricaReferti({ ferma, aspetta, auto: true });
@@ -14829,21 +14864,24 @@
         if (this._auto === au) this._auto = null;
         this.render();
       }
-      return { lab: leggiLab, letto };
+      return { lab: leggiVal, letto };
     }
     fermaAuto() { if (this._auto) this._auto.stop = true; }
+    // (la Tabella esami, 54: la decisione all'apertura e il suo segno — qui solo il ponte verso le sue funzioni)
+    aperturaTabella(x) { return tabellaApertura(this, x); }
+    aperturaFine(ep, firma, letto) { tabellaAperturaFine(ep, firma, letto); }
     // Un ordine al lavoro, di qualunque paziente: il motore che gira (o un giro
     // da riprendere), una scheda d'ordine viva, una conferma in sospeso, i fogli
     // che passano alla stampa.
     // (un motore che manda, qui o altrove; non un ordine in coda o le etichette che aspettano)
     ordineInCorso() { return this.giroQui() || motoreOvunque() || !!tabStore.get("confirm.v1", null) || wizardOpen; }
     // …finito l'ordine, il caricamento riparte da sé
-    autoDopoOrdine() {
+    autoDopoOrdine(opts = {}) {
       if (this._autoAttende) return;
       this._autoAttende = setInterval(() => {
         if (this.ordineInCorso()) return;
         clearInterval(this._autoAttende); this._autoAttende = null;
-        this.autoCarica().catch(() => {});
+        this.autoCarica(opts).catch(() => {});
       }, 3000);
     }
 
@@ -16555,6 +16593,42 @@
       }, 650);
     }
 
+    // Tutto dentro la pagina che si vede (3.97.1): la pill — con la striscia, i suoi bottoni e le righe dei
+    // fogli — e la finestra. A ogni disegno e a ogni cambio di misura (anche lo zoom: Chrome manda «resize»)
+    // si riparte dalla posizione voluta (quella del disegno: la tua, salvata, o l'angolo in alto a destra) e
+    // la si sposta il meno possibile perché stia tutta dentro, contro la larghezza VERA (vistaPagina: senza la
+    // barra di scorrimento). La posizione salvata non si tocca: tornati su una finestra larga, è di nuovo lì.
+    dentroSchermo() {
+      if (TABELLONE || !this.root) return;
+      const vista = vistaPagina();
+      for (const wrap of this.root.querySelectorAll(".wrap")) {
+        if (wrap.dataset.base == null) wrap.dataset.base = wrap.getAttribute("style") || "";
+        else if ((wrap.getAttribute("style") || "") !== wrap.dataset.base) wrap.setAttribute("style", wrap.dataset.base);
+        const r = wrap.getBoundingClientRect();
+        if (!r.width && !r.height) continue;
+        if (wrap.classList.contains("win")) {
+          // la finestra: mai più grande della pagina, e tutta dentro (la misura minima, 380 px, a zoom 200% non ci stava)
+          const w = Math.min(r.width, vista.w), h = Math.min(r.height, vista.h);
+          const p = dentroVista({ left: r.left, top: r.top, w, h }, vista, 0);
+          if (w < r.width) wrap.style.width = `${w}px`;
+          if (h < r.height) wrap.style.height = `${h}px`;
+          if (Math.abs(p.left - r.left) > 0.5 || Math.abs(p.top - r.top) > 0.5) { wrap.style.left = `${p.left}px`; wrap.style.top = `${p.top}px`; wrap.style.right = "auto"; }
+          continue;
+        }
+        // la pill: il rettangolo di tutto quello che mostra (la striscia e i suoi bottoni, le righe dei fogli sotto)
+        let a = { l: r.left, t: r.top, rr: r.right, b: r.bottom };
+        for (const el of wrap.querySelectorAll(":scope > *, .strip > *, .pjobs")) {
+          const q = el.getBoundingClientRect();
+          if (!q.width && !q.height) continue;
+          if (el.classList.contains("dfnota")) continue;   // (la nota del Da fare si gira da sé: .sx, .su)
+          a = { l: Math.min(a.l, q.left), t: Math.min(a.t, q.top), rr: Math.max(a.rr, q.right), b: Math.max(a.b, q.bottom) };
+        }
+        const p = dentroVista({ left: a.l, top: a.t, w: a.rr - a.l, h: a.b - a.t }, vista);
+        const dx = p.left - a.l, dy = p.top - a.t;
+        if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) { wrap.style.left = `${r.left + dx}px`; wrap.style.top = `${r.top + dy}px`; wrap.style.right = "auto"; }
+      }
+    }
+
     // Trascinare: la pill (ridotta) si sposta dove vuoi e resta lì; la
     // finestra (aperta) si sposta intera dall'intestazione. Un clic vero
     // sulla pill la apre comunque; il doppio clic sull'intestazione rimette
@@ -16573,20 +16647,29 @@
           if (!moved && Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < 5) return;
           moved = true;
           const vw = window.innerWidth, vh = window.innerHeight;
+          // (tutta dentro la pagina che si vede, senza la barra di scorrimento: dove la lasci è dove resta)
+          const vista = vistaPagina();
           if (finestra) {
             const g = geometriaFinestra(this.win);
-            this.win = geometriaFinestra({ ...g, x: (ox + ev.clientX - sx) / vw, y: (oy + ev.clientY - sy) / vh });
+            const p = dentroVista({ left: ox + ev.clientX - sx, top: oy + ev.clientY - sy, w: Math.min(r.width, vista.w), h: Math.min(r.height, vista.h) }, vista, 0);
+            this.win = geometriaFinestra({ ...g, x: p.left / vw, y: p.top / vh });
             wrap.style.left = this.win.x * 100 + "vw";
             wrap.style.top = this.win.y * 100 + "vh";
           } else {
-            this.pillPos = {
-              left: Math.max(0, Math.min(vw - 80, ox + ev.clientX - sx)),
-              top: Math.max(0, Math.min(vh - 48, oy + ev.clientY - sy)),
-            };
+            // (la misura di tutto: la striscia coi suoi bottoni, le righe dei fogli — mai un pezzo oltre il bordo)
+            const c = wrap.getBoundingClientRect();
+            let w = c.width, h = c.height;
+            for (const el of wrap.querySelectorAll(":scope > *:not(.dfnota), .strip > *, .pjobs")) {
+              const q = el.getBoundingClientRect();
+              if (q.width || q.height) { w = Math.max(w, q.right - c.left); h = Math.max(h, q.bottom - c.top); }
+            }
+            const p = dentroVista({ left: ox + ev.clientX - sx, top: oy + ev.clientY - sy, w, h }, vista);
+            this.pillPos = { left: p.left, top: p.top };
             wrap.style.left = this.pillPos.left + "px";
             wrap.style.top = this.pillPos.top + "px";
             wrap.style.right = "auto";
           }
+          wrap.dataset.base = wrap.getAttribute("style") || "";
         };
         const up = () => {
           window.removeEventListener("pointermove", mm, true);
@@ -17308,7 +17391,10 @@
   // pannello (tabellaEsami, in fondo a render). L'unica lettura che parte da
   // qui è «Carica», e solo da un clic: è il ↻ Rileggi degli Esiti, le stesse
   // due funzioni (caricaValori, poi caricaReferti). «Apri» c'è solo su un
-  // referto già salvato da questo PC (refCache), e apre quella copia.
+  // referto già salvato da questo PC (refCache), e apre quella copia. All'apertura della pagina la
+  // lettura da sé del pannello (autoCarica) chiede anche alla Tabella (letturaApertura, 3.97.1): la
+  // stessa lettura di ↻ Rileggi, una volta per pagina, quando la copia mostrata non ha quello che la
+  // pagina mostra.
   //
   // L'altezza non salta mai sotto gli occhi del medico: al primo disegno il
   // corpo prende l'altezza del suo contenuto (con un tetto), e da lì resta
@@ -17428,6 +17514,46 @@
     if (errore) return "↻ Riprova";
     return mai ? "⭳ Carica i valori" : "↻ Rileggi";
   }
+
+  // La lettura da sé all'apertura del paziente, con la Tabella accesa (3.97.1). Prima la decideva solo
+  // serveLab, che guarda la firma del laboratorio della pagina contro l'ultima lettura RIUSCITA scritta in
+  // autoCarica.v1 — una memoria di tutto il PC, scritta da qualunque scheda (il telefono, il ⟳ del tabellone,
+  // un'altra scheda, ↻ Rileggi) e anche da una lettura che non ha trovato niente — e mai se la copia che la
+  // Tabella mostra (i prelievi di QUESTA scheda + la scheda clinica attribuibile qui) ha davvero i valori.
+  // Così: «Nessun valore di laboratorio · letti alle 08:59» e niente lettura finché il medico non tocca
+  // ↻ Rileggi. Qui la stessa lettura di ↻ Rileggi parte da sé quando, e solo quando:
+  //   · serve  — la regola di sempre (serveLab: mai letti, la firma cambiata, a metà da più di 30 minuti;
+  //              una riprova sola);
+  //   · mai    — di questo episodio non si è mai letto niente (né firma né ora) e la copia è vuota;
+  //   · manca  — la pagina ha del laboratorio (finestre Risultati, referti del LIS) e la copia nessun valore;
+  //   · nuovo  — la pagina ha un risultato di laboratorio chiesto DOPO l'ora della copia (`nuoviDopo`).
+  // Mai: due volte per la stessa pagina dalla stessa scheda (`segno`, in sessionStorage: le ricariche al fuoco
+  // del gestionale non la ripetono — una lettura «corre» interrotta da una ricarica si riprova una volta sola,
+  // dopo 2 minuti; una «fatta» non si ripete per «mai», «manca» o «nuovo»); dopo due fallimenti (`riprova`
+  // falso: solo ↻); senza niente da leggere (né laboratorio nella pagina né portale). → { leggi, codice }
+  function letturaApertura({ serve = false, labInPagina = false, conPortale = false, lettoMai = false, copiaValori = false, nuoviDopo = 0,
+    riprova = true, segno = null, firma = "", ora = Date.now(), riprovaMs = 2 * 60e3 } = {}) {
+    const stesso = !!segno && segno.firma === firma;
+    if (stesso && segno.stato === "corre" && ((Number(segno.n) || 0) >= 2 || ora - (Number(segno.ts) || 0) < riprovaMs)) return { leggi: false, codice: "corre" };
+    if (serve) return { leggi: true, codice: "serve" };
+    if (!labInPagina && !conPortale) return { leggi: false, codice: "nulla" };
+    if (!riprova) return { leggi: false, codice: "riprova" };
+    if (stesso && segno.stato === "fatta") return { leggi: false, codice: "fatta" };
+    if (lettoMai && !copiaValori) return { leggi: true, codice: "mai" };
+    if (labInPagina && !copiaValori) return { leggi: true, codice: "manca" };
+    if (labInPagina && nuoviDopo > 0) return { leggi: true, codice: "nuovo" };
+    return { leggi: false, codice: copiaValori ? "niente" : "vuota" };
+  }
+  // …e le sue parole, per la riga del Registro (mai un dato del paziente)
+  const APERTURA_PAROLE = {
+    corre: "no: una lettura di questa pagina è già partita da questa scheda (una ricarica della pagina: non si ripete)",
+    serve: "sì", nulla: "no: niente laboratorio nella pagina e nessun portale da leggere",
+    riprova: "no: da sé non è riuscita due volte (resta ↻ Rileggi)",
+    fatta: "no: già letta da questa scheda per questa pagina (una ricarica: niente di cambiato)",
+    mai: "sì: mai letti per questo episodio", manca: "sì: la pagina ha del laboratorio che la copia di questa scheda non ha",
+    nuovo: "sì: la pagina ha un risultato chiesto dopo la copia", niente: "no: niente di nuovo (la copia ha i valori, la pagina non è cambiata)",
+    vuota: "no: niente di nuovo (letti, nessun valore; la pagina non è cambiata)",
+  };
 
   // «Apri» solo su un documento che questo PC ha già salvato (la stessa
   // memoria degli Esiti: refCache, da listRef al service worker). Niente
@@ -17581,6 +17707,65 @@
     try { panel.log(`${now()}  Tabella esami: ${testo}`); } catch { /* niente */ }
   }
 
+  // ---- la lettura da sé all'apertura, con la Tabella accesa (letturaApertura): una decisione per pagina,
+  // una riga nel Registro che dice se è partita e perché (o perché no), e il segno in sessionStorage che
+  // impedisce alla stessa scheda di ripeterla per la stessa pagina (le ricariche al fuoco del gestionale).
+  const TAB_AUTO = "tabEsami.auto.";   // tabStore + episodio: { firma, ts, stato: corre|fatta|fallita, n }
+  let tabAperturaDetta = false;
+  const tabellaAperturaQui = (panel) => tabellaAccesa() && !extPersa() && tabellaPossibile(panel);
+  function tabellaAperturaDice(panel, testo) {
+    if (tabAperturaDetta) return;
+    tabAperturaDetta = true;
+    try { panel.log(`${now()}  Tabella esami: lettura all'apertura — ${testo}`); } catch { /* niente */ }
+  }
+  // (le parti che non sono del paziente: come stava il pannello, la copia, quando si era letto, cosa c'è nella pagina)
+  function tabellaAperturaStato(panel, x) {
+    return [`pannello ${TABELLONE ? "tabellone" : panel.collapsed ? "ridotto alla pill" : "aperto"}`, `copia ${x.copiaValori ? "con valori" : "vuota"}`,
+      x.letto ? `ultima lettura riuscita ${hhmm(x.letto)}` : "mai letti", `laboratorio nella pagina ${x.labInPagina ? "sì" : "no"}`,
+      x.nuoviDopo ? `${x.nuoviDopo} chiesti dopo la copia` : "", `portale ${x.conPortale ? "sì" : "no"}`].filter(Boolean).join(" · ");
+  }
+  // L'ora della copia di laboratorio che la Tabella mostra: la scheda clinica se porta valori (o viene dal
+  // portale), i prelievi letti in questa scheda. (Una scheda nata da un referto archiviato non è una lettura.)
+  function oraCopiaLab(panel) {
+    const s = panel.storico;
+    let t = s && ((s.righe && s.righe.length) || s.periodo || (s.paziente && s.paziente.idMPI)) ? Number(s.letto) || 0 : 0;
+    for (const e of panel.esiti || []) {
+      if (e.kind !== "valori") continue;
+      const v = tabStore.get(panel.risKey(e.id), null);
+      if (v && v.rows && v.rows.length) t = Math.max(t, Number(v.ts) || 0);
+    }
+    return t;
+  }
+  // Decide (una volta per pagina; `null` se la Tabella non c'è: allora vale serveLab e basta).
+  // `x`: { ep, firma, labInPagina, serve, perServe, prima } da autoCarica, dopo la memoria letta.
+  function tabellaApertura(panel, x) {
+    if (!tabellaAperturaQui(panel) || panel._aperturaDecisa) return null;
+    panel._aperturaDecisa = true;
+    const copiaValori = !!panel.datiEsiti(), oraCopia = oraCopiaLab(panel), ora = Date.now();
+    // (gli istanti delle righe sono ore «di muro» scritte come UTC: l'ora della copia si scrive allo stesso modo)
+    const muro = oraCopia ? oraCopia - new Date(oraCopia).getTimezoneOffset() * 60e3 : 0;
+    const nuoviDopo = !muro ? 0 : (panel.esiti || []).filter((e) => !e.storico && (e.kind === "valori" || refertoTipo(e) === "lab") && (Number(e.ts) || 0) > muro).length;
+    const prima = x.prima || {};
+    const segno = tabStore.get(TAB_AUTO + x.ep, null);
+    const d = letturaApertura({ serve: !!x.serve, labInPagina: !!x.labInPagina, conPortale: panel.conPortale(), lettoMai: !prima.letto && !prima.lab,
+      copiaValori, nuoviDopo, riprova: riprovaDaSolo(x.ep, "lab", x.firma, ora), segno, firma: x.firma, ora, riprovaMs: RIPROVA_MS });
+    const motivo = d.codice === "serve" ? `sì: ${x.perServe || "la regola di sempre"}` : APERTURA_PAROLE[d.codice] || d.codice;
+    tabellaAperturaDice(panel, `${motivo} · ${tabellaAperturaStato(panel, { copiaValori, letto: Number(prima.letto) || 0, labInPagina: x.labInPagina, nuoviDopo, conPortale: panel.conPortale() })}`);
+    if (d.leggi) {
+      const n = segno && segno.firma === x.firma && segno.stato === "corre" ? (Number(segno.n) || 0) + 1 : 1;
+      tabStore.set(TAB_AUTO + x.ep, { firma: x.firma, ts: ora, stato: "corre", n });
+    }
+    return { ...d, motivo };
+  }
+  function tabellaAperturaFine(ep, firma, letto) {
+    const s = tabStore.get(TAB_AUTO + ep, null);
+    if (s && s.firma === firma) tabStore.set(TAB_AUTO + ep, { ...s, stato: letto ? "fatta" : "fallita", fine: Date.now() });
+  }
+  // la pagina che non legge da sé per niente (un giro ripreso, una richiesta da confermare): lo si dice lo stesso
+  function tabellaAperturaNo(panel, perche) {
+    try { if (tabellaAperturaQui(panel)) tabellaAperturaDice(panel, `no: ${perche} · pannello ${panel.collapsed ? "ridotto alla pill" : "aperto"}`); } catch { /* niente */ }
+  }
+
   // Una volta per pagina, dall'avvio: i dati in memoria pronti (la scheda
   // clinica dall'estensione: un attimo), e lo spegnimento da un'altra scheda.
   function tabellaEsamiAvvia(panel, pronto) {
@@ -17636,15 +17821,19 @@
     const referti = [...panel.refertiMostrati(), ...panel.refertiLab()];
     const visti = refertiVisti(panel.episodeId);
     const nRefNuovi = referti.filter((e) => !visti.has(e.id)).length;
-    // (letti in questa pagina, o — dopo una ricarica — l'ultima lettura riuscita di questo episodio: labLetto)
-    const lettiAlle = Math.max(Number(panel.storico?.letto) || 0, Number(panel._labLetto) || 0,
+    // (letti in questa pagina, o — dopo una ricarica — l'ultima lettura riuscita di questo episodio: labLetto; e la
+    // scheda clinica solo se è una lettura del laboratorio — valori, o il portale —: una scheda nata da un referto
+    // archiviato (archiviaReferto) porta l'ora di quel referto, e non diceva «letti alle» di un laboratorio mai letto)
+    const lettiAlle = Math.max(oraCopiaLab(panel), Number(panel._labLetto) || 0,
       Number(((store.get(AUTO_CARICA, {}) || {})[panel.epDiQuesta()] || {}).letto) || 0);
     const legge = !!(panel._refreshAll || panel._sotto || (panel._auto && !panel._auto.labFatto));
     const occupato = !!(panel._refreshAll || panel._sotto || panel._auto || panel._salva);
     // in arrivo: il pannello sta leggendo da sé (o sta per farlo, all'apertura) — la riserva d'altezza
     const inArrivo = !!(panel._auto || legge || (hasExt() && !panel._tabPronta));
     const vuoto = !st && !referti.length && !attLab.length && !attAltre.length;
-    return { st, tab, chips, nNov, nov, attLab, attAltre, referti, visti, nRefNuovi, lettiAlle, legge, occupato, inArrivo, vuoto, mai: !st && !lettiAlle,
+    // (l'errore della lettura da sé all'apertura, col perché: «Valori non letti: …» e «↻ Riprova»)
+    const autoEsito = !legge && typeof panel._autoEsito === "string" ? panel._autoEsito : "";
+    return { st, tab, chips, nNov, nov, attLab, attAltre, referti, visti, nRefNuovi, lettiAlle, legge, occupato, inArrivo, vuoto, autoEsito, mai: !st && !lettiAlle,
       conti: { fuori: chips.length, nuoviValori: nNov, referti: referti.length, nuoviReferti: nRefNuovi, inCorso: attLab.length + attAltre.length } };
   }
 
@@ -17664,18 +17853,21 @@
       ? `<span class="tbfuori" id="tbfuori" title="${esc(voci.map(voceFuori).join(" · "))}">${voci.map((x, k) =>
         `<span class="tbfv${x.nuovo ? " nw" : ""}">${k ? `<i class="tbsp">·</i>` : ""}${x.nuovo ? `<i class="tbpt" title="Nuovo dall'ultimo sguardo"></i>` : ""}${esc(voceFuori(x))}</span>`).join("")
         }<button type="button" class="tbpiu" id="tbpiu" hidden title="Apri la tabella: tutti i valori">+${voci.length}</button></span>`
-      : `<span class="tbfuori tbnessuno" id="tbfuori">${m.mai ? "Non ancora letti" : m.st ? "Nessun valore fuori norma"
-        : busy ? "Leggo i valori…" : m.vuoto ? "Nessun esame né referto" : "Nessun valore di laboratorio"}</span>`;
+      // (mentre legge «Leggo…»; mai letti «Non ancora letti»; letti senza niente «Nessun valore di laboratorio», con «letti alle» accanto)
+      : `<span class="tbfuori tbnessuno" id="tbfuori">${busy && !m.st ? "Leggo…" : m.mai ? "Non ancora letti" : m.st ? "Nessun valore fuori norma"
+        : m.vuoto ? "Nessun esame né referto" : "Nessun valore di laboratorio"}</span>`;
     const rb = refertiBreve({ nuovi: m.nRefNuovi, inCorso: m.conti.inCorso });
     const ref = rb ? `<span class="tbrb">${esc(rb)}</span>` : "";
     // Con un errore: l'errore e «↻ Riprova», con l'ultima lettura riuscita se c'è — mai «letti alle» accanto a un errore.
-    const errore = !busy && !!(TB && TB.esito);
-    const pdf = errore && TB.esitoPdf;   // (una copia sparita: «PDF non più su questo PC: ↻ Rileggi»)
+    // (l'esito del «↻ Rileggi» di qui, o — senza — quello della lettura da sé all'apertura)
+    const esito = (TB && TB.esito) || m.autoEsito;
+    const errore = !busy && !!esito;
+    const pdf = errore && !!TB.esito && TB.esitoPdf;   // (una copia sparita: «PDF non più su questo PC: ↻ Rileggi»)
     const cmd = pdf ? "↻ Rileggi" : comandoLettura({ mai: m.mai, errore, legge: busy });
     const titolo = m.mai ? "Legge i valori del laboratorio e i referti di questo paziente — come «⭳ Carica i valori» negli Esiti del pannello"
       : "Rilegge i valori del laboratorio e i referti non ancora salvati — come ↻ Rileggi negli Esiti del pannello";
     const bottone = `<button type="button" class="tbcar" id="tbcar"${busy ? " disabled" : ""} title="${esc(titolo)}">${esc(cmd)}</button>`;
-    if (errore) return tog + fuori + ref + `<span class="tbko" role="status">${esc(TB.esito)}${pdf ? ":" : " —"}</span>` + bottone
+    if (errore) return tog + fuori + ref + `<span class="tbko" role="status">${esc(esito)}${pdf ? ":" : " —"}</span>` + bottone
       + (m.lettiAlle ? `<span class="tbletti">ultima lettura riuscita alle ${hhmm(m.lettiAlle)}</span>` : "");
     const vecchia = m.lettiAlle && Date.now() - m.lettiAlle > 3600e3;
     const letti = m.lettiAlle ? `<span class="tbletti${vecchia ? " vecchia" : ""}" title="${vecchia ? "Letti più di un'ora fa" : "Quando il pannello ha letto questi valori"}">letti alle ${hhmm(m.lettiAlle)}</span>` : "";
@@ -17708,7 +17900,7 @@
         <div class="tbh">Laboratorio${meta ? ` <span class="m">${meta}</span>` : ""}</div>
         ${m.attLab.length ? `<div class="tbatts">${m.attLab.map(rigaAtt).join("")}</div>` : ""}
         ${m.tab ? (m.tab.nRighe ? m.tab.html : `<div class="tbvuoto">Tutti nel range.</div>`)
-          : `<div class="tbvuoto">${m.legge ? "Leggo i valori…" : "Nessun valore di laboratorio letto."}</div>`}
+          : `<div class="tbvuoto">${m.legge ? "Leggo…" : m.mai ? "Valori non ancora letti." : `Nessun valore di laboratorio${m.lettiAlle ? ` · letti alle ${hhmm(m.lettiAlle)}` : " letto."}`}</div>`}
       </section>`;
     // ---- i referti: una riga ciascuno, la conclusione su due righe
     const espansi = (TB && TB.espansi) || new Set();
@@ -18492,7 +18684,7 @@
   async function tabellaCarica(panel) {
     const m = tabellaModello(panel);
     if (!TB || TB.carica || m.occupato) return;
-    TB.carica = true; TB.cresci = true; TB.esito = ""; TB.esitoPdf = false;
+    TB.carica = true; TB.cresci = true; TB.esito = ""; TB.esitoPdf = false; panel._autoEsito = null;
     panel.log(`${now()}  Tabella esami: «Carica» — rileggo i valori e i referti che mancano`);
     tabellaDisegna(panel);
     try {
@@ -24107,7 +24299,9 @@
       tabellaEsamiAvvia(panel, panel.caricaStorico());
       // (all'apertura, e basta: nessun orologio che ricontrolla — un laboratorio a metà si rilegge aprendo il
       // paziente o i suoi Esiti dopo 30 minuti, serveLab; i referti salvati non cambiano più; ↻ subito)
-      if (daSolo) panel.autoCarica().catch(() => {});
+      // (con la Tabella esami accesa, l'apertura decide anche con la sua regola — letturaApertura, 54 — e lo dice nel Registro)
+      if (daSolo) panel.autoCarica({ apertura: true }).catch(() => {});
+      else tabellaAperturaNo(panel, ripresa ? "un giro da riprendere in questa scheda" : pending ? "una richiesta da confermare in questa scheda" : "scheda di un ordine o del ponte");
       // (la scheda dei valori del ponte legge e basta: niente conferme né stampe da qui)
       if (PONTE_VALORI) { ponteValoriQui(panel); return; }
       if (ripresa) return;   // il giro ripreso arriva da sé a conferma e stampa
