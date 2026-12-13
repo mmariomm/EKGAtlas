@@ -30,7 +30,7 @@ try { importScripts("sola-lettura.js"); } catch (e) { self.PSA_SOLA_LETTURA = fa
 //    coi byte già letti dalla pagina: mai un indirizzo da seguire), di chi è una copia, quali ci sono, via una copia sbagliata.
 const BG_INFERMERIA = typeof self !== "undefined" && self.PSA_INFERMERIA === true;
 const BG_INF_TIPI = new Set([
-  "stazioneStato", "stazioneOfferta", "stazioneNome", "stazioneScollega", "stazioneVisto", "stazioneMappaStato", "stazioneSposta",
+  "stazioneStato", "stazioneOfferta", "stazioneNome", "stazioneScollega", "stazioneVisto", "stazioneSposta",
   "stampaStato", "stampaProva", "stampaProvaRisposta",
   "fuoriDati", "fuoriStato", "fuoriLibero",
   "errore", "pdfjs", "cacheRef", "getRef", "listRef", "chiRef", "delRef",

@@ -77,6 +77,9 @@ function pc({ solo = true, file = { da: "installa.cmd" }, aiutante = (m) => (m.t
       ruotaDi: () => 0, altaDi: () => "", fuoriRipiego: () => false, psaGestionale: async () => false,
       ponteIndirizzo: async () => "https://ripetitore.finto",
       pt: { coppia: null }, ponteCaricato: Promise.resolve(), ponteVia: async () => {},
+      // (3.99.3) le schede del gestionale (disinstalla-sw.js, disPagine) e la Cache Storage dell'estensione
+      disPagine: async () => { T.passi.push("pagine"); return 1; },
+      caches: { keys: async () => ["psassist-cache"], delete: async (k) => { T.passi.push("cache " + k); return true; } },
     }),
   };
   // una stazione collegata a un PC del medico (la chiave nella cassa), già annunciata nel registro, con le stampanti
@@ -86,7 +89,11 @@ function pc({ solo = true, file = { da: "installa.cmd" }, aiutante = (m) => (m.t
       "stazione.qui": { id: "q1", dal: ORA - H, codice: "123456", conferma: true },
       "registro.id": "AAAAAAAAAAAAAAAAAAAAAA", "registro.ultimo": { ts: ORA - H, firma: "x" },
       stampa: { etichette: "Zebra", a4: "HP" },
+      // (3.99.3) un referto salvato dalla Tabella esami
+      "ref:R1": { data: "JVBERi0", ts: ORA - H, size: 5, ep: "700003" },
     });
+    // (3.99.3) la mappa condivisa, in storage.session
+    T.disco.session["stazione.mappa"] = { m: { cols: 40, rows: 24, mappe: [], pazienti: [{ ep: "700003", nome: "VERDI L.", triage: "", dove: "tray" }] }, ts: ORA - 60e3, coda: [], rifiuti: [] };
   };
   // il service worker che parte (all'avvio di Chrome, a un risveglio)
   T.avvia = async () => {
@@ -138,6 +145,8 @@ console.log("\ninfermeria-sw.js: alla scadenza, i quattro passi in ordine");
     `al momento di togliersi: storage.local (${Object.keys(f.local || {}).join(",")}), storage.session e la cassa vuoti`);
   const t = T.nativo.chiesti.find((m) => m.t === "togli");
   check(t && Object.keys(t).length === 1, "all'aiutante: {t:\"togli\"}, nient'altro");
+  check(prima(T, "pagine", "clear local") && T.passi.includes("cache psassist-cache") && !("ref:R1" in (f.local || {})) && !("stazione.mappa" in (f.session || {})),
+    "(3.99.3) le schede del gestionale pulite prima, la Cache Storage, i referti salvati e la mappa: via");
 }
 
 console.log("\ninfermeria-sw.js: un foglio in stampa alla scadenza si finisce prima");
