@@ -345,6 +345,7 @@
       if (PONTE_LISTA) ask({ t: "ponteListaFatto", ok: false, testo: "il gestionale chiede di rifare l'accesso" });
       // e la sessione del ponte verso l'iPhone si chiude (l'associazione resta: rientrati, il telefono riapre)
       if (hasExt()) ask({ t: "ponteLogin" });
+      segueAvvia("login");   // (Aggiorna da solo: fermo finché una pagina normale non si carica)
       forgetAll();
       store.del(SMART_SYNC);   // rientrati, la prima pagina rilegge la smart (l'elenco se n'è andato con forgetAll)
       if (mai || forse || aperti) {
@@ -386,6 +387,9 @@
       // tutto il pronto soccorso, dietro, per il telefono e il tabellone (mai a tempo). Un attimo dopo:
       // la pagina finisce di nascere prima che ne nasca un'altra accanto (se se ne va prima, la legge la prossima)
       if (hasExt() && !eSmart(document, location.href) && smartDaLeggere()) setTimeout(() => { if (smartDaLeggere()) smartSync(false).catch(() => {}); }, SMART_APERTO_MS);
+      // Aggiorna da solo (27): la lista dell'area raccolta (lo stato degli esami di tutti), chi sei, il riassunto
+      // al service worker — e da questa scheda le letture che lui chiede
+      if (!eSmart(document, location.href)) segueAvvia(pageType);
     }
     // La build mini (sola lettura): da qui niente pannello degli ordini, niente
     // sorveglianza delle conferme, niente stampa automatica — solo le letture

@@ -648,6 +648,14 @@
       $("#tabesmenu")?.addEventListener("click", () => { store.set(TAB_ON, !tabellaAccesa()); this.render(); });
       // «Nel gestionale · Ricerca diagnosi nella dimissione» (79): lo stesso, e spenta toglie i campi dalla pagina
       $("#diagpagmenu")?.addEventListener("click", () => { store.set(DPAG_ON, !diagPaginaAccesa()); this.render(); });
+      // «Nel gestionale · Aggiorna da solo» (27, segue-sw.js): lo tiene il service worker; e «chi sei» nella colonna Medico
+      $("#segmenu")?.addEventListener("click", async () => {
+        const r = await ask({ t: "segueAccendi", acceso: !(SEG_SW && SEG_SW.acceso) });
+        if (r && r.ok) SEG_SW = r.stato;
+        this.render();
+      });
+      for (const b of this.root.querySelectorAll("[data-segchi]")) b.addEventListener("click", () => { segScriviChi(SEG_OP, b.getAttribute("data-segchi"), "scelta"); this.log(`${now()}  Aggiorna da solo: scelto a mano chi sei nella colonna Medico`); segueDi().then(() => this.render()); });
+      $("#segnonio")?.addEventListener("click", () => { segScriviChi(SEG_OP, "", ""); this.log(`${now()}  Aggiorna da solo: «Non sono io» — il nome dimenticato`); segueDi().then(() => this.render()); });
       $("#diagmenu")?.addEventListener("click", () => { this.menuAperto = false; this.setView("diagnosi"); });
       $("#diagcopia")?.addEventListener("click", async (e) => {
         const b = e.currentTarget;

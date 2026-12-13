@@ -4306,7 +4306,7 @@
   function rigaPaz(p) {
     return `<button class="paz t-${TRIAGE[p.triage] || "nessuno"}${p.spento ? " spento" : ""}" data-a="paz" data-ep="${esc(p.ep)}"${triTitolo(p.triage)}>
       <span class="tr"></span><span class="cor"><span class="r1">${triParola(p.triage)}<span class="nome">${p.omonimo ? '<span class="om">⚠ </span>' : ""}${esc(p.nome || p.breve)}</span>${Number.isInteger(p.eta) ? `<span class="eta">${p.eta} anni</span>` : ""}${
-        p.posto || azSegno(p.ep) ? `<span class="posto">${esc(p.posto || "senza posto")}${azSegnoHtml(azSegno(p.ep))}</span>` : ""}${statoPaz(p.stato)}${promPill(p)}</span>${p.nota ? `<span class="nota">${esc(p.nota)}</span>` : ""}</span></button>`;
+        p.posto || azSegno(p.ep) ? `<span class="posto">${esc(p.posto || "senza posto")}${azSegnoHtml(azSegno(p.ep))}</span>` : ""}${statoPaz(p.stato)}${promPill(p)}</span>${p.nota ? `<span class="nota">${esc(p.nota)}</span>` : ""}${p.stato && p.stato.linea ? `<span class="nota">${p.stato.lineaNuovo ? "● " : ""}${esc(p.stato.linea)}</span>` : ""}</span></button>`;
   }
   // Un ordine, con le parole del PC: il titolo è com'è andata — Confermata,
   // Da controllare, Non partita —, l'ora una volta. In una barra: quello che

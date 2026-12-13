@@ -262,6 +262,7 @@
             ${posto ? `<span class="pzposto">${esc(posto)}</span>` : ""}
             ${inPs ? `<span class="pzinps" title="In pronto soccorso dalle ${esc(hhmm(p.arrivo))}">${inPs}</span>` : ""}
             ${i.prec ? `<span class="sttag">episodio precedente</span>` : this.cuoreHtml(p.ep) + marchiEsami(statoEsami(statoDi(p.ep), ora), ora) + this.dfSlot(p.ep, m.df, "lista")}
+            ${i.prec ? "" : (segLinea(statoDi(p.ep), ora) || {}).html || ""}
           </div>
           ${mobile ? `<button type="button" class="pzmetti" data-posto="${esc(p.ep)}" aria-haspopup="menu" title="Mettilo nella stanza: scegli il letto, la sedia o l'area" aria-label="Metti ${esc(i.lungo)} nella stanza">${ico('<path d="m4.5 6.5 3.5 3.5 3.5-3.5"/>')}</button>` : ""}
           ${vero ? `<button type="button" class="pzx" data-parch="${esc(p.ep)}" title="Togli dall'elenco: va negli archiviati (si può annullare). Nel gestionale non cambia niente." aria-label="Togli ${esc(i.lungo)} dall'elenco">✕</button>` : ""}
