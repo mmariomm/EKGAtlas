@@ -762,3 +762,17 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .azl .azbtn:active { background: var(--fondo); }
 .foglio .pannello[data-k="coda"] .piede { margin-top: 12px; }
 @media (prefers-reduced-motion: reduce) { .azchip.run i { animation: none; } }
+/* Il Triage letto dal PC a richiesta (triageLeggi): l'attesa coi secondi (come «Vedi»), il perché, «Aggiorna» sotto l'elenco */
+.immattesa.triatt { min-height: 0; padding: 18px 14px 12px; margin: 6px 0 10px; text-align: center; }
+.triatt .immpassoat { margin-top: 14px; }
+.tristato { margin: 6px 0 10px; padding: 14px 16px; border-radius: 12px; background: var(--carta2); border: 1px solid var(--bordo); display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.tristato b { font-weight: 650; font-size: 15px; line-height: 1.35; color: var(--testo); }
+.tristato small { font-size: 13px; color: var(--grigio); line-height: 1.35; }
+.tristato.warn { background: var(--ambraf); border-color: var(--ambrab); }
+.tristato.warn b { color: var(--ambra); }
+.tristato.err { background: var(--rossof); border-color: var(--rossob); }
+.tristato.err b { color: var(--rosso); }
+.tristato .btnmini { margin-top: 4px; }
+.grande.triagg { display: block; margin: 14px auto 0; min-width: 0; padding: 12px 28px; }
+.carta.vecchia { opacity: .72; }
+.triatt ~ .grande, .tristato ~ .grande { display: block; margin: 14px auto 0; }

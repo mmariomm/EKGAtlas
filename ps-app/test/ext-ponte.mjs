@@ -652,8 +652,8 @@ check(/Aggiornato alle \d\d:\d\d/.test(lista) && !/Dal PC del pronto soccorso/.t
   const lbl = await titoliTel();
   const righeTr = await tel.locator(".paz.trg").evaluateAll((l) => l.map((x) => ({ nome: x.querySelector(".nome").textContent, eta: x.querySelector(".eta")?.textContent || "", att: x.querySelector(".att")?.textContent || "",
     ar: x.querySelector(".ar")?.textContent || "", cl: [...x.classList].find((c) => /^t-/.test(c)), tag: x.tagName })));
-  check(/"Triage · alle \d\d:\d\d"/.test(lbl) && !/Triage/.test(lblLista) && rimando === "Al triage: 5 in attesa ›" && tabTriage === "Triage 5",
-    `la scheda «Triage» (col numero, 5) ha la sezione «Triage · alle 14:32»; nella Lista solo la riga «Al triage: 5 in attesa ›», niente sezione (${lbl} · Lista ${lblLista} · ${rimando} · ${tabTriage})`);
+  check(/"Triage · aggiornato alle \d\d:\d\d"/.test(lbl) && !/Triage/.test(lblLista) && rimando === "Al triage: 5 in attesa ›" && tabTriage === "Triage 5",
+    `la scheda «Triage» (col numero, 5) ha la sezione «Triage · aggiornato alle 14:32»; nella Lista solo la riga «Al triage: 5 in attesa ›», niente sezione (${lbl} · Lista ${lblLista} · ${rimando} · ${tabTriage})`);
   // (15) chi aspetta non sembra un paziente da toccare: senza carta, più piccolo e grigio, la striscia del triage resta
   const trgStile = await tel.evaluate(() => { const r = document.querySelector(".paz.trg"), n = r.querySelector(".nome");
     return { carta: getComputedStyle(r.parentElement).backgroundColor, bordo: getComputedStyle(r.parentElement).borderTopColor, fs: parseFloat(getComputedStyle(n).fontSize), col: getComputedStyle(n).color,

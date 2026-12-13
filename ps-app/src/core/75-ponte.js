@@ -762,9 +762,14 @@
       const t = store.get(TRIAGE_LISTA, null);
       // (con la chiave di ognuno: sulla mappa i posti dicono solo quella)
       // (`senzaLink`: il PC non ha mai visto la lista smart — non può rileggerla, e il telefono lo dice)
+      // (`lettura`: com'è finita l'ultima lettura del solo Triage chiesta dal telefono — triageLeggi)
+      const l = store.get(TRIAGE_SYNC, null);
       return { ok: true, dati: { ts: t?.ts || 0, righe: Array.isArray(t?.righe) ? t.righe.map((x) => ({ ...x, k: chiaveTriage(x) })) : [], rilegge: !!(r && r.ok),
-        ...(!TABELLONE && !(store.get(SMART_URL, null) || {}).url ? { senzaLink: true } : {}) } };
+        ...(!TABELLONE && !(store.get(SMART_URL, null) || {}).url && !(store.get(SMART_TRIAGE, null) || {}).url ? { senzaLink: true } : {}),
+        ...(l && l.ts ? { lettura: { ts: l.ts, fine: l.fine || 0, esito: String(l.esito || "").slice(0, 40), n: l.n || 0, pagine: l.pagine || 0 } } : {}) } };
     }
+    // «Aggiorna» nella scheda Triage del telefono (o il medico che ci entra): la scheda «Triage» della smart, dietro
+    if (cmd === "triageLeggi") return TABELLONE ? { no: "pannello" } : fatto(await triageLeggiQui());
     if (cmd === "richieste") { const c = ponteCatalogo(); return fatto({ ok: true, dati: { ...c, ultimi: ponteUltimi(c) }, registro: "catalogo degli esami" }); }
     // chi è al Triage, portato sulla mappa dal telefono: lo stesso gesto del PC (non è fra i pazienti)
     if (cmd === "posto" && /^tr[0-9a-z]{1,10}$/.test(String(a.ep || "")) && !pontePaziente(a.ep)) {
