@@ -174,11 +174,13 @@
       const t = e.composedPath ? e.composedPath()[0] : e.target;
       if (eTesto(t)) { battuta.t = performance.now(); battuta.el = t; }
     }, { capture: true, passive: true });
-    root.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === "Escape" || e.key === "Tab" || /^F\d+$/.test(e.key) || ((e.ctrlKey || e.metaKey) && !e.altKey)) battuta.t = 0;
-    }, { capture: true, passive: true });
-    root.addEventListener("pointerdown", () => { battuta.t = 0; }, { capture: true, passive: true });
   }
+  // (3.99.0) i gesti si ascoltano sulla finestra, per primi: Esc e F2 del pannello (e il filtro dei Pazienti) li
+  // fermano lì, alla finestra, prima che arrivino alla radice — e il ridisegno che ne segue non deve aspettare
+  addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === "Escape" || e.key === "Tab" || /^F\d+$/.test(e.key) || ((e.ctrlKey || e.metaKey) && !e.altKey)) battuta.t = 0;
+  }, { capture: true, passive: true });
+  addEventListener("pointerdown", () => { battuta.t = 0; }, { capture: true, passive: true });
   // Sta scrivendo in un campo di `root`, col cursore ancora lì? Quanto manca alla pausa (ms), o 0.
   function staBattendo(root) {
     const el = battuta.el;

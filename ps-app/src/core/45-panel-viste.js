@@ -110,6 +110,9 @@
       if (rinvio) { this._rinvioT = setTimeout(() => this.render(), rinvio + 30); return; }
       // il campo col cursore, se il ridisegno lo rifà: lo stesso cursore, dopo
       const cursore = cursoreDi(this.root);
+      // (una bozza che aspettava l'ultimo tasto si scrive adesso: la schermata nuova la ritrova — piuTardi.ora)
+      this._bozza?.ora();
+      this._persistPresto?.ora();
       const patientName = this.pageType === "vista" ? this.nomePaziente() : nomeInPagina();
       // (su una pagina «altra» l'episodio è quello che il pannello ha
       // riconosciuto, o nessuno: non il primo link che la pagina porta)

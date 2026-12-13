@@ -826,7 +826,7 @@
             if (qEl._cerca.inAttesa()) this._qSospeso = this._q;
             this._q = qEl.value; this.quesitoMio = true; this._qFocus = true;
             this.persistUiPresto();
-            this.refreshCommitPresto();
+            this.refreshCommit();   // (la Conferma si accende subito: poche letture, nessun ridisegno)
             this.acCerco(root.querySelector("#qdrop"));
             qEl._cerca();
           });
@@ -869,7 +869,7 @@
         });
       }
       const qrxEl = $("#qrx");
-      if (primaVolta(qrxEl, "qrx")) qrxEl.addEventListener("input", () => { this._qrx = qrxEl.value; this.persistUiPresto(); this.refreshCommitPresto(); });
+      if (primaVolta(qrxEl, "qrx")) qrxEl.addEventListener("input", () => { this._qrx = qrxEl.value; this.persistUiPresto(); this.refreshCommit(); });
       root.querySelectorAll("[data-q]").forEach((b) => b.addEventListener("click", () => {
         const q = b.getAttribute("data-q");
         // un pacchetto (o un pacchetto da lasciare) cambia anche gli esami: si ridisegna

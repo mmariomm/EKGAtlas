@@ -6578,7 +6578,7 @@
       else if (t.tagName === "SELECT") v[k] = (l && t.value !== "" && l.opz[k][Number(t.value)]) || null;
       else v[k] = t.value;
       if (S.tf.esito && S.tf.esito.tono === "err") S.tf.esito = null;
-      riepPresto();
+      if (t.tagName === "SELECT" || t.type === "checkbox") riepPresto.ora(); else riepPresto();   // (una scelta: subito; le lettere: al fotogramma)
     }
     else if (t.id === "promin") { S.promTesto = t.value; perPresto(); }
   });
