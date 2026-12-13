@@ -1335,7 +1335,10 @@ riquadro non c'è, e solo se sembra un nome (niente cifre, niente «Pronto Socco
 «Pronto Soccorso» già in memoria si mostra come «paziente» finché non riapri la sua pagina.
 Nel riquadro, **accanto al codice fiscale**, c'è un'icona ⧉: un clic lo copia negli appunti (✓ per
 un attimo). È l'unica cosa che il pannello aggiunge alla pagina del gestionale, e il suo clic non
-fa scattare il doppio clic del riquadro.
+fa scattare il doppio clic del riquadro. C'è anche sulla **pagina di dimissione** (3.98: la sua testata è lo
+stesso riquadro). Non è dentro il modulo del gestionale e non lo può inviare, non prende il fuoco, **in stampa
+non c'è**, e il registratore la salta come il pannello (`data-psassist="cf"`). Prova:
+`test/nodo/cf-dimissione.mjs`, sulla pagina d'esempio `esempi-gestionale/dimissione.html`.
 
 ### Nota sul paziente
 Non c'è più un campo a parte: la nota è la **prima voce di Da fare** (vedi *Pazienti*), il post-it
