@@ -69,7 +69,7 @@
 
   // ================================================================ CONFIG
   const APP = "PS Assist";
-  const VERSION = "3.98.2";
+  const VERSION = "3.98.3";
   const NS = "psassist:"; // storage namespace
   // La build «mini» (PS Assist · Lettura e stampa): sola lettura. La bandiera
   // la mette sola-lettura.js, caricato prima di content.js (vedi manifest). Qui
@@ -16600,7 +16600,7 @@
     // ⋯ → Terapia. I farmaci da mettere nella pagina Terapia del gestionale
     // (vedi «la terapia», terapiaQui): i preferiti — farmaco e dose come li
     // hai confermati in quella pagina, i più usati in cima — o un farmaco
-    // nuovo, da scegliere nella tendina della pagina. «Prepara nel gestionale»
+    // nuovo, scritto a mano: va nella riga così, senza la tendina. «Prepara nel gestionale»
     // apre la pagina col suo pulsante e riempie la riga nuova, un farmaco per
     // Conferma; Conferma la premi tu, sempre.
     terapiaPossibile() { return hasExt() && !TABELLONE && this.pageType === "patient" && !!this.epDiQuesta(); }
@@ -16622,7 +16622,7 @@
       const righe = lista.map((p) => { const k = chiaveTer(p); return `<button class="ricrisv${scelte.has(k) ? " on" : ""}" data-terpref="${esc(k)}" aria-pressed="${scelte.has(k)}" title="${esc(p.descr)} — ${esc(dose(p) || "senza dose")}"><b>${esc(p.descr)}</b> ${esc(dose(p))}</button>`; }).join("");
       const nuovo = q.length >= 3 && !lista.some((p) => normTer(p.descr).toUpperCase() === q);
       const voci = t.voci.map((v, i) => `
-        <div class="ricv"><span class="ricvd" title="${esc(v.descr)}">${i + 1}. ${esc(v.descr)} <i>${esc(v.nuovo ? "da scegliere nella tendina" : dose(v))}</i></span>
+        <div class="ricv"><span class="ricvd" title="${esc(v.descr)}">${i + 1}. ${esc(v.descr)} <i>${esc(v.nuovo ? "scritto a mano, senza la tendina: la dose la scrivi tu" : dose(v))}</i></span>
           <button class="ricx" data-tervia="${i}" title="Togli" aria-label="Togli ${esc(v.descr)}">✕</button></div>`).join("");
       const link = this.terapiaLink();
       return `
@@ -16631,7 +16631,7 @@
           <div class="lbl">Preferiti</div>
           <div class="riccerca"><input id="terq" type="search" autocomplete="off" spellcheck="false" value="${esc(t.q)}" placeholder="Cerca un farmaco…" aria-label="Cerca fra i preferiti, o un farmaco nuovo"></div>
           <div class="ricris">${righe || `<span class="ricnota">${pref.length ? `Nessun preferito con «${esc(t.q)}».` : "Ancora nessuno: si imparano da soli da quello che confermi nella pagina Terapia del gestionale."}</span>`}
-            ${nuovo ? `<button class="ricrisv" id="ternuovo" title="Lo scrivo nella tendina della pagina Terapia: la voce la scegli tu">＋ «${esc(normTer(t.q))}»: da scegliere nella tendina del gestionale</button>` : ""}</div>
+            ${nuovo ? `<button class="ricrisv" id="ternuovo" title="Lo scrivo così nella riga nuova della pagina Terapia, senza la tendina: la dose la scrivi tu">＋ «${esc(farmacoTesto({ descr: t.q, nuovo: true }))}»: inserito così, senza la tendina</button>` : ""}</div>
           <div class="lbl">Da preparare${t.voci.length ? ` (${t.voci.length})` : ""}</div>
           <div class="ricvoci">${voci || `<span class="ricnota">Scegli un preferito, o cerca un farmaco.</span>`}</div>
           <button class="btn primary" id="terprepara" style="margin-top:10px"${link && t.voci.length && !this.giroQui() ? "" : " disabled"}>Prepara nel gestionale</button>
@@ -16645,7 +16645,7 @@
       $("#terq")?.addEventListener("input", (e) => { t.q = e.target.value; this.terRidisegna(); });
       $("#ternuovo")?.addEventListener("click", () => {
         const d = normTer(t.q).slice(0, 200);
-        if (d.length >= 3 && t.voci.length < 10) t.voci.push({ descr: d, nuovo: true });
+        if (d.length >= 3 && t.voci.length < 10) t.voci.push({ descr: farmacoTesto({ descr: d, nuovo: true }), nuovo: true });   // (scritto a mano: così com'è, in maiuscolo)
         t.q = ""; this.terRidisegna();
       });
       this.root.querySelectorAll("[data-terpref]").forEach((b) => b.addEventListener("click", () => {
@@ -18338,17 +18338,140 @@
   // ---- la scheda «Farmaci»: le parti pure (test/nodo/tabella-farmaci.mjs) ----
   // La Terapia del telefono, dal PC: le stesse parole e gli stessi oggetti di public/ponte/app.js.
   // Il farmaco scelto, come scegliFarmaco del telefono: un preferito com'è stato confermato, o una voce della
-  // tendina (solo la scritta).
+  // tendina (solo la scritta), o il farmaco scritto a mano (`nuovo`: farmacoDaLibero).
   function farmacoScelto(v) {
     return { descr: v.descr, codice: v.codice || "", qta: v.qta || "", um: v.um || null, via: v.via || null, dil: v.dil || null,
-      continua: !!v.continua, bisogno: !!v.bisogno, freq: v.freq || "", durata: v.durata || "" };
+      continua: !!v.continua, bisogno: !!v.bisogno, freq: v.freq || "", durata: v.durata || "", ...(v.nuovo ? { nuovo: true } : {}), ...(v.nuovo && v.viaSerie ? { viaSerie: true } : {}) };
   }
+  // ---- il farmaco scritto a mano: QUESTO pezzo, fino a «fine del farmaco scritto a mano», è uguale in
+  // public/ponte/app.js e in ps-app/src/core/54-tabella-esami.js (test/nodo/farmaco-libero.mjs lo controlla) ----
+  // Deciso dal medico: il farmaco si inserisce come l'ha scritto («furosemide 20mg»), senza la tendina del
+  // gestionale (il suo autocomplete è solo un suggerimento). La descrizione è il suo testo, in maiuscolo come le
+  // scritte del gestionale. Dose e unità restano nella descrizione e vanno ANCHE nei loro campi; via, diluizione e
+  // «al bisogno» (solo se la spunta della pagina si chiama proprio così) vanno nel loro campo ed escono dalla
+  // descrizione. Solo quello che è UNA voce delle tendine della pagina (le scritte che il PC ha letto): il resto resta
+  // nella descrizione, e il campo lo sceglie lui. La frequenza («ogni 8 ore», «x3», «bid»…) NON si legge: resta nella
+  // descrizione, e il campo FREQUENZA com'è nella pagina — finché non si sa che cosa vuol dire (LIB_FREQ).
+  // Mai un numero cambiato o arrotondato, mai un'unità convertita, mai una parola persa o aggiunta. La via,
+  // se non l'ha scritta, è EV di serie (se la pagina ha UNA voce «EV»: segnata «di serie»); la diluizione mai.
+  // Che cosa vuol dire FREQUENZA nella pagina: non si sa ancora (ore fra una dose e l'altra, o volte al giorno?), e
+  // sbagliare è un errore clinico. "" = spenta: la frequenza scritta resta nella descrizione. Accesa solo con UN
+  // significato deciso dal medico: "ore" («ogni 8 ore», «ogni 8h» → 8) o "volte" («x3», «3 volte al giorno» → 3).
+  const LIB_FREQ = "";
+  const LIB_UM = [["mcg", "µg", "ug"], ["cp", "cpr"]];
+  const LIB_VIA = [["ev", "e.v.", "endovena"], ["im", "i.m.", "intramuscolo"], ["sc", "s.c.", "sottocute"], ["os", "per os"], ["sl", "sublinguale"],
+    ["inal", "aerosol"], ["rett", "rettale"]];
+  // (parole che sono una via anche se la pagina non ha la sua voce: scritte, niente EV di serie)
+  const LIB_VIE_ALTRE = ["endovenosa", "intramuscolare", "sottocutanea", "orale", "inalatoria", "intratecale", "intradermica", "intraossea", "epidurale",
+    "transdermica", "cutanea", "topica", "nasale", "oftalmica", "auricolare", "vaginale", "id", "io"];
+  const LIB_SOLV = [["sf", "fisiologica", "nacl"], ["sg", "glucosata", "glucosio"]];
+  const libBasso = (s) => String(s == null ? "" : s).toLowerCase();
+  const libAlto = (s) => [...String(s == null ? "" : s)].map((c) => (c === "µ" ? c : c.toUpperCase())).join("");
+  // la voce di una tendina che è proprio questa parola: una sola uguale (scritta o valore), se no un suo sinonimo — una sola
+  function libVoce(frase, lista, classi) {
+    const f = libBasso(frase), uguale = (o, w) => !!o && (libBasso(o.t) === w || libBasso(o.v) === w);
+    const l = (lista || []).filter((o) => uguale(o, f));
+    if (l.length) return l.length === 1 ? l[0] : null;
+    const c = classi.find((k) => k.includes(f));
+    const s = c ? (lista || []).filter((o) => c.some((w) => uguale(o, w))) : [];
+    return s.length === 1 ? s[0] : null;
+  }
+  // Il testo del medico, letto con le voci delle tendine (`opz`: um, via, dil, come le legge il PC). `pezzi`: ogni
+  // parola scritta e dove va (descr; dose: nella descrizione E nei campi; via, dil, freq, bisogno: solo nel campo).
+  function farmacoLibero(testo, opz) {
+    const o = opz || {}, p = String(testo == null ? "" : testo).split(/\s+/).filter(Boolean), dove = p.map(() => "descr");
+    const x = { descr: "", nome: "", qta: "", um: null, via: null, viaSerie: false, dil: null, freq: "", bisogno: false, pezzi: [] };
+    const libera = (i, n) => i + n <= p.length && dove.slice(i, i + n).every((d) => d === "descr");
+    const viaIn = (i) => { for (const n of [2, 1]) if (i + n <= p.length) { const v = libVoce(p.slice(i, i + n).join(" "), o.via, LIB_VIA); if (v) return { n, v }; } return null; };
+    // la diluizione: «in» e le parole dopo (fino a una via, «ogni», «al» o la fine), se sono UNA voce della tendina
+    const sciolte = (w) => { const m = /^(\d+(?:[.,]\d+)?)([a-zµ]+)$/i.exec(w); return m ? [m[1], m[2]] : [w]; };
+    const nella = (d, w) => { const ow = libBasso(d && d.t).split(/\s+/), c = LIB_SOLV.find((k) => k.includes(w)); return ow.includes(w) || !!(c && c.some((y) => ow.includes(y))); };
+    const dentro = new Set(), dils = [];
+    p.forEach((w, i) => {
+      if (i === 0 || libBasso(w) !== "in") return;
+      let j = i + 1;
+      while (j < p.length && !viaIn(j) && !/^(ogni|al)$/i.test(p[j])) j++;
+      for (let k = i + 1; k < j; k++) dentro.add(k);
+      const parole = p.slice(i + 1, j).flatMap(sciolte).map(libBasso);
+      const l = parole.length ? (o.dil || []).filter((d) => d && parole.every((y) => nella(d, y))) : [];
+      if (l.length === 1) dils.push({ i, n: j - i, v: l[0] });
+    });
+    if (dils.length === 1) { x.dil = dils[0].v; dove.fill("dil", dils[0].i, dils[0].i + dils[0].n); }
+    // la via: UNA parola (o due: «per os», «ev lenta») che è una voce; due vie scritte: nessuna
+    const vie = [];
+    for (let i = 0; i < p.length; i++) { const m = libera(i, 1) && viaIn(i); if (m && libera(i, m.n)) { vie.push({ i, ...m }); i += m.n - 1; } }
+    if (vie.length === 1) { x.via = vie[0].v; dove.fill("via", vie[0].i, vie[0].i + vie[0].n); }
+    // la frequenza (solo con LIB_FREQ acceso, col suo significato; 4 cifre al più) e «al bisogno» (solo se la spunta
+    // della pagina si chiama proprio «Al bisogno»: `opz.bisogno`, letta dal PC): una volta sola
+    const freq = [], bis = [], abSi = libBasso(o.bisogno).replace(/\s+/g, " ").trim() === "al bisogno";
+    for (let i = 0; i < p.length; i++) {
+      const a = libBasso(p[i]), b = libBasso(p[i + 1]), c = libBasso(p[i + 2]), d = libBasso(p[i + 3]);
+      if (LIB_FREQ === "ore" && a === "ogni" && /^\d{1,4}h$/.test(b) && libera(i, 2)) freq.push({ i, n: 2, f: p[i + 1].slice(0, -1) });
+      else if (LIB_FREQ === "ore" && a === "ogni" && /^\d{1,4}$/.test(b) && (c === "ore" || c === "h") && libera(i, 3)) freq.push({ i, n: 3, f: p[i + 1] });
+      else if (LIB_FREQ === "volte" && /^x\d{1,4}$/.test(a) && libera(i, 1)) freq.push({ i, n: 1, f: p[i].slice(1) });
+      else if (LIB_FREQ === "volte" && /^\d{1,4}$/.test(a) && b === "volte" && c === "al" && d === "giorno" && libera(i, 4)) freq.push({ i, n: 4, f: p[i] });
+      if (abSi && a === "al" && b === "bisogno" && libera(i, 2)) bis.push(i);
+    }
+    if (freq.length === 1) { x.freq = freq[0].f; dove.fill("freq", freq[0].i, freq[0].i + freq[0].n); }
+    if (bis.length === 1) { x.bisogno = true; dove.fill("bisogno", bis[0], bis[0] + 2); }
+    // la dose: UN numero (1 · 2,5 · 0.5 · 1/2) con un'unità che è una voce, attaccati o no; fuori da «in …»
+    const dosi = [];
+    for (let i = 0; i < p.length; i++) {
+      if (dove[i] !== "descr" || dentro.has(i)) continue;
+      const g = /^(\d+(?:[.,]\d+)?|\d+\/\d+)([^\d\s.,/].*)$/.exec(p[i]);
+      if (g) { const u = g[1].length <= 10 && libVoce(g[2], o.um, LIB_UM); if (u) dosi.push({ i, n: 1, q: g[1], u }); continue; }
+      if (/^(\d+(?:[.,]\d+)?|\d+\/\d+)$/.test(p[i]) && p[i].length <= 10 && i + 1 < p.length && dove[i + 1] === "descr" && !dentro.has(i + 1)) {
+        const u = libVoce(p[i + 1], o.um, LIB_UM);
+        if (u) dosi.push({ i, n: 2, q: p[i], u });
+      }
+    }
+    if (dosi.length === 1) { x.qta = dosi[0].q; x.um = dosi[0].u; dove.fill("dose", dosi[0].i, dosi[0].i + dosi[0].n); }
+    // la via di serie: EV, se non ha scritto nessuna via (nemmeno una che la pagina non ha) e la pagina ha UNA voce «EV» (proprio quella)
+    const unaVia = p.some((w, i) => { const b = libBasso(w); return LIB_VIA.some((k) => k.includes(b)) || LIB_VIE_ALTRE.includes(b) || (o.via || []).some((v) => v && libBasso(v.t).split(/\s+/).includes(b)) || (b === "per" && libBasso(p[i + 1]) === "os"); });
+    if (!x.via && !vie.length && !unaVia) {
+      const ev = (o.via || []).filter((v) => v && (libBasso(v.t) === "ev" || libBasso(v.v) === "ev"));
+      if (ev.length === 1) { x.via = ev[0]; x.viaSerie = true; }
+    }
+    x.pezzi = p.map((t, i) => ({ t, dove: dove[i] }));
+    x.descr = libAlto(p.filter((_, i) => dove[i] === "descr" || dove[i] === "dose").join(" "));
+    x.nome = p.filter((_, i) => dove[i] === "descr").join(" ");
+    return x;
+  }
+  // la descrizione come va nella riga: quella di un farmaco scritto a mano in maiuscolo, gli spazi in fila
+  const farmacoTesto = (v) => (v && v.nuovo ? libAlto(String(v.descr == null ? "" : v.descr).replace(/\s+/g, " ").trim()) : (v && v.descr) || "");
+  // il farmaco scritto a mano, pronto per la dose (come un preferito: poi si corregge tutto)
+  // (la frequenza: con LIB_FREQ spento x.freq è sempre "", e il campo resta com'è nella pagina)
+  const farmacoDaLibero = (x) => ({ descr: x.descr, codice: "", qta: x.qta, um: x.um, via: x.via, dil: x.dil, continua: false, bisogno: x.bisogno, freq: x.freq, durata: "",
+    nuovo: true, ...(x.viaSerie ? { viaSerie: true } : {}) });
+  // le etichette della riga «Inserisci» (Dose 20 · Unità mg · Via ev · di serie)
+  function farmacoChips(x) {
+    const t = (o) => (o && o.t) || "—";
+    return [["Dose", x.qta || "—"], ["Unità", t(x.um)], ["Via", x.via ? `${x.via.t}${x.viaSerie ? " · di serie" : ""}` : "—"],
+      ...(x.dil ? [["Diluizione", x.dil.t]] : []), ...(x.freq ? [["Ogni", `${x.freq} ore`]] : []), ...(x.bisogno ? [["Al bisogno", "sì"]] : [])];
+  }
+  // il riepilogo, campo per campo: quello che si scrive nella riga
+  function farmacoCampi(v) {
+    const t = (o) => (o && typeof o === "object" ? o.t : o) || "", s = (y) => String(y == null ? "" : y).trim();
+    return [["Descrizione", farmacoTesto(v)], ["Dose", s(v.qta) || "—"], ["Unità", t(v.um) || "—"], ["Via", t(v.via) || "—"], ["Diluizione", t(v.dil) || "—"],
+      ...(s(v.freq) ? [["Frequenza", s(v.freq)]] : []), ...(s(v.durata) ? [["Durata", s(v.durata)]] : []),
+      ...(v.continua ? [["Continua", "sì"]] : []), ...(v.bisogno ? [["Al bisogno", "sì"]] : [])];
+  }
+  // La descrizione è il testo del medico: se poi cambia dose o unità nei campi, non si riscrive. Lo si dice, piano.
+  function farmacoDivario(v, opz) {
+    if (!v || !v.nuovo) return "";
+    const d = farmacoLibero(farmacoTesto(v), { um: (opz && opz.um) || [] });
+    if (!d.qta) return "";
+    const q = String(v.qta == null ? "" : v.qta).trim();
+    if (d.qta === q && v.um && d.um.v === v.um.v) return "";
+    return `Nella descrizione c'è ${d.pezzi.filter((y) => y.dove === "dose").map((y) => y.t).join(" ")}, nei campi ${[q, v.um && v.um.t].filter(Boolean).join(" ") || "niente"}`;
+  }
+  // ---- fine del farmaco scritto a mano ----
   // Il comando di «Conferma per …», lo stesso che il telefono manda (confermaFarmaco): farmaco e dose (mai note,
   // mai l'ora), le terapie che il medico ha visto (`visti`: i TERAPIA_PROG della lettura mostrata) e il numero
   // della richiesta (`rq`: il PC la fa una volta sola, anche se arriva due volte).
   function farmacoComando(ep, v, l, rq) {
-    const voce = { descr: v.descr, codice: v.codice, qta: v.qta.trim(), um: v.um, via: v.via, dil: v.dil, continua: v.continua, bisogno: v.bisogno,
-      ...(v.freq.trim() ? { freq: v.freq.trim() } : {}), ...(v.durata.trim() ? { durata: v.durata.trim() } : {}) };
+    const voce = { descr: farmacoTesto(v), codice: v.codice, qta: v.qta.trim(), um: v.um, via: v.via, dil: v.dil, continua: v.continua, bisogno: v.bisogno,
+      ...(v.freq.trim() ? { freq: v.freq.trim() } : {}), ...(v.durata.trim() ? { durata: v.durata.trim() } : {}), ...(v.nuovo ? { nuovo: true } : {}) };
     return { cmd: "terapiaAggiungi", ep, voce, visti: l.righe.map((r) => r.prog).filter(Boolean), rq };
   }
   // la dose in una riga, come sul telefono (doseTer): «1 cpr · os · al bisogno»
@@ -18756,8 +18879,19 @@
   function farmaciLettura(f, l) {
     if (!l || !Array.isArray(l.righe) || !l.opz || l.ep !== f.ep) return false;
     f.l = { ...l, pref: Array.isArray(l.pref) ? l.pref : (f.l && f.l.pref) || [] };
+    try { if (Array.isArray(l.opz.um) && l.opz.um.length && typeof store === "object") store.set(FARM_OPZ, { um: l.opz.um, via: l.opz.via || [], dil: l.opz.dil || [], bisogno: typeof l.opz.bisogno === "string" ? l.opz.bisogno : "" }); } catch { /* niente */ }
     return true;
   }
+  // Le voci delle tendine della pagina Terapia (unità, vie, diluizioni: non sono del paziente), per leggere il farmaco
+  // scritto senza chiedere niente: quelle della lettura, o le ultime che si conoscono.
+  const FARM_OPZ = "terapia.opzioni.v1";
+  function farmaciOpz(f) {
+    if (f && f.l && f.l.opz && Array.isArray(f.l.opz.um) && f.l.opz.um.length) return f.l.opz;
+    try { const o = typeof store === "object" ? store.get(FARM_OPZ, null) : null; if (o && Array.isArray(o.um)) return o; } catch { /* niente */ }
+    return (f && f.l && f.l.opz) || { um: [], via: [], dil: [] };
+  }
+  // il nome da cercare nella tendina: solo il nome (via dose, unità, via e diluizione), e solo col tocco su «Cerca anche…»
+  const farmaciNome = (f) => farmacoLibero(f.tf.q, farmaciOpz(f)).nome.replace(/\s+/g, " ").trim();
   // Leggere (caricaTerapie): come il telefono, quando il medico apre «Farmaci» o tocca ↻ Rileggi. Senza un iPhone
   // associato il PC non tiene l'ultima lettura: la scheda dietro apre la pagina Terapia, legge, e si chiude.
   async function farmaciLeggi(panel, auto = false, rileggi = false) {
@@ -18802,15 +18936,15 @@
     farmaciChiedi({ cmd: "terapiaFine" }, 10e3);
     farmaciRidisegna();
   }
-  // Cercare nella tendina della pagina Terapia (cercaFarmaco): la cerca la scheda dietro, come una persona. Da 3
-  // lettere, quando il medico smette di scrivere (o Invio); una alla volta, e alla fine l'ultima scritta.
-  function farmaciCercaPresto() { const f = FARM; if (!f) return; clearTimeout(f.tCerca); f.tCerca = setTimeout(farmaciCerca, FARM_CERCA_MS); }
+  // Cercare nella tendina della pagina Terapia (cercaFarmaco): la cerca la scheda dietro, come una persona. Dalla
+  // 3.98.3 solo a richiesta (il tocco su «Cerca anche nella tendina del gestionale»), mai mentre scrive, e col nome
+  // soltanto (dose, unità, via e diluizione tolte); una alla volta, e alla fine l'ultima chiesta.
   async function farmaciCerca() {
     const f = FARM, s = f && f.tf;
     if (!s) return;
     clearTimeout(f.tCerca);
-    const q = s.q.replace(/\s+/g, " ").trim();
-    if (s.passo !== "scegli" || q.length < 3 || q.toLowerCase() === s.qVoci.toLowerCase()) return;
+    const q = farmaciNome(f);
+    if (s.passo !== "scegli" || q.length < 3 || q.length > 60 || q.toLowerCase() === s.qVoci.toLowerCase()) return;
     if (s.cerca) { s.ancora = true; return; }
     s.cerca = q; s.errVoci = "";
     farmaciRidisegna();
@@ -18827,6 +18961,7 @@
   async function farmaciConferma(panel) {
     const f = farmaciStato(), s = f.tf, l = f.l;
     if (!s || s.ep !== f.ep || !s.v || !l || s.stato || (s.esito && s.esito.tono !== "err")) return;
+    if (farmacoTesto(s.v).length < 3) { s.esito = { tono: "err", testo: "Scrivi la descrizione del farmaco (almeno 3 caratteri)" }; return farmaciRidisegna(); }
     const chi = farmaciChi(panel);
     if (chi.perche || !chi.p || chi.p.prec || chi.ep !== s.ep || l.ep !== s.ep) {
       s.esito = { tono: "err", testo: chi.perche || "Episodio precedente: per prescrivere apri quello di oggi." };
@@ -18858,7 +18993,7 @@
       if (!P) return [];
       const nomi = [...P.nomiDa(p.nome || ""), ...P.nomiDa(nomeInPagina() || "")];
       const passo = P.passo("tocco", "il medico preme «Conferma per …» in «Farmaci» (Tabella esami, sulla pagina del paziente): il comando del telefono (terapiaAggiungi), dal PC — la scheda dietro fa il giro",
-        { farmaco: d.voce.descr, dose: farmacoDose(d.voce) || "senza dose", codice: d.voce.codice || "—", visti: d.visti.length }, nomi);
+        { farmaco: d.voce.descr, scritto: d.voce.nuovo ? "a mano: così com'è, senza la tendina" : "dalla tendina o un preferito", dose: farmacoDose(d.voce) || "senza dose", codice: d.voce.codice || "—", visti: d.visti.length }, nomi);
       await Promise.race([ask({ t: "tracciaInizia", tipo: "terapia", id: d.rq, passi: [passo] }), sleep(2000)]);
       return nomi;
     } catch { return []; }
@@ -18909,9 +19044,12 @@
   function farmaciFoglio(p, f) {
     return `<div class="tffoglio" role="group" aria-label="Aggiungi un farmaco">${f.tf.passo === "dose" && f.tf.v ? farmaciDoseHtml(p, f) : farmaciSceltaHtml(f)}</div>`;
   }
+  // Il farmaco come lo scrive il medico (3.98.3): la prima riga è il farmaco com'è scritto, subito, senza chiedere
+  // niente («Inserisci: FUROSEMIDE 20MG · Dose 20 · Unità mg · Via ev · di serie»); poi i preferiti col suo nome; la
+  // tendina del gestionale solo a richiesta, col nome soltanto.
   function farmaciSceltaHtml(f) {
-    const s = f.tf, q = s.q.replace(/\s+/g, " ").trim().toLowerCase();
-    const pref = (f.l.pref || []).map((v, i) => ({ v, i })).filter(({ v }) => !q || v.descr.toLowerCase().includes(q)).slice(0, 30);
+    const s = f.tf, qq = s.q.replace(/\s+/g, " ").trim(), q = qq.toLowerCase(), x = farmacoLibero(qq, farmaciOpz(f)), nome = x.nome.replace(/\s+/g, " ").trim(), nb = nome.toLowerCase();
+    const pref = (f.l.pref || []).map((v, i) => ({ v, i })).filter(({ v }) => !q || v.descr.toLowerCase().includes(q) || (nb.length >= 3 && v.descr.toLowerCase().includes(nb))).slice(0, 30);
     const voce = (dati, b, sotto) => `<button type="button" class="tfvoce" ${dati}><b>${esc(b)}</b>${sotto ? `<span>${esc(sotto)}</span>` : ""}</button>`;
     // due voci con la stessa scritta: da qui non si scelgono, come dal telefono (le sceglie il medico nella pagina)
     const conta = new Map();
@@ -18921,12 +19059,16 @@
       : voce(`data-tf="voce" data-t="${esc(t)}"`, t, "")).join("");
     const tendina = s.cerca ? `<div class="tfcarica" role="status"><i></i>Cerco nella tendina…</div>`
       : s.errVoci ? `<div class="tfvuoto">${esc(s.errVoci)}</div>`
-      : s.voci && s.qVoci ? (voci ? `<div class="tfcarta">${voci}</div>` : `<div class="tfvuoto">Niente nella tendina per «${esc(s.qVoci)}».</div>`)
-      : `<div class="tfvuoto">Da 3 lettere cerco nella tendina della pagina Terapia sul PC.</div>`;
+      : s.voci && s.qVoci ? (voci ? `<div class="tfcarta">${voci}</div>` : `<div class="tfvuoto">Niente nella tendina per «${esc(s.qVoci)}».</div>`) : "";
+    const ins = x.descr.length >= 3 ? `<div class="tfcarta"><button type="button" class="tfvoce tfins" data-tf="libero"><b>Inserisci: ${esc(x.descr)}</b>
+      <span class="tfchips">${farmacoChips(x).map(([k, val]) => `<i>${esc(k)} <b>${esc(val)}</b></i>`).join("")}</span></button></div>` : "";
+    const cerca = nome.length >= 3 && nome.length <= 60 && !s.cerca && nb !== s.qVoci.toLowerCase()
+      ? `<button type="button" class="tflink" data-tf="cerca">Cerca anche nella tendina del gestionale: «${esc(nome)}»</button>` : "";
     return `<div class="tfcapo"><b>Farmaco</b><button type="button" class="tfchiudi" data-tf="chiudi">Chiudi</button></div>
-      <input id="tfq" class="tfq" type="search" autocomplete="off" spellcheck="false" placeholder="Cerca un farmaco" aria-label="Cerca un farmaco" value="${esc(s.q)}">
+      <input id="tfq" class="tfq" type="search" autocomplete="off" spellcheck="false" placeholder="es. furosemide 20 mg ev" aria-label="Scrivi il farmaco" value="${esc(s.q)}">
+      ${ins || (pref.length ? "" : `<div class="tfvuoto">Scrivi il farmaco come va nella terapia: lo inserisco così, senza la tendina.</div>`)}
       ${pref.length ? `<div class="tflbl">Preferiti</div><div class="tfcarta">${pref.map(({ v, i }) => voce(`data-tf="pref" data-i="${i}"`, v.descr, farmacoDose(v) || "senza dose")).join("")}</div>` : ""}
-      ${q.length >= 3 || s.voci || s.cerca ? `<div class="tflbl">Tendina del gestionale</div>${tendina}` : !pref.length ? tendina : ""}`;
+      ${tendina ? `<div class="tflbl">Tendina del gestionale</div>${tendina}` : ""}${cerca}`;
   }
   const farmaciOpzioni = (lista, x, vuota) => `<option value="">${vuota}</option>` + (lista || []).map((o, i) => `<option value="${i}"${x && x.v === o.v ? " selected" : ""}>${esc(o.t)}</option>`).join("");
   function farmaciDoseHtml(p, f) {
@@ -18941,10 +19083,11 @@
       : chiuso ? "" : `<button type="button" class="tfpiu" data-tf="altro">Altro: diluizione, frequenza, durata…</button>`;
     // (mentre il PC lavora, e dopo, niente da cambiare: né «‹ Farmaco» né «Altro»; e il foglio non si chiude a metà)
     return `<div class="tfcapo">${chiuso ? "<span></span>" : `<button type="button" class="tfchiudi" data-tf="scegli">‹ Farmaco</button>`}<button type="button" class="tfchiudi" data-tf="chiudi"${s.stato ? " disabled" : ""}>Chiudi</button></div>
-      <div class="tfnome">${esc(v.descr)}</div>
+      ${v.nuovo ? `<div class="tfcarta"><label class="tfc tfdescr"><span>Descrizione</span><input id="tfdescr" maxlength="200" autocomplete="off" spellcheck="false" value="${esc(v.descr)}"${sola}></label></div>`
+        : `<div class="tfnome">${esc(v.descr)}</div>`}
       <div class="tfcarta tfdose"><label class="tfc"><span>Dose</span><input id="tfqta" inputmode="decimal" maxlength="10" autocomplete="off" value="${esc(v.qta)}"${sola}></label>
         <label class="tfc"><span>Unità</span><select id="tfum"${dis}>${farmaciOpzioni(l.opz.um, v.um, "—")}</select></label>
-        <label class="tfc"><span>Via</span><select id="tfvia"${dis}>${farmaciOpzioni(l.opz.via, v.via, "—")}</select></label>${altro}</div>
+        <label class="tfc"><span>Via</span><select id="tfvia"${dis}>${farmaciOpzioni(l.opz.via, v.via, "—")}</select></label>${v.viaSerie ? `<div class="tfserie">Via di serie: EV (non l'hai scritta). Cambiala qui se serve.</div>` : ""}${altro}</div>
       ${farmaciRiepilogo(p, f)}`;
   }
   // il riepilogo, l'esito (in corso · fatto · fermo col perché · tocca al medico) e il bottone (riepilogoHtml)
@@ -18959,7 +19102,11 @@
       : `<button type="button" id="tfvai" class="tfgrande" data-tf="conferma">Conferma per ${p.omonimo ? "⚠ " : ""}${esc(p.breve || p.nome)}</button>`;
     // «⧉ Copia il resoconto» solo quando non è andata liscia: fermo, errore, o tocca al medico — come la striscia della Terapia
     const copia = e && e.tono !== "ok" && !s.stato && trTer() ? `<button type="button" class="tfcopia" data-tf="copia">${esc(s.copia || "⧉ Copia il resoconto")}</button>` : "";
-    return `<div class="tfriep"><div class="tflbl">Riepilogo</div><div class="tfcarta">${farmaciChiHtml(p)}<b>${esc(v.descr)}</b><div>${esc(farmacoDose(v) || "senza dose")}</div>${farmaciAllergie(p, "tfall")}</div>
+    // (campo per campo, quello che va nella riga: la descrizione com'è scritta, e il divario con dose e unità, detto e basta)
+    const div = farmacoDivario(v, farmaciOpz(f));
+    return `<div class="tfriep"><div class="tflbl">Riepilogo</div><div class="tfcarta">${farmaciChiHtml(p)}
+      <dl class="tfcampi">${farmacoCampi(v).map(([k, x]) => `<dt>${esc(k)}</dt><dd>${esc(x)}${k === "Via" && v.viaSerie ? " <i>· di serie</i>" : ""}</dd>`).join("")}</dl>
+      ${v.nuovo ? `<p class="tfnota">Scritto a mano: la descrizione va nella riga così, senza la tendina.</p>` : ""}${div ? `<p class="tfnota">${esc(div)}</p>` : ""}${farmaciAllergie(p, "tfall")}</div>
       ${stato}${bottoni}${copia}${e && e.tono !== "err" ? "" : `<p class="tfpiede">Il PC preme «Conferma» nella pagina Terapia del gestionale.</p>`}</div>`;
   }
   // i gesti del medico nella scheda «Farmaci» (dal clic della Tabella)
@@ -18971,6 +19118,8 @@
     if (a === "chiudi" || a === "fatto") return farmaciChiudi();
     if (a === "pref") return farmaciScegli(((f.l && f.l.pref) || [])[Number(el.getAttribute("data-i"))]);
     if (a === "voce") return farmaciScegli({ descr: el.getAttribute("data-t") || "" });
+    if (a === "libero") { const x = f.tf && farmacoLibero(f.tf.q, farmaciOpz(f)); return x && x.descr.length >= 3 ? farmaciScegli(farmacoDaLibero(x)) : undefined; }
+    if (a === "cerca") return farmaciCerca();
     if (a === "scegli") { if (f.tf && !f.tf.stato) { f.tf.passo = "scegli"; f.tf.esito = null; f.inCima = true; farmaciRidisegna(); } return; }
     if (a === "altro") { if (f.tf) { f.tf.altro = true; farmaciRidisegna(); } return; }
     if (a === "conferma") return farmaciConferma(panel);
@@ -18979,16 +19128,16 @@
     if (a === "copia") return farmaciCopia();
   }
   // quello che il medico scrive: la casella (la ricerca, da 3 lettere) e la dose (le spunte e le tendine al loro «change»)
-  const FARM_CAMPI = { tfqta: "qta", tffreq: "freq", tfdur: "durata", tfum: "um", tfvia: "via", tfdil: "dil", tfcont: "continua", tfbis: "bisogno" };
+  const FARM_CAMPI = { tfqta: "qta", tffreq: "freq", tfdur: "durata", tfum: "um", tfvia: "via", tfdil: "dil", tfcont: "continua", tfbis: "bisogno", tfdescr: "descr" };
   function farmaciScrive(e) {
     const t = e.target, f = FARM, s = f && f.tf;
     if (!s || !TB || TB.scheda !== "farmaci" || !t || !t.id) return;
     if (t.id === "tfq") {
       if (e.type !== "input") return;
       s.q = t.value;
-      if (t.value.trim().length < 3) Object.assign(s, { voci: null, qVoci: "", errVoci: "" });   // (le voci di prima non sono di queste lettere)
+      // (scrivere non chiede niente al PC: la riga «Inserisci» è di qui; le voci cercate valgono per il loro nome)
+      if (farmaciNome(f).toLowerCase() !== s.qVoci.toLowerCase()) Object.assign(s, { voci: null, qVoci: "", errVoci: "" });
       farmaciRidisegna();
-      farmaciCercaPresto();
       return;
     }
     const k = FARM_CAMPI[t.id];
@@ -18996,6 +19145,7 @@
     if (t.type === "checkbox") s.v[k] = t.checked;
     else if (t.tagName === "SELECT") s.v[k] = (t.value !== "" && f.l && f.l.opz[k][Number(t.value)]) || null;
     else s.v[k] = t.value;
+    if (k === "via") delete s.v.viaSerie;   // (scelta da lui: non è più di serie)
     if (s.esito && s.esito.tono === "err") s.esito = null;
     farmaciRidisegna();
   }
@@ -19187,13 +19337,12 @@
       if (!TB || !TB.sovra || (e.relatedTarget && TB.root.contains(e.relatedTarget))) return;
       setTimeout(() => { if (TB && TB.sovra && !TB.root.activeElement && !tabellaPuntoDentro() && !tabellaTrattiene()) tabellaChiudiSovra(); }, 0);
     });
-    // «Farmaci»: la casella e la dose; Invio nella casella cerca subito
+    // «Farmaci»: la casella e la dose; Invio nella casella non cerca e non invia niente (la tendina: solo col suo tocco)
     r.addEventListener("input", farmaciScrive);
     r.addEventListener("change", farmaciScrive);
     r.addEventListener("keydown", (e) => {
       if (e.key !== "Enter" || !e.target || e.target.id !== "tfq") return;
       e.preventDefault();
-      farmaciCerca();
     });
     // Ctrl+Invio nelle Richieste: la Conferma, come nel pannello (spenta, niente)
     r.addEventListener("keydown", (e) => {
@@ -19611,6 +19760,19 @@
     .tffoglio { display: flex; flex-direction: column; gap: 8px; }
     .tfcapo { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 28px; }
     .tfcapo b { font-size: 13px; }
+    .tfins b { font-weight: 700; }
+    .tfvoce.tfins span.tfchips { display: flex; flex-wrap: wrap; gap: 3px 6px; white-space: normal; margin-top: 2px; }
+    .tfchips i { font-style: normal; font-size: 11.5px; color: var(--neutro); background: #F1F4F8; border-radius: 5px; padding: 0 5px; }
+    .tfchips i b { font-size: 11.5px; font-weight: 650; color: #35506B; }
+    .tflink { align-self: flex-start; border: 0; background: none; padding: 2px 0; color: var(--azione); font-size: 12px; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+    .tflink:focus-visible { outline: 2px solid var(--azione); outline-offset: 2px; }
+    .tfdescr input { flex: 1 1 auto; }
+    .tfserie { padding: 0 10px 5px; font-size: 11.5px; color: var(--neutro); }
+    .tfcampi { display: grid; grid-template-columns: auto 1fr; gap: 1px 10px; margin: 4px 0 0; }
+    .tfcampi dt { font-size: 12px; color: var(--neutro); font-weight: 600; }
+    .tfcampi dd { margin: 0; font-weight: 650; overflow-wrap: anywhere; }
+    .tfcampi dd i { font-style: normal; font-weight: 500; color: var(--neutro); }
+    .tfnota { margin: 6px 0 0; font-size: 12px; color: var(--neutro); }
     .tfq { box-sizing: border-box; width: 100%; height: 32px; padding: 0 10px; border: 1px solid #C4D0DC; border-radius: 7px; background: #fff; color: var(--testo); font-size: 13px; }
     .tfq:focus, .tfc input:focus, .tfc select:focus { outline: 2px solid var(--azione); outline-offset: -1px; border-color: transparent; }
     .tflbl { font-size: 11px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: #35506B; margin-bottom: -4px; }
@@ -23656,7 +23818,8 @@
     const lettura = terapieLette(form, c.ep), v = c.voce;
     terapiaFormaT(form);
     terapiaLetturaT(form, dopo ? "la pagina tornata dopo «Conferma», nella scheda dietro" : "la pagina Terapia nella scheda dietro");
-    // dopo «Conferma»: la terapia è fra le confermate, con un TERAPIA_PROG che prima non c'era?
+    // dopo «Conferma»: la terapia è fra le confermate, con un TERAPIA_PROG che prima non c'era? (la descrizione la
+    // stessa: per un farmaco scritto a mano, il suo testo con la forza — «FUROSEMIDE 20MG» —, maiuscole a parte)
     if (dopo) {
       const prima = new Set(c.prima || []);
       const riga = lettura.righe.find((r) => r.prog && !prima.has(r.prog) && ugualeTer(r.descr, v.descr) && r.qta === normTer(v.qta)
@@ -23696,7 +23859,7 @@
     terT("conferma", via && via.ok ? "il service worker ha annotato «inviato» (il numero della richiesta): premo il «Conferma» della pagina, una volta"
       : "il service worker non ha annotato «inviato»: niente premuto");
     if (!via || !via.ok) return;
-    try { imparaTerapia([rigaTerapia(form, nuove[0].n)]); } catch { /* memoria piena: nessun preferito */ }
+    try { imparaTerapia([{ ...rigaTerapia(form, nuove[0].n), ...(v.nuovo ? { nuovo: true } : {}) }]); } catch { /* memoria piena: nessun preferito */ }
     btn.click();   // il «Conferma» della pagina: TERAPIA_SERIALIZED lo compone lei, il modulo lo manda il browser
   }
 
@@ -25305,8 +25468,14 @@
         return { prog: normTer(campoTer(form, "TERAPIA_PROG", r.n)?.value).slice(0, 20), descr: x.descr, qta: x.qta, um: x.um?.t || "", via: x.via?.t || "", dil: x.dil?.t || "",
           continua: x.continua, bisogno: x.bisogno, freq: x.freq, ora: normTer(campoTer(form, "PRESC_DATA", r.n)?.value).slice(0, 11) };
       }),
-      opz: { um: opz("UM"), via: opz("SOMMINISTRAZIONE_VIA"), dil: opz("TERAPIA_DILUIZIONE_ID") },
+      // (\`bisogno\`: come la pagina chiama la spunta AL_BISOGNO della riga nuova — la sua <label>, il title, o quello
+      // della sua cella: «Al bisogno»; il farmaco scritto a mano la spunta solo se si chiama proprio così)
+      opz: { um: opz("UM"), via: opz("SOMMINISTRAZIONE_VIA"), dil: opz("TERAPIA_DILUIZIONE_ID"), bisogno: etichettaSpuntaTer(form, nuova) },
     };
+  }
+  function etichettaSpuntaTer(form, nuova) {
+    const el = nuova ? campoTer(form, "AL_BISOGNO", nuova.n) : null;
+    return el ? normTer((el.labels && el.labels[0] && el.labels[0].textContent) || el.title || (el.closest("td") && el.closest("td").getAttribute("title")) || "").slice(0, 40) : "";
   }
   const chiaveTer = (p) => JSON.stringify([normTer(p.descr).toUpperCase(), p.codice || "", p.qta || "", p.um?.v || "", p.via?.v || "", p.dil?.v || "",
     !!p.continua, !!p.bisogno, p.freq || "", p.durata || ""]);
@@ -25317,7 +25486,8 @@
     const l = terapiaPreferiti();
     for (const r of righe) {
       const x = l.find((p) => chiaveTer(p) === chiaveTer(r));
-      if (x) { x.n = (x.n || 0) + 1; x.ts = Date.now(); } else l.push({ ...r, n: 1, ts: Date.now() });
+      // (`nuovo`: scritto a mano, senza la tendina — il preferito si riscrive così, mai cercato nella tendina)
+      if (x) { x.n = (x.n || 0) + 1; x.ts = Date.now(); if (r.nuovo) x.nuovo = true; } else l.push({ ...r, ...(r.nuovo ? { nuovo: true } : {}), n: 1, ts: Date.now() });
       // come il gestionale scrive QUESTO farmaco (la scelta del medico): vale per ogni sua dose
       if (r.label) for (const p of l) {
         if (!ugualeTer(p.descr, r.descr) || (p.codice || "") !== (r.codice || "")) continue;
@@ -25424,7 +25594,7 @@
       const P = trTer();
       if (!P || !g) return Promise.resolve();
       TR_TER.id = g.id; TR_TER.nomi = P.nomiDa(g.nome); TR_TER.fino = 0;
-      const voci = g.voci.map((v) => `${v.descr}${v.nuovo ? " (nuovo: da scegliere nella tendina)" : ` · ${[v.qta, v.um && v.um.t, v.via && v.via.t, v.dil && v.dil.t, v.freq && `freq ${v.freq}`, v.durata && `durata ${v.durata}`, v.continua && "continua", v.bisogno && "al bisogno", v.label && `scritta imparata «${v.label}»`, v.termine && `cercato con «${v.termine}»`, v.codice && `codice ${v.codice}`].filter(Boolean).join(" · ")}`}`);
+      const voci = g.voci.map((v) => `${v.descr}${v.nuovo ? " (scritto a mano: così com'è, senza la tendina)" : ""}${` · ${[v.qta, v.um && v.um.t, v.via && v.via.t, v.dil && v.dil.t, v.freq && `freq ${v.freq}`, v.durata && `durata ${v.durata}`, v.continua && "continua", v.bisogno && "al bisogno", v.label && `scritta imparata «${v.label}»`, v.termine && `cercato con «${v.termine}»`, v.codice && `codice ${v.codice}`].filter(Boolean).join(" · ")}`}`);
       const p = P.passo("tocco", "il medico tocca «Prepara nel gestionale» (⋯ → Terapia)", { voci, pulsante: a ? `a[title="${a.getAttribute("title") || ""}"] MVPG=${param(a.href, "MVPG")} MODALITA=${param(a.href, "MODALITA")}` : "—" }, TR_TER.nomi);
       return ask({ t: "tracciaInizia", tipo: "terapia", id: g.id, passi: [p] }).catch(() => {});
     } catch { return Promise.resolve(); }
@@ -25609,12 +25779,13 @@
     const m = (tipo, bolle = true) => t.dispatchEvent(new MouseEvent(tipo, { bubbles: bolle, cancelable: true, composed: true, button: 0 }));
     m("mouseover"); m("mouseenter", false); m("mousemove"); m("mousedown"); m("mouseup"); m("click");
   }
-  // un campo visibile della riga: testo, tendina ({v, t}: valore e scritta, tutt'e due), spunta
+  // un campo visibile della riga: testo, tendina ({v, t}: valore e scritta, tutt'e due; VUOTA_TER: la sua voce vuota), spunta
+  const VUOTA_TER = Object.freeze({ v: "", t: "" });
   function scriviTer(el, val) {
     const avvisa = () => { el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); };
     if (el.type === "checkbox") { if (el.checked !== !!val) el.click(); return el.checked === !!val; }
     if (el.tagName === "SELECT") {
-      const o = [...el.options].find((x) => x.value === val.v && ugualeTer(x.text, val.t));
+      const o = val === VUOTA_TER ? [...el.options].find((x) => x.value === "") : [...el.options].find((x) => x.value === val.v && ugualeTer(x.text, val.t));
       if (!o) return false;
       if (!o.selected) { o.selected = true; avvisa(); }
       return o.selected;
@@ -25629,6 +25800,65 @@
     : el.type === "checkbox" || el.type === "radio" ? el.checked !== el.defaultChecked : el.value !== el.defaultValue;
   const NOMI_TER = { QUANTITA: "la quantità", UM: "l'unità", SOMMINISTRAZIONE_VIA: "la via", TERAPIA_DILUIZIONE_ID: "la diluizione",
     CONTINUA: "«continua»", AL_BISOGNO: "«al bisogno»", FREQUENZA: "la frequenza", DURATA: "la durata" };
+  // La dose, nei campi della riga (niente note, niente ora): null se scritti, se no { tocca } o { stop }.
+  // Un farmaco scritto a mano (`nuovo`) scrive anche la diluizione vuota, esplicita: quella che la pagina avesse
+  // messo da sé torna vuota (la diluizione non si mette mai di serie).
+  async function campiTer(form, n, v, scrive) {
+    const passi = [["QUANTITA", v.qta], ["UM", v.um], ["SOMMINISTRAZIONE_VIA", v.via], ["TERAPIA_DILUIZIONE_ID", v.nuovo && !v.dil ? VUOTA_TER : v.dil],
+      ["CONTINUA", v.continua], ["AL_BISOGNO", v.bisogno], ["FREQUENZA", v.freq], ["DURATA", v.durata]];
+    for (const [k, val] of passi) {
+      if (val == null || val === false || (k !== "QUANTITA" && k !== "FREQUENZA" && k !== "DURATA" && !val)) continue;
+      const el = campoTer(form, k, n);
+      if (scrive()) return { stop: "stai scrivendo nella pagina: mi fermo" };
+      const scritta = `${NOMI_TER[k]} «${val === VUOTA_TER ? "vuota" : typeof val === "object" ? val.t : val === true ? "sì" : val}» non si lascia scrivere`;
+      const fatto = !!el && scriviTer(el, val);
+      terT("scrivo", `${k}_${n}${el ? ` (${el.tagName.toLowerCase()}${el.type ? "[" + el.type + "]" : ""})` : " — il campo non c'è"}`, { voluto: val === VUOTA_TER ? "(vuota)" : typeof val === "object" ? `${val.v}|${val.t}` : val,
+        riletto: !el ? "—" : el.type === "checkbox" ? el.checked : el.tagName === "SELECT" ? `${el.value}|${normTer(el.selectedOptions[0]?.text)}` : el.value,
+        ...(el && el.tagName === "SELECT" && !fatto ? { voci: [...el.options].map((o) => `${o.value}|${normTer(o.text)}`).slice(0, 30) } : {}), ok: fatto });
+      if (!fatto) return { tocca: `${scritta}: completa tu e premi Conferma`, breve: scritta, perche: "campo non scritto" };
+    }
+    return null;
+  }
+  // le tendine dei farmaci della pagina aperte adesso (ul.ui-autocomplete visibili)
+  const tendineAperteTer = () => [...document.querySelectorAll("ul.ui-autocomplete")].filter(visibileTer);
+  // i nascosti che la scelta di una voce della tendina scrive: CODICE_n e i PRINCIPIO_ATTIVO_n (sono due)
+  const codiciTer = (form, n) => [...form.elements].filter((el) => el.name === `CODICE_${n}` || el.name === `PRINCIPIO_ATTIVO_${n}`).map((el) => normTer(el.value)).filter(Boolean);
+  // Se la pagina apre la sua tendina (mezzo secondo dopo, con la rotella mentre chiede), si chiude SENZA scegliere:
+  // Esc, come una persona (jQuery UI chiude e lascia il testo). true se alla fine nessuna è aperta.
+  async function chiudiTendinaTer(d) {
+    for (const t0 = Date.now(); Date.now() - t0 < 8000;) {
+      await sleep(100);
+      if (Date.now() - t0 >= 900 && !d.classList.contains("ui-autocomplete-loading")) break;
+    }
+    for (let k = 0; k < 3 && tendineAperteTer().length; k++) {
+      const e = new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true });
+      Object.defineProperty(e, "keyCode", { get: () => 27 });
+      Object.defineProperty(e, "which", { get: () => 27 });
+      d.dispatchEvent(e);
+      await sleep(200);
+    }
+    return !tendineAperteTer().length && !d.classList.contains("ui-autocomplete-loading");
+  }
+  // Un farmaco scritto a mano (v.nuovo): la descrizione si scrive così com'è nel campo — il suo autocomplete è
+  // solo un suggerimento, e non si cerca né si sceglie niente. La tendina che la pagina aprisse si chiude senza
+  // scegliere; CODICE e PRINCIPIO_ATTIVO restano vuoti. null se è scritta, se no { tocca } o { stop }.
+  async function liberoTer(form, n, d, v, scrive) {
+    const testo = normTer(v.descr);
+    terT("farmaco", `«${testo}»: scritto a mano — lo scrivo in #DESCRIZIONE così com'è, senza cercare né scegliere nella tendina`, { lunghezza: testo.length, codice: "(nessuno)" });
+    if (testo.length < 3 || (d.maxLength > 0 && testo.length > d.maxLength)) return { stop: "la descrizione del farmaco non entra nel campo" };
+    if (!(await terapiaAspetta())) { terT("attesa", "un ordine lavora in un'altra scheda: la riga aspetta, e non ha finito"); return { stop: "un ordine sta ancora lavorando in un'altra scheda: riprova fra poco" }; }
+    if (scrive()) { terT("medico", "il medico scrive nella pagina (un tasto vero dopo l'inizio): mi fermo"); return { stop: "stai scrivendo nella pagina: mi fermo" }; }
+    d.value = testo;
+    d.dispatchEvent(new Event("input", { bubbles: true }));
+    d.dispatchEvent(new Event("change", { bubbles: true }));
+    const aperte = tendineAperteTer().length, chiusa = await chiudiTendinaTer(d), cod = codiciTer(form, n);
+    terT("riletto", "scritto a mano: #DESCRIZIONE, CODICE_n e PRINCIPIO_ATTIVO_n, e la tendina della pagina", { descrizione: normTer(d.value).slice(0, 100), voluta: testo,
+      uguale: d.value === testo, codici: cod.length ? cod : "vuoti", tendina: chiusa ? (aperte ? "aperta dalla pagina, chiusa senza scegliere" : "chiusa") : "aperta" });
+    if (!chiusa) return { tocca: "la tendina della pagina si è aperta e non si chiude: controlla il farmaco, completa la dose e premi Conferma", breve: "la tendina della pagina sul PC è rimasta aperta", perche: "tendina aperta" };
+    if (d.value !== testo || cod.length) return { tocca: `nella riga non c'è «${testo}» così com'è scritto: controlla il farmaco, completa la dose e premi Conferma`,
+      breve: `nella riga sul PC non c'è «${testo}» così com'è scritto`, perche: "voce non entrata" };
+    return null;
+  }
   // Riempie la riga nuova con un farmaco: { ok } fatto, { tocca } a metà e
   // tocca al medico (la riga resta com'è), { stop } niente da fare qui.
   async function riempiTerapia(form, v, inizio) {
@@ -25642,6 +25872,14 @@
     if (giaScritti.length) terT("riga", "nella riga nuova c'è già qualcosa (diverso dal valore iniziale): non la tocco", { campi: giaScritti });
     if ([...form.elements].some((el) => el.name && el.name.endsWith("_" + n) && el.type !== "hidden" && cambiatoTer(el))) return { stop: "nella riga nuova c'è già scritto qualcosa: non la tocco" };
     const scrive = () => scrittura.tasto > inizio;   // il medico scrive nella pagina: si lascia a lui
+    // 0. un farmaco scritto a mano: la descrizione così com'è, senza la tendina; poi i campi
+    if (v.nuovo) {
+      const x = await liberoTer(form, n, d, v, scrive);
+      if (x) return x;
+      const c = await campiTer(form, n, v, scrive);
+      if (c) return c;
+      return { ok: true, testo: v.qta || v.um || v.via ? "controlla e premi Conferma" : "scrivi la dose e la via, poi controlla e premi Conferma" };
+    }
     // 1. il farmaco, dalla tendina della pagina: una voce sola, e scelta deve mettere nella
     // riga lo stesso farmaco (il campo) e lo stesso CODICE che il preferito ha imparato.
     // Le ricerche, dalla più stretta alla più larga: quello che il medico aveva scritto per
@@ -25651,12 +25889,12 @@
     // la scritta imparata dalla scelta del medico; senza (un preferito di prima), la sola
     // che è il farmaco o comincia col farmaco e un separatore. Due: le sceglie il medico.
     const nome = normTer(v.descr), minus = nome.search(/[a-zà-ÿ]/), parole = nome.split(/[\s*]+/);
-    const come = v.nuovo ? { label: "", termine: "" } : comeScrittoTer(v);
+    const come = comeScrittoTer(v);
     const cerca = [come.termine, nome, minus > 0 ? nome.slice(0, minus).trim() : "", ...parole.map((_, i) => parole.slice(0, parole.length - i).join(" "))]
       .filter((x, k, a) => x && x.length >= 3 && a.indexOf(x) === k).slice(0, come.termine ? 5 : 4);
     const conta = { label: !!come.label, lt: come.termine.length, ld: nome.length, ricerche: [] };
-    const giusta = (t) => come.label ? ugualeTer(t, come.label) : v.nuovo ? ugualeTer(t, nome) : iniziaTer(t, nome);
-    const criterio = come.label ? `uguale alla scritta imparata «${come.label}»` : v.nuovo ? `uguale a «${nome}»` : `uguale a «${nome}», o che comincia con «${nome}» e poi un separatore`;
+    const giusta = (t) => come.label ? ugualeTer(t, come.label) : iniziaTer(t, nome);
+    const criterio = come.label ? `uguale alla scritta imparata «${come.label}»` : `uguale a «${nome}», o che comincia con «${nome}» e poi un separatore`;
     terT("farmaco", `«${v.descr}»: le ricerche da provare, dalla più stretta`, { ricerche: cerca, criterio, imparato: come.label ? "sì" : "no", termine: come.termine || "—", codice: v.codice || "—" });
     for (const q of cerca) {
       if (!(await terapiaAspetta())) { terT("attesa", "un ordine lavora in un'altra scheda: la tendina aspetta, e non ha finito"); return { stop: "un ordine sta ancora lavorando in un'altra scheda: riprova fra poco" }; }
@@ -25689,25 +25927,12 @@
           : `la voce «${v.descr}» non è entrata nella riga: sceglila tu nella tendina, completa la dose e premi Conferma`,
         breve: altra ? `nella riga sul PC è entrata una voce diversa da «${v.descr}»: va corretta sul PC` : `la voce «${v.descr}» non è entrata nella riga`, perche: "voce non entrata", conta };
       }
-      if (v.nuovo) return { ok: true, testo: "scrivi la dose e la via, poi controlla e premi Conferma" };
       // 2. la dose, nei campi della riga (niente note, niente ora)
-      const passi = [["QUANTITA", v.qta], ["UM", v.um], ["SOMMINISTRAZIONE_VIA", v.via], ["TERAPIA_DILUIZIONE_ID", v.dil],
-        ["CONTINUA", v.continua], ["AL_BISOGNO", v.bisogno], ["FREQUENZA", v.freq], ["DURATA", v.durata]];
-      for (const [k, val] of passi) {
-        if (val == null || val === false || (k !== "QUANTITA" && k !== "FREQUENZA" && k !== "DURATA" && !val)) continue;
-        const el = campoTer(form, k, n);
-        if (scrive()) return { stop: "stai scrivendo nella pagina: mi fermo" };
-        const scritta = `${NOMI_TER[k]} «${typeof val === "object" ? val.t : val === true ? "sì" : val}» non si lascia scrivere`;
-        const fatto = !!el && scriviTer(el, val);
-        terT("scrivo", `${k}_${n}${el ? ` (${el.tagName.toLowerCase()}${el.type ? "[" + el.type + "]" : ""})` : " — il campo non c'è"}`, { voluto: typeof val === "object" ? `${val.v}|${val.t}` : val,
-          riletto: !el ? "—" : el.type === "checkbox" ? el.checked : el.tagName === "SELECT" ? `${el.value}|${normTer(el.selectedOptions[0]?.text)}` : el.value,
-          ...(el && el.tagName === "SELECT" && !fatto ? { voci: [...el.options].map((o) => `${o.value}|${normTer(o.text)}`).slice(0, 30) } : {}), ok: fatto });
-        if (!fatto) return { tocca: `${scritta}: completa tu e premi Conferma`, breve: scritta, perche: "campo non scritto" };
-      }
+      const c = await campiTer(form, n, v, scrive);
+      if (c) return c;
       return { ok: true, testo: "controlla e premi Conferma" };
     }
-    return { tocca: v.nuovo ? `scegli il farmaco nella tendina, scrivi la dose e la via, poi premi Conferma`
-      : `«${v.descr}» non l'ho ritrovato nella tendina. Sceglilo tu nella tendina, scrivi la dose e premi Conferma: da quella volta PS Assist lo ritrova da solo`,
+    return { tocca: `«${v.descr}» non l'ho ritrovato nella tendina. Sceglilo tu nella tendina, scrivi la dose e premi Conferma: da quella volta PS Assist lo ritrova da solo`,
     breve: `«${v.descr}» non è nella tendina: sceglilo tu sul PC e premi Conferma, da quella volta PS Assist lo ritrova da solo`, perche: "voce non trovata", conta };
   }
   // La riga nuova riletta campo per campo contro il farmaco scelto (dal
@@ -25715,15 +25940,17 @@
   // scriveva dev'essere com'era (le note e l'ora sempre).
   function rilettaTer(form, n, v) {
     const x = rigaTerapia(form, n);
-    if (!ugualeTer(x.descr, v.descr) || (v.codice && x.codice !== v.codice)) return "il farmaco";
-    const passi = [["QUANTITA", v.qta], ["UM", v.um], ["SOMMINISTRAZIONE_VIA", v.via], ["TERAPIA_DILUIZIONE_ID", v.dil],
+    // (scritto a mano: la descrizione proprio quella, forza compresa; nessun codice; nessuna tendina aperta)
+    if (v.nuovo ? x.descr !== normTer(v.descr) || codiciTer(form, n).length > 0 || tendineAperteTer().length > 0
+      : !ugualeTer(x.descr, v.descr) || (v.codice && x.codice !== v.codice)) return "il farmaco";
+    const passi = [["QUANTITA", v.qta], ["UM", v.um], ["SOMMINISTRAZIONE_VIA", v.via], ["TERAPIA_DILUIZIONE_ID", v.nuovo && !v.dil ? VUOTA_TER : v.dil],
       ["CONTINUA", v.continua], ["AL_BISOGNO", v.bisogno], ["FREQUENZA", v.freq], ["DURATA", v.durata], ["NOTE", null], ["PRESC_DATA", null]];
     for (const [k, val] of passi) {
       const el = campoTer(form, k, n);
       // (come riempiTerapia: i testi si scrivono anche vuoti, tendine e spunte solo se ci sono)
       const scritto = !(val == null || val === false || (k !== "QUANTITA" && k !== "FREQUENZA" && k !== "DURATA" && !val));
       const ok = !!el && (!scritto ? !cambiatoTer(el) : el.type === "checkbox" ? el.checked
-        : el.tagName === "SELECT" ? el.value === val.v && ugualeTer(el.selectedOptions[0]?.text, val.t) : el.value === String(val));
+        : el.tagName === "SELECT" ? (val === VUOTA_TER ? el.value === "" : el.value === val.v && ugualeTer(el.selectedOptions[0]?.text, val.t)) : el.value === String(val));
       if (!ok) return NOMI_TER[k] || (k === "NOTE" ? "le note" : "l'ora");
     }
     return "";
@@ -25788,7 +26015,10 @@
       } catch { /* niente */ }
       if (!ev.submitter || ev.submitter.name !== "Update") { if (g) { terapiaFineT(g, "chiusa dal medico", "il medico ha premuto un altro bottone del modulo (Chiudi?)"); tabStore.del(TERAPIA); } return; }
       const righe = righeTerapia(form), nuove = righe.filter((r) => !r.salvata && normTer(r.descr.value));
-      try { imparaTerapia(nuove.map((r) => conSceltaTer(rigaTerapia(form, r.n), r.n))); } catch { /* memoria piena: nessun preferito */ }
+      // (il farmaco del giro scritto a mano, confermato così com'era — stessa descrizione, nessun codice —: il preferito lo ricorda scritto a mano)
+      const vg = g && g.ep === ep && Array.isArray(g.voci) ? g.voci[g.i || 0] : null;
+      const aMano = (x) => (vg && vg.nuovo && !x.codice && normTer(x.descr) === normTer(vg.descr) ? { ...x, nuovo: true } : x);
+      try { imparaTerapia(nuove.map((r) => aMano(conSceltaTer(rigaTerapia(form, r.n), r.n)))); } catch { /* memoria piena: nessun preferito */ }
       if (g && g.ep === ep) tabStore.set(TERAPIA, { ...g, fase: "attesa", ts: Date.now(),
         confermata: { descr: nuove.length ? normTer(nuove[0].descr.value) : "", salvate: righe.filter((r) => r.salvata).length } });
     });
