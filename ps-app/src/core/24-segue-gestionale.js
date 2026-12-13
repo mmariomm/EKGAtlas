@@ -299,7 +299,7 @@
   const SMART_TRIAGE = "smart.triage.v1";       // { url, ts } — il link della scheda «Triage» della smart, dalla pagina; un'impostazione
   const TRIAGE_SYNC = "triage.sync.v1";         // { ts, fine, esito, n, pagine } — l'ultima lettura del Triage chiesta dal telefono
   const TRIAGE_GIRO = "triage.giro.v1";         // (nella scheda dietro) già saltata dalla smart alla scheda «Triage»: { ts }
-  const TRIAGE_SENZA_LINK = "Sul PC apri una volta la lista del triage: poi da qui si aggiorna da sola quando lo chiedi";
+  const TRIAGE_SENZA_LINK = "Sul PC apri una volta la lista dei pazienti nel gestionale: poi da qui si aggiorna da sola quando lo chiedi";
   // le righe della scheda «Triage», per il telefono e la mappa (nome, età, colore, area se si
   // riconosce, arrivo; la chiave di nome e nascita, non la nascita)
   const triageDaSmart = (righe) => righe.map((r) => ({ nome: r.name, breve: nomeCorto(r.name), eta: r.eta, triage: r.triage, area: AREE_TITOLO[chiaveArea(r.area)] || "", arrivo: r.arrivo || 0,

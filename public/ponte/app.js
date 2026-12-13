@@ -4418,7 +4418,7 @@
   const TRI_VECCHIO = 5 * 60e3;    // entrando nella scheda: si rilegge un elenco più vecchio di così (o nessuno)
   const TRI_CALMA = 2500;          // un secondo tocco entro questo dall'ultimo partito non rilegge
   const TRI_RIPROVA = 8e3;         // il PC impegnato: si riprova una volta, dopo questo
-  const TRI_SENZA_LINK = "Sul PC apri una volta la lista del triage: poi da qui si aggiorna da sola quando lo chiedi";
+  const TRI_SENZA_LINK = "Sul PC apri una volta la lista dei pazienti nel gestionale: poi da qui si aggiorna da sola quando lo chiedi";
   const triVecchio = () => { const t = S.triage; return !(t && t.ts > 0) || Date.now() + (S.scarto || 0) - t.ts > TRI_VECCHIO; };
   const triQui = () => S.vista.nome === "lista" && modoVivo() === "triage" && document.visibilityState === "visible";
   // entrati nella scheda Triage (da un'altra, o con l'app aperta lì): una lettura, se l'elenco è vecchio

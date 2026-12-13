@@ -1629,8 +1629,8 @@ di 5 minuti o non c'è; mai a tempo, mai da un'altra scheda (regola 15). Al serv
 lettura, la scheda «Triage» della smart col **suo link** (annotato quando la smart passa dal PC — aperta
 dal medico o letta dietro —, mai costruito, mai con un parametro in più); se il PC ha solo il link della
 smart (l'icona `elenco_smart` della lista dell'area), **due**: la smart, e da lì il link della sua
-scheda «Triage» (una volta: poi quel link è annotato). Nessun link: «Sul PC apri una volta la lista del
-triage: poi da qui si aggiorna da sola quando lo chiedi». **L'area non si tocca**: la smart è tutto il PS
+scheda «Triage» (una volta: poi quel link è annotato). Nessun link: «Sul PC apri una volta la lista dei
+pazienti nel gestionale: poi da qui si aggiorna da sola quando lo chiedi» (è lei che porta l'icona della smart). **L'area non si tocca**: la smart è tutto il PS
 e si apre senza Imposta né lista dell'area, quindi non c'è niente da rimettere; per questo non parte
 mentre un'area sta cambiando (dal telefono o nel gestionale). Non parte nemmeno con un ordine al lavoro o
 in coda, un carrello aperto, la smart che si rilegge, un'accettazione dal triage, il medico che scrive

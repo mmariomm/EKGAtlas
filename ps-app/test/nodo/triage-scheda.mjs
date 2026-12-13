@@ -100,7 +100,7 @@ imposta({ ts: 0, righe: [], rilegge: true }, { modo: "triage" });
 check(N.vistaLista().includes("sta rileggendo"), "mai letto col PC che rilegge: lo dice");
 // il PC che non ha mai visto la lista smart: non può rileggerla, e il telefono dice cosa fare
 imposta({ ts: 0, righe: [], senzaLink: true }, { modo: "triage" });
-check(N.vistaLista().includes("Sul PC apri una volta la lista del triage: poi da qui si aggiorna da sola quando lo chiedi") && N.vistaLista().includes("Il PC non ha ancora letto il triage"), "mai letto e il PC senza link: dice di aprire una volta la lista del triage sul PC");
+check(N.vistaLista().includes("Sul PC apri una volta la lista dei pazienti nel gestionale: poi da qui si aggiorna da sola quando lo chiedi") && N.vistaLista().includes("Il PC non ha ancora letto il triage"), "mai letto e il PC senza link: dice di aprire una volta la lista del triage sul PC");
 imposta({ ts: 0, righe: [] }, { modo: "triage" });
 check(!N.vistaLista().includes("lista smart"), "mai letto, ma la lista smart il PC la conosce: nessun consiglio in più");
 imposta({ ts: NOW - 2 * 60e3, righe: [{ nome: "PROVA UNO", triage: "VERDE" }], senzaLink: true }, { modo: "triage" });
