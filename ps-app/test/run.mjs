@@ -8773,10 +8773,13 @@ async function scenarioCfDimissione(browser) {
     const b = document.querySelector(".psassist-cf");
     const p = b && b.previousSibling;
     return b ? { td: b.closest("td")?.getAttribute("title"), prima: p && p.nodeType === 3 ? p.nodeValue.trim() : "", inForm: !!b.closest("form"), tag: b.tagName,
-      tipo: b.getAttribute("type"), role: b.getAttribute("role"), fuoco: document.activeElement === document.body } : {};
+      tipo: b.getAttribute("type"), role: b.getAttribute("role"),
+      // (il fuoco può essere del pannello, aperto dalla prova: l'icona non lo prende, e non va in un campo della pagina)
+      fuoco: document.activeElement !== b && !(document.activeElement && document.activeElement.closest && document.activeElement.closest("form, td[title]")),
+      chi: document.activeElement ? document.activeElement.tagName + "#" + document.activeElement.id : "" } : {};
   });
   check(scen, dove.td === "ARANCIONE" && dove.prima === CF, `accanto al codice fiscale, nel riquadro del paziente (got ${JSON.stringify(dove)})`);
-  check(scen, !dove.inForm && dove.tag === "SPAN" && !dove.tipo && dove.role === "button" && dove.fuoco, "fuori dal <form>, non un bottone né un campo che lo invii; montata senza prendere il fuoco");
+  check(scen, !dove.inForm && dove.tag === "SPAN" && !dove.tipo && dove.role === "button" && dove.fuoco, `fuori dal <form>, non un bottone né un campo che lo invii; montata senza prendere il fuoco (fuoco: ${dove.chi})`);
   await page.evaluate(() => { window.__inviato = 0; document.getElementById("ConclusioneEpisodio").addEventListener("submit", (e) => { window.__inviato++; e.preventDefault(); }); });
   await page.evaluate(() => navigator.clipboard.writeText("niente"));
   const prima = mock.state.requests.length;
