@@ -197,6 +197,12 @@
     .menu button.mtab:hover, .menu button.mtab:focus-visible { background: #EEF3F8; }
     .menu button.mtab.on:hover, .menu button.mtab.on:focus-visible { background: #E8F1FA; }
     .mtabt { flex: 1 1 auto; display: flex; flex-direction: column; gap: 1px; text-align: left; }
+    /* «Aggiorna da solo»: la riga di stato sotto l'interruttore, e «chi sei» */
+    .menu .mseg { margin: -2px 2px 0; padding: 0 10px; font-size: 12px; line-height: 1.4; color: var(--neutro); }
+    .menu .msegchi { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0 2px 2px; padding: 0 10px; font-size: 12px; color: var(--testo); }
+    .menu .msegchi small { color: var(--neutro); }
+    .menu button.msegb { width: auto; min-height: 0; padding: 2px 8px; border: 1px solid #D9E2EC; border-radius: 999px; background: #fff; font: inherit; font-size: 12px; color: #35506B; cursor: pointer; }
+    .menu button.msegb:hover { border-color: var(--azione); color: var(--azione); }
     .mtabt b { font-size: 14px; font-weight: 700; }
     .mtabt small { font-size: 12px; font-weight: 400; color: var(--neutro); }
     .mtabsw { position: relative; flex: none; width: 34px; height: 20px; border-radius: 999px; background: #7D8C9B; }
@@ -1374,6 +1380,14 @@
     .esm.att { background: #EEF2F6; color: var(--neutro); }
     .esm.parz { background: var(--att-f); color: var(--att); border-color: #E5C588; }
     .esm.ok { background: var(--ok-f); color: var(--ok); border-color: #BCE0C9; }
+    /* la riga sotto il paziente (Aggiorna da solo, 27): quieta; gli arrivi non ancora visti in evidenza */
+    .esl { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; font-size: 12px; line-height: 18px; color: var(--neutro); }
+    .esl .eslw { font-weight: 600; }
+    .esl .eslx i { font-style: normal; font-variant-numeric: tabular-nums; }
+    .esl .eslx.ok { color: var(--ok); }
+    .esl .eslx.nuovo { padding: 0 5px; line-height: 16px; border-radius: 5px; background: var(--ok-f); border: 1px solid #BCE0C9; font-weight: 700; }
+    .esl .eslsep { color: #B8C4D0; }
+    .pzcoda .pzchi > .esl { grid-row: 2; grid-column: nm / x; margin: 0 0 6px 10px; }
     .t-ignoto { --tr: #9AA8B5; }
     /* la riga e il letto dello stesso paziente, insieme */
     .pzrow.lega { background: #EEF5FC; }
@@ -1440,6 +1454,8 @@
       /* l'icona vuota (compare passandoci sopra) sale accanto al ▾: chi non ha altro resta su una riga */
       .pzcoda .pzchi > .dfslot:has(.dfic.vuota) { grid-row: 1; grid-column: post; justify-self: end; }
       .pzcoda .pztr, .pzcoda .pzmetti, .pzcoda .pzx { grid-row: 1 / 3; }
+      /* la riga di «Aggiorna da solo» no: la colonna stretta accanto alla mappa resta compatta (i segni Lab · ECG · RX bastano; la riga c'è in Lista e sul telefono) */
+      .pzcoda .pzchi > .esl { display: none; }
       .pzrow .stvisto, .pzrow .stqui { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     }
     .pzvuoto { padding: 14px 24px; font-size: 13px; color: var(--neutro); }

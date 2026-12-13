@@ -221,7 +221,10 @@
   // paziente, la sua riga è il <tr> che la contiene (fuori dalla linguetta);
   // le icone di una riga sono quelle che stanno in quella riga e in nessuna
   // riga di paziente più interna.
-  function righeLista(doc, op, scade) {
+  // `piu` (solo per il pannello: 27-segue-esami.js, listaEsami qui sotto — mai per il diario): ogni icona
+  // porta anche il suo PSO_ID e ASSISTITO_ID grezzi e i nomi degli esami del titolo, per riconoscere la riga
+  // con certezza e scrivere lo stato degli esami. Il diario non lo chiede, e impronte() non lo farebbe passare.
+  function righeLista(doc, op, scade, piu = false) {
     const linguette = [...doc.querySelectorAll("div")].filter((d) => haClasse(d, "myLinguetta"));
     if (!linguette.length) return null;
     const righe = new Map();   // tr → riga
@@ -264,6 +267,11 @@
           if (i.k === "ref") { v.f = param(i.s, "REFERTO_ID"); v.s = param(i.s, "REFERTO_SISTEMA"); }
           if (i.k === "ris") v.a = param(i.s, "RCS_ACCESSO_ID");
           if (cod.c.length) { v.c = cod.c; v.n = cod.n; } else if (t) v.m = maschera(t);
+          if (piu) {
+            v.p = i.k === "rcs" ? param(i.s, "PSO_ID") : "";
+            v.as = i.k === "rcs" || i.k === "ref" ? param(i.s, "ASSISTITO_ID") : "";
+            v.nomi = String(t || "").split(/\r?\n|;/).map(spazi).filter(Boolean).slice(0, CODICI_MAX);
+          }
           seq.push(v);
         } else if (gruppi.has(i.x)) {
           if (seq.length >= ICONE_MAX) continue;
@@ -763,7 +771,11 @@
     return [...testa, ...riassunto(v), "", `═══ PAGINE (${v.length}) ═══`, ...righe, ""].join("\n");
   }
 
-  g.DiarioIcone = { estrai, impronte, testo, riassunto, maschera, nomeIcona, codici, compatibile, norma, operatoreDi, tipoLink, VERSIONE, GIORNO, VOCI_MAX };
+  // La lista dell'area per il pannello (lo stato degli esami di tutti, «Aggiorna da solo»): le stesse righe del
+  // diario, con il MEDICO della riga, gli identificativi grezzi e i nomi degli esami. Resta nella pagina:
+  // non va al diario, né al service worker. (Il terzo lettore delle icone non c'è: è questo.)
+  const listaEsami = (doc) => { const l = righeLista(doc, "", Date.now() + 300, true); return l ? l.righe : []; };
+  g.DiarioIcone = { estrai, impronte, testo, riassunto, maschera, nomeIcona, codici, compatibile, norma, operatoreDi, tipoLink, listaEsami, VERSIONE, GIORNO, VOCI_MAX };
 
   // ================================================================ nella pagina
   const nellaPagina = typeof document !== "undefined" && typeof window !== "undefined" && typeof chrome !== "undefined" && !!(chrome.runtime && chrome.runtime.id);

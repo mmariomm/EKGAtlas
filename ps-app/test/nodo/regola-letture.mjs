@@ -7,7 +7,9 @@
  *   (a) la stessa tabella di verità dal pannello del PC (autoCarica) e dal telefono (ponteEsiti → `leggi`);
  *   (b) un laboratorio finito e immutato non si rilegge mai da sé: aprendo, rientrando, ricaricando la scheda,
  *       per un PDF che manca;
- *   (c) una riprova sola, poi a mano; «altro» mai.
+ *   (c) una riprova sola, poi a mano; «altro» mai;
+ *   (e) la regola 15 cambiata dal medico (dicembre 2026): «Aggiorna da solo · i miei pazienti» — il testo del
+ *       README e i numeri del codice dicono la stessa cosa (spento di norma, solo i suoi, una al minuto, 30 l'ora…).
  * (npm run test:nodo)
  */
 import { readFileSync } from "node:fs";
@@ -147,6 +149,38 @@ console.log("\nregola-letture (d) · il telefono non decide da sé: fa quello ch
   leggiDaSolo("E7");
   check(chieste.join() === "auto,apri", "…il tocco sì");
   check(!/DA_SOLO_OGNI|daSolo/.test(APP), "nessun «10 minuti» del telefono");
+}
+
+console.log("\nregola-letture (e) · la regola 15 cambiata dal medico: «Aggiorna da solo», solo i suoi pazienti, col suo tetto");
+{
+  const README = leggi("ps-app/README.md");
+  const r15 = taglia(README, "15. **Niente parte a tempo", "16. **I fogli di dimissione");
+  for (const [cosa, re] of [
+    ["il titolo dice l'eccezione", /Niente parte a tempo — tranne «Aggiorna da solo» per i pazienti del medico, col suo tetto/],
+    ["spento di norma", /\*\*spento\*\* di norma/],
+    ["solo i suoi pazienti, per codice", /solo per \*\*i suoi pazienti\*\*[\s\S]*per il codice con cui è entrato/],
+    ["la raccolta gratis, legata per numero, mai per nome", /legate al paziente per numero[\s\S]*mai per nome/],
+    ["solo GET, solo indirizzi del gestionale", /una \*\*GET\*\* alla volta[\s\S]*solo su indirizzi che il gestionale ha dato/],
+    ["a metà: 6 minuti, poi ogni 8, 45 minuti", /6 minuti dopo, poi\s+ogni 8[\s\S]*45 minuti/],
+    ["la lista da sé: 4 minuti, i tempi veri", /tempi veri[\s\S]*nessuna lista si è\s+caricata da 4 minuti/],
+    ["il tetto: una al minuto, 30 l'ora", /una richiesta automatica al minuto \(più 0–15 secondi a caso\), al più\s+30 l'ora/],
+    ["20 minuti senza un gesto", /dopo 20 minuti senza un suo gesto/],
+    ["gli errori: 5, 10, 20, 40; tre di fila 15 minuti", /5,\s+10, 20, 40 minuti; tre di fila, tutto fermo 15 minuti/],
+    ["↻ Rileggi fuori dal tetto", /↻ Rileggi\*\* legge sempre, subito, fuori dal tetto/],
+    ["gli altri pazienti: niente a tempo", /Per gli altri pazienti niente parte a tempo, come sempre/],
+  ]) check(re.test(r15), `README, regola 15: ${cosa}`);
+  // i numeri della regola sono quelli del codice
+  await import(join(radice, "ps-app/extension/segue-sw.js"));
+  const C = globalThis.Segue.C, P27 = leggi("ps-app/src/core/27-segue-esami.js");
+  check(C.GAP === 60e3 && C.JITTER === 15e3 && C.MAX_ORA === 30 && C.QUIETA === 4 * MIN && C.INATTIVO === 20 * MIN && C.FERMO === 15 * MIN
+    && C.BACKOFF.join() === [5, 10, 20, 40].map((m) => m * MIN).join(), "il service worker: 60 s + 0–15, 30 l'ora, 4 e 20 minuti, 5/10/20/40, 15");
+  check(/SEG_PARZ_PRIMA = 6 \* 60e3, SEG_PARZ_OGNI = 8 \* 60e3, SEG_PARZ_MAX = 45 \* 60e3, SEG_PARZ_UGUALI = 2/.test(P27)
+    && /SEG_TEMPI_DEF = \{ poc: 15, lab: 40, ecg: 10, img: 60 \}/.test(P27) && /SEG_TEMPI_N = 40, SEG_TEMPI_MIN = 8/.test(P27), "la pagina: 6/8/45 e due uguali; i tempi di partenza; 40 campioni, 8 per fidarsi");
+  check(/\)\[K\.acceso\] === true/.test(leggi("ps-app/extension/segue-sw.js")), "l'interruttore: acceso solo se l'ha acceso lui (di norma spento)");
+  // un paziente che non è suo non fa partire niente, anche con tutto in attesa
+  const altri = { acceso: true, schede: 1, op: "M1", mappato: true, input: 1e12, miei: [], lista: { ts: 0, url: "https://g.invalid/sa4pso/restrict/menuPso.do?MVPG=PsoPazientiAmbulatorio" } };
+  check(!globalThis.Segue.decidi(altri, 1e12).fai, "solo pazienti di altri medici in attesa: nessuna lettura da sé");
+  check(!/segue|Segue/.test(LEGGI) && !/segue|Segue/.test(AUTO), "l'apertura e il telefono decidono come prima (serveLab): la regola delle letture all'apertura non cambia");
 }
 
 console.log(`\nregola-letture: ${ok} ✓, ${ko} ✗`);

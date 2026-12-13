@@ -1303,6 +1303,28 @@ non c'è niente; spegnerlo la toglie subito anche dalle altre schede.
   vede. Codice: `src/core/55-icone-anteprima.js`. Prove: `test/nodo/icone-anteprima.mjs`.
 - Solo nell'estensione (nel bookmarklet né il riquadro né la voce del menu); non nella build di sola lettura, non nelle schede di un ordine o del ponte. Codice: `src/core/54-tabella-esami.js`.
 
+### Aggiorna da solo · i miei pazienti
+
+Sotto ogni paziente, nella Lista del pannello (non nella colonna stretta accanto alla mappa, che resta compatta) e sul telefono, una riga quieta dice che cosa aspetta e che
+cosa è arrivato: «in attesa: Lab (da 35 min) · TC torace» → «✓ Lab pronto 14:32 · RX refertata 14:40». Viene
+dalle icone della lista dell'area che carichi e dalle pagine lette — per **tutti** i pazienti, senza
+nessuna richiesta in più. Quello che è arrivato dopo l'ultima volta che hai aperto il paziente resta in
+evidenza finché non lo apri.
+
+**⋯ → Nel gestionale · Aggiorna da solo · i miei pazienti** (spento di norma): acceso, gli esami e i referti
+dei **tuoi** pazienti si leggono da soli quando arrivano, così aprendoli è già tutto lì — al più una richiesta
+al minuto, 30 l'ora (regola 15). Sotto l'interruttore: «riconosco N pazienti tuoi · N letture nell'ultima
+ora · ultima 14:32», o perché è fermo. I tuoi pazienti sono quelli col tuo nome nella colonna Medico: il
+nome si impara la prima volta che prendi in carico un paziente («Presa in carico», in quella scheda), o lo
+scegli lì sotto («Chi sei nella colonna Medico?», fra i nomi dell'ultima lista); «Non sono io» lo dimentica.
+Un altro utente nel gestionale ha il suo: finché non c'è, niente parte. Ogni lettura da sé lascia una riga
+nel Registro (che cosa, perché, com'è andata; nessun paziente). Due fatti visti nel diario delle icone di un
+turno vero, su cui la raccolta si appoggia: nelle righe della lista l'episodio della riga e il `PSO_ID` delle sue
+icone sono lo stesso numero (il controllo resta: una riga che non torna si salta); e una richiesta la cui icona
+sparisce mentre compare un `referto.gif` o un `foto.png` è refertata (84 + 74 + 22 casi, nessuno contrario).
+Il codice: `src/core/27-segue-esami.js` e
+`extension/segue-sw.js`; le prove `test/nodo/segue-*.mjs`.
+
 ### Chi c'è, e chi è stato dimesso
 Nell'elenco **Pazienti** ogni scheda ha **Dimesso ✓**: il paziente esce dall'elenco principale e
 finisce fra gli **Archiviati** (in fondo, con il conteggio). Da lì lo si può **↩ riportare** fra gli
@@ -3053,7 +3075,8 @@ nella tendina del gestionale») — poi **Prepara nel gestionale** (o Ctrl+Invio
     **per scheda**: pulisce la scheda in cui è comparso il login, non le altre schede aperte.
     **⋯ → Dimentica i dati…** toglie tutto questo in una volta, in tutte le schede aperte.
     Su un PC condiviso: usa un profilo Chrome tuo e chiudi il browser a fine turno.
-15. **Niente parte a tempo, nessuna pagina senza il medico, e niente si inventa.** La pagina di un
+15. **Niente parte a tempo — tranne «Aggiorna da solo» per i pazienti del medico, col suo tetto —,
+    nessuna pagina senza il medico, e niente si inventa.** La pagina di un
     paziente si apre col gesto del medico — un clic sul PC, un tocco sul telefono (la scheda dietro
     del Ponte: «un tocco è un clic») — o, col **⟳** del tabellone, per chi ha aperto in questo turno;
     mai a tempo, mai per chi non ha aperto. Aperto il paziente, quello che la pagina mostra e il
@@ -3062,7 +3085,7 @@ nella tendina del gestionale») — poi **Prepara nel gestionale** (o Ctrl+Invio
     allo storico del portale aperto in sottofondo dal link della pagina — e quello che ha già
     fallito da solo si ritenta una volta sola, dopo 2 minuti, poi solo a richiesta. **Un PDF si salva** con
     l'apertura del paziente, un tocco sul referto, **↻ Rileggi** o **⭳ Carica i valori** negli
-    Esiti (mai il laboratorio; mai col ⟳ del tabellone), due alla volta al massimo con una pausa a caso prima di ognuno (gli
+    Esiti, o una lettura di «Aggiorna da solo» per un suo paziente (qui sotto) (mai il laboratorio; mai col ⟳ del tabellone), due alla volta al massimo con una pausa a caso prima di ognuno (gli
     altri in fila, e ↻ dice a che punto è), dal link del gestionale o dal portale
     come sempre, col controllo d'identità della regola 18; il testo dei PDF già
     salvati si legge invece sempre, dalla copia su questo computer, senza chiedere niente. E la tabella
@@ -3070,6 +3093,40 @@ nella tendina del gestionale») — poi **Prepara nel gestionale** (o Ctrl+Invio
     riempie — una chiamata diretta a quel servizio arriverebbe senza l'`Origin` della sua app,
     cioè come una cosa diversa da te che clicchi, e non è quello che questo programma fa. Il **diario delle
     icone degli esami** non legge niente: annota il DOM delle pagine che hai già aperto tu.
+    **L'eccezione, decisa dal medico (dicembre 2026): «Aggiorna da solo · i miei pazienti»** (⋯ → Nel
+    gestionale; **spento** di norma). Lo stato degli esami di **tutti** si raccoglie sempre e solo gratis: dal
+    DOM di ogni lista dell'area che il medico carica — o che legge (c), qui sotto: una richiesta per tutti — (le icone di ogni riga, legate al paziente per numero —
+    l'episodio del link della riga uguale al `PSO_ID` di ogni sua icona, un assistito solo; se no la riga si
+    salta, mai per nome) e da ogni pagina del paziente letta da chiunque (lui, il telefono, ↻ Rileggi). Acceso,
+    e solo per **i suoi pazienti** — quelli che nella colonna Medico della lista, o nell'ultima presa in carico
+    della loro pagina (la più recente delle due), portano esattamente (maiuscole e spazi a parte) il nome che
+    il programma sa di lui **per il codice con cui è entrato**: imparato dalla sua «Presa in carico» cliccata
+    in quella scheda (la pagina dopo, con una presa in carico nuova in cima), o scelto da lui nel menu;
+    nessun nome, o un altro utente nel gestionale, e non parte niente —, il service worker chiede a una
+    scheda viva del gestionale una **GET** alla volta (`fetchDoc`/`fetchPdf`, col cancello del motore e
+    l'origine), solo su indirizzi che il gestionale ha dato e nella loro forma:
+    (a) una **finestra Risultati a metà** (un analita senza valore o «parziale»): di nuovo 6 minuti dopo, poi
+    ogni 8; basta quando è completa, quando arriva il referto del laboratorio, dopo due letture uguali o dopo
+    45 minuti; (b) un **arrivo** (in attesa → risultati, un referto o un'immagine nuova, una richiesta nuova
+    già pronta): la sua pagina (se nessuno l'ha letta dopo l'arrivo), poi solo le finestre Risultati che
+    nessuno ha letto e che nessuna lettura riuscita con quella firma del laboratorio copre, poi i referti nuovi
+    non di laboratorio, una volta ciascuno (identità della regola 18: di un altro paziente, non tenuto; nel
+    portale: si lascia all'apertura — mai la scheda del portale da sé); (c) la **lista dell'area**, la stessa
+    che la sua scheda ha caricato (solo `menuPso.do?MVPG=PsoPazientiAmbulatorio`, niente filtri), quando un
+    suo esame in attesa dovrebbe essere pronto secondo i tempi veri (`tempi.v1`: gli ultimi 40 per tipo; finché
+    sono meno di 8, POC 15, laboratorio 40, ECG/consulenza 10, immagini 60 minuti) e nessuna lista si è
+    caricata da 4 minuti; se la testata dice un'altra area, niente si scrive e la lista da sé si ferma.
+    Rileggerla non cambia l'area (si cambia solo da PsoPsoImposta, regola 23) e passa dagli stessi cancelli di
+    ogni lettura (regola 19). **Il tetto**: una richiesta automatica al minuto (più 0–15 secondi a caso), al più
+    30 l'ora, una alla volta; in quest'ordine: (a), (b), (c). **Mai** con un ordine al lavoro o in coda, un
+    carrello aperto, il medico che scrive, una scheda del gestionale che si carica, la scheda dietro del
+    telefono al lavoro, il PC in pausa per un altro utente, dopo 20 minuti senza un suo gesto nel gestionale;
+    la pagina d'accesso lo ferma finché non se ne carica una normale. Non riuscita: quel paziente aspetta 5,
+    10, 20, 40 minuti; tre di fila, tutto fermo 15 minuti; la pagina di un altro episodio toglie quel paziente
+    per il turno e va nel registro degli errori. **↻ Rileggi** legge sempre, subito, fuori dal tetto. Ogni
+    lettura, da qualunque parte, lascia lo stesso segno («letta alle»: la pagina, la finestra Risultati, la
+    firma del laboratorio, il PDF salvato): niente si legge due volte, e aprire un suo paziente dopo un arrivo
+    già letto non chiede niente al gestionale. Per gli altri pazienti niente parte a tempo, come sempre.
 16. **I fogli di dimissione sono modelli, non cartelle**: sono l'unica cosa che sopravvive alla
     pulizia del logout, proprio perché non contengono il paziente. Per questo l'editor offre
     **⧉ Copia senza salvare** — chi vuole un foglio su misura non è mai costretto a salvarlo — e
@@ -3364,7 +3421,7 @@ cosa c'è dentro. Cuciti, sono byte per byte il vecchio `src/core.js`. Chi vuole
 |---|---|
 | `00`–`05` | intestazione e regole di sicurezza, CONFIG (VERSION, risorse, pacchetti, segnaposto), utilità (fetch, windows-1252, form) |
 | `10`–`16` | modelli delle pagine: paziente, SIGLE, stampa, referti, storico del portale, risultati, esiti e carrello |
-| `20`–`32` | magazzino e cancello del motore, pazienti e aree, lista smart, stato esami e vitali, note e Da fare, catalogo, **il motore delle richieste (`30-motore.js`)**, pianta della stanza |
+| `20`–`32` | magazzino e cancello del motore, pazienti e aree, lista smart, stato esami e vitali, «Aggiorna da solo» (`27`: raccolta gratis, i tempi, chi sei, le letture che chiede `extension/segue-sw.js`), note e Da fare, catalogo, **il motore delle richieste (`30-motore.js`)**, pianta della stanza |
 | `40`–`41` | il CSS del pannello (COLORS), icone, ponte verso l'estensione, finestra |
 | `42`–`53` | la classe `Panel` (si apre in 42, si chiude in 53): selezione, ordine in sottofondo, viste, tabellone, stanza, esiti, Da fare, referti, schede del menu, EO, finestra e `bind()` |
 | `54` | la Tabella esami dentro la pagina del paziente (interruttore nel menu ⋯) |

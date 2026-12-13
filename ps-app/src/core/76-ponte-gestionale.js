@@ -132,7 +132,8 @@
     if (findEpisodeId(doc, fin) !== p.ep) return { ok: false, errore: "La pagina del paziente sul PC è di un altro episodio: non mostro niente" };
     const c = cartellaPagina(doc, p.ep);
     if (!c) return { ok: false, errore: "Nella pagina del paziente sul PC non c'è la cartella" };
-    segnaAnag(p.ep, doc);
+    // (la pagina letta: le allergie, e lo stato degli esami come ogni pagina letta — 27)
+    if (classify(doc) === "patient") leggiStatoPagina(p.ep, doc, fin); else segnaAnag(p.ep, doc);
     return { ok: true, dati: { ...c, allergie: ponteAllergie(p.ep) }, nuova: true, registro: `cartella di ${p.name} (riletta)` };
   }
   // In una scheda del medico: c'è, per questo paziente, un testo cambiato e

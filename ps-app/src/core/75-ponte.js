@@ -249,8 +249,9 @@
   function ponteStato(ep, df, ora = Date.now()) {
     const s = statoDi(ep), st = statoEsami(s, ora), c = cuoreDi(s?.vit, ora), vit = vitPonte(s?.vit);
     const segno = (/class="stseg (\w+)"/.exec(segnaleLetto(st, dfAperte(ep, df), ora)) || [])[1] || "";
-    if (!st && !c && !segno && !vit) return null;
-    return { vit, esami: st ? inAttesa(st, ora).map((x) => ({ nome: x.nome, t: x.tempo, banda: x.banda, ...(x.imm ? { imm: 1 } : {}) })) : null, vecchio: !!st?.vecchio,
+    const lin = segLinea(s, ora);   // la riga sotto il paziente (27): in attesa · pronti, gli arrivi non visti
+    if (!st && !c && !segno && !vit && !lin) return null;
+    return { vit, ...(lin ? { linea: lin.testo.slice(0, 300), ...(lin.nuovo ? { lineaNuovo: true } : {}) } : {}), esami: st ? inAttesa(st, ora).map((x) => ({ nome: x.nome, t: x.tempo, banda: x.banda, ...(x.imm ? { imm: 1 } : {}) })) : null, vecchio: !!st?.vecchio,
       titolo: st ? statoTitolo(st, ora) : "", segno, cuore: c ? { livello: c.livello, vecchio: c.vecchio, fuori: [`NEWS ${c.punti}`, ...c.fuori].join(" · ") } : null };
   }
   // I parametri vitali che il PC ha già in memoria, per il telefono: l'ora, il
@@ -459,6 +460,8 @@
         if (findEpisodeId(doc, fin) !== p.ep) return { ok: false, errore: "La pagina del paziente sul PC è di un altro episodio: non mostro niente", via: true };
         // (un'altra pagina — la lista, un avviso — non dice niente dei suoi esiti: mai «non ci sono prelievi»)
         if (!paginaDi(doc, fin, p.ep)) throw new Error("il gestionale non ha dato la sua pagina");
+        // (letta: lo stato degli esami di tutti, come una pagina aperta — 27; la scheda È la pagina: già letta all'avvio)
+        if (doc !== document) leggiStatoPagina(p.ep, doc, fin);
         const es = esitiModel(doc, fin);
         referti = es.filter((e) => e.kind === "referto");
         immagini = immaginiTelefono(doc, fin, referti);

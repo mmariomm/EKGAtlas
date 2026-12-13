@@ -114,7 +114,7 @@ function contesto(stato = null) {
   const ctx = vm.createContext({
     URL, location: { href: BASE }, STATO_VECCHIO: 30 * 60e3, ATTESA: {}, ATTESA_LAB: [60, 120],
     daConfermare: () => [], statoDi: () => stato, cuoreDi: () => null, vitPonte: () => null,
-    segnaleLetto: () => "", dfAperte: () => [], statoTitolo: () => "",
+    segnaleLetto: () => "", dfAperte: () => [], statoTitolo: () => "", segLinea: () => null,   // (la riga di «Aggiorna da solo», 27: qui non serve)
   });
   vm.runInContext(PEZZI + `
     globalThis.F = { refertiModel, linkImmagine: typeof linkImmagine === "function" ? linkImmagine : null,
