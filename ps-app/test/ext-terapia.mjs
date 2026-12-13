@@ -572,7 +572,7 @@ try {
   check(await finche(async () => schede().length === n0, 8000) && conferme() === c0, "una lettura sola: la scheda di sottofondo si chiude (resta solo col foglio «＋ Farmaco» aperto); niente premuto");
   const m11 = await memo();
   const chiavi = m11 && [Object.keys(m11).sort().join(), Object.keys(m11.righe[0] || {}).sort().join(), Object.keys(m11.opz || {}).sort().join()];
-  check(!!m11 && chiavi[0] === "ep,letto,opz,righe" && chiavi[1] === "bisogno,continua,descr,dil,freq,ora,prog,qta,um,via" && chiavi[2] === "dil,um,via"
+  check(!!m11 && chiavi[0] === "ep,letto,opz,righe" && chiavi[1] === "bisogno,continua,descr,dil,freq,ora,prog,qta,um,via" && chiavi[2] === "bisogno,dil,um,via" && m11.opz.bisogno === "Al bisogno"
     && m11.opz.um.length === 11 && m11.opz.via.some((o) => o.v === "ev lenta") && m11.opz.dil.length === 11,
     `la lettura: le righe (solo quello che la pagina ne mostra) e le voci delle tendine, nient'altro (${JSON.stringify(chiavi)})`);
   check(!/febbre|ROSSI|MARIO|RSSMRA|SMPRSS|TERAPIA_SERIALIZED|OPERATORE/.test(JSON.stringify(m11)), "…niente note, niente nome, niente codice fiscale, niente nascosti");

@@ -26,7 +26,9 @@ const fai = (src) => new Function(`${src}\nreturn { farmacoLibero, farmacoTesto,
 const L = fai(PC), T = fai(TEL);
 
 const lista = (l, numeri = false) => l.map((t, i) => ({ v: numeri ? String(i + 1) : t, t }));
-const OPZ = { um: lista(UM), via: lista(VIE), dil: lista(DILUIZIONI, true) };
+// (bisogno: come la pagina d'esempio chiama la spunta AL_BISOGNO — il title della sua cella)
+const OPZ = { um: lista(UM), via: lista(VIE), dil: lista(DILUIZIONI, true), bisogno: "Al bisogno" };
+const SENZA_AB = { ...OPZ, bisogno: "" }, AB = { ...OPZ, bisogno: "AB" };          // la spunta senza nome, o con un altro
 const ALTO = { um: lista(UM.map((x) => x.toUpperCase())), via: lista(VIE.map((x) => x.toUpperCase())), dil: lista(DILUIZIONI.map((x) => x.toUpperCase()), true) };
 const SENZA_SL = { ...OPZ, via: OPZ.via.filter((o) => o.t !== "sl") };
 const SENZA_EV = { ...OPZ, via: OPZ.via.filter((o) => o.t !== "ev") };          // solo «ev lenta», «ev inf»: mai di serie
@@ -81,11 +83,16 @@ const CASI = [
   ["furosemide 20mg", SENZA_EV, C("FUROSEMIDE 20MG", "20", "mg", "")],
   ["furosemide 20mg", DUE_EV, C("FUROSEMIDE 20MG", "20", "mg", "")],
   ["furosemide 20mg im", SENZA_EV, C("FUROSEMIDE 20MG", "20", "mg", "im")],
-  // frequenza e al bisogno
-  ["paracetamolo 1 g os ogni 8 ore", OPZ, C("PARACETAMOLO 1 G", "1", "g", "os", false, "", "8")],
-  ["paracetamolo 1 g os ogni 8h al bisogno", OPZ, C("PARACETAMOLO 1 G", "1", "g", "os", false, "", "8", true)],
-  ["tramadolo 100 mg im al bisogno", OPZ, C("TRAMADOLO 100 MG", "100", "mg", "im", false, "", "", true)],
+  // la frequenza non si legge (LIB_FREQ spento: che cosa vuol dire FREQUENZA non si sa): resta nella descrizione
+  ["paracetamolo 1 g os ogni 8 ore", OPZ, C("PARACETAMOLO 1 G OGNI 8 ORE", "1", "g", "os")],
+  ["amoxicillina 1 g os x3", OPZ, C("AMOXICILLINA 1 G X3", "1", "g", "os")],
+  ["ketoprofene 50 mg os bid", OPZ, C("KETOPROFENE 50 MG BID", "50", "mg", "os")],
   ["naloxone 0,4 mg ev ogni 2 ore ogni 4 ore", OPZ, C("NALOXONE 0,4 MG OGNI 2 ORE OGNI 4 ORE", "0,4", "mg", "ev")],
+  // «al bisogno»: la spunta, solo se la pagina la chiama proprio «Al bisogno»
+  ["paracetamolo 1 g os ogni 8h al bisogno", OPZ, C("PARACETAMOLO 1 G OGNI 8H", "1", "g", "os", false, "", "", true)],
+  ["tramadolo 100 mg im al bisogno", OPZ, C("TRAMADOLO 100 MG", "100", "mg", "im", false, "", "", true)],
+  ["tramadolo 100 mg im al bisogno", SENZA_AB, C("TRAMADOLO 100 MG AL BISOGNO", "100", "mg", "im")],
+  ["tramadolo 100 mg im al bisogno", AB, C("TRAMADOLO 100 MG AL BISOGNO", "100", "mg", "im")],
   // maiuscole, minuscole, spazi
   ["  FUROSEMIDE   20  MG  ", OPZ, C("FUROSEMIDE 20 MG", "20", "mg", "ev", true)],
   ["Furosemide 20 Mg EV", OPZ, C("FUROSEMIDE 20 MG", "20", "mg", "ev")],
@@ -133,6 +140,22 @@ for (const [scritto, opz, a] of CASI) {
   const inv = invariante(scritto, x, opz);
   check(json(vale) === json(a) && !inv.length && json(x) === json(y),
     `«${scritto}»${opz === OPZ ? "" : " (altre voci)"} → ${x.descr} · dose ${x.qta || "—"} · unità ${vale.um || "—"} · via ${vale.via || "—"}${x.viaSerie ? " (di serie)" : ""}${x.dil ? ` · dil. ${vale.dil}` : ""}${x.freq ? ` · ogni ${x.freq} ore` : ""}${x.bisogno ? " · al bisogno" : ""}${json(vale) === json(a) ? "" : `  ATTESO ${json(a)}`}${inv.length ? `  INVARIANTE: ${inv.join("; ")}` : ""}`);
+}
+
+// ------------------------------------------------------------------ 3b. la frequenza, spenta
+// La regola della frequenza c'è, ma spenta (LIB_FREQ = ""): si accende con UN significato deciso dal medico. Questa
+// prova la accende per finta, col significato «ore», e resta SPENTA finché non si sa (PROVA_FREQ): allora si
+// accende anche qui, e la tavola sopra cambia di conseguenza.
+const PROVA_FREQ = false;
+console.log(`\n3b. la frequenza: ${PROVA_FREQ ? "accesa (ore)" : "spenta — la prova è qui, non eseguita"}`);
+check(/\n  const LIB_FREQ = "";\n/.test(PC), "nel codice LIB_FREQ è spento: la frequenza scritta resta nella descrizione");
+if (PROVA_FREQ) {
+  const F = fai(PC.replace('\n  const LIB_FREQ = "";\n', '\n  const LIB_FREQ = "ore";\n'));
+  for (const [scritto, freq, descr] of [["paracetamolo 1 g os ogni 8 ore", "8", "PARACETAMOLO 1 G"], ["paracetamolo 1 g os ogni 8h", "8", "PARACETAMOLO 1 G"],
+    ["naloxone 0,4 mg ev ogni 2 ore ogni 4 ore", "", "NALOXONE 0,4 MG OGNI 2 ORE OGNI 4 ORE"], ["amoxicillina 1 g os x3", "", "AMOXICILLINA 1 G X3"]]) {
+    const x = F.farmacoLibero(scritto, OPZ);
+    check(x.freq === freq && x.descr === descr && !invariante(scritto, x, OPZ).length, `(ore) «${scritto}» → frequenza ${x.freq || "—"} · ${x.descr}`);
+  }
 }
 
 // ------------------------------------------------------------------ 4. il nome per la tendina, il testo nella riga, il divario

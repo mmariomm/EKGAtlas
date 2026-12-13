@@ -2286,7 +2286,7 @@ function ponteTerapiaPulita(l) {
     ep: t(l.ep, 40), letto: Number(l.letto) || ponteOra(),
     righe: l.righe.slice(-200).filter((r) => r && typeof r.descr === "string").map((r) => ({ prog: t(r.prog, 20), descr: t(r.descr, 200), qta: t(r.qta, 10),
       um: t(r.um, 80), via: t(r.via, 80), dil: t(r.dil, 80), continua: r.continua === true, bisogno: r.bisogno === true, freq: t(r.freq, 4), ora: t(r.ora, 11) })),
-    opz: { um: opz(l.opz && l.opz.um), via: opz(l.opz && l.opz.via), dil: opz(l.opz && l.opz.dil) },
+    opz: { um: opz(l.opz && l.opz.um), via: opz(l.opz && l.opz.via), dil: opz(l.opz && l.opz.dil), bisogno: t(l.opz && l.opz.bisogno, 40) },
   };
 }
 // un farmaco (dal telefono, o un preferito): la scritta della voce e la dose; niente note, niente ora. Un campo storto: null

@@ -2797,14 +2797,19 @@ col nome soltanto (mai mentre scrive).
   l'unità è UNA voce della tendina «UM» della pagina (o un sinonimo: mcg/µg, cp/cpr); due dosi scritte: nessuna
   nei campi. **La via** (una voce della tendina, anche di due parole — «ev lenta», «per os» — o un sinonimo: aerosol
   → inal, rettale → rett…), **la diluizione** («in 100 ml sf»: le parole dopo «in» che sono UNA voce della
-  tendina; sf = fisiologica, sg = glucosata), **«ogni 8 ore»** (la frequenza) e **«al bisogno»** vanno nel loro
-  campo ed **escono dalla descrizione** (niente «EV» scritto con la via cambiata in IM). Quello che non è una voce,
+  tendina; sf = fisiologica, sg = glucosata) e **«al bisogno»** (solo se la pagina chiama la sua spunta proprio
+  «Al bisogno»: il PC lo legge con le tendine) vanno nel loro campo ed **escono dalla descrizione** (niente «EV»
+  scritto con la via cambiata in IM). **La frequenza non si legge** («ogni 8 ore», «x3», «bid»…): che cosa vuol dire
+  FREQUENZA nella pagina (ore fra le dosi, o volte al giorno?) non si sa, e sbagliare è un errore clinico — resta
+  nella descrizione, e il campo com'è nella pagina, per il medico. La regola c'è, spenta (`LIB_FREQ = ""`): si
+  accende con UN significato («ore» o «volte»), e la sua prova (`PROVA_FREQ` in `farmaco-libero.mjs`) con lei. Quello che non è una voce,
   o ne è più d'una, **resta nella descrizione**, e il campo lo sceglie il medico. Mai un numero cambiato o
   arrotondato, mai un'unità convertita, mai una parola persa o aggiunta: ogni parola scritta è nella descrizione,
   in un campo o in tutt'e due. **Via di serie: EV** se non ne ha scritta nessuna (nemmeno una che la pagina non
   ha) e la pagina ha UNA voce che è proprio «EV» (mai «ev lenta»), segnata «di serie»; se no resta a lui. **La
   diluizione mai di serie.** I preferiti tengono la loro via e la loro diluizione. Le voci delle tendine sono
-  quelle dell'ultima lettura (non sono del paziente: il PC tiene le ultime, `terapia.opzioni.v1`).
+  quelle dell'ultima lettura, col nome della spunta «al bisogno» (non sono del paziente: il PC tiene le ultime,
+  `terapia.opzioni.v1`).
 - **La descrizione è il suo testo**: se poi cambia dose o unità nei campi, non si riscrive; il riepilogo lo dice
   piano («Nella descrizione c'è 20MG, nei campi 40 mg»). Il riepilogo mostra **campo per campo** quello che va nella
   riga (descrizione, dose, unità, via, diluizione…), e le allergie come prima.
