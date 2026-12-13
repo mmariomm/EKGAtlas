@@ -802,3 +802,26 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .tcampi dd { margin: 0; font-size: 15px; font-weight: 650; overflow-wrap: anywhere; }
 .tcampi dd i { font-style: normal; font-weight: 500; color: var(--grigio); }
 .tnota { margin: 8px 0 0; font-size: 13px; color: var(--grigio); }
+
+/* --- le scritture nel gestionale in coda (3.98.5) -----------------------------
+   Sul paziente, una carta per ognuna: «In attesa di invio» (bordo tratteggiato ambra, l'orologio), «Da inviare al
+   gestionale» (ferma: il bottone «Invia ora»), «Da controllare», «Non inviata», «Inviata». Distinta dalle modifiche
+   proprie (il posto, «Da fare»), che hanno solo il segno piccolo. */
+.ord.gq { flex-wrap: wrap; }
+.ord.gq.attesa { border: 1.5px dashed var(--ambra); background: var(--carta); }
+.ord.gq.attesa .seg-o { background: none; border: 2px solid var(--ambra); position: relative; }
+.ord.gq.attesa .seg-o::before { content: ""; position: absolute; left: 8px; top: 3px; width: 2px; height: 7px; background: var(--ambra); box-shadow: 2px 5px 0 -0.5px var(--ambra); }
+.ord.gq .c small { display: block; margin-top: 3px; font-size: 13px; font-weight: 650; color: var(--ambra); }
+.ord.gq.err .c small { color: var(--rosso); } .ord.gq.ok .c small { color: var(--verde); } .ord.gq.run .c small { color: var(--testo2); }
+.gbtn { display: flex; flex-wrap: wrap; gap: 8px; }
+.ord.gq .gbtn { flex: 1 0 100%; padding-left: 34px; }
+.ord.gq .gbtn:empty { display: none; }
+.azl .azr.g { flex-wrap: wrap; }
+.azl .azr.g .gbtn { flex: 1 0 100%; }
+.azl .azr.g.ferma .azst, .azl .azr.g.dubbio .azst { color: var(--ambra); }
+.azbtn { min-height: 44px; min-width: 64px; border: 1px solid var(--campo); border-radius: 10px; background: var(--carta); color: var(--blu); font-size: 15px; font-weight: 650; padding: 0 12px; }
+.azbtn.pri { background: var(--azione); border-color: var(--azione); color: #fff; }
+.azbtn:disabled { opacity: .5; }
+.azbtn:active { background: var(--fondo); } .azbtn.pri:active { background: var(--azione2); }
+.foglio .pannello[data-k="coda"] .lbl { margin: 12px 4px 6px; }
+.foglio .pannello[data-k="coda"] .gpiede { margin-top: 8px; }

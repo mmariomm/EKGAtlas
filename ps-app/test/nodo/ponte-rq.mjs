@@ -60,16 +60,18 @@ const dimAdesso = (() => {
   const j = SW_ADESSO.indexOf("  }).catch(() => {});\n", i) + "  }).catch(() => {});\n".length;
   return i > 0 ? SW_ADESSO.slice(i, j) : "";
 })();
-check(righe.length === 9 && dimAdesso, `in ponte-sw.js: i tre registri (${righe.length} righe) e il pezzo di ponteDimentica`);
+// (3.98.5) la terapia e l'accettazione: anche una copia pulita in storage.local (ponteRqPulito, ponteRqDoppio) — vanno con le righe
+const pulito = (() => { const i = SW_ADESSO.indexOf("function ponteRqPulito("), j = SW_ADESSO.indexOf("\n}\n", SW_ADESSO.indexOf("function ponteRqDoppio(")); return i > 0 && j > i ? SW_ADESSO.slice(i, j + 3) : ""; })();
+check(righe.length === 9 && dimAdesso && pulito, `in ponte-sw.js: i tre registri (${righe.length} righe), il pezzo di ponteDimentica e ponteRqDoppio`);
 check(/importScripts\("cassa\.js", "ponte-host\.js", "ponte-cripto\.js", "archivio\.js", "ponte-sw\.js"\)/.test(leggi("extension/bg.js")), "bg.js carica archivio.js prima del ponte");
-check(!/ponteFila(Terapia|Accetta|Area)Rq/.test(SW_ADESSO) && (SW_ADESSO.match(/PsaArchivio\.registro\(/g) || []).length === 3,
-  "ponte-sw.js non ha più le sue tre file a mano: tre PsaArchivio.registro");
+check(!/ponteFila(Terapia|Accetta|Area)Rq/.test(SW_ADESSO) && (SW_ADESSO.match(/PsaArchivio\.registro\(/g) || []).length === 4,
+  "ponte-sw.js non ha più le sue tre file a mano: quattro PsaArchivio.registro (l'area; ponteRqDoppio, sessione e locale; e, 3.98.5, ponte.scritte)");
 const COSTANTI = `const PONTE_TERAPIA_RQ = "ponte.terapia.rq", PONTE_ACCETTA_RQ = "ponte.accetta.rq", PONTE_AREA_RQ = "ponte.area.rq";
-const PONTE_REGISTRO = 14 * 3600e3; const ponteOra = () => __ora;\n`;
+const PONTE_REGISTRO = 14 * 3600e3; const ponteOra = () => __ora; const corto = (s, n = 160) => String(s == null ? "" : s).slice(0, n);\n`;
 function dueMondi(opz) {
   const vecchio = swNuovo(discoNuovo(), opz).codice(COSTANTI + leggi("test/nodo/vecchio-ponte-rq.js"), "vecchio-ponte-rq.js");
   const nuovo = swNuovo(discoNuovo(), opz).carica("extension/archivio.js")
-    .codice(COSTANTI + righe.join("\n") + `\nasync function nuovaDimentica() {\n${dimAdesso}  await accettaSenzaNomi;\n}\n`, "ponte-sw.js (le righe di adesso)");
+    .codice(COSTANTI + pulito + righe.join("\n") + `\nasync function nuovaDimentica() {\n${dimAdesso}  await accettaSenzaNomi;\n}\n`, "ponte-sw.js (le righe di adesso)");
   return { vecchio, nuovo };
 }
 // la stessa storia, passo per passo, sui due: ogni risposta (o rifiuto) e il disco alla fine
@@ -111,12 +113,19 @@ for (const nome of ["Terapia", "Accetta", "Area"]) {
   const v = swNuovo(discoNuovo(), { ritardo: rit, guasto: (op) => g1.has(op) });
   v.codice(COSTANTI + leggi("test/nodo/vecchio-ponte-rq.js"), "vecchio-ponte-rq.js");
   const n = swNuovo(discoNuovo(), { ritardo: rit, guasto: (op) => g2.has(op) }).carica("extension/archivio.js");
-  n.codice(COSTANTI + righe.join("\n"), "ponte-sw.js (le righe di adesso)");
+  n.codice(COSTANTI + pulito + righe.join("\n"), "ponte-sw.js (le righe di adesso)");
   const lv = await storia(v, nome, g1), ln = await storia(n, nome, g2);
   const diversi = lv.map((x, i) => json(x) === json(ln[i]) ? -1 : i).filter((i) => i >= 0);
   const fin = JSON.parse(lv.at(-1).disco);
   check(lv.length === ln.length && !diversi.length,
     `ponte${nome}Rq: prima e adesso, ${lv.length} passi uguali — risposte, rifiuti, disco (${Object.keys(fin).length} numeri, ${lv.filter((x) => x.ok === false).length} rifiuti)${diversi.length ? " — diversi ai passi " + diversi.slice(0, 5) : ""}`);
+  // (3.98.5) la terapia e l'accettazione: accanto, in storage.local, la copia pulita — fasi ed esiti, niente episodio né nome
+  if (nome !== "Area") {
+    const loc = n.disco.local["ponte." + nome.toLowerCase() + ".rq"] || {};
+    const una = Object.values(loc).find((x) => x && x.fase) || null;
+    check(Object.keys(loc).length > 0 && !/ROSSI|"ep"|"i":/.test(json(loc)) && !!una && Object.keys(una).every((k) => ["fase", "esito", "ts"].includes(k)),
+      `ponte${nome}Rq (3.98.5): in storage.local la copia pulita, ${Object.keys(loc).length} numeri — solo fasi ed esiti (${json(una)})`);
+  }
 }
 {
   // ponteDimentica: i nomi via dagli esiti delle accettazioni, nella stessa fila — prima e adesso uguale
@@ -140,9 +149,9 @@ for (const nome of ["Terapia", "Accetta", "Area"]) {
 {
   // il riavvio sul registro vero: «inviato» scritto, il service worker muore, quello nuovo lo ritrova
   const disco = discoNuovo();
-  let sw = swNuovo(disco).carica("extension/archivio.js").codice(COSTANTI + righe.join("\n"));
+  let sw = swNuovo(disco).carica("extension/archivio.js").codice(COSTANTI + pulito + righe.join("\n"));
   await sw.ev("ponteAreaRqScrivi")("rq-riavvio-1", { fase: "inviato" });
-  sw = sw.riavvia().carica("extension/archivio.js").codice(COSTANTI + righe.join("\n"));
+  sw = sw.riavvia().carica("extension/archivio.js").codice(COSTANTI + pulito + righe.join("\n"));
   const x = (await sw.ev("ponteAreaRqTutti()"))["rq-riavvio-1"];
   check(x && x.fase === "inviato", "ponteAreaRq dopo un riavvio: la fase «inviato» c'è (ponteAreaApri risponde «incerto», non rifà)");
 }
