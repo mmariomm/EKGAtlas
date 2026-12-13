@@ -3690,7 +3690,8 @@ sezione("la rete del telefono: ascensore, 5G, presa tagliata, rete lenta");
   relay.taglia("tel");
   await sospendi(5000);   // intanto il PC l'ha scritto, e la sua risposta non trova il telefono
   await reteV();
-  const visto = await finche(async () => (await v.locator('.dfr:has-text("emogas")').count()) === 1, 20000);
+  // (3.97.1: la voce si vede subito, dalla coda; si aspetta che il PC l'abbia salvata — il segno «in attesa» se ne va)
+  const visto = await finche(async () => (await v.locator('.dfr:has-text("emogas")').count()) === 1 && (await v.locator('.dfr:has-text("emogas") .azs.attesa').count()) === 0, 30000);
   const arrivi = await sw.evaluate(() => self.__arrivi);
   check(visto && arrivi.length >= 2 && new Set(arrivi).size === 1 && await emogas() === 1,
     `la presa cade mentre il PC scrive un promemoria: il telefono lo rimanda col suo numero (${arrivi.length} arrivi), sul PC ce n'è uno solo, e il telefono lo mostra`);
