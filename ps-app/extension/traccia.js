@@ -117,7 +117,7 @@
   const due = (n, k = 2) => String(n).padStart(k, "0");
   const ora = (ts) => { const d = new Date(ts); return `${due(d.getHours())}:${due(d.getMinutes())}:${due(d.getSeconds())}.${due(d.getMilliseconds(), 3)}`; };
   const giorno = (ts) => { const d = new Date(ts); return `${d.getFullYear()}-${due(d.getMonth() + 1)}-${due(d.getDate())}`; };
-  const NOMI_TIPO = { ricetta: "della ricetta SISS («Prepara nel SISS»)", terapia: "della Terapia («Prepara nel gestionale»)" };
+  const NOMI_TIPO = { ricetta: "della ricetta SISS («Apri SISS prescrizioni»)", terapia: "della Terapia («Prepara nel gestionale»)" };
   // il testo per una persona: un'intestazione e una riga per passo
   function testo(t, versione = "") {
     if (!t) return "";

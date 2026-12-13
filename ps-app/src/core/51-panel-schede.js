@@ -1,4 +1,4 @@
-//@frammento 51-panel-schede.js — Panel (segue): le schede del menu — dimissioni, iPhone, consegne, etichetta, registrazioni, ricetta SISS, terapia.
+//@frammento 51-panel-schede.js — Panel (segue): le schede del menu — dimissioni (con «Apri SISS prescrizioni»), iPhone, consegne, etichetta, registrazioni, terapia.
     viewDimissioni() {
       const tutte = dimissioni();
       const chiavi = Object.keys(tutte);
@@ -34,11 +34,7 @@
       return `
         ${this.icdHtml()}
         ${this.apertiHtml()}
-        ${this.ricettaPossibile() ? `
-        <div class="sec">
-          <div class="lbl">Ricetta SISS</div>
-          <button type="button" class="dnuovo" id="dimricetta" title="Farmaci (e visite) preparati nel Prescrittivo del SISS, fino all'Anteprima: Registra lo premi tu"><span class="dplus" aria-hidden="true">℞</span>Prepara la ricetta nel SISS</button>
-        </div>` : ""}
+        ${this.ricettaPossibile() ? this.ricettaHtml() : ""}
         <div class="sec">
           <div class="lbl">Fogli di dimissione (${chiavi.length})</div>
           <div class="dlist">${righe}
@@ -601,47 +597,44 @@
       this.render();
     }
 
-    // ⋯ → Ricetta SISS. Si scelgono i farmaci (i preferiti, che si imparano da
-    // soli dalle Anteprime del SISS, o la ricerca — quella del SISS, scritta
-    // nella sua scheda), quantità e «non sostituibile», un quesito; «Prepara
-    // nel SISS» li fa scrivere nel Prescrittivo (ricetta-sw.js, ricetta-siss.js)
-    // fino all'Anteprima. Registra lo preme il medico, nel SISS. Qui niente del
-    // paziente resta: codice fiscale e nome partono col tocco, e il service
-    // worker li butta appena la ricetta finisce.
+    // Dimissioni → «Apri SISS prescrizioni» (3.98, al posto della ricerca dei
+    // farmaci: la ricetta la fa il medico, nel SISS). Lo stesso giro che la
+    // ricerca faceva partire (ricetta-sw.js, ricetta-siss.js): la scheda del
+    // Prescrittivo già entrata, o il menu del SISS davanti per entrare con la
+    // carta e «Prescrittivo Regionale» dal suo link; lì Nuova Prescrizione, il
+    // codice fiscale, l'intestazione controllata — e la scheda davanti al
+    // medico. Nessun farmaco scelto né scritto da noi. Qui niente del paziente
+    // resta: codice fiscale e nome partono col tocco, e il service worker li
+    // butta appena la richiesta finisce.
     // (anche sulle altre pagine del paziente, la dimissione per prima: il codice fiscale lo dà la sua testata)
     ricettaPossibile() { return hasExt() && (this.pageType === "patient" || this.pageType === "vista") && !!this.epDiQuesta() && !TABELLONE; }
     seguiRicetta() {
-      this.ric = this.ric || { voci: [], q: "", quesito: null };
-      this.ricJob = null; this.ricPref = [];
-      const leggi = () => Promise.all([chrome.storage.session.get("ricetta").catch(() => ({})), chrome.storage.local.get("ricetta.preferiti.v1").catch(() => ({}))]).then(([a, b]) => {
-        const prima = JSON.stringify([this.ricJob, this.ricPref]);
+      this.ricJob = null;
+      const leggi = () => chrome.storage.session.get("ricetta").catch(() => ({})).then((a) => {
+        const prima = JSON.stringify(this.ricJob);
         this.ricJob = a.ricetta || null;
-        // (i preferiti: i fissati 📌 nel tuo ordine, poi i più usati, poi i più recenti)
-        this.ricPref = (Array.isArray(b["ricetta.preferiti.v1"]) ? b["ricetta.preferiti.v1"] : []).filter((x) => x && x.codice)
-          .sort((x, y) => (Number(x.pin) || 1e9) - (Number(y.pin) || 1e9) || (Number(y.n) || 1) - (Number(x.n) || 1) || (y.ts || 0) - (x.ts || 0));
-        if (this.view === "ricetta" && JSON.stringify([this.ricJob, this.ricPref]) !== prima) this.ricRidisegna();
+        if (this.view === "dimissioni" && JSON.stringify(this.ricJob) !== prima) this.ricRidisegna();
         this.stripRicetta();
       }).catch(() => {});
       try {
         leggi();
-        chrome.storage.onChanged.addListener((ch, area) => { if ((area === "session" && ch.ricetta) || (area === "local" && ch["ricetta.preferiti.v1"])) leggi(); });
+        chrome.storage.onChanged.addListener((ch, area) => { if (area === "session" && ch.ricetta) leggi(); });
       } catch { /* senza la memoria dell'estensione niente ricetta */ }
     }
-    // il ridisegno non toglie il campo sotto le dita
+    // il ridisegno non toglie il campo sotto le dita (la ricerca della diagnosi, nella stessa scheda)
     ricRidisegna() {
       const a = this.root.activeElement, id = a && a.id, sel = a && typeof a.selectionStart === "number" ? [a.selectionStart, a.selectionEnd] : null;
       this.render();
-      const el = id && /^ric/.test(id) && this.root.getElementById ? this.root.getElementById(id) : null;
-      if (el) { el.focus({ preventScroll: true }); if (sel) { try { el.setSelectionRange(sel[0], sel[1]); } catch { /* campo numerico */ } } }
+      const el = id && this.root.getElementById ? this.root.getElementById(id) : null;
+      if (el && el !== this.root.activeElement) { el.focus({ preventScroll: true }); if (sel) { try { el.setSelectionRange(sel[0], sel[1]); } catch { /* niente */ } } }
     }
-    ricAttiva(j) { return !!j && ["attesa", "login", "identifico", "pronto", "compilo"].includes(j.stato); }
-    // La ricetta nel SISS parla nella stessa striscia degli ordini (e, a
-    // pannello aperto, nel chip in intestazione), non solo in ⋯ → Ricetta: a
-    // che punto è, e ⏹ la ferma; finita, com'è andata sulla pagina di quel
-    // paziente — pronta in Anteprima, «apri il SISS» (la scheda del SISS viene
-    // davanti da sola; il tocco serve se non ci è arrivata, o se sei tornato
-    // qui). Gli ordini vengono prima: la
-    // ricetta prende la striscia quando non ha altro da dire.
+    ricAttiva(j) { return !!j && ["attesa", "login", "identifico"].includes(j.stato); }
+    // La richiesta al SISS parla nella stessa striscia degli ordini (e, a
+    // pannello aperto, nel chip in intestazione): a che punto è, e ⏹ la ferma;
+    // finita, com'è andata sulla pagina di quel paziente — il paziente aperto
+    // nel SISS, «apri il SISS» (la scheda del SISS viene davanti da sola; il
+    // tocco serve se non ci è arrivata, o se sei tornato qui). Gli ordini
+    // vengono prima: la ricetta prende la striscia quando non ha altro da dire.
     stripRicetta() {
       if (LAVORO || TABELLONE) return;
       const j = this.ricJob;
@@ -651,13 +644,12 @@
       const finita = !!j && !attiva && !!j.fine && Date.now() - j.fine < 10 * 60e3 && j.ep === this.epDiQuesta() && this._ricLetta !== j.id;
       if (!attiva && !finita) { if (mia) { this._firmaRic = ""; this.segnala(null); } return; }
       const v = j.vista || {};
-      const davanti = j.stato === "anteprima" || j.stato === "inserite";
-      const tono = j.grave || j.stato === "errore" ? "err" : attiva ? (j.stato === "login" ? "warn" : "run") : davanti || j.stato === "fermo" ? "warn" : "ok";
-      const s = { tag: "Ricetta", testo: j.stato === "anteprima" ? "pronta in Anteprima: Registra lo premi tu" : v.testo || "", tono,
+      const tono = j.grave || j.stato === "errore" ? "err" : attiva ? (j.stato === "login" ? "warn" : "run") : j.stato === "fermo" ? "warn" : "ok";
+      const s = { tag: "Ricetta", testo: v.testo || "", tono,
         paziente: j.nome || (finita ? nomeInPagina() : ""), daRicetta: j.id,
-        ...(attiva ? { onStop: () => ask({ t: "ricettaFerma", id: j.id }), ferma: true, titoloStop: "Ferma la ricetta" }
+        ...(attiva ? { onStop: () => ask({ t: "ricettaFerma", id: j.id }), ferma: true, titoloStop: "Ferma" }
           : { onStop: () => { this._ricLetta = j.id; this._firmaRic = ""; this.segnala(null); }, titoloStop: "Chiudi l'avviso" }),
-        ...(j.worker != null && (davanti || j.stato === "compilo" || j.stato === "fermo")
+        ...(j.worker != null && (j.stato === "aperta" || j.stato === "identifico" || j.stato === "fermo")
           ? { azione: { label: "Apri il SISS", titolo: "Porta davanti la scheda del SISS", fn: () => ask({ t: "ricettaApri", id: j.id }) } } : {}) };
       const firma = JSON.stringify(s);
       if (mia && firma === this._firmaRic) return;
@@ -673,160 +665,30 @@
       const tutti = [...new Set(parti.join(" ").toUpperCase().match(new RegExp(CF_UNO.source, "g")) || [])];
       return tutti.length === 1 ? tutti[0] : "";
     }
-    // la ricetta di QUESTO paziente (l'episodio), o nessuna
+    // la richiesta di QUESTO paziente (l'episodio), o nessuna
     ricQui() { const j = this.ricJob; return j && j.ep === this.epDiQuesta() ? j : null; }
-    // un quesito già scritto in un campo «Diagnosi» della pagina, se ce n'è uno solo
-    ricDiagnosi() {
-      const c = [...document.querySelectorAll('textarea[name="DIAGNOSI"], input[name="DIAGNOSI"], textarea[name^="DIAGNOSI_"], input[name^="DIAGNOSI_"]')]
-        .map((x) => String(x.value || "").replace(/\s+/g, " ").trim()).filter(Boolean);
-      return c.length === 1 ? c[0].slice(0, 256) : "";
-    }
-    // (`cerca`: che cosa scrivere nella ricerca del SISS per ritrovarlo — la
-    // ricerca fatta, o la prima parola della descrizione)
-    // Farmaci (codice AIC, 9 cifre) o visite/esami (il codice della
-    // prestazione): una ricetta alla volta, mai mescolati (non è provato che il
-    // SISS li tenga insieme). Una visita non ha quantità né «non sostituibile».
-    ricTipoDi(codice) { return /^\d{9}$/.test(String(codice || "")) ? "farmaco" : "visita"; }
-    // il nome di un campo imparato del SISS (formcontrolname), in parole
-    ricCampoNome(k) {
-      const s = String(k || "");
-      return /^note?s?$/i.test(s) ? "Nota" : /posolog|dosag|dose/i.test(s) ? "Posologia" : /durat/i.test(s) ? "Durata" : /freq/i.test(s) ? "Frequenza" : s;
-    }
-    ricVoce(codice, descr, qta, cerca) {
-      const r = this.ric;
-      if (r.voci.some((v) => v.codice === codice) || r.voci.length >= 10) return;
-      const tipo = this.ricTipoDi(codice);
-      if (r.voci.some((v) => (v.tipo || "farmaco") !== tipo)) { this.message = "Una ricetta alla volta: farmaci o visite"; return; }
-      const parola = cerca || String(descr || "").split(/[*\s]/)[0];
-      r.voci.push(tipo === "farmaco" ? { codice, descr, tipo, qta: Math.max(1, Math.min(99, Number(qta) || 1)), ns: false, cerca: parola } : { codice, descr, tipo, cerca: parola });
-      return r.voci[r.voci.length - 1];
-    }
-    ricConVisite() { return !!this.ric && this.ric.voci.some((v) => v.tipo === "visita"); }
-    // il quesito: con le visite solo quello scritto da te (il campo «Diagnosi» della pagina non vale)
-    ricQuesito() { const r = this.ric; return !r ? "" : this.ricConVisite() && !r.quesitoMio ? "" : r.quesito || ""; }
-    viewRicetta() {
-      const r = this.ric || (this.ric = { voci: [], q: "", quesito: null });
-      if (r.quesito == null) r.quesito = this.ricDiagnosi();
+    // Il riquadro nelle Dimissioni: il bottone, la riga che dice che cosa fa, e
+    // com'è andata (le frasi di sempre: senza codice fiscale, un'altra in
+    // corso, «Entra nel SISS con la carta…», fermo, errore).
+    ricettaHtml() {
       const j = this.ricQui(), altro = this.ricAttiva(this.ricJob) && !j;
       const attiva = this.ricAttiva(j);
-      const cf = this.ricCf(), nome = nomeInPagina();
-      const scelti = new Set(r.voci.map((v) => v.codice));
-      const visite = this.ricConVisite();
-      const pref = (this.ricPref || []).map((p) => `<span class="ricchipw${p.pin ? " fisso" : ""}" data-ricw="${esc(p.codice)}"${p.pin ? ` draggable="true" title="Trascina per cambiare l'ordine (o Alt+← →)"` : ""}><button class="ricchip${scelti.has(p.codice) ? " on" : ""}" data-ricpref="${esc(p.codice)}" aria-pressed="${scelti.has(p.codice)}" title="${esc(p.codice)}${this.ricTipoDi(p.codice) === "visita" ? " · visita/esame" : ` · quantità ${esc(p.qta || 1)}${p.ns ? " · non sostituibile" : ""}${Object.entries(p.campi || {}).map(([k, v]) => ` · ${esc(this.ricCampoNome(k))}: ${esc(v)}`).join("")}`} · ${esc(p.n || 1)} volte">${esc(p.descr)}</button><button class="ricpin${p.pin ? " on" : ""}" data-ricpin="${esc(p.codice)}" aria-pressed="${!!p.pin}" aria-label="${p.pin ? "Togli da" : "Fissa fra"} i preferiti: ${esc(p.descr)}" title="${p.pin ? "Fissato: tocca per toglierlo (Alt+← → lo sposta)" : "Fissa in testa"}">📌</button></span>`).join("");
-      const ris = attiva && j.risultati && j.cerca && j.risultati.n === j.cerca.n ? j.risultati : null;
-      const risHtml = !ris ? "" : `<div class="ricris">${ris.voci.map((v) => `<button class="ricrisv${scelti.has(v.codice) ? " on" : ""}" data-ricadd="${esc(v.codice)}" data-descr="${esc(v.descr)}" data-tipo="${this.ricTipoDi(v.codice)}"><b>${esc(v.codice)}</b> ${esc(v.descr)}${this.ricTipoDi(v.codice) === "visita" ? ` <i class="rictipo">visita/esame</i>` : ""}</button>`).join("")
-        || `<div class="ricnota">Niente per «${esc(ris.q)}»${ris.why ? ` (${esc(ris.why)})` : ""}.</div>`}</div>`;
-      const righe = r.voci.map((v, i) => `
-        <div class="ricv${v.tipo !== "visita" && v.campi && Object.keys(v.campi).length ? " concampi" : ""}" data-ricriga="${esc(v.codice)}">
-          <span class="ricvd" title="${esc(v.codice)}">${esc(v.descr || v.codice)} <i>${esc(v.codice)}</i></span>
-          ${v.tipo === "visita" ? `<i class="rictipo">visita/esame</i>` : `
-          <label class="ricq">Qtà <input type="number" min="1" max="99" id="ricqta${i}" data-ricqta="${i}" value="${esc(v.qta)}" aria-label="Quantità di ${esc(v.descr)}"></label>
-          <label class="ricns"><input type="checkbox" id="ricns${i}" data-ricns="${i}"${v.ns ? " checked" : ""}> non sostituibile</label>`}
-          <button class="ricx" data-ricvia="${i}" title="Togli" aria-label="Togli ${esc(v.descr)}">✕</button>
-          ${v.tipo !== "visita" && v.campi && Object.keys(v.campi).length ? `<div class="riccampi">${Object.entries(v.campi).map(([k, val]) => `<span class="riccampo" title="${esc(this.ricCampoNome(k))}: ${esc(val)} (imparato: va nella ricetta)"><span class="riccampot">${esc(this.ricCampoNome(k))}: ${esc(val)}</span><button class="ricx" data-riccampo="${i}" data-k="${esc(k)}" title="Non metterlo in questa ricetta (e non ricordarlo più)" aria-label="Togli ${esc(this.ricCampoNome(k))} da ${esc(v.descr)}">✕</button></span>`).join("")}</div>` : ""}
-        </div>`).join("");
-      const puo = !!cf && !!nome && r.voci.length > 0 && !altro && !(attiva && j.voci);
+      const cf = this.ricCf();
+      const puo = !!cf && !altro && !attiva;
       const tono = !j ? "" : j.grave || j.stato === "errore" ? "err" : (j.vista && j.vista.tono) || "";
       return `
         <div class="sec ricetta">
+          <div class="lbl">Ricetta SISS</div>
+          <button type="button" class="btn primary" id="dimricetta"${puo ? "" : " disabled"} title="Il Prescrittivo Regionale del SISS, col paziente già cercato: la ricetta (e Registra) li fai tu">Apri SISS prescrizioni</button>
+          <div class="ricnota">Si apre la pagina delle prescrizioni del SISS: la ricetta la fai lì</div>
           ${!cf ? `<div class="ricstato warn">Codice fiscale non trovato nella pagina: la ricetta si fa a mano nel SISS.</div>` : ""}
           ${altro ? `<div class="ricstato warn">C'è una ricetta in preparazione nel SISS per un altro paziente: aspetta che finisca.</div>` : ""}
-          <div class="lbl">Preferiti</div>
-          <div class="ricpref">${pref || `<span class="ricnota">Ancora nessuno: si imparano da soli dalle ricette che arrivano in Anteprima nel SISS.</span>`}</div>
-          <div class="lbl">Cerca nel SISS</div>
-          <div class="riccerca">
-            <input id="ricq" type="search" autocomplete="off" spellcheck="false" value="${esc(r.q)}" placeholder="Farmaco o visita: augmentin, tachipirina…" aria-label="Cerca nel SISS: un farmaco, una visita, un esame">
-            <button class="ricbtn" id="riccerca"${!cf || altro || (attiva && j.voci) ? " disabled" : ""}>Cerca</button>
-          </div>
-          ${attiva && j.cerca && !ris ? `<div class="ricnota">Cerco «${esc(j.cerca.q)}» nel SISS…</div>` : risHtml}
-          <div class="lbl">Nella ricetta${r.voci.length ? ` (${r.voci.length})` : ""}</div>
-          <div class="ricvoci">${righe || `<span class="ricnota">Scegli un preferito o un risultato della ricerca.</span>`}</div>
-          <div class="lbl">Quesito diagnostico</div>
-          <input id="ricquesito" class="ricquesito" maxlength="256" autocomplete="off" value="${esc(this.ricQuesito())}" placeholder="(facoltativo)" aria-label="Quesito diagnostico">
-          <button class="btn primary" id="ricprepara"${puo ? "" : " disabled"}>Prepara nel SISS</button>
-          ${j && j.vista ? `<div class="ricstato ${esc(tono)}" id="ricstato" role="status">${esc(j.vista.testo)}${attiva ? ` <button class="ricbtn" id="ricferma">Ferma</button>` : ""}</div>` : ""}
-          ${j && !attiva && j.fine ? `<button class="ricreso" id="riccopia" title="La traccia di questo giro, passo per passo, negli appunti: senza dati del paziente (anche in ⋯ → Registrazioni)">Resoconto dell'ultimo giro ⧉</button>` : ""}
-          <div class="ricnota">${visite ? "Con una visita si ferma prima dell'Anteprima: quesito, durata e Anteprima li fai tu nel SISS."
-            : "Si ferma sull'Anteprima del SISS: Registra (e la stampa) li premi tu."}</div>
+          ${j && j.vista ? `<div class="ricstato ${esc(tono)}" id="ricstato" role="status">${esc(j.vista.testo)}${attiva ? ` <button type="button" class="ricbtn" id="ricferma">Ferma</button>` : ""}</div>` : ""}
+          ${j && !attiva && j.fine ? `<button type="button" class="ricreso" id="riccopia" title="La traccia di questo giro, passo per passo, negli appunti: senza dati del paziente (anche in ⋯ → Registrazioni)">Resoconto dell'ultimo giro ⧉</button>` : ""}
         </div>`;
     }
     legaRicetta($) {
-      const r = this.ric;
-      if (!r) return;
-      const ridisegna = () => this.ricRidisegna();
-      $("#ricq")?.addEventListener("input", (e) => { r.q = e.target.value; });
-      $("#ricq")?.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); this.ricCerca(); } });
-      $("#riccerca")?.addEventListener("click", () => this.ricCerca());
-      $("#ricquesito")?.addEventListener("input", (e) => { r.quesito = e.target.value; r.quesitoMio = true; });
-      this.root.querySelectorAll("[data-ricpref]").forEach((b) => b.addEventListener("click", () => {
-        const c = b.getAttribute("data-ricpref"), p = (this.ricPref || []).find((x) => x.codice === c);
-        this.message = null;
-        if (r.voci.some((v) => v.codice === c)) r.voci = r.voci.filter((v) => v.codice !== c);
-        else if (p) {
-          const v = this.ricVoce(p.codice, p.descr, p.qta);
-          if (v && v.tipo === "farmaco") { v.ns = !!p.ns; if (p.campi && typeof p.campi === "object") v.campi = { ...p.campi }; v.freq = (this.ricPref || []).indexOf(p) + 1; }
-        }
-        ridisegna();
-      }));
-      // 📌 fissa/togli; i fissati si riordinano trascinandoli (o Alt+← → sul 📌)
-      const fissi = () => (this.ricPref || []).filter((x) => x.pin).map((x) => x.codice);
-      const ordina = (l) => ask({ t: "ricettaFissa", ordine: l });
-      this.root.querySelectorAll("[data-ricpin]").forEach((b) => {
-        const c = b.getAttribute("data-ricpin");
-        b.addEventListener("click", () => ask({ t: "ricettaFissa", codice: c, pin: b.getAttribute("aria-pressed") !== "true" }));
-        b.addEventListener("keydown", (e) => {
-          if (!e.altKey || !/^Arrow(Left|Right|Up|Down)$/.test(e.key)) return;
-          const l = fissi(), i = l.indexOf(c), k = i + (/Left|Up/.test(e.key) ? -1 : 1);
-          if (i < 0 || k < 0 || k >= l.length) return;
-          e.preventDefault();
-          [l[i], l[k]] = [l[k], l[i]];
-          this._ricFuoco = c;
-          ordina(l);
-        });
-        if (this._ricFuoco === c) { this._ricFuoco = null; b.focus({ preventScroll: true }); }
-      });
-      let tirato = null;
-      this.root.querySelectorAll(".ricchipw.fisso").forEach((w) => {
-        const c = w.getAttribute("data-ricw");
-        w.addEventListener("dragstart", (e) => { tirato = c; try { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", c); } catch { /* niente */ } });
-        w.addEventListener("dragover", (e) => { if (tirato && tirato !== c) e.preventDefault(); });
-        w.addEventListener("drop", (e) => {
-          e.preventDefault();
-          const da = tirato || (e.dataTransfer && e.dataTransfer.getData("text/plain"));
-          tirato = null;
-          const l = fissi(), i = l.indexOf(da), k = l.indexOf(c);
-          if (i < 0 || k < 0 || i === k) return;
-          l.splice(i, 1); l.splice(k, 0, da);
-          ordina(l);
-        });
-        w.addEventListener("dragend", () => { tirato = null; });
-      });
-      this.root.querySelectorAll("[data-ricadd]").forEach((b) => b.addEventListener("click", () => {
-        const j = this.ricQui(), c = b.getAttribute("data-ricadd");
-        this.message = null;
-        if (r.voci.some((v) => v.codice === c)) r.voci = r.voci.filter((v) => v.codice !== c);
-        else this.ricVoce(c, b.getAttribute("data-descr"), 1, (j && j.cerca && j.cerca.q) || "");
-        ridisegna();
-      }));
-      this.root.querySelectorAll("[data-ricqta]").forEach((x) => x.addEventListener("input", () => {
-        const v = r.voci[Number(x.getAttribute("data-ricqta"))];
-        if (v) v.qta = Math.max(1, Math.min(99, Math.round(Number(x.value) || 1)));
-      }));
-      this.root.querySelectorAll("[data-ricns]").forEach((x) => x.addEventListener("change", () => {
-        const v = r.voci[Number(x.getAttribute("data-ricns"))];
-        if (v) v.ns = !!x.checked;
-      }));
-      this.root.querySelectorAll("[data-ricvia]").forEach((b) => b.addEventListener("click", () => { r.voci.splice(Number(b.getAttribute("data-ricvia")), 1); ridisegna(); }));
-      // ✕ su un campo imparato: fuori da questa ricetta, e il farmaco non lo ricorda più
-      this.root.querySelectorAll("[data-riccampo]").forEach((b) => b.addEventListener("click", () => {
-        const v = r.voci[Number(b.getAttribute("data-riccampo"))], k = b.getAttribute("data-k");
-        if (!v || !v.campi) return;
-        delete v.campi[k];
-        if (!Object.keys(v.campi).length) delete v.campi;
-        ask({ t: "ricettaDimentica", codice: v.codice, campo: k });
-        ridisegna();
-      }));
-      $("#ricprepara")?.addEventListener("click", () => this.ricPrepara());
+      $("#dimricetta")?.addEventListener("click", () => this.ricApri());
       $("#ricferma")?.addEventListener("click", () => { const j = this.ricQui(); if (j) ask({ t: "ricettaFerma", id: j.id }); });
       $("#riccopia")?.addEventListener("click", (e) => this.copiaResoconto("ricetta", e.currentTarget));
     }
@@ -843,30 +705,14 @@
       if (!(x && x.ok)) { this.message = (x && x.why) || "PS Assist non risponde: ricarica la pagina e riprova."; this.ricRidisegna(); }
       return x;
     }
-    async ricCerca() {
-      const r = this.ric, q = String((r && r.q) || "").trim();
-      if (q.length < 3) { this.message = "Scrivi almeno 3 lettere da cercare nel SISS."; return this.ricRidisegna(); }
-      this.message = null;
-      const j = this.ricQui();
-      if (this.ricAttiva(j) && !j.voci) return this.ricChiedi({ t: "ricettaCerca", id: j.id, q });
-      const cf = this.ricCf(), nome = nomeInPagina();
-      if (!cf || !nome) return;
-      return this.ricChiedi({ t: "ricettaNuova", job: { id: this.ricNuovoId(), ep: this.epDiQuesta(), cf, nome, voci: null, cerca: q } });
-    }
-    async ricPrepara() {
-      const r = this.ric;
-      if (!r || !r.voci.length) return;
+    // «Apri SISS prescrizioni»: la stessa richiesta che partiva dalla ricerca, senza farmaci
+    async ricApri() {
       if (this._ricVia && Date.now() - this._ricVia < 1500) return;   // (un doppio tocco è un tocco)
       this._ricVia = Date.now();
-      const voci = r.voci.map((v) => ({ codice: v.codice, tipo: v.tipo || "farmaco", descr: v.descr, qta: v.qta, ns: v.ns, cerca: v.cerca, ...(v.campi ? { campi: v.campi } : {}) }));
-      for (const v of r.voci) if (v.freq) this.log(`${now()}  ricetta: farmaco frequente ${v.freq}`);   // (mai il paziente)
-      if (new Set(voci.map((v) => v.tipo)).size > 1) { this.message = "Una ricetta alla volta: farmaci o visite"; return this.ricRidisegna(); }
-      const j = this.ricQui(), quesito = String(this.ricQuesito() || "").trim();
       this.message = null;
-      if (this.ricAttiva(j) && !j.voci) return this.ricChiedi({ t: "ricettaPrepara", id: j.id, voci, quesito });
       const cf = this.ricCf(), nome = nomeInPagina();
-      if (!cf || !nome) return;
-      return this.ricChiedi({ t: "ricettaNuova", job: { id: this.ricNuovoId(), ep: this.epDiQuesta(), cf, nome, voci, quesito } });
+      if (!cf || !nome || this.ricAttiva(this.ricJob)) return this.ricRidisegna();
+      return this.ricChiedi({ t: "ricettaNuova", job: { id: this.ricNuovoId(), ep: this.epDiQuesta(), cf, nome } });
     }
 
     // ⋯ → Terapia. I farmaci da mettere nella pagina Terapia del gestionale

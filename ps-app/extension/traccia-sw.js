@@ -8,7 +8,7 @@
  * La scrivono il service worker stesso (ricetta-sw.js: la consegna, i
  * messaggi, la seconda guardia), la scheda del SISS (ricetta-siss.js) e la
  * pagina del gestionale (85-terapia.js), coi passi già puliti da loro.
- *   - «giro»: dal tocco del medico all'esito (Anteprima, fermo, errore,
+ *   - «giro»: dal tocco del medico all'esito (paziente aperto nel SISS, fermo, errore,
  *     «controlla e premi Conferma»…);
  *   - «dopo»: per TRACCIA_DOPO (5 minuti) quello che il medico fa a mano
  *     sulla scheda del giro (`scheda`) — o finché la scheda si chiude;

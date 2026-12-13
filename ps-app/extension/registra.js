@@ -548,7 +548,7 @@ function regDopoOrdini(l) {
 // giornale degli ordini (nella scheda del medico) che fallisce, o un «ORA-»
 // del gestionale anche quando la richiesta rifatta è riuscita. I suoi dati
 // non hanno mai nomi. Anche la ricetta SISS fermata o in errore (non quella
-// pronta: «inserite» è la fine giusta delle visite) e l'errore grave della
+// finita bene: il paziente aperto nel SISS) e l'errore grave della
 // Terapia: il motivo è solo il passo, mai il testo della pagina.
 function regDopoErrore(v) {
   if (!v) return;

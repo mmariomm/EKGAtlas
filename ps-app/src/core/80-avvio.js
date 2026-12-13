@@ -666,7 +666,8 @@
       panel.aggiornaDaFuori();
     });
     panel.mostraDimessi(true);
-    if (hasExt()) { panel.seguiStampa(); panel.seguiRec(); panel.seguiAggiorna(); panel.seguiForma(); }
+    // (seguiRicetta: «Apri SISS prescrizioni» sta nelle Dimissioni, e la pagina di dimissione è una di queste)
+    if (hasExt()) { panel.seguiStampa(); panel.seguiRec(); panel.seguiAggiorna(); panel.seguiRicetta(); panel.seguiForma(); }
     panel.restoreUi();
     panel.render();
     // la pagina di dimissione: i nomi dei suoi campi nel Registro, la prima volta (78-diagnosi.js, campiDimissione)
