@@ -307,7 +307,8 @@
     const lettura = terapieLette(form, c.ep), v = c.voce;
     terapiaFormaT(form);
     terapiaLetturaT(form, dopo ? "la pagina tornata dopo «Conferma», nella scheda dietro" : "la pagina Terapia nella scheda dietro");
-    // dopo «Conferma»: la terapia è fra le confermate, con un TERAPIA_PROG che prima non c'era?
+    // dopo «Conferma»: la terapia è fra le confermate, con un TERAPIA_PROG che prima non c'era? (la descrizione la
+    // stessa: per un farmaco scritto a mano, il suo testo con la forza — «FUROSEMIDE 20MG» —, maiuscole a parte)
     if (dopo) {
       const prima = new Set(c.prima || []);
       const riga = lettura.righe.find((r) => r.prog && !prima.has(r.prog) && ugualeTer(r.descr, v.descr) && r.qta === normTer(v.qta)
@@ -347,7 +348,7 @@
     terT("conferma", via && via.ok ? "il service worker ha annotato «inviato» (il numero della richiesta): premo il «Conferma» della pagina, una volta"
       : "il service worker non ha annotato «inviato»: niente premuto");
     if (!via || !via.ok) return;
-    try { imparaTerapia([rigaTerapia(form, nuove[0].n)]); } catch { /* memoria piena: nessun preferito */ }
+    try { imparaTerapia([{ ...rigaTerapia(form, nuove[0].n), ...(v.nuovo ? { nuovo: true } : {}) }]); } catch { /* memoria piena: nessun preferito */ }
     btn.click();   // il «Conferma» della pagina: TERAPIA_SERIALIZED lo compone lei, il modulo lo manda il browser
   }
 

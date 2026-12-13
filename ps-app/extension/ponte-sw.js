@@ -2290,6 +2290,8 @@ function ponteTerapiaPulita(l) {
   };
 }
 // un farmaco (dal telefono, o un preferito): la scritta della voce e la dose; niente note, niente ora. Un campo storto: null
+// (`nuovo`, dalla 3.98.2: scritto a mano — la descrizione si scrive così com'è, senza la tendina, e senza codice.
+// Un PC di prima lo toglieva e cercava nella tendina: per questo il telefono lo manda solo a chi dice `libero`)
 function ponteTerapiaVoce(x) {
   if (!x || typeof x !== "object" || typeof x.descr !== "string") return null;
   const testo = (k, n) => (x[k] == null || x[k] === "" ? "" : typeof x[k] === "string" && x[k].length <= n ? x[k].trim() : false);
@@ -2297,6 +2299,7 @@ function ponteTerapiaVoce(x) {
   const descr = x.descr.replace(/\s+/g, " ").trim(), freq = testo("freq", 4), durata = testo("durata", 2);
   const v = { descr, codice: testo("codice", 40), qta: testo("qta", 10), um: opz("um"), via: opz("via"), dil: opz("dil"), continua: x.continua === true, bisogno: x.bisogno === true };
   if (descr.length < 3 || descr.length > 200 || [v.codice, v.qta, v.um, v.via, v.dil, freq, durata].includes(false)) return null;
+  if (x.nuovo === true) { if (v.codice) return null; v.nuovo = true; }
   if (freq) v.freq = freq;
   if (durata) v.durata = durata;
   return v;
@@ -2359,9 +2362,10 @@ function ponteTerapiaNo(e, cosa) {
   if (e.grave) { ponteTerapiaErrore(e.grave, true); return { ok: false, errore: `${PONTE_TERAPIA_GRAVE} — non mostrata` }; }
   return { ok: false, errore: `${cosa}: ${e.testo || "la pagina Terapia sul PC non risponde"}` };
 }
-// Leggere. Senza paziente il telefono chiede solo se il PC conosce il comando.
+// Leggere. Senza paziente il telefono chiede solo se il PC conosce il comando (e, dalla 3.98.2, se sa inserire
+// un farmaco scritto a mano: `libero`).
 async function ponteTerapie(a) {
-  if (!a.ep) return { ok: true, dati: null };
+  if (!a.ep) return { ok: true, dati: { libero: true } };
   const r = await ponteSuScheda("terapie", { ep: a.ep });
   if (r.registro) { ponteNota(r.registro); delete r.registro; await ponteScriviStato(); }
   if (!r.ok) return r;
