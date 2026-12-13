@@ -42,7 +42,7 @@ function telefono({ stazione = "", anag = true, risposta } = {}) {
   const chiedi = (cmd, args, tempo, auto, o) => { chiesti.push({ cmd, args, o }); return risposta(cmd, args, o); };
   const f = new Function("S", "P", "chiedi", "avviso",
     `const CODA_MAX = 30e3, VERDE_MAX = 120e3; const esc = (s) => String(s); const em = (e) => e + " ";
-     const render = () => {}; const nuovoRq = () => P.b64u(P.casuale(12)); const caricaRistampe = () => {}; const caricaCatalogo = () => {};
+     const render = () => {}; const nuovoRq = () => P.b64u(P.casuale(12)); const gOffline = () => false, gMetti = () => null;   // (3.98.5: il PC c'è — la coda: telefono-coda-gestionale.mjs) const caricaRistampe = () => {}; const caricaCatalogo = () => {};
      const paziente = (ep) => (ep === "E7" ? { ep: "E7", nome: "VERDI ANNA", breve: "VERDI A." } : null);
      const staDi = () => (S.catalogo.stampa.stazione || ""); const doveTel = () => (staDi() ? S.catalogo.stampa.dove : "qui"); const doveDi = () => doveTel(); const staArg = () => ({});
      const STAMPA_NO = "Sul PC la stampa automatica non è impostata";

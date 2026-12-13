@@ -54,7 +54,7 @@ function telefonoNuovo(risposte = {}) {
     return x.ok ? Promise.resolve(x.dati) : Promise.reject(t.errDa(x));
   };
   const paz = { ep: "700003", nome: "ROSSI MARIO", breve: "ROSSI M.", prec: false, eta: 77, posto: "OBI 2", allergie: { k: "nega", t: "Allergie: nega" } };
-  const t = new Function("S", "chiedi", "paziente", "avvisi", "esc", `const render = () => {}, nuovoRq = () => "rq-telefono-" + (++globalThis.__nrq), terapieDalPc = () => {}, caricaTerapie = () => {},
+  const t = new Function("S", "chiedi", "paziente", "avvisi", "esc", `const render = () => {}, nuovoRq = () => "rq-telefono-" + (++globalThis.__nrq), terapieDalPc = () => {}, caricaTerapie = () => {}, gOffline = () => false, gMetti = () => null,
     avviso = (t) => avvisi.push(t), nonSo = () => "non so", aggiornaLista = () => Promise.resolve(), ATTESA_TERAPIA = 130e3, ATTESA_AREA = 90e3;
     const chi = (p) => [p.nome, Number.isInteger(p.eta) ? p.eta + " anni" : "", p.posto].filter(Boolean).join(" · ");
     const allergieHtml = (p) => (p && p.allergie ? "<div>" + esc(p.allergie.t) + "</div>" : "");
@@ -365,7 +365,7 @@ console.log("\n4. il telefono: il bottone sotto la frase, areaApri e nient'altro
     && /ar \? `<div class="vuoto">\$\{ar\.fatto \? "" : `<p class="tesito err" role="alert">\$\{esc\(ar\.testo\)\}<\/p>`\}\$\{terAreaHtml\(p\.ep, "tocca per leggere la terapia"\)\}/.test(APP)
     && /f\.errVoci = e\.offline \? "Senza collegamento col PC" : e\.message; if \(e\.area\) terAreaMetti\(f\.ep, e\);/.test(APP),
     "la lettura e la ricerca fermate: la frase e lo stesso bottone (nella scheda Terapia, sotto la tendina)");
-  check(/else if \(a === "tarea"\) areaTerapia\(b\.dataset\.ep \|\| ep\);/.test(APP) && /"tconferma", "tarea",/.test(APP), "il bottone: areaTerapia, solo col PC collegato");
+  check(/else if \(a === "tarea"\) areaTerapia\(b\.dataset\.ep \|\| ep\);/.test(APP) && /const SERVE_PC = new Set\(\[[^\]]*"tarea"/.test(APP), "il bottone: areaTerapia, solo col PC collegato");
 }
 {
   // la scheda del PC: col tocco della Terapia passa all'area anche se la sua pagina la conosce
