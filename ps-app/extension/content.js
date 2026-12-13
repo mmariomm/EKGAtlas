@@ -69,7 +69,7 @@
 
   // ================================================================ CONFIG
   const APP = "PS Assist";
-  const VERSION = "3.98.5";
+  const VERSION = "3.98.6";
   const NS = "psassist:"; // storage namespace
   // La build «mini» (PS Assist · Lettura e stampa): sola lettura. La bandiera
   // la mette sola-lettura.js, caricato prima di content.js (vedi manifest). Qui
@@ -3534,7 +3534,11 @@
   // e le altre, coi loro link), le righe, e se è filtrata. Le schede «nostre»
   // sono quelle dei pazienti di cui il medico risponde: Ambulatorio (e OBI,
   // dove c'è); l'attesa del triage e «tutti» no.
-  const SCHEDA_NOSTRA = /^(AMBULATORIO|OBI)\b/i, SCHEDA_TRIAGE = /^TRIAGE\b/i;
+  // La scheda del triage si riconosce dal SUO LINK (PAZIENTI_FILTRO=TRIAGE, esatto), mai dal nome: nella
+  // smart vera la linguetta non si chiama «Triage…» (fino alla 3.98.4 si cercava il nome, e non la si
+  // trovava mai). Una linguetta è un <a class="shiny-button(-selected)"> col link della smart e nient'altro
+  // che MVPG e PAZIENTI_FILTRO: i link d'ordinamento, quelli con s_PAZINCARICO e «Chiudi» non lo sono.
+  const SCHEDA_NOSTRA = /^(AMBULATORIO|OBI)\b/i, FILTRO_TRIAGE = "TRIAGE";
   const TRIAGE_LISTA = "triage.lista.v1";   // { ts, righe: [{ nome, breve, eta, triage, area, arrivo }] } — per il telefono e la mappa
   // Chi aspetta al Triage, sulla mappa (PC e telefono): non è fra i pazienti,
   // ma di partenza sta nella Sala attesa della Bassa — un posto di partenza,
@@ -3572,22 +3576,29 @@
     if (!eSmart(doc, url) || classify(doc) === "login" || !doc.querySelector(".AFCHeaderTable")) return { ok: false, perche: "non è la lista smart" };
     let origine = "";
     try { origine = new URL(url).origin; } catch { return { ok: false, perche: "indirizzo" }; }
-    const schede = [];
+    const schede = [], filtri = new Set();
     for (const a of doc.querySelectorAll("a.shiny-button, a.shiny-button-selected")) {
       if (/window\.close/.test(a.getAttribute("onclick") || "")) continue;   // «Chiudi»
       const t = spazi(a.textContent), m = /^(.*?)\s*\((\d+)\)$/.exec(t), base = spazi(m ? m[1] : t);
-      let u = "";
+      let u = "", filtro = "";
       try {
         const x = new URL(a.getAttribute("href") || "", url);
-        if (x.origin === origine && x.searchParams.get("MVPG") === "PsoPazientiSmart") u = x.href;
+        filtro = x.searchParams.get("PAZIENTI_FILTRO") || "";
+        if (x.origin === origine && /\/menuPsoSmart\.do$/.test(x.pathname) && x.searchParams.get("MVPG") === "PsoPazientiSmart" && filtro
+          && [...x.searchParams.keys()].every((k) => k === "MVPG" || k === "PAZIENTI_FILTRO")) u = x.href;
       } catch { /* niente */ }
-      if (!u || !base) continue;
-      schede.push({ base, n: m ? Number(m[2]) : null, sel: a.classList.contains("shiny-button-selected"), url: u, nostra: SCHEDA_NOSTRA.test(base), triage: SCHEDA_TRIAGE.test(base) });
+      if (!u || filtri.has(filtro)) continue;
+      filtri.add(filtro);
+      const triage = filtro === FILTRO_TRIAGE;
+      schede.push({ base: base || filtro, filtro, n: m ? Number(m[2]) : null, sel: a.classList.contains("shiny-button-selected"), url: u, nostra: !triage && SCHEDA_NOSTRA.test(base), triage });
     }
     let filtrata = [...doc.querySelectorAll('input[name^="s_"]')].some((i) => !/^(hidden|submit|button)$/i.test(i.type || "") && spazi(i.value))
       || [...doc.querySelectorAll('select[name^="s_"]')].some((s) => spazi(s.value));
     try { filtrata = filtrata || [...new URL(url).searchParams].some(([k, v]) => /^s_/.test(k) && v); } catch { /* niente */ }
-    return { ok: true, schede, sel: schede.find((s) => s.sel) || null, filtrata, righe: righeSmart(doc) };
+    // la pagina arrivata tutta: il documento finito di leggere e la tabella dell'elenco c'è (anche vuota) —
+    // vale per una linguetta senza il conto «(N)»; col conto, le righe devono tornare
+    const finita = (doc.readyState == null || doc.readyState !== "loading") && !!doc.querySelector("table.AFCFormTABLE");
+    return { ok: true, schede, sel: schede.find((s) => s.sel) || null, filtrata, finita, righe: righeSmart(doc) };
   }
   // un paziente che si conosce solo dalla lista smart: la chiave è l'impronta
   // (nome e nascita), finché la lista della sua area non dà il suo episodio
@@ -3725,7 +3736,7 @@
         righe: L.righe.map((r) => ({ nome: r.name, nato: improntaNascita(r.nato), eta: r.eta, triage: r.triage, area: r.area, arrivo: r.arrivo || 0 })) };
     }
     // l'attesa del triage: letta in fondo, col suo link, e tenuta a parte (solo per il telefono)
-    if (L.sel && L.sel.triage) giro.triage = { n: L.sel.n, filtrata: L.filtrata, righe: triageDaSmart(L.righe) };
+    if (L.sel && L.sel.triage) { const e = triageEsame(L); giro.triage = { ok: e.ok, perche: e.perche, diag: e.diag, righe: triageDaSmart(L.righe) }; }
     const prossima = L.schede.find((s) => s.nostra && !giro.letti[s.base]) || (giro.triage ? null : L.schede.find((s) => s.triage));
     // Prima di ogni salto, i controlli della partenza (il service worker): un ordine partito o in
     // coda, un carrello aperto a mano intanto — e la smart si ferma qui, con quello che ha letto, mai
@@ -3744,12 +3755,14 @@
     const lette = Object.values(giro.letti);
     if (!lette.length) return fine(ferma || "schede");
     const t = giro.triage;
-    // (una scheda senza il conto «(N)» si prende com'è; col conto, le righe devono tornare)
-    if (t && !t.filtrata && (t.n == null || t.n === t.righe.length)) store.set(TRIAGE_LISTA, { ts: Date.now(), righe: t.righe });
+    // (tenuta solo se triageEsame l'ha detta buona: la linguetta scelta col link del triage, intera)
+    if (t && t.ok) store.set(TRIAGE_LISTA, { ts: Date.now(), righe: t.righe });
     const righe = lette.flatMap((x) => x.righe);
     const intera = !ferma && lette.every((x) => !x.filtrata && x.n != null && x.n === x.righe.length);
     const r = applicaSmart(righe, intera);
-    return fine(ferma || "ok", { n: r.righe, intera, dimessi: r.dimessi.length });
+    // (com'è andata la scheda del triage, senza pazienti: per il Registro e le registrazioni)
+    const tri = t ? { esito: t.ok ? "ok" : t.perche, ...t.diag } : { esito: L.schede.some((s) => s.triage) ? "non raggiunta" : "senza scheda", link: L.schede.some((s) => s.triage), scelta: false, righe: 0, conto: "" };
+    return fine(ferma || "ok", { n: r.righe, intera, dimessi: r.dimessi.length, triage: tri });
   }
   // Rileggere la smart adesso (⟳) o perché il medico ha aperto l'app
   // sull'iPhone: lo chiede il service worker, che apre la scheda dietro e ne
@@ -3787,6 +3800,17 @@
   const TRIAGE_SENZA_LINK = "Sul PC apri una volta la lista dei pazienti nel gestionale: poi da qui si aggiorna da sola quando lo chiedi";
   // le righe della scheda «Triage», per il telefono e la mappa (nome, età, colore, area se si
   // riconosce, arrivo; la chiave di nome e nascita, non la nascita)
+  // La scheda del triage letta: tenuta solo se è proprio lei (la linguetta scelta ha il link del triage),
+  // non filtrata, e intera — col conto «(N)» nella linguetta, le righe tornano; senza conto, la pagina finita.
+  // `diag`: la riga del Registro (niente pazienti): trovata dal link, scelta, righe, conto sì/no/assente.
+  function triageEsame(L) {
+    const t = L && L.ok ? L.schede.filter((s) => s.triage) : [], sel = !!(L && L.sel && L.sel.triage);
+    const conto = !sel ? "" : L.sel.n == null ? "assente" : L.sel.n === L.righe.length ? "sì" : "no";
+    const diag = { link: t.length > 0, scelta: sel, righe: sel ? L.righe.length : 0, conto };
+    const perche = !L || !L.ok ? "pagina" : !t.length ? "senza scheda" : t.length > 1 ? "due schede" : !sel ? "non scelta"
+      : L.filtrata ? "filtrata" : conto === "no" ? "monca" : conto === "assente" && !L.finita ? "monca" : "";
+    return { ok: !perche, perche, diag };
+  }
   const triageDaSmart = (righe) => righe.map((r) => ({ nome: r.name, breve: nomeCorto(r.name), eta: r.eta, triage: r.triage, area: AREE_TITOLO[chiaveArea(r.area)] || "", arrivo: r.arrivo || 0,
     // (chiave di nome e nascita: identifica la riga della lista smart sul telefono. NB «Accetta
     // in ambulatorio» combacia per episodio o chiaveTriage «tr…», non con questa chiaveSmart «sm…»)
@@ -3812,7 +3836,7 @@
     if (!eSmart(doc, url)) return;
     const L = leggiSmartPagina(doc, url);
     triageLinkQui(L, url);
-    if (L.ok && L.sel && L.sel.triage && !L.filtrata && (L.sel.n == null || L.sel.n === L.righe.length)) store.set(TRIAGE_LISTA, { ts: Date.now(), righe: triageDaSmart(L.righe) });
+    if (triageEsame(L).ok) store.set(TRIAGE_LISTA, { ts: Date.now(), righe: triageDaSmart(L.righe) });
   }
   // Nella scheda del medico (ponteEsegui «triageLeggi»): i controlli, poi la scheda dietro.
   // `impegnato`: adesso no, fra poco sì (il telefono riprova una volta).
@@ -3851,17 +3875,17 @@
     const L = leggiSmartPagina(document, location.href);
     if (!L.ok) return fine(classify(document) === "login" ? "login" : "pagina");
     triageLinkQui(L, location.href);
+    const e = triageEsame(L);
     if (L.sel && L.sel.triage) {
-      if (L.filtrata) return fine("filtrata");
-      if (L.sel.n != null && L.sel.n !== L.righe.length) return fine("monca");
+      if (!e.ok) return fine(e.perche, { diag: e.diag });
       const righe = triageDaSmart(L.righe);
       store.set(TRIAGE_LISTA, { ts: Date.now(), righe });
-      return fine("ok", { n: righe.length });
+      return fine("ok", { n: righe.length, diag: e.diag });
     }
     const t = L.schede.filter((s) => s.triage), u = t.length === 1 ? linkSmartBuono(t[0].url, location.href) : "";
-    if (!u) return fine(t.length ? "due schede" : "senza scheda");
+    if (!u) return fine(t.length ? "due schede" : "senza scheda", { diag: e.diag });
     const g = tabStore.get(TRIAGE_GIRO, null);
-    if (g && Date.now() - (g.ts || 0) < 60e3) return fine("pagina");   // (già saltata una volta, e non è la scheda «Triage»: non si gira)
+    if (g && Date.now() - (g.ts || 0) < 60e3) return fine("non scelta", { diag: e.diag });   // (già saltata una volta, e la scheda scelta non è quella del triage: non si gira)
     // prima del salto, i controlli della partenza (un ordine, un carrello aperto intanto)
     const r = await ask({ t: "smartAvanti" }).catch(() => null);
     if (!r || !r.ok) return fine((r && r.why) || "estensione");
@@ -23303,7 +23327,8 @@
       const l = store.get(TRIAGE_SYNC, null);
       return { ok: true, dati: { ts: t?.ts || 0, righe: Array.isArray(t?.righe) ? t.righe.map((x) => ({ ...x, k: chiaveTriage(x) })) : [], rilegge: !!(r && r.ok),
         ...(!TABELLONE && !(store.get(SMART_URL, null) || {}).url && !(store.get(SMART_TRIAGE, null) || {}).url ? { senzaLink: true } : {}),
-        ...(l && l.ts ? { lettura: { ts: l.ts, fine: l.fine || 0, esito: String(l.esito || "").slice(0, 40), n: l.n || 0, pagine: l.pagine || 0 } } : {}) } };
+        ...(l && l.ts ? { lettura: { ts: l.ts, fine: l.fine || 0, esito: String(l.esito || "").slice(0, 40), n: l.n || 0, pagine: l.pagine || 0,
+          ...(l.diag && typeof l.diag === "object" ? { diag: { link: !!l.diag.link, scelta: !!l.diag.scelta, righe: Number(l.diag.righe) || 0, conto: String(l.diag.conto || "").slice(0, 8) } } : {}) } } : {}) } };
     }
     // «Aggiorna» nella scheda Triage del telefono (o il medico che ci entra): la scheda «Triage» della smart, dietro
     if (cmd === "triageLeggi") return TABELLONE ? { no: "pannello" } : fatto(await triageLeggiQui());
