@@ -53,8 +53,17 @@ const CASI = [
   ["eparina 5000 UI sc", OPZ, C("EPARINA 5000 UI", "5000", "UI", "sc")],
   ["enoxaparina 4000 ui sc", OPZ, C("ENOXAPARINA 4000 UI", "4000", "UI", "sc")],
   ["insulina rapida 10 U sc", OPZ, C("INSULINA RAPIDA 10 U", "", "", "sc")],                  // U non è una voce: resta, il campo a lui
+  // cc e cm3 SONO ml (un sinonimo, come mcg/µg: mai una conversione) — la descrizione com'è scritta, la dose nei campi
+  ["sf 500cc", OPZ, C("SF 500CC", "500", "ml", "ev", true)],
+  ["SF 500cc", OPZ, C("SF 500CC", "500", "ml", "ev", true)],
+  ["SF 500 CC ev", OPZ, C("SF 500 CC", "500", "ml", "ev")],
+  ["glucosata 5% 250cm3 ev", OPZ, C("GLUCOSATA 5% 250CM3", "250", "ml", "ev")],
+  ["sf 100 cm3", OPZ, C("SF 100 CM3", "100", "ml", "ev", true)],
+  ["sf 500cc", { ...OPZ, um: lista(["mg", "g", "fl"]) }, C("SF 500CC", "", "", "ev", true)],                     // la pagina non ha ml: resta scritto
+  ["sf 500cc", { ...OPZ, um: [...lista(UM), { v: "ML2", t: "ML" }] }, C("SF 500CC", "", "", "ev", true)],      // due voci ml: nessuna
+  ["sf 500cc", { ...OPZ, um: [...lista(UM), { v: "cc", t: "cc" }] }, C("SF 500CC", "500", "cc", "ev", true)],   // la pagina ha «cc»: quella
   // un'unità che non è una voce: la forza resta nel nome
-  ["sf 500cc", OPZ, C("SF 500CC", "", "", "ev", true)],
+  ["sf 500 litri", OPZ, C("SF 500 LITRI", "", "", "ev", true)],
   ["morfina 10 mg/ml ev", OPZ, C("MORFINA 10 MG/ML", "", "", "ev")],
   ["potassio cloruro 20 meq in 500 ml sf", OPZ, C("POTASSIO CLORURO 20 MEQ", "", "", "ev", true, "fisiologica 500 ml")],
   ["glucosio 33% 2 fl ev", OPZ, C("GLUCOSIO 33% 2 FL", "2", "fl", "ev")],
@@ -104,7 +113,7 @@ const CASI = [
 ];
 
 console.log(`\n2. la tavola (${CASI.length} righe) e 3. l'invariante su ogni riga`);
-const SIN = { um: [["mcg", "µg", "ug"], ["cp", "cpr"]], via: [["ev", "e.v.", "endovena"], ["im", "i.m.", "intramuscolo"], ["sc", "s.c.", "sottocute"], ["os", "per os"], ["sl", "sublinguale"], ["inal", "aerosol"], ["rett", "rettale"]] };
+const SIN = { um: [["mcg", "µg", "ug"], ["cp", "cpr"], ["ml", "cc", "cm3"]], via: [["ev", "e.v.", "endovena"], ["im", "i.m.", "intramuscolo"], ["sc", "s.c.", "sottocute"], ["os", "per os"], ["sl", "sublinguale"], ["inal", "aerosol"], ["rett", "rettale"]] };
 const stessa = (parola, o, classi) => { const w = parola.toLowerCase(), t = o.t.toLowerCase(), v = o.v.toLowerCase(); return w === t || w === v || classi.some((k) => k.includes(w) && (k.includes(t) || k.includes(v))); };
 function invariante(scritto, x, opz) {
   const parole = scritto.split(/\s+/).filter(Boolean);
@@ -161,7 +170,8 @@ if (PROVA_FREQ) {
 // ------------------------------------------------------------------ 4. il nome per la tendina, il testo nella riga, il divario
 console.log("\n4. il nome per la tendina, il testo che va nella riga, il divario fra descrizione e campi");
 check(L.farmacoLibero("furosemide 20mg ev", OPZ).nome === "furosemide" && L.farmacoLibero("ceftriaxone 2 g ev in 100 ml sf", OPZ).nome === "ceftriaxone"
-  && L.farmacoLibero("sf 500cc", OPZ).nome === "sf 500cc", "la ricerca nella tendina: solo il nome (via dose, unità, via e diluizione; la forza che non è una dose resta)");
+  && L.farmacoLibero("sf 500 litri", OPZ).nome === "sf 500 litri" && L.farmacoLibero("sf 500cc", OPZ).nome === "sf",
+  "la ricerca nella tendina: solo il nome (via dose, unità, via e diluizione; la forza che non è una dose resta)");
 const v = L.farmacoDaLibero(L.farmacoLibero("furosemide 20mg", OPZ));
 check(v.nuovo && v.codice === "" && v.viaSerie && v.dil === null && v.durata === "" && !v.continua, "pronto per la dose: scritto a mano, senza codice, la via di serie segnata, la diluizione vuota");
 check(json(L.farmacoChips(L.farmacoLibero("furosemide 20mg", OPZ))) === json([["Dose", "20"], ["Unità", "mg"], ["Via", "ev · di serie"]]),
@@ -171,6 +181,12 @@ check(L.farmacoTesto({ descr: " furosemide   20mg ", nuovo: true }) === "FUROSEM
 check(L.farmacoDivario({ ...v }, OPZ) === "", "dose e unità dei campi uguali a quelle della descrizione: niente da dire");
 check(L.farmacoDivario({ ...v, qta: "40" }, OPZ) === "Nella descrizione c'è 20MG, nei campi 40 mg", `cambiata la dose: «${L.farmacoDivario({ ...v, qta: "40" }, OPZ)}» (la descrizione non si riscrive)`);
 check(L.farmacoDivario({ ...v, um: OPZ.um.find((o) => o.t === "g") }, OPZ) === "Nella descrizione c'è 20MG, nei campi 20 g", "cambiata l'unità: detto");
+// «SF 500CC» nella descrizione e 500 ml nei campi: la stessa cosa (cc È ml), niente da dire; 1000 ml sì
+const sf = L.farmacoDaLibero(L.farmacoLibero("SF 500cc", OPZ)), ml = OPZ.um.find((o) => o.t === "ml");
+check(sf.qta === "500" && sf.um === ml && L.farmacoDivario(sf, OPZ) === "" && T.farmacoDivario(sf, OPZ) === ""
+  && L.farmacoDivario({ ...sf, descr: "SF 500CM3" }, OPZ) === "" && L.farmacoDivario({ ...sf, descr: "sf 500 CC" }, OPZ) === "",
+  "«SF 500CC» (o 500CM3, 500 CC) nella descrizione e 500 ml nei campi: la stessa dose, nessun avviso");
+check(L.farmacoDivario({ ...sf, qta: "1000" }, OPZ) === "Nella descrizione c'è 500CC, nei campi 1000 ml", `cambiata la dose di «SF 500CC»: «${L.farmacoDivario({ ...sf, qta: "1000" }, OPZ)}»`);
 check(L.farmacoDivario({ ...v, descr: "furosemide" }, OPZ) === "" && L.farmacoDivario({ ...v, qta: "40", nuovo: false }, OPZ) === "",
   "una descrizione senza dose, o un farmaco della tendina: niente");
 const campi = L.farmacoCampi({ ...v, qta: "20" });

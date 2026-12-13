@@ -271,7 +271,8 @@
   // sbagliare è un errore clinico. "" = spenta: la frequenza scritta resta nella descrizione. Accesa solo con UN
   // significato deciso dal medico: "ore" («ogni 8 ore», «ogni 8h» → 8) o "volte" («x3», «3 volte al giorno» → 3).
   const LIB_FREQ = "";
-  const LIB_UM = [["mcg", "µg", "ug"], ["cp", "cpr"]];
+  // (i sinonimi di un'unità: la stessa unità scritta in un altro modo, mai una conversione — cc e cm3 SONO ml)
+  const LIB_UM = [["mcg", "µg", "ug"], ["cp", "cpr"], ["ml", "cc", "cm3"]];
   const LIB_VIA = [["ev", "e.v.", "endovena"], ["im", "i.m.", "intramuscolo"], ["sc", "s.c.", "sottocute"], ["os", "per os"], ["sl", "sublinguale"],
     ["inal", "aerosol"], ["rett", "rettale"]];
   // (parole che sono una via anche se la pagina non ha la sua voce: scritte, niente EV di serie)
