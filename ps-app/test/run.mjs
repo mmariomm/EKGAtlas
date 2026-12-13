@@ -3441,6 +3441,7 @@ async function scenarioUiErgonomics(browser) {
   check(scen, (await $panel(page, ".idline").count()) === 0, "niente riga di spiegazione in fondo alle Richieste (il nome sta nella testata)");
   // «PCR»: Urgenze e laboratorio centrale avevano la stessa riga due volte
   await $panel(page, "#q").fill("PCR");
+  await page.waitForSelector("#psassist-host #qdrop .acitem", { timeout: 5000 });   // (3.98.6: la tendina dopo la pausa)
   const righe = await page.evaluate(() => [...document.getElementById("psassist-host").shadowRoot.querySelectorAll(".acitem")]
     .map((b) => ({ t: b.querySelector(".acnm").textContent.trim(), res: b.getAttribute("data-res") })));
   const pcr = righe.filter((x) => /^PROTEINA C REATTIVA \(1102\)$/.test(x.t));
@@ -5347,11 +5348,13 @@ async function scenarioStanza(browser) {
   check(scen, f1.c === "d" && f1.fuoco === "pzcerca" && f1.righe === 1 && f1.letto === "0.25",
     `una lettera apre il filtro, con quella lettera: la lista tiene chi torna, nella stanza gli altri si spengono (got: ${JSON.stringify(f1)})`);
   await page.keyboard.type("x");
+  await page.waitForTimeout(120);   // (3.98.6: la lista si stringe al fotogramma dopo il tasto, non nel tasto)
   const f2 = await filtro();
   check(scen, f2.righe === 0 && f2.nessuno === "Nessuno in lista con «dx»", `nessuno in lista: lo dice (got: ${JSON.stringify(f2)})`);
   await page.keyboard.press("Backspace");
   await page.keyboard.press("Backspace");
   await page.keyboard.type("ros");
+  await page.waitForTimeout(120);
   const f3 = await filtro();
   check(scen, f3.righe === 0 && f3.letto === "1", `«ros»: la riga di DELL'ACQUA si nasconde (ROSSI è sulla mappa, non nella lista), ROSSI nel letto resta acceso (got: ${JSON.stringify(f3)})`);
   // un clic altrove nel pannello (il fuoco esce dal campo) e Esc: si toglie il filtro, non la finestra
@@ -6325,9 +6328,12 @@ async function scenarioPromemoria(browser) {
   await $panel(page, "#dfin").fill("chiamare la figlia");
   await $panel(page, "#dfin").press("Enter");
   // un valore clinico col punto non è un'ora: nessun promemoria, nemmeno nel suggerimento
+  // (3.98.6: il suggerimento sotto il campo si rifà al fotogramma dopo il tasto, non nel tasto: un attimo)
   await $panel(page, "#dfin").fill("Hb 9.10 ricontrollare");
+  await page.waitForTimeout(150);
   check(scen, (await $panel(page, ".dfhint").innerText().catch(() => "")).trim() === "", "«Hb 9.10 ricontrollare»: nessun orario letto dentro un valore");
   await $panel(page, "#dfin").fill("tra 45m EGA");
+  await page.waitForFunction(() => /promemoria/.test(document.getElementById("psassist-host")?.shadowRoot?.querySelector(".dfhint")?.textContent || ""), null, { timeout: 3000 }).catch(() => {});
   const hint =await $panel(page, ".dfhint").innerText();
   check(scen, /promemoria: .*tra 45 min/.test(hint), `con un'ora, mentre scrivi dice quando sarà (got: ${hint})`);
   await $panel(page, "#dfin").press("Enter");
@@ -7668,6 +7674,7 @@ async function scenarioRichiesteCompatte(browser) {
   await $panel(page, '[data-espandi="Epatico"]').click();
   // il quesito, poi un esame cercato nella stessa casella: torna il quesito
   await q.fill("dolore toracico");
+  await page.waitForTimeout(800);   // (3.98.6: la ricerca degli esami nel testo parte mezzo secondo dopo l'ultimo tasto)
   check(scen, (await $panel(page, "#qdrop").count()) === 0, "un quesito che non somiglia a nessun esame: nessuna tendina");
   await q.fill("PCR");
   await page.waitForSelector("#psassist-host #qdrop", { timeout: 5000 });
@@ -7689,20 +7696,20 @@ async function scenarioRichiesteCompatte(browser) {
   await q.press("Enter");
   check(scen, (await q.inputValue()) === "emocromo" && (await $panel(page, "#qdrop").count()) === 0 && (await $panel(page, ".opt.on").count()) === 1,
     "Invio sulla prima voce: il testo diventa il quesito, nessun esame aggiunto");
-  // scritto a tasti, come il medico: «do» somiglia a un esame (la tendina si
-  // apre, il pannello si ridisegna) e la casella NON perde il fuoco — fino
-  // alla 3.75.1 il «blur» del ridisegno la chiudeva e restava «do»
+  // scritto a tasti, come il medico: «do» somiglia a un esame e la casella NON perde il fuoco — fino alla
+  // 3.75.1 il «blur» del ridisegno la chiudeva e restava «do»; dalla 3.98.6 la casella non si rifà mai mentre
+  // si scrive (la ricerca parte mezzo secondo dopo l'ultimo tasto, e rifà solo la tendina sotto)
   await q.fill("");
   await q.click();
   await page.keyboard.type("dolore toracico", { delay: 70 });
-  await page.waitForTimeout(400);
+  await page.waitForTimeout(800);
   const fuocoQ = await page.evaluate(() => document.getElementById("psassist-host").shadowRoot.activeElement?.id || "");
   check(scen, (await q.inputValue()) === "dolore toracico" && fuocoQ === "q",
     `il quesito scritto lettera per lettera resta tutto, col cursore nella casella (got «${await q.inputValue()}», fuoco ${fuocoQ || "perso"})`);
   await q.fill("");
   await q.click();
   await page.keyboard.type("emocro", { delay: 70 });
-  await page.waitForTimeout(400);
+  await page.waitForTimeout(800);
   check(scen, (await q.inputValue()) === "emocro" && (await $panel(page, "#qdrop").count()) === 1
     && await page.evaluate(() => document.getElementById("psassist-host").shadowRoot.activeElement?.id === "q"),
     "un esame scritto lettera per lettera: la tendina resta aperta e la casella col cursore");
