@@ -12,14 +12,39 @@
       this.persistUi();
       this.render();
     }
+    // Le pill dei profili visibili (quelli che il catalogo di questo computer
+    // ha per intero) e come stanno con la selezione di adesso: statoPill, in 29-catalogo.js.
+    statoProfili(cat = fullCatalog()) {
+      const vis = PRESETS.filter((p) => p.items.every(([r, c]) => cat[r]?.items?.[c]));
+      const profili = vis.map((p) => ({ items: p.items.map(([r, c]) => this.key(r, c)) }));
+      const sel = [...this.selected.keys()];
+      const stati = statoPill(profili, sel, variantiPill(profili, sel, cat));
+      return new Map(vis.map((p, i) => [p, stati[i]]));
+    }
+    // La pill: piena = accesa come sempre; parziale = bordo pieno e «2/3»;
+    // un esame di un'altra risorsa lo dice, «lab centrale», sulla pill e nel titolo.
+    pillProfilo(p, i, st) {
+      const nomi = (ks) => ks.map((k) => { const [r, c] = k.split(":"); return displayLabel(r, c); }).join(", ");
+      const dove = st.dove ? st.dove.toLowerCase() : "";
+      const cls = st.piena ? " on" : st.accesa ? " parz" : "";
+      const titolo = st.piena ? `Tocca per togliere: ${nomi(st.via)}${dove ? ` (${dove})` : ""}`
+        : st.accesa ? `Ci sono ${st.n} di ${st.tot}: ${nomi(st.chiavi)}${dove ? ` (${dove})` : ""} — tocca per toglierli`
+        : `Mette: ${nomi(p.items.map(([r, c]) => this.key(r, c)))}`;
+      return `<button class="chip preset${cls}" data-preset="${i}" aria-pressed="${st.piena ? "true" : st.accesa ? "mixed" : "false"}" title="${esc(titolo)}"><span class="pnm">${esc(p.name)}</span>${
+        st.accesa && !st.piena ? `<span class="pn">&nbsp;${st.n}/${st.tot}</span>` : ""}${dove ? `<span class="pdove">&nbsp;· ${esc(dove)}</span>` : ""}</button>`;
+    }
+    // Accesa o parziale: un tocco toglie i suoi esami che ci sono (in qualunque
+    // variante; non quelli che un'altra pill completa si tiene). Spenta: mette i suoi.
     togglePreset(p) {
-      const items = p.items;
-      const allOn = items.every(([r, c]) => this.isSel(r, c));
-      for (const [r, c] of items) {
-        const k = this.key(r, c);
-        this.pkgDa.delete(k);   // toccato a mano: non è più del pacchetto
-        if (allOn) this.selected.delete(k);
-        else this.selected.set(k, { res: r, code: c, label: examLabel(r, c), display: displayLabel(r, c) });
+      const st = this.statoProfili().get(p);
+      if (st && st.accesa) {
+        for (const k of st.via) { this.pkgDa.delete(k); this.selected.delete(k); }
+      } else {
+        for (const [r, c] of p.items) {
+          const k = this.key(r, c);
+          this.pkgDa.delete(k);   // toccato a mano: non è più del pacchetto
+          if (!this.selected.has(k)) this.selected.set(k, { res: r, code: c, label: examLabel(r, c), display: displayLabel(r, c) });
+        }
       }
       this.persistUi();
       this.render();

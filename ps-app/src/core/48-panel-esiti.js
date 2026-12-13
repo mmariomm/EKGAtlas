@@ -141,13 +141,14 @@
       const colonne = Object.fromEntries(COLONNE.map((k) => [k, { profili: [], esami: [] }]));
       const dentro = new Map();   // esame → il profilo-espansore che lo raccoglie
       const aperti = this.profiliAperti || (this.profiliAperti = new Set());
+      const stati = this.statoProfili(cat);
       PRESETS.forEach((p, i) => {
-        if (!p.items.every(([r, c]) => cat[r]?.items?.[c])) return;
-        const on = p.items.every(([r, c]) => this.isSel(r, c));
+        const st = stati.get(p);
+        if (!st) return;
         const singoli = ESPANSORI.has(p.name) ? p.items.filter(([r, c]) => SINGLES.some(([r2, c2]) => r2 === r && c2 === c)) : [];
         for (const [r, c] of singoli) dentro.set(this.key(r, c), p.name);
         const aperto = aperti.has(p.name) || singoli.some(([r, c]) => this.isSel(r, c));
-        colonne[colDi(p.items[0][0])].profili.push(`<span class="rprof"><button class="chip preset ${on ? "on" : ""}" data-preset="${i}">${esc(p.name)}</button>${
+        colonne[colDi(p.items[0][0])].profili.push(`<span class="rprof">${this.pillProfilo(p, i, st)}${
           singoli.length ? `<button type="button" class="respandi" data-espandi="${esc(p.name)}" aria-expanded="${aperto}" title="${aperto ? "Chiudi" : "Gli esami uno per uno"}">${aperto ? "▾" : "▸"}</button>` : ""}</span>`);
       });
       // accanto al nome, a colori: «✓ 11:40» fatto, «40′» in attesa

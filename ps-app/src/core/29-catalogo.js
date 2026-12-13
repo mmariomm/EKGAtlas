@@ -146,3 +146,76 @@
   // UI-facing short name (falls back to the catalog label, trimmed of its code)
   const displayLabel = (res, code) => DISPLAY[`${res}:${code}`] || shortLabel(examLabel(res, code));
 
+  // Le pill dei profili (Base PS, Epatico, Coag POC, Coag) dicono quello che
+  // c'è nella selezione, comunque ci sia arrivato — un pacchetto-quesito, un
+  // altro profilo, a mano, dal telefono. «Dolore addominale» mette PT e PTT
+  // del laboratorio (181, 54) ma non il fibrinogeno: «Coag» era spenta (le
+  // servivano tutti e tre), e toccarla AGGIUNGEVA il fibrinogeno invece di
+  // togliere i due. Ora: tutti i suoi esami = accesa; solo alcuni = parziale,
+  // «Coag 2/3»; un tocco su una pill accesa o parziale toglie i suoi esami
+  // che ci sono, su una spenta mette i suoi (come prima). Quello che si ordina
+  // non cambia: qui si decide solo come si vede la pill e cosa toglie un tocco.
+  //
+  // La variante: lo stesso esame da un'altra risorsa (PT POC 220 e PT del
+  // laboratorio 181 hanno lo stesso nome, tolti «POC» e il mnemonico) conta per
+  // la pill SOLO se nessuna pill visibile ha proprio quel codice: con «Coag» e
+  // «Coag POC» tutte e due in vista, ognuna conta i suoi; se a questo computer
+  // manca «Coag», è «Coag POC» a dire «2/3 · lab centrale».
+  //
+  // Un esame di due pill: le conta tutte e due — ma una pill COMPLETA se lo
+  // tiene. Una pill non completa non lo vede (non si accende per un esame che
+  // sta lì per l'altra), e un tocco su una pill non lo toglie mai da sotto
+  // un'altra completa. Fra due parziali, sì: tutte e due lo mostrano, e il
+  // tocco su una lo toglie (l'altra cambia il suo numero, in vista).
+  //
+  // statoPill è pura e uguale, riga per riga, in public/ponte/app.js (la
+  // prova test/nodo/pill-esami.mjs le confronta): profili = [{ items: [chiavi] }],
+  // sel = le chiavi scelte, varianti = { chiave: [[indice pill, chiave della
+  // pill che sostituisce, «dove»]] }. Per ogni pill: n/tot, accesa, piena,
+  // chiavi (quelle che conta) e via (quelle che un tocco toglie).
+  //@statoPill-inizio
+  function statoPill(profili, sel, varianti) {
+    const scelte = [...sel];
+    const conta = profili.map(() => new Map());   // pill → chiave scelta → [chiave della pill, dove]
+    for (const k of scelte) {
+      const esatte = [];
+      profili.forEach((p, i) => { if (p.items.includes(k)) esatte.push([i, k, ""]); });
+      // nessuna col codice: le varianti dello stesso posto prima («Lab centrale» per «Coag»), poi le altre
+      const vv = ((varianti && varianti[k]) || []).filter(([i]) => profili[i]), stesso = vv.filter(([, , d]) => !d);
+      for (const [i, di, dove] of esatte.length ? esatte : stesso.length ? stesso : vv) conta[i].set(k, [di, dove || ""]);
+    }
+    const coperte = (m) => new Set([...m.values()].map(([di]) => di)).size;
+    const piena = conta.map((m, i) => coperte(m) === profili[i].items.length);
+    // una pill non completa non vede quello che una completa si tiene
+    const tenute = (k, i) => piena.some((pi, j) => pi && j !== i && conta[j].has(k));
+    return profili.map((p, i) => {
+      const m = new Map([...conta[i]].filter(([k]) => piena[i] || !tenute(k, i)));
+      const n = coperte(m), tot = p.items.length;
+      const dove = [...m.values()].map(([, d]) => d).find(Boolean) || "";
+      // (una pill tutta dentro un'altra completa: il tocco toglie lo stesso, e l'altra si vede farsi parziale)
+      const via = [...m.keys()].filter((k) => !tenute(k, i));
+      return { n, tot, accesa: n > 0, piena: n > 0 && n === tot, dove, chiavi: [...m.keys()], via: via.length ? via : [...m.keys()] };
+    });
+  }
+  //@statoPill-fine
+  // Le varianti delle chiavi scelte, per i profili visibili: un esame di
+  // laboratorio con lo stesso nome (baseEsame) di un esame della pill, da
+  // un'altra risorsa o con un altro codice. «dove» è il nome corto della sua
+  // risorsa quando è diverso da quello della pill («Lab centrale» per una pill POC).
+  function variantiPill(profili, chiavi, cat = fullCatalog()) {
+    const nome = (k) => { const [r, c] = k.split(":"); return RADIO_SET.includes(r) ? "" : baseEsame((cat[r]?.items || {})[c] || ""); };
+    const out = {};
+    for (const k of chiavi) {
+      const b = nome(k);
+      if (!b) continue;
+      profili.forEach((p, i) => {
+        if (p.items.includes(k)) return;
+        const di = p.items.find((x) => nome(x) === b);
+        if (!di) return;
+        const dove = risorsaCorta(k.split(":")[0], cat), suo = risorsaCorta(di.split(":")[0], cat);
+        (out[k] = out[k] || []).push([i, di, dove === suo ? "" : dove]);
+      });
+    }
+    return out;
+  }
+

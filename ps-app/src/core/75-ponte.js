@@ -361,7 +361,11 @@
     // (e i quesiti che hanno imparato il loro pacchetto: sul telefono sono chip come gli altri)
     const pacchetti = [...PACCHETTI, ...quesiti.map(pacchettoImparato).filter(Boolean)]
       .map((p) => ({ q: p.q, esami: p.items.filter(([r, k]) => c(r, k)).map(([r, k]) => chiave(r, k)) }));
-    return { quesiti, pacchetti, gruppi, nomi, rx: [...new Set(rx)] };
+    // le pill dei profili sul telefono come sul pannello (statoPill, uguale là): le varianti
+    // degli esami che il telefono può scegliere, coi profili contati di gruppo in gruppo
+    const profili = gruppi.flatMap((g) => g.profili.map((p) => ({ items: p.esami })));
+    const pillVarianti = variantiPill(profili, Object.keys(nomi), cat);
+    return { quesiti, pacchetti, gruppi, nomi, rx: [...new Set(rx)], pillVarianti };
   }
   // La tabella dei Valori, in dati: colonne (il prelievo più recente a
   // sinistra, l'ora se è di oggi, se no la data) e righe per sezione, coi
