@@ -166,6 +166,77 @@
       })),
     };
   }
+  // (3.97.1) La coda del telefono (richiesta del medico): le modifiche ai dati di PS Assist — il posto sulla mappa, le
+  // voci di «Da fare» — fatte sul telefono anche senza rete, e mandate quando la sessione torna (anche ore dopo).
+  // Ognuna porta quello che il telefono aveva visto (`base`): qui si fa solo se è ancora vero; se no «rifiutata»
+  // col perché (il telefono torna a quello che ha il PC). Già così: fatta, senza rifarla. Il suo numero (`aid`) lo
+  // ricorda il service worker (ponteAzione in ponte-sw.js): rimandata, la stessa risposta. Nei perché mai un nome.
+  // `dove`: «letto:id@mappa», «area:id@mappa» o «tray» (senza posto), come ponteMappe li dice.
+  const ponteDove = (M, ep) => {
+    for (const m of M.mappe) for (const x of [...(m.posti || []), ...(m.ospiti || [])]) if (x.ep === ep) return `${x.tipo}:${x.id}@${m.k}`;
+    return "tray";
+  };
+  const ponteNomeDove = (M, dove) => {
+    const [, tipo, id, k] = /^(letto|area):(.+?)@(\w+)$/.exec(dove) || [];
+    const m = M.mappe.find((x) => x.k === k), o = m && (tipo === "letto" ? m.letti : m.aree).find((x) => String(x.id) === id);
+    return o ? String(o.nome || "") : "";
+  };
+  function ponteAzione(PN, a) {
+    const no = (errore) => ({ ok: false, rifiutata: true, errore });
+    const ep = String(a.ep || ""), b = a.base || {};
+    const ospite = a.tipo === "posto" && /^tr[0-9a-z]{1,10}$/.test(ep) && !pontePaziente(ep);
+    const p = ospite ? null : pontePaziente(ep);
+    if (ospite) {
+      if (!triageOspiti(PN.pazModello().pazienti).some((r) => r.k === ep)) return no("non è più al triage, sul PC");
+    } else {
+      if (!p) return no("non è più nell'elenco del PC");
+      if (p.arch) return no("dimesso sul PC");
+      if (PN.pazModello().info.get(p.ep)?.prec) return no("episodio precedente: sul PC c'è quello di oggi");
+    }
+    const chi = ospite ? "un paziente al triage" : p.name, coda = a.coda ? " (dalla coda del telefono)" : "";
+    if (a.tipo === "posto") {
+      const M = ponteMappe(), ora = ponteDove(M, ep);
+      if (ora === a.dove) return { ok: true, dati: { esito: "gia", mappa: M } };
+      if (typeof b.dove === "string" && ora !== b.dove) {
+        return no(ora === "tray" ? "spostato sul PC nel frattempo: ora è senza posto" : `spostato sul PC nel frattempo: ora è in ${ponteNomeDove(M, ora) || "un altro posto"}`);
+      }
+      if (a.dove !== "tray") {
+        const [, tipo, id, k] = /^(letto|area):(.+?)@(\w+)$/.exec(a.dove) || [];
+        const m = M.mappe.find((x) => x.k === k), luogo = m && (tipo === "letto" ? m.letti : m.aree).find((x) => String(x.id) === id);
+        if (!luogo) return no("quel posto non c'è più sulla mappa del PC");
+        // un letto è di uno solo: chi c'è adesso dev'essere chi il telefono ci aveva visto (o nessuno)
+        const occ = tipo === "letto" ? [...(m.posti || []), ...(m.ospiti || [])].find((x) => x.ep !== ep && x.tipo === "letto" && String(x.id) === id) : null;
+        if (occ && occ.ep !== (b.occ || "")) return no(`${luogo.nome || "il letto"} è stato occupato sul PC nel frattempo`);
+      }
+      PN.stanzaSposta(ep, a.dove);
+      const M2 = ponteMappe();
+      if (!ospite && ponteDove(M2, ep) !== a.dove) return { ok: false, errore: "Il posto non si è salvato sul PC: la memoria del browser è piena o bloccata" };
+      return { ok: true, dati: { esito: "fatta", mappa: M2 }, registro: `posto di ${chi}${coda}` };
+    }
+    const riga = () => pontePazienti().find((x) => x.ep === ep) || null;
+    const x = dfDi(ep).find((v) => v.id === a.pid) || null;
+    if (a.tipo === "dfAggiungi") {
+      if (x) return { ok: true, dati: { esito: "gia", riga: riga() } };
+      if (dfAperte(ep).length >= PROM_MAX) return no(`già ${PROM_MAX} cose da fare per questo paziente`);
+      if (!dfAggiungi(ep, a.testo, { id: a.pid })) return { ok: false, errore: "Da fare non salvato: la memoria del browser del PC è piena o bloccata" };
+      return { ok: true, dati: { esito: "fatta", riga: riga() }, registro: `Da fare per ${chi}: nuova voce${coda}` };
+    }
+    if (a.tipo === "dfSpunta") {
+      if (!x) return no("la voce non c'è più sul PC");
+      if (!!x.fatto === (a.si !== false)) return { ok: true, dati: { esito: "gia", riga: riga() } };
+      if (typeof b.fatto === "boolean" && !!x.fatto !== b.fatto) return no("cambiata sul PC nel frattempo");
+      if (!dfSpunta(ep, a.pid, a.si !== false)) return { ok: false, errore: "Da fare non salvato: la memoria del browser del PC è piena o bloccata" };
+      return { ok: true, dati: { esito: "fatta", riga: riga() }, registro: `Da fare di ${chi}: ${a.si === false ? "di nuovo da fare" : "fatto"}${coda}` };
+    }
+    if (a.tipo === "dfTogli") {
+      if (!x) return { ok: true, dati: { esito: "gia", riga: riga() } };
+      if (typeof b.testo === "string" && x.testo !== b.testo) return no("cambiata sul PC nel frattempo");
+      if (!dfTogli(ep, a.pid)) return { ok: false, errore: "Da fare non salvato: la memoria del browser del PC è piena o bloccata" };
+      return { ok: true, dati: { esito: "fatta", riga: riga() }, registro: `Da fare di ${chi}: cancellato${coda}` };
+    }
+    return no("modifica sconosciuta");
+  }
+  // ---- fine ponteAzione
   // Gli EO salvati, per la cartella del telefono (sola lettura): chiave, nome, gruppo e testo — i suoi, con le
   // sue modifiche (eo.v1), come li copia il tab «EO». Niente si legge dal gestionale.
   function ponteEo() {
@@ -679,7 +750,7 @@
     if (SOLA_LETTURA && !PONTE_LETTURA_SCHEDA.has(cmd)) return { ok: false, errore: "Questo PC è in sola lettura", solaLettura: true };
     const fatto = (r) => {
       if (r && r.registro) PN.log(`${now()}  iPhone · ${r.registro}`);
-      if (r && r.ok && ["nota", "promemoria", "fatto", "dfAggiungi", "dfSpunta", "dfTogli"].includes(cmd) && !PN.root.activeElement) PN.render();
+      if (r && r.ok && ["nota", "promemoria", "fatto", "dfAggiungi", "dfSpunta", "dfTogli", "azione"].includes(cmd) && !PN.root.activeElement) PN.render();
       return r;
     };
     if (cmd === "pazienti") return fatto({ ok: true, dati: pontePazienti(), registro: "elenco dei pazienti" });
@@ -707,6 +778,8 @@
     if (cmd === "accetta") return conMenu(ponteAccetta(a));
     // un pin toccato sul telefono: il PC lo conosce adesso? (le sue liste; mai una ricerca nel gestionale)
     if (cmd === "pinApri") return { ok: true, dati: { ep: pinNoto({ ...(a.chi || {}), ep: a.ep || "" })?.ep || "" } };
+    // (3.97.1) una modifica della coda del telefono: i controlli e il perché li fa lei (anche chi non è più in elenco)
+    if (cmd === "azione") return fatto(ponteAzione(PN, a));
     const p = a.ep ? pontePaziente(a.ep) : null;
     if (!p) return { ok: false, errore: "Questo paziente non è più nell'elenco del PC", via: true };
     // «📌» sul telefono: chi è (il pin lo scrive il service worker, cifrato; nel registro solo «pin aggiunto»)
