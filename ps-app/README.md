@@ -1245,7 +1245,8 @@ non c'è niente; spegnerlo la toglie subito anche dalle altre schede.
   provarla da qui esattamente come se venisse dall'iPhone. Lo stesso schermo, in una colonna stretta: chi è e
   le allergie (le parole del PC: `pontePazienti`, `ponteAllergie`), le terapie confermate («Letto sul PC alle
   …», ↻ Rileggi; aprire la scheda è il tocco sulla Terapia del telefono, e legge), **＋ Farmaco** coi preferiti
-  e la tendina del gestionale (da 3 lettere; due voci uguali non si scelgono da qui), poi dose, unità, via e
+  e il farmaco scritto a mano («Inserisci: …», 3.98.2 — la tendina del gestionale solo a richiesta, col nome; due
+  voci uguali non si scelgono da qui), poi dose, unità, via e
   «Altro», il riepilogo col nome e le allergie — che resta in vista in fondo al corpo — e **«Conferma per ROSSI
   M.»**. Gli stessi comandi del telefono (`terapie`, `terapiaCerca`, `terapiaAggiungi` col suo numero,
   `terapiaFine`: lo stesso oggetto, `farmacoComando`) vanno al service worker (`ponteTerapiaDalPc`), che li fa
@@ -2691,8 +2692,8 @@ campo tolto col ✕ (o svuotato nel SISS) quel farmaco non lo ricorda più.
 
 **⋯ → Terapia**, sulla pagina del paziente, solo con l'estensione. Scegli i farmaci — i
 **preferiti** (farmaco e dose come li hai confermati nella pagina Terapia del gestionale, i più
-usati in cima; la casella li cerca) o un farmaco nuovo scritto nella casella («＋ … da scegliere
-nella tendina del gestionale») — poi **Prepara nel gestionale** (o Ctrl+Invio).
+usati in cima; la casella li cerca) o un farmaco nuovo scritto nella casella («＋ «…»: inserito così,
+senza la tendina») — poi **Prepara nel gestionale** (o Ctrl+Invio).
 
 - **Come è fatta la pagina** (PsoEpisodioTerapieImposta, MODALITA=PRESCRIZIONE, dal pulsante
   «Terapia» del paziente, `a[title="Apri Terapia"]`): il modulo `EpisodioTerapia` è una tabella
@@ -2718,8 +2719,8 @@ nella tendina del gestionale») — poi **Prepara nel gestionale** (o Ctrl+Invio
   Registro degli errori, e niente si scrive. Poi il farmaco si scrive nella **tendina della
   pagina** e si sceglie la sua voce con la **stessa scritta**, una sola (due voci uguali: la
   scegli tu); dose, unità, via, diluizione, spunte, frequenza e durata nei campi della riga, e
-  ogni campo si rilegge. Note e ora mai. Un farmaco nuovo si scrive nella tendina e la voce la
-  scegli tu. La riga nuova già toccata da te non si tocca; se scrivi nella pagina mentre lavora,
+  ogni campo si rilegge. Note e ora mai. Un farmaco nuovo (scritto a mano) si inserisce così com'è:
+  vedi [Il farmaco scritto a mano](#il-farmaco-scritto-a-mano-3982). La riga nuova già toccata da te non si tocca; se scrivi nella pagina mentre lavora,
   si ferma.
 - **La regola** (dal pannello): si ferma con la riga scritta e «**Controlla e premi Conferma**» in fondo alla
   pagina. **Conferma, Chiudi, i campi nascosti e `TERAPIA_SERIALIZED` non li tocca mai.** Dopo
@@ -2740,8 +2741,9 @@ nella tendina del gestionale») — poi **Prepara nel gestionale** (o Ctrl+Invio
   telefono e tocca «Conferma»; il PC preme il «Conferma» della pagina). Sul paziente la scheda
   **Terapia**: le terapie confermate, le più recenti in cima, una riga ciascuna (farmaco, dose e
   unità, via, diluizione, continua/al bisogno, frequenza, l'ora), «Letto sul PC alle … · Rileggi».
-  **＋ Farmaco**: i preferiti (un tocco: già pieno, com'era confermato) e una casella che cerca
-  nella tendina della pagina (da 3 lettere: una scheda del PC scrive nel campo come una persona e
+  **＋ Farmaco**: i preferiti (un tocco: già pieno, com'era confermato) e una casella dove si scrive il farmaco
+  (dalla 3.98.2 «Inserisci: …», scritto a mano: vedi sotto; la tendina della pagina solo a richiesta, col nome —
+  con un PC di prima, da 3 lettere: una scheda del PC scrive nel campo come una persona e
   riporta solo le scritte delle voci; due voci uguali dal telefono non si scelgono). Dose, unità e
   via in vista; diluizione, frequenza, durata, continua e al bisogno dietro «Altro»; mai le note,
   mai l'ora. Un riepilogo col nome, e **«Conferma per ROSSI M.»**: un farmaco per Conferma.
@@ -2769,9 +2771,61 @@ nella tendina del gestionale») — poi **Prepara nel gestionale** (o Ctrl+Invio
   conferma riuscita impara il preferito, come la tua. L'ultima lettura sta in memoria
   (`storage.session`), solo con un iPhone associato, e se ne va con la sessione del telefono.
   Un PC più vecchio: niente scheda.
+- **Il farmaco scritto a mano (3.98.2)** — deciso dal medico: «non va cercato nella tendina: va inserito; e mg
+  eccetera li metti dove vanno». Vedi [Il farmaco scritto a mano](#il-farmaco-scritto-a-mano-3982).
 - **Dal PC, come dal telefono (3.96.6)**: **«Farmaci»** nella Tabella esami della pagina del paziente è
   questo stesso schermo e manda questi stessi comandi, per la stessa strada (`ponteTerapiaDalPc` →
   `ponteRisposta`), anche senza un iPhone. Vedi [Tabella esami](#tabella-esami-dentro-la-pagina-del-paziente).
+
+### Il farmaco scritto a mano (3.98.2)
+
+Nella scheda «Farmaci» della Tabella esami e nel foglio «＋ Farmaco» del telefono il medico **scrive il farmaco come
+va nella terapia** («furosemide 20mg», «ceftriaxone 2 g ev in 100 ml sf»), e la prima riga, subito e senza chiedere
+niente al PC, è **«Inserisci: FUROSEMIDE 20MG»** con le sue etichette (Dose 20 · Unità mg · Via ev · di serie). Il
+tocco apre il foglio della dose già pieno: la descrizione (si corregge), dose, unità, via, «Altro». Sotto, i preferiti
+col suo nome; la tendina del gestionale solo a richiesta, col link **«Cerca anche nella tendina del gestionale»**, e
+col nome soltanto (mai mentre scrive).
+
+- **Perché si può.** `DESCRIZIONE_n` è un campo di testo (200 caratteri): l'autocomplete di jQuery UI è un
+  suggerimento, e scegliere una voce scrive solo `DESCRIZIONE`, `CODICE` e `PRINCIPIO_ATTIVO` dall'«id» della voce —
+  che nelle registrazioni è **vuoto**: già oggi il server riceve righe riconosciute dalla sola scritta, senza codice
+  (e i preferiti col codice vuoto sono la regola). Che il gestionale vero accetti una scritta che non è nella sua
+  lista, e che cosa ne faccia (la farmacia, la somministrazione), lo dice solo il gestionale vero.
+- **Come si legge il testo** (`farmacoLibero`, lo stesso pezzo in `54-tabella-esami.js` e in `public/ponte/app.js`):
+  la descrizione è il suo testo, in maiuscolo come le scritte del gestionale. **Dose e unità** (un numero — `2,5`,
+  `0.5`, `1/2` — con un'unità attaccata o no) **restano nella descrizione e vanno anche nei loro campi**, se
+  l'unità è UNA voce della tendina «UM» della pagina (o un sinonimo: mcg/µg, cp/cpr); due dosi scritte: nessuna
+  nei campi. **La via** (una voce della tendina, anche di due parole — «ev lenta», «per os» — o un sinonimo: aerosol
+  → inal, rettale → rett…), **la diluizione** («in 100 ml sf»: le parole dopo «in» che sono UNA voce della
+  tendina; sf = fisiologica, sg = glucosata), **«ogni 8 ore»** (la frequenza) e **«al bisogno»** vanno nel loro
+  campo ed **escono dalla descrizione** (niente «EV» scritto con la via cambiata in IM). Quello che non è una voce,
+  o ne è più d'una, **resta nella descrizione**, e il campo lo sceglie il medico. Mai un numero cambiato o
+  arrotondato, mai un'unità convertita, mai una parola persa o aggiunta: ogni parola scritta è nella descrizione,
+  in un campo o in tutt'e due. **Via di serie: EV** se non ne ha scritta nessuna (nemmeno una che la pagina non
+  ha) e la pagina ha UNA voce che è proprio «EV» (mai «ev lenta»), segnata «di serie»; se no resta a lui. **La
+  diluizione mai di serie.** I preferiti tengono la loro via e la loro diluizione. Le voci delle tendine sono
+  quelle dell'ultima lettura (non sono del paziente: il PC tiene le ultime, `terapia.opzioni.v1`).
+- **La descrizione è il suo testo**: se poi cambia dose o unità nei campi, non si riscrive; il riepilogo lo dice
+  piano («Nella descrizione c'è 20MG, nei campi 40 mg»). Il riepilogo mostra **campo per campo** quello che va nella
+  riga (descrizione, dose, unità, via, diluizione…), e le allergie come prima.
+- **Il comando** è quello di sempre (`terapiaAggiungi`), con la voce `nuovo: true` e senza codice — uguale, byte per
+  byte, dal PC e dal telefono. Il service worker lo tiene (`ponteTerapiaVoce`; scritto a mano con un codice:
+  rifiutato). Un PC di prima toglieva `nuovo` e avrebbe cercato nella tendina: per questo il telefono mostra
+  «Inserisci» solo a un PC che, alla domanda «terapie» senza paziente, risponde `libero` (dalla 3.98.2); con un PC
+  di prima la casella cerca nella tendina, come prima.
+- **Nella pagina** (`riempiTerapia`): la descrizione si scrive così com'è in `#DESCRIZIONE`, **senza cercare né
+  scegliere nella tendina**; se la pagina apre la sua tendina, si chiude con Esc, senza scegliere (una che non si
+  chiude: tocca al medico); `CODICE` e `PRINCIPIO_ATTIVO` devono restare vuoti. Poi dose, unità, via e **la
+  diluizione vuota, scritta esplicitamente** (quella che la pagina avesse messo da sé torna vuota). La rilettura
+  (`rilettaTer`) vuole la descrizione proprio quella (forza compresa), nessun codice, nessuna tendina aperta, la
+  diluizione vuota se non scritta: qualunque differenza, stop, niente confermato. Dopo «Conferma» il controllo
+  cerca la riga nuova con la stessa descrizione, dose, unità e via. Il preferito imparato ricorda che era scritto a
+  mano (`nuovo`): la volta dopo si riscrive così, senza la tendina. Dal pannello (⋯ → Terapia) «＋ «…»: inserito
+  così» fa lo stesso (la dose la scrive il medico).
+- **Le richieste**: scrivere e inserire un farmaco non chiede niente al PC prima di «Conferma per …» (prima: una
+  ricerca nella tendina, con la sua scheda dietro, a ogni pausa nello scrivere). Prove: `test/nodo/farmaco-libero.mjs`
+  (la tavola, l'invariante), `test/nodo/tabella-farmaci.mjs` (il comando uguale, il service worker, nessuna richiesta
+  mentre si scrive), `test/terapia-libera.mjs` (il motore sulla pagina d'esempio), `test/ext-terapia.mjs`.
 
 ---
 

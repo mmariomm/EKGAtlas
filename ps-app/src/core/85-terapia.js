@@ -86,7 +86,8 @@
     const l = terapiaPreferiti();
     for (const r of righe) {
       const x = l.find((p) => chiaveTer(p) === chiaveTer(r));
-      if (x) { x.n = (x.n || 0) + 1; x.ts = Date.now(); } else l.push({ ...r, n: 1, ts: Date.now() });
+      // (`nuovo`: scritto a mano, senza la tendina — il preferito si riscrive così, mai cercato nella tendina)
+      if (x) { x.n = (x.n || 0) + 1; x.ts = Date.now(); if (r.nuovo) x.nuovo = true; } else l.push({ ...r, ...(r.nuovo ? { nuovo: true } : {}), n: 1, ts: Date.now() });
       // come il gestionale scrive QUESTO farmaco (la scelta del medico): vale per ogni sua dose
       if (r.label) for (const p of l) {
         if (!ugualeTer(p.descr, r.descr) || (p.codice || "") !== (r.codice || "")) continue;
@@ -193,7 +194,7 @@
       const P = trTer();
       if (!P || !g) return Promise.resolve();
       TR_TER.id = g.id; TR_TER.nomi = P.nomiDa(g.nome); TR_TER.fino = 0;
-      const voci = g.voci.map((v) => `${v.descr}${v.nuovo ? " (nuovo: da scegliere nella tendina)" : ` · ${[v.qta, v.um && v.um.t, v.via && v.via.t, v.dil && v.dil.t, v.freq && `freq ${v.freq}`, v.durata && `durata ${v.durata}`, v.continua && "continua", v.bisogno && "al bisogno", v.label && `scritta imparata «${v.label}»`, v.termine && `cercato con «${v.termine}»`, v.codice && `codice ${v.codice}`].filter(Boolean).join(" · ")}`}`);
+      const voci = g.voci.map((v) => `${v.descr}${v.nuovo ? " (scritto a mano: così com'è, senza la tendina)" : ""}${` · ${[v.qta, v.um && v.um.t, v.via && v.via.t, v.dil && v.dil.t, v.freq && `freq ${v.freq}`, v.durata && `durata ${v.durata}`, v.continua && "continua", v.bisogno && "al bisogno", v.label && `scritta imparata «${v.label}»`, v.termine && `cercato con «${v.termine}»`, v.codice && `codice ${v.codice}`].filter(Boolean).join(" · ")}`}`);
       const p = P.passo("tocco", "il medico tocca «Prepara nel gestionale» (⋯ → Terapia)", { voci, pulsante: a ? `a[title="${a.getAttribute("title") || ""}"] MVPG=${param(a.href, "MVPG")} MODALITA=${param(a.href, "MODALITA")}` : "—" }, TR_TER.nomi);
       return ask({ t: "tracciaInizia", tipo: "terapia", id: g.id, passi: [p] }).catch(() => {});
     } catch { return Promise.resolve(); }
@@ -378,12 +379,13 @@
     const m = (tipo, bolle = true) => t.dispatchEvent(new MouseEvent(tipo, { bubbles: bolle, cancelable: true, composed: true, button: 0 }));
     m("mouseover"); m("mouseenter", false); m("mousemove"); m("mousedown"); m("mouseup"); m("click");
   }
-  // un campo visibile della riga: testo, tendina ({v, t}: valore e scritta, tutt'e due), spunta
+  // un campo visibile della riga: testo, tendina ({v, t}: valore e scritta, tutt'e due; VUOTA_TER: la sua voce vuota), spunta
+  const VUOTA_TER = Object.freeze({ v: "", t: "" });
   function scriviTer(el, val) {
     const avvisa = () => { el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); };
     if (el.type === "checkbox") { if (el.checked !== !!val) el.click(); return el.checked === !!val; }
     if (el.tagName === "SELECT") {
-      const o = [...el.options].find((x) => x.value === val.v && ugualeTer(x.text, val.t));
+      const o = val === VUOTA_TER ? [...el.options].find((x) => x.value === "") : [...el.options].find((x) => x.value === val.v && ugualeTer(x.text, val.t));
       if (!o) return false;
       if (!o.selected) { o.selected = true; avvisa(); }
       return o.selected;
@@ -398,6 +400,65 @@
     : el.type === "checkbox" || el.type === "radio" ? el.checked !== el.defaultChecked : el.value !== el.defaultValue;
   const NOMI_TER = { QUANTITA: "la quantità", UM: "l'unità", SOMMINISTRAZIONE_VIA: "la via", TERAPIA_DILUIZIONE_ID: "la diluizione",
     CONTINUA: "«continua»", AL_BISOGNO: "«al bisogno»", FREQUENZA: "la frequenza", DURATA: "la durata" };
+  // La dose, nei campi della riga (niente note, niente ora): null se scritti, se no { tocca } o { stop }.
+  // Un farmaco scritto a mano (`nuovo`) scrive anche la diluizione vuota, esplicita: quella che la pagina avesse
+  // messo da sé torna vuota (la diluizione non si mette mai di serie).
+  async function campiTer(form, n, v, scrive) {
+    const passi = [["QUANTITA", v.qta], ["UM", v.um], ["SOMMINISTRAZIONE_VIA", v.via], ["TERAPIA_DILUIZIONE_ID", v.nuovo && !v.dil ? VUOTA_TER : v.dil],
+      ["CONTINUA", v.continua], ["AL_BISOGNO", v.bisogno], ["FREQUENZA", v.freq], ["DURATA", v.durata]];
+    for (const [k, val] of passi) {
+      if (val == null || val === false || (k !== "QUANTITA" && k !== "FREQUENZA" && k !== "DURATA" && !val)) continue;
+      const el = campoTer(form, k, n);
+      if (scrive()) return { stop: "stai scrivendo nella pagina: mi fermo" };
+      const scritta = `${NOMI_TER[k]} «${val === VUOTA_TER ? "vuota" : typeof val === "object" ? val.t : val === true ? "sì" : val}» non si lascia scrivere`;
+      const fatto = !!el && scriviTer(el, val);
+      terT("scrivo", `${k}_${n}${el ? ` (${el.tagName.toLowerCase()}${el.type ? "[" + el.type + "]" : ""})` : " — il campo non c'è"}`, { voluto: val === VUOTA_TER ? "(vuota)" : typeof val === "object" ? `${val.v}|${val.t}` : val,
+        riletto: !el ? "—" : el.type === "checkbox" ? el.checked : el.tagName === "SELECT" ? `${el.value}|${normTer(el.selectedOptions[0]?.text)}` : el.value,
+        ...(el && el.tagName === "SELECT" && !fatto ? { voci: [...el.options].map((o) => `${o.value}|${normTer(o.text)}`).slice(0, 30) } : {}), ok: fatto });
+      if (!fatto) return { tocca: `${scritta}: completa tu e premi Conferma`, breve: scritta, perche: "campo non scritto" };
+    }
+    return null;
+  }
+  // le tendine dei farmaci della pagina aperte adesso (ul.ui-autocomplete visibili)
+  const tendineAperteTer = () => [...document.querySelectorAll("ul.ui-autocomplete")].filter(visibileTer);
+  // i nascosti che la scelta di una voce della tendina scrive: CODICE_n e i PRINCIPIO_ATTIVO_n (sono due)
+  const codiciTer = (form, n) => [...form.elements].filter((el) => el.name === `CODICE_${n}` || el.name === `PRINCIPIO_ATTIVO_${n}`).map((el) => normTer(el.value)).filter(Boolean);
+  // Se la pagina apre la sua tendina (mezzo secondo dopo, con la rotella mentre chiede), si chiude SENZA scegliere:
+  // Esc, come una persona (jQuery UI chiude e lascia il testo). true se alla fine nessuna è aperta.
+  async function chiudiTendinaTer(d) {
+    for (const t0 = Date.now(); Date.now() - t0 < 8000;) {
+      await sleep(100);
+      if (Date.now() - t0 >= 900 && !d.classList.contains("ui-autocomplete-loading")) break;
+    }
+    for (let k = 0; k < 3 && tendineAperteTer().length; k++) {
+      const e = new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true });
+      Object.defineProperty(e, "keyCode", { get: () => 27 });
+      Object.defineProperty(e, "which", { get: () => 27 });
+      d.dispatchEvent(e);
+      await sleep(200);
+    }
+    return !tendineAperteTer().length && !d.classList.contains("ui-autocomplete-loading");
+  }
+  // Un farmaco scritto a mano (v.nuovo): la descrizione si scrive così com'è nel campo — il suo autocomplete è
+  // solo un suggerimento, e non si cerca né si sceglie niente. La tendina che la pagina aprisse si chiude senza
+  // scegliere; CODICE e PRINCIPIO_ATTIVO restano vuoti. null se è scritta, se no { tocca } o { stop }.
+  async function liberoTer(form, n, d, v, scrive) {
+    const testo = normTer(v.descr);
+    terT("farmaco", `«${testo}»: scritto a mano — lo scrivo in #DESCRIZIONE così com'è, senza cercare né scegliere nella tendina`, { lunghezza: testo.length, codice: "(nessuno)" });
+    if (testo.length < 3 || (d.maxLength > 0 && testo.length > d.maxLength)) return { stop: "la descrizione del farmaco non entra nel campo" };
+    if (!(await terapiaAspetta())) { terT("attesa", "un ordine lavora in un'altra scheda: la riga aspetta, e non ha finito"); return { stop: "un ordine sta ancora lavorando in un'altra scheda: riprova fra poco" }; }
+    if (scrive()) { terT("medico", "il medico scrive nella pagina (un tasto vero dopo l'inizio): mi fermo"); return { stop: "stai scrivendo nella pagina: mi fermo" }; }
+    d.value = testo;
+    d.dispatchEvent(new Event("input", { bubbles: true }));
+    d.dispatchEvent(new Event("change", { bubbles: true }));
+    const aperte = tendineAperteTer().length, chiusa = await chiudiTendinaTer(d), cod = codiciTer(form, n);
+    terT("riletto", "scritto a mano: #DESCRIZIONE, CODICE_n e PRINCIPIO_ATTIVO_n, e la tendina della pagina", { descrizione: normTer(d.value).slice(0, 100), voluta: testo,
+      uguale: d.value === testo, codici: cod.length ? cod : "vuoti", tendina: chiusa ? (aperte ? "aperta dalla pagina, chiusa senza scegliere" : "chiusa") : "aperta" });
+    if (!chiusa) return { tocca: "la tendina della pagina si è aperta e non si chiude: controlla il farmaco, completa la dose e premi Conferma", breve: "la tendina della pagina sul PC è rimasta aperta", perche: "tendina aperta" };
+    if (d.value !== testo || cod.length) return { tocca: `nella riga non c'è «${testo}» così com'è scritto: controlla il farmaco, completa la dose e premi Conferma`,
+      breve: `nella riga sul PC non c'è «${testo}» così com'è scritto`, perche: "voce non entrata" };
+    return null;
+  }
   // Riempie la riga nuova con un farmaco: { ok } fatto, { tocca } a metà e
   // tocca al medico (la riga resta com'è), { stop } niente da fare qui.
   async function riempiTerapia(form, v, inizio) {
@@ -411,6 +472,14 @@
     if (giaScritti.length) terT("riga", "nella riga nuova c'è già qualcosa (diverso dal valore iniziale): non la tocco", { campi: giaScritti });
     if ([...form.elements].some((el) => el.name && el.name.endsWith("_" + n) && el.type !== "hidden" && cambiatoTer(el))) return { stop: "nella riga nuova c'è già scritto qualcosa: non la tocco" };
     const scrive = () => scrittura.tasto > inizio;   // il medico scrive nella pagina: si lascia a lui
+    // 0. un farmaco scritto a mano: la descrizione così com'è, senza la tendina; poi i campi
+    if (v.nuovo) {
+      const x = await liberoTer(form, n, d, v, scrive);
+      if (x) return x;
+      const c = await campiTer(form, n, v, scrive);
+      if (c) return c;
+      return { ok: true, testo: v.qta || v.um || v.via ? "controlla e premi Conferma" : "scrivi la dose e la via, poi controlla e premi Conferma" };
+    }
     // 1. il farmaco, dalla tendina della pagina: una voce sola, e scelta deve mettere nella
     // riga lo stesso farmaco (il campo) e lo stesso CODICE che il preferito ha imparato.
     // Le ricerche, dalla più stretta alla più larga: quello che il medico aveva scritto per
@@ -420,12 +489,12 @@
     // la scritta imparata dalla scelta del medico; senza (un preferito di prima), la sola
     // che è il farmaco o comincia col farmaco e un separatore. Due: le sceglie il medico.
     const nome = normTer(v.descr), minus = nome.search(/[a-zà-ÿ]/), parole = nome.split(/[\s*]+/);
-    const come = v.nuovo ? { label: "", termine: "" } : comeScrittoTer(v);
+    const come = comeScrittoTer(v);
     const cerca = [come.termine, nome, minus > 0 ? nome.slice(0, minus).trim() : "", ...parole.map((_, i) => parole.slice(0, parole.length - i).join(" "))]
       .filter((x, k, a) => x && x.length >= 3 && a.indexOf(x) === k).slice(0, come.termine ? 5 : 4);
     const conta = { label: !!come.label, lt: come.termine.length, ld: nome.length, ricerche: [] };
-    const giusta = (t) => come.label ? ugualeTer(t, come.label) : v.nuovo ? ugualeTer(t, nome) : iniziaTer(t, nome);
-    const criterio = come.label ? `uguale alla scritta imparata «${come.label}»` : v.nuovo ? `uguale a «${nome}»` : `uguale a «${nome}», o che comincia con «${nome}» e poi un separatore`;
+    const giusta = (t) => come.label ? ugualeTer(t, come.label) : iniziaTer(t, nome);
+    const criterio = come.label ? `uguale alla scritta imparata «${come.label}»` : `uguale a «${nome}», o che comincia con «${nome}» e poi un separatore`;
     terT("farmaco", `«${v.descr}»: le ricerche da provare, dalla più stretta`, { ricerche: cerca, criterio, imparato: come.label ? "sì" : "no", termine: come.termine || "—", codice: v.codice || "—" });
     for (const q of cerca) {
       if (!(await terapiaAspetta())) { terT("attesa", "un ordine lavora in un'altra scheda: la tendina aspetta, e non ha finito"); return { stop: "un ordine sta ancora lavorando in un'altra scheda: riprova fra poco" }; }
@@ -458,25 +527,12 @@
           : `la voce «${v.descr}» non è entrata nella riga: sceglila tu nella tendina, completa la dose e premi Conferma`,
         breve: altra ? `nella riga sul PC è entrata una voce diversa da «${v.descr}»: va corretta sul PC` : `la voce «${v.descr}» non è entrata nella riga`, perche: "voce non entrata", conta };
       }
-      if (v.nuovo) return { ok: true, testo: "scrivi la dose e la via, poi controlla e premi Conferma" };
       // 2. la dose, nei campi della riga (niente note, niente ora)
-      const passi = [["QUANTITA", v.qta], ["UM", v.um], ["SOMMINISTRAZIONE_VIA", v.via], ["TERAPIA_DILUIZIONE_ID", v.dil],
-        ["CONTINUA", v.continua], ["AL_BISOGNO", v.bisogno], ["FREQUENZA", v.freq], ["DURATA", v.durata]];
-      for (const [k, val] of passi) {
-        if (val == null || val === false || (k !== "QUANTITA" && k !== "FREQUENZA" && k !== "DURATA" && !val)) continue;
-        const el = campoTer(form, k, n);
-        if (scrive()) return { stop: "stai scrivendo nella pagina: mi fermo" };
-        const scritta = `${NOMI_TER[k]} «${typeof val === "object" ? val.t : val === true ? "sì" : val}» non si lascia scrivere`;
-        const fatto = !!el && scriviTer(el, val);
-        terT("scrivo", `${k}_${n}${el ? ` (${el.tagName.toLowerCase()}${el.type ? "[" + el.type + "]" : ""})` : " — il campo non c'è"}`, { voluto: typeof val === "object" ? `${val.v}|${val.t}` : val,
-          riletto: !el ? "—" : el.type === "checkbox" ? el.checked : el.tagName === "SELECT" ? `${el.value}|${normTer(el.selectedOptions[0]?.text)}` : el.value,
-          ...(el && el.tagName === "SELECT" && !fatto ? { voci: [...el.options].map((o) => `${o.value}|${normTer(o.text)}`).slice(0, 30) } : {}), ok: fatto });
-        if (!fatto) return { tocca: `${scritta}: completa tu e premi Conferma`, breve: scritta, perche: "campo non scritto" };
-      }
+      const c = await campiTer(form, n, v, scrive);
+      if (c) return c;
       return { ok: true, testo: "controlla e premi Conferma" };
     }
-    return { tocca: v.nuovo ? `scegli il farmaco nella tendina, scrivi la dose e la via, poi premi Conferma`
-      : `«${v.descr}» non l'ho ritrovato nella tendina. Sceglilo tu nella tendina, scrivi la dose e premi Conferma: da quella volta PS Assist lo ritrova da solo`,
+    return { tocca: `«${v.descr}» non l'ho ritrovato nella tendina. Sceglilo tu nella tendina, scrivi la dose e premi Conferma: da quella volta PS Assist lo ritrova da solo`,
     breve: `«${v.descr}» non è nella tendina: sceglilo tu sul PC e premi Conferma, da quella volta PS Assist lo ritrova da solo`, perche: "voce non trovata", conta };
   }
   // La riga nuova riletta campo per campo contro il farmaco scelto (dal
@@ -484,15 +540,17 @@
   // scriveva dev'essere com'era (le note e l'ora sempre).
   function rilettaTer(form, n, v) {
     const x = rigaTerapia(form, n);
-    if (!ugualeTer(x.descr, v.descr) || (v.codice && x.codice !== v.codice)) return "il farmaco";
-    const passi = [["QUANTITA", v.qta], ["UM", v.um], ["SOMMINISTRAZIONE_VIA", v.via], ["TERAPIA_DILUIZIONE_ID", v.dil],
+    // (scritto a mano: la descrizione proprio quella, forza compresa; nessun codice; nessuna tendina aperta)
+    if (v.nuovo ? x.descr !== normTer(v.descr) || codiciTer(form, n).length > 0 || tendineAperteTer().length > 0
+      : !ugualeTer(x.descr, v.descr) || (v.codice && x.codice !== v.codice)) return "il farmaco";
+    const passi = [["QUANTITA", v.qta], ["UM", v.um], ["SOMMINISTRAZIONE_VIA", v.via], ["TERAPIA_DILUIZIONE_ID", v.nuovo && !v.dil ? VUOTA_TER : v.dil],
       ["CONTINUA", v.continua], ["AL_BISOGNO", v.bisogno], ["FREQUENZA", v.freq], ["DURATA", v.durata], ["NOTE", null], ["PRESC_DATA", null]];
     for (const [k, val] of passi) {
       const el = campoTer(form, k, n);
       // (come riempiTerapia: i testi si scrivono anche vuoti, tendine e spunte solo se ci sono)
       const scritto = !(val == null || val === false || (k !== "QUANTITA" && k !== "FREQUENZA" && k !== "DURATA" && !val));
       const ok = !!el && (!scritto ? !cambiatoTer(el) : el.type === "checkbox" ? el.checked
-        : el.tagName === "SELECT" ? el.value === val.v && ugualeTer(el.selectedOptions[0]?.text, val.t) : el.value === String(val));
+        : el.tagName === "SELECT" ? (val === VUOTA_TER ? el.value === "" : el.value === val.v && ugualeTer(el.selectedOptions[0]?.text, val.t)) : el.value === String(val));
       if (!ok) return NOMI_TER[k] || (k === "NOTE" ? "le note" : "l'ora");
     }
     return "";
@@ -557,7 +615,10 @@
       } catch { /* niente */ }
       if (!ev.submitter || ev.submitter.name !== "Update") { if (g) { terapiaFineT(g, "chiusa dal medico", "il medico ha premuto un altro bottone del modulo (Chiudi?)"); tabStore.del(TERAPIA); } return; }
       const righe = righeTerapia(form), nuove = righe.filter((r) => !r.salvata && normTer(r.descr.value));
-      try { imparaTerapia(nuove.map((r) => conSceltaTer(rigaTerapia(form, r.n), r.n))); } catch { /* memoria piena: nessun preferito */ }
+      // (il farmaco del giro scritto a mano, confermato così com'era — stessa descrizione, nessun codice —: il preferito lo ricorda scritto a mano)
+      const vg = g && g.ep === ep && Array.isArray(g.voci) ? g.voci[g.i || 0] : null;
+      const aMano = (x) => (vg && vg.nuovo && !x.codice && normTer(x.descr) === normTer(vg.descr) ? { ...x, nuovo: true } : x);
+      try { imparaTerapia(nuove.map((r) => aMano(conSceltaTer(rigaTerapia(form, r.n), r.n)))); } catch { /* memoria piena: nessun preferito */ }
       if (g && g.ep === ep) tabStore.set(TERAPIA, { ...g, fase: "attesa", ts: Date.now(),
         confermata: { descr: nuove.length ? normTer(nuove[0].descr.value) : "", salvate: righe.filter((r) => r.salvata).length } });
     });

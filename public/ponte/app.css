@@ -780,3 +780,15 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .grande.triagg { display: block; margin: 14px auto 0; min-width: 0; padding: 12px 28px; }
 .carta.vecchia { opacity: .72; }
 .triatt ~ .grande, .tristato ~ .grande { display: block; margin: 14px auto 0; }
+/* il farmaco scritto a mano (3.98.2): la riga «Inserisci», la ricerca nella tendina a richiesta, la via di serie, il riepilogo campo per campo */
+.foglio .voce.tins span.tchips { display: flex; flex-wrap: wrap; gap: 4px 6px; white-space: normal; overflow: visible; margin-top: 3px; }
+.tchips i { font-style: normal; font-size: 13px; color: var(--grigio); background: var(--fondo); border-radius: 6px; padding: 1px 6px; }
+.tchips i b { font-size: 13px; font-weight: 650; color: var(--testo2); }
+.tcerca { display: block; width: 100%; min-height: 44px; margin-top: 6px; border: 0; background: none; color: var(--blu); font-size: 14px; text-align: left; padding: 0 6px; text-decoration: underline; text-underline-offset: 3px; }
+.tdescr { margin-bottom: 10px; }
+.tserie { padding: 2px 14px 8px 118px; font-size: 13px; color: var(--grigio); }
+.tcampi { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 4px 0 0; }
+.tcampi dt { font-size: 13.5px; color: var(--grigio); font-weight: 600; }
+.tcampi dd { margin: 0; font-size: 15px; font-weight: 650; overflow-wrap: anywhere; }
+.tcampi dd i { font-style: normal; font-weight: 500; color: var(--grigio); }
+.tnota { margin: 8px 0 0; font-size: 13px; color: var(--grigio); }

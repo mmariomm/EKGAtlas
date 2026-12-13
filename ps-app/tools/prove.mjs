@@ -29,7 +29,7 @@ export const PROVE = [
   "test/ext-nascosta.mjs", "test/ext-ponte.mjs", "test/ext-registro.mjs", "test/ext-sicurezza.mjs",
   "test/ext-fuori.mjs", "test/ext-mini.mjs", "test/ext-tabellone-pagina.mjs", "test/ext-ovunque.mjs",
   "test/ext-registra.mjs", "test/ext-registra-siss.mjs", "test/ext-registra-eviewer.mjs",
-  "test/ext-registrazioni.mjs", "test/ext-ricetta-siss.mjs", "test/ext-terapia.mjs",
+  "test/ext-registrazioni.mjs", "test/ext-ricetta-siss.mjs", "test/terapia-libera.mjs", "test/ext-terapia.mjs",
   "test/ext-accetta.mjs", "test/ext-area-tel.mjs", "test/stampa-host.mjs", "test/ext-stampa.mjs",
   "test/ext-stazione.mjs", "test/ext-aggiorna.mjs",
 ];

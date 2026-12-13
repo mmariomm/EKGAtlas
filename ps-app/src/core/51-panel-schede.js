@@ -872,7 +872,7 @@
     // ⋯ → Terapia. I farmaci da mettere nella pagina Terapia del gestionale
     // (vedi «la terapia», terapiaQui): i preferiti — farmaco e dose come li
     // hai confermati in quella pagina, i più usati in cima — o un farmaco
-    // nuovo, da scegliere nella tendina della pagina. «Prepara nel gestionale»
+    // nuovo, scritto a mano: va nella riga così, senza la tendina. «Prepara nel gestionale»
     // apre la pagina col suo pulsante e riempie la riga nuova, un farmaco per
     // Conferma; Conferma la premi tu, sempre.
     terapiaPossibile() { return hasExt() && !TABELLONE && this.pageType === "patient" && !!this.epDiQuesta(); }
@@ -894,7 +894,7 @@
       const righe = lista.map((p) => { const k = chiaveTer(p); return `<button class="ricrisv${scelte.has(k) ? " on" : ""}" data-terpref="${esc(k)}" aria-pressed="${scelte.has(k)}" title="${esc(p.descr)} — ${esc(dose(p) || "senza dose")}"><b>${esc(p.descr)}</b> ${esc(dose(p))}</button>`; }).join("");
       const nuovo = q.length >= 3 && !lista.some((p) => normTer(p.descr).toUpperCase() === q);
       const voci = t.voci.map((v, i) => `
-        <div class="ricv"><span class="ricvd" title="${esc(v.descr)}">${i + 1}. ${esc(v.descr)} <i>${esc(v.nuovo ? "da scegliere nella tendina" : dose(v))}</i></span>
+        <div class="ricv"><span class="ricvd" title="${esc(v.descr)}">${i + 1}. ${esc(v.descr)} <i>${esc(v.nuovo ? "scritto a mano, senza la tendina: la dose la scrivi tu" : dose(v))}</i></span>
           <button class="ricx" data-tervia="${i}" title="Togli" aria-label="Togli ${esc(v.descr)}">✕</button></div>`).join("");
       const link = this.terapiaLink();
       return `
@@ -903,7 +903,7 @@
           <div class="lbl">Preferiti</div>
           <div class="riccerca"><input id="terq" type="search" autocomplete="off" spellcheck="false" value="${esc(t.q)}" placeholder="Cerca un farmaco…" aria-label="Cerca fra i preferiti, o un farmaco nuovo"></div>
           <div class="ricris">${righe || `<span class="ricnota">${pref.length ? `Nessun preferito con «${esc(t.q)}».` : "Ancora nessuno: si imparano da soli da quello che confermi nella pagina Terapia del gestionale."}</span>`}
-            ${nuovo ? `<button class="ricrisv" id="ternuovo" title="Lo scrivo nella tendina della pagina Terapia: la voce la scegli tu">＋ «${esc(normTer(t.q))}»: da scegliere nella tendina del gestionale</button>` : ""}</div>
+            ${nuovo ? `<button class="ricrisv" id="ternuovo" title="Lo scrivo così nella riga nuova della pagina Terapia, senza la tendina: la dose la scrivi tu">＋ «${esc(farmacoTesto({ descr: t.q, nuovo: true }))}»: inserito così, senza la tendina</button>` : ""}</div>
           <div class="lbl">Da preparare${t.voci.length ? ` (${t.voci.length})` : ""}</div>
           <div class="ricvoci">${voci || `<span class="ricnota">Scegli un preferito, o cerca un farmaco.</span>`}</div>
           <button class="btn primary" id="terprepara" style="margin-top:10px"${link && t.voci.length && !this.giroQui() ? "" : " disabled"}>Prepara nel gestionale</button>
@@ -917,7 +917,7 @@
       $("#terq")?.addEventListener("input", (e) => { t.q = e.target.value; this.terRidisegna(); });
       $("#ternuovo")?.addEventListener("click", () => {
         const d = normTer(t.q).slice(0, 200);
-        if (d.length >= 3 && t.voci.length < 10) t.voci.push({ descr: d, nuovo: true });
+        if (d.length >= 3 && t.voci.length < 10) t.voci.push({ descr: farmacoTesto({ descr: d, nuovo: true }), nuovo: true });   // (scritto a mano: così com'è, in maiuscolo)
         t.q = ""; this.terRidisegna();
       });
       this.root.querySelectorAll("[data-terpref]").forEach((b) => b.addEventListener("click", () => {
