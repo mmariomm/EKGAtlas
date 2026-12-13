@@ -8746,6 +8746,79 @@ async function scenarioDiagnosiScrivi(browser) {
   await context.close();
 }
 
+// L'icona che copia il codice fiscale sulla pagina di DIMISSIONE (3.98): la sua testata è il riquadro del paziente,
+// lo stesso blocco della pagina del paziente. Sulla pagina d'esempio esempi-gestionale/dimissione.html (dati
+// inventati; le immagini «icona:» tolte: non sono indirizzi): una sola icona (anche dopo un secondo avvio, il fuoco
+// e un ricarico), accanto al codice fiscale, fuori dal <form> e non un bottone che lo invii; copia esattamente il
+// codice fiscale, senza invii né richieste; in stampa non c'è; il registratore la salta (NOI e nostro()).
+async function scenarioCfDimissione(browser) {
+  const scen = "codice fiscale nella dimissione";
+  const CF = "SMPRSS80A01F205X";
+  const PAGINA = readFileSync(join(root, "esempi-gestionale/dimissione.html"), "utf8").replace(/<img[^>]*>/g, "");
+  const REG = readFileSync(join(root, "extension/registra-pagina.js"), "utf8");
+  const NOI = (/const NOI = "([^"]+)"/.exec(REG) || [])[1] || "";
+  const nostroSrc = (/const nostro = \(n\) => ([^\n]+)/.exec(REG) || [])[1] || "false";
+  const URL_DIM = "https://smarthealth.multimedica.it/sa4pso/restrict/menuPsoEpisodio.do?MVPG=PsoEpisodioConclusioneModificaSiss&EPISODIO_ID=999001";
+  const mock = createMock({});
+  const h = mock.handle;
+  mock.handle = (req) => (/MVPG=PsoEpisodioConclusioneModificaSiss/.test(req.url) && req.method === "GET"
+    ? { status: 200, headers: { "content-type": "text/html; charset=windows-1252" }, body: Buffer.from(PAGINA, "latin1") } : h(req));
+  const { context, page, inject } = await newPage(browser, mock);
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto(URL_DIM);
+  const icone = () => page.evaluate(() => document.querySelectorAll(".psassist-cf").length);
+  const montata = await page.waitForFunction(() => document.querySelector(".psassist-cf"), null, { timeout: 15000 }).then(() => true).catch(() => false);
+  check(scen, montata && await icone() === 1, "sulla pagina di dimissione l'icona c'è, una");
+  const dove = await page.evaluate(() => {
+    const b = document.querySelector(".psassist-cf");
+    const p = b && b.previousSibling;
+    return b ? { td: b.closest("td")?.getAttribute("title"), prima: p && p.nodeType === 3 ? p.nodeValue.trim() : "", inForm: !!b.closest("form"), tag: b.tagName,
+      tipo: b.getAttribute("type"), role: b.getAttribute("role"),
+      // (il fuoco può essere del pannello, aperto dalla prova: l'icona non lo prende, e non va in un campo della pagina)
+      fuoco: document.activeElement !== b && !(document.activeElement && document.activeElement.closest && document.activeElement.closest("form, td[title]")),
+      chi: document.activeElement ? document.activeElement.tagName + "#" + document.activeElement.id : "" } : {};
+  });
+  check(scen, dove.td === "ARANCIONE" && dove.prima === CF, `accanto al codice fiscale, nel riquadro del paziente (got ${JSON.stringify(dove)})`);
+  check(scen, !dove.inForm && dove.tag === "SPAN" && !dove.tipo && dove.role === "button" && dove.fuoco, `fuori dal <form>, non un bottone né un campo che lo invii; montata senza prendere il fuoco (fuoco: ${dove.chi})`);
+  await page.evaluate(() => { window.__inviato = 0; document.getElementById("ConclusioneEpisodio").addEventListener("submit", (e) => { window.__inviato++; e.preventDefault(); }); });
+  await page.evaluate(() => navigator.clipboard.writeText("niente"));
+  const prima = mock.state.requests.length;
+  await page.locator(".psassist-cf").click();
+  await page.waitForFunction(() => document.querySelector(".psassist-cf").title === "Copiato", null, { timeout: 3000 }).catch(() => {});
+  check(scen, (await page.evaluate(() => navigator.clipboard.readText())) === CF && (await page.evaluate(() => document.querySelector(".psassist-cf").title)) === "Copiato",
+    "copia esattamente il codice fiscale, e lo dice («Copiato»)");
+  await page.locator(".psassist-cf").press("Enter");
+  await page.waitForTimeout(300);
+  const strane = mock.state.requests.slice(prima).filter((r) => r.method !== "GET" || /ConclusioneEpisodio/.test(r.url));
+  check(scen, (await page.evaluate(() => window.__inviato)) === 0 && !strane.length, "il modulo non parte (clic e Invio), nessuna richiesta");
+  const campi = await page.evaluate(() => [...document.getElementById("ConclusioneEpisodio").elements].map((e) => e.name).join());
+  check(scen, campi === "DIAGNOSI,DIAGNOSI_1,DIAGNOSI_1_DESCR,DIAGNOSI_ID_1,DIAGNOSI_2,DIAGNOSI_2_DESCR,DIAGNOSI_ID_2,Button_Update", `il modulo porta solo i suoi campi (got ${campi})`);
+  await page.emulateMedia({ media: "print" });
+  const stampa = await page.evaluate(() => getComputedStyle(document.querySelector(".psassist-cf")).display);
+  await page.emulateMedia({ media: "screen" });
+  check(scen, stampa === "none" && (await page.evaluate(() => getComputedStyle(document.querySelector(".psassist-cf")).display)) !== "none", `in stampa no (got ${stampa}), a schermo sì`);
+  const reg = await page.evaluate(([NOI, src]) => {
+    const nostro = new Function("n", `return ${src}`);
+    const c = document.documentElement.cloneNode(true);
+    c.querySelectorAll(NOI).forEach((n) => n.remove());
+    return { tolta: !c.querySelector(".psassist-cf") && !c.querySelector("#psassist-cf-stampa"),
+      nostro: !!nostro(document.querySelector(".psassist-cf")) && !!nostro(document.getElementById("psassist-cf-stampa")) };
+  }, [NOI, nostroSrc]);
+  check(scen, reg.tolta && reg.nostro, "il registratore la salta: fuori dall'istantanea (NOI), e i suoi cambi non contano (nostro)");
+  // un secondo avvio sulla stessa pagina (il pannello rifatto), il fuoco, un ricarico: sempre una
+  await page.evaluate(() => document.getElementById("psassist-host")?.remove());
+  await inject();
+  await page.waitForFunction(() => document.getElementById("psassist-host"), null, { timeout: 8000 }).catch(() => {});
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.waitForTimeout(500);
+  check(scen, await icone() === 1 && (await page.evaluate(() => document.querySelectorAll("#psassist-cf-stampa").length)) === 1, "un secondo avvio e il fuoco: sempre un'icona, una regola di stampa");
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector(".psassist-cf"), null, { timeout: 15000 }).catch(() => {});
+  await page.waitForTimeout(500);
+  check(scen, await icone() === 1, "dopo un ricarico: una");
+  await context.close();
+}
+
 // «Ricerca diagnosi nella dimissione» (79): spenta, nella pagina niente; accesa, un campo per riga; un clic scrive
 // il codice nella casella DI QUELLA riga e solo lì; Invio nel campo non invia il modulo; il modulo non porta campi
 // nostri; nessuna richiesta; fuoco libero; spenta dal menu ⋯, via dalla pagina. (Pagina finta col markup vero, dati inventati.)
@@ -8963,6 +9036,7 @@ const scenarios = [
   ["dimissioni: la diagnosi ICD-10 — due parole, un tocco copia il codice, «Le tue»", scenarioDiagnosiIcd],
   ["dimissioni: la diagnosi scritta nella casella del codice — la prima vuota, «1ª» sostituisce, niente richieste", scenarioDiagnosiScrivi],
   ["dimissioni: la ricerca della diagnosi nella pagina — un campo per riga, scrive lì, niente nel modulo, si spegne", scenarioDiagnosiPagina],
+  ["dimissione: l'icona che copia il codice fiscale — una, fuori dal modulo, niente in stampa né nel registratore", scenarioCfDimissione],
   ["EO: copia il generale, la tendina copia il caso", scenarioEo],
   ["rilancio su pagina esami: nessun doppio ordine", scenarioRilancioPaginaEsami],
   ["un nome col markup dentro non rompe il pannello", scenarioNomeConHtml],

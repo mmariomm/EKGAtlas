@@ -1,0 +1,33 @@
+<!-- Pagina di ESEMPIO scritta a mano (non da tools/esempi.mjs, che non la tocca): la pagina di dimissione
+     (MVPG=PsoEpisodioConclusioneModificaSiss, modulo ConclusioneEpisodio). La testata è il riquadro del paziente
+     com'è nella registrazione vera — lo stesso blocco della pagina del paziente: il nome (150%), il codice fiscale
+     (120%), «x di y» (140%) —; il modulo è quello delle prove di test/run.mjs. Tutti i dati sono inventati. -->
+<meta charset="utf-8">
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN">
+
+<html><head><meta http-equiv="Content-Type" content="text/html; charset=windows-1252">
+<title>ESEMPIO GESTIONALE — dimissione</title>
+<link rel="stylesheet" type="text/css" href="_stile.css">
+</head>
+<body>
+        <table border="0" cellspacing="0" cellpadding="0" width="100%">
+          <tbody>
+            <tr>
+              <td><table cellspacing="0" style=" border=1; background-color: ORANGE; color: White; padding-left: 15px;border-radius: 15px;width: 100%;height: 150px;position:relative;margin: auto;"><tbody><tr><td nowrap="" width="1%"><img style="border-style: none" title="ARANCIONE" src="icona:2.gif" width="18" heigth="18">&nbsp;<img style="border-style: none" title="ARANCIONE" src="icona:2.gif" width="22" heigth="22"></td><td width="1%">&nbsp;</td><td align="left" title="ARANCIONE"><font style="font-size: 150%; font-weight: bolder; ">ROSSI MARIO</font><br><font style="font-size: 120%; font-weight: bolder; ">SMPRSS80A01F205X</font><br><font style="font-size: 140%; font-weight: bolder; ">1 di 1</font></td><td width="1%">&nbsp;&nbsp;<img style="border-style: none" title="Nessuna terapia in corso segnalata in questa scheda di esempio." src="icona:allergia.png" width="22" heigth="22"></td></tr></tbody></table></td>
+            </tr>
+          </tbody>
+        </table>
+
+    <form name="ConclusioneEpisodio" id="ConclusioneEpisodio" method="post" action="menuPsoEpisodio.do?ccsForm=ConclusioneEpisodio:Edit&amp;MVPG=PsoEpisodioConclusioneModificaSiss&amp;EPISODIO_ID=999001">
+    <table class="AFCFormTABLE">
+    <tr><td class="AFCFieldCaptionTD">Diagnosi</td><td class="AFCDataTD" colspan="2"><textarea name="DIAGNOSI" id="DIAGNOSI" class="AFCTextarea">testo libero</textarea></td></tr>
+    <tr><td class="AFCFieldCaptionTD" nowrap="">Diagnosi Principale * </td>
+    <td class="AFCDataTD" colspan="2" nowrap=""><input id="DIAGNOSI_1" class="AFCInput" value="" size="8" name="DIAGNOSI_1">&nbsp;<input style="TEXT-TRANSFORM:  uppercase" id="DIAGNOSI_1_DESCR" class="AFCInput" value="" readonly="" size="50" name="DIAGNOSI_1_DESCR">&nbsp;<a id="DIAGNOSI_1_LOV" class="AFCDataLink" href="#"><img alt="lov"></a> <input type="hidden" name="DIAGNOSI_ID_1" value="" id="DIAGNOSI_ID_1"></td></tr>
+    <tr><td class="AFCFieldCaptionTD" nowrap="">Diagnosi Secondaria </td>
+    <td class="AFCDataTD" colspan="2" nowrap=""><input id="DIAGNOSI_2" class="AFCInput" value="" size="8" name="DIAGNOSI_2">&nbsp;<input style="TEXT-TRANSFORM:  uppercase" id="DIAGNOSI_2_DESCR" class="AFCInput" value="" readonly="" size="50" name="DIAGNOSI_2_DESCR">&nbsp;<a id="DIAGNOSI_2_LOV" class="AFCDataLink" href="#"><img alt="lov"></a> <input type="hidden" name="DIAGNOSI_ID_2" value="" id="DIAGNOSI_ID_2"></td></tr>
+    <tr><td><input type="submit" name="Button_Update" value="Salva"></td></tr>
+    </table>
+    </form>
+
+    <a href="CmaSession.do?ASSISTITO_ID=ESEMPIO&amp;EVENTO=ESEMPIO&amp;CODICE_FISCALE=SMPRSS80A01F205X" target="_blank">Storico paziente</a>
+</body></html>
