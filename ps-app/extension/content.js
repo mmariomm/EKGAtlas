@@ -14264,7 +14264,9 @@
       const primaLettura = conPortale ? !dalPortale : daLeggere === vivi;
       // il caricamento da solo all'apertura: un «↓ 2» accanto a ↻, nient'altro
       const au = this._auto, salva = this._salva;
-      const nAuto = au ? (au.labFatto ? 0 : ra ? ra.total - ra.done : au.nLab) + (salva ? salva.totale - salva.fatti : au.nRef) : 0;
+      // (finché i valori non sono finiti almeno 1: dopo l'ultima finestra Risultati viene ancora il portale, 3.98.7 —
+      // un «↓» che spariva in quel momento diceva «finito» mentre lo storico doveva ancora aprirsi)
+      const nAuto = au ? (au.labFatto ? 0 : Math.max(1, ra ? ra.total - ra.done + (this.conPortale() ? 1 : 0) : au.nLab)) + (salva ? salva.totale - salva.fatti : au.nRef) : 0;
       const rilegge = icoIn("aggiorna", 13);   // (html: la freccia che rilegge, poi le parole)
       const etLeggi = au ? rilegge.replace("margin-right:4px;", "") : ra ? `${rilegge}${ra.done}/${ra.total}…` : sotto ? `${rilegge}storico…`
         : salva ? `${rilegge}referti ${salva.fatti}/${salva.totale}…` : primaLettura ? "⭳ Carica i valori" : `${rilegge}Rileggi`;
