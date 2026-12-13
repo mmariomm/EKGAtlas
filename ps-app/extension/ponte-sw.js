@@ -2628,7 +2628,8 @@ const PONTE_TRIAGE_MAX = 34e3;   // la scheda dietro: al più SOTTO_MAX (30 s, b
 const PONTE_TRIAGE_ESITI = {
   login: "il gestionale sul PC è tornato alla pagina d'accesso", pagina: "la lista del triage non si è aperta",
   filtrata: "la lista del triage sul PC è filtrata: toglici il filtro", monca: "la lista del triage è arrivata a metà",
-  "senza scheda": "nella lista smart non c'è la scheda Triage", "due schede": "nella lista smart ci sono due schede Triage",
+  "senza scheda": "nella lista smart sul PC non c'è la linguetta del triage (cercata dal suo indirizzo, PAZIENTI_FILTRO=TRIAGE, non dal nome)",
+  "due schede": "nella lista smart ci sono due linguette del triage", "non scelta": "la lista smart non si è aperta sulla linguetta del triage",
   "ordine in corso": "è partito un ordine sul PC", "carrello aperto": "si è aperto un carrello sul PC", estensione: "l'estensione non ha risposto",
   errore: "la lista del triage non si legge", tempo: "la lista del triage non è arrivata in tempo", chiusa: "la scheda della lista è stata chiusa",
 };
@@ -2667,6 +2668,9 @@ async function ponteTriageOra(d) {
   }
   const t = await ponteSuScheda("triage", {});
   const x = t.ok && t.dati && t.dati.lettura && t.dati.lettura.ts >= t0 ? t.dati.lettura : null;   // (la nostra, non una di prima)
+  // una riga del Registro per ogni lettura, senza pazienti: com'era la linguetta del triage
+  const g = x && x.diag;
+  ponteNota(`iPhone · triage: ${g ? `linguetta trovata dal link ${g.link ? "sì" : "no"} · scelta ${g.scelta ? "sì" : "no"} · righe ${g.righe} · conto nella linguetta ${g.conto === "sì" ? "sì, torna" : g.conto === "no" ? "sì, non torna" : g.conto === "assente" ? "assente" : "—"}` : "nessun esame della pagina (la scheda dietro non ha risposto)"}`);
   if (x && x.esito === "ok" && x.fine) {
     ponteNota(`iPhone · triage letto dietro: ${x.n || 0} in attesa (${x.pagine === 1 ? "una pagina" : `${x.pagine || 2} pagine`})`);
     await ponteScriviStato();
