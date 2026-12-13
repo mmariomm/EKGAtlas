@@ -69,7 +69,7 @@
 
   // ================================================================ CONFIG
   const APP = "PS Assist";
-  const VERSION = "3.98.6";
+  const VERSION = "3.99.0";
   const NS = "psassist:"; // storage namespace
   // La build «mini» (PS Assist · Lettura e stampa): sola lettura. La bandiera
   // la mette sola-lettura.js, caricato prima di content.js (vedi manifest). Qui
@@ -327,13 +327,22 @@
   // dopo un ordine il dialogo delle etichette si apre da solo SOLO se dalla
   // Conferma non ha toccato niente (toccatoDopo). Se no, un tocco su «Stampa».
   const TOCCO = "tocco.v1";
-  let toccoQui = 0, toccoScritto = 0;
+  let toccoQui = 0, toccoScritto = 0, toccoT = 0;
   const nellaStampa = (e) => (e.composedPath ? e.composedPath() : []).some((x) => x && x.id === "psassist-print");
+  // (3.98.6) un tasto non scrive nella memoria del browser: al più una scrittura al secondo, e l'ultima arriva
+  // sempre (un secondo dopo). Ogni scrittura è un «storage» in tutte le altre schede del gestionale.
+  const TOCCO_OGNI_MS = 1000;
+  function scriviTocco() {
+    toccoT = 0;
+    toccoScritto = Date.now();
+    try { localStorage.setItem(NS + TOCCO, String(toccoQui)); } catch { /* resta quello di questa scheda */ }
+  }
   function segnaTocco() {
     toccoQui = Date.now();
-    if (toccoQui - toccoScritto < 300) return;
-    toccoScritto = toccoQui;
-    try { localStorage.setItem(NS + TOCCO, String(toccoQui)); } catch { /* resta quello di questa scheda */ }
+    if (toccoT) return;
+    const fa = toccoQui - toccoScritto;
+    if (fa >= TOCCO_OGNI_MS) scriviTocco();
+    else toccoT = setTimeout(scriviTocco, TOCCO_OGNI_MS - fa);
   }
   function toccatoDopo(t) {
     if (!t) return false;
@@ -352,8 +361,8 @@
   function osservaScrittura() {
     if (scrittura.attivo) return;
     scrittura.attivo = true;
-    document.addEventListener("keydown", (e) => { if (e.isTrusted && !nellaStampa(e)) segnaTocco(); }, true);
-    document.addEventListener("pointerdown", (e) => { if (e.isTrusted && !nellaStampa(e)) segnaTocco(); }, true);
+    document.addEventListener("keydown", (e) => { if (e.isTrusted && !nellaStampa(e)) segnaTocco(); }, { capture: true, passive: true });
+    document.addEventListener("pointerdown", (e) => { if (e.isTrusted && !nellaStampa(e)) segnaTocco(); }, { capture: true, passive: true });
     document.addEventListener("keydown", (e) => {
       if (dalGestionale(e)) { scrittura.tasto = Date.now(); scrittura.toccato = true; }
       else if (e.isTrusted && nelPannello(e)) {
@@ -362,7 +371,7 @@
         if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { scrittura.pannello = 0; scrittura.campoPannello = false; }
         else if (eCampo(t)) { scrittura.pannello = Date.now(); scrittura.campoPannello = true; }
       }
-    }, true);
+    }, { capture: true, passive: true });
     // il cursore in un campo conta se ce l'ha messo lui (un campo col fuoco
     // automatico, appena caricata la pagina, non è qualcuno che scrive);
     // nel pannello, un tocco su un bottone («Conferma») vuol dire che ha smesso
@@ -372,10 +381,11 @@
         scrittura.campoPannello = eCampo(e.composedPath()[0]);
         if (!scrittura.campoPannello) scrittura.pannello = 0;
       }
-    }, true);
+    }, { capture: true, passive: true });
     const cambia = (e) => { if (dalGestionale(e) && eCampo(e.target)) scrittura.cambiato = true; };
-    document.addEventListener("input", cambia, true);
-    document.addEventListener("change", cambia, true);
+    // (3.98.6: tutti passivi, e a ogni tasto solo un numero e un sì: niente memoria del browser, niente pagina da guardare)
+    document.addEventListener("input", cambia, { capture: true, passive: true });
+    document.addEventListener("change", cambia, { capture: true, passive: true });
   }
   // Nel pannello: il cursore in un suo campo (messo lì da lui), o un tasto da
   // poco in un suo campo. Conta solo per quello che lo interromperebbe adesso
@@ -401,6 +411,114 @@
     }
     if (Date.now() - scrittura.tasto < TASTO_MS) return "un tasto premuto da poco";
     return "";
+  }
+
+  // ---- Il medico scrive in un campo NOSTRO (3.98.6) ----
+  // Dal PC vero: «a ogni tasto un ritardo, e il Bloc Maiusc si azzera; anche nella terapia, perché cerca».
+  // Le regole, per ogni campo: (1) un tasto non aspetta niente — nei gestori solo cose da poco; (2) il campo
+  // resta lo stesso nodo mentre si scrive: si rifà quello che gli sta intorno, mai lui (né il fuoco, né il
+  // cursore); (3) quello che ha scritto resta com'è — si normalizza solo la copia per cercare; (4) una ricerca
+  // parte mezzo secondo dopo l'ultimo tasto, un tasto nuovo la rimanda, e una risposta per un testo vecchio
+  // non si mostra; un'anteprima locale (la riga «Inserisci: …») si rifà al più una volta per fotogramma;
+  // (5) mentre cerca lo dice nell'elenco («Cerco…»), mai nel campo.
+  const CERCA_PAUSA_MS = 500;      // una ricerca: mezzo secondo dopo l'ultimo tasto
+  const DISEGNO_PAUSA_MS = 1500;   // un ridisegno da fuori (dati arrivati, il tempo che passa) aspetta la pausa
+  const TESTO_PAUSA_MS = 30e3;     // …in un testo lungo (una textarea) aspetta che l'abbia lasciato
+  // l'ultimo «input» in un nostro campo: quando, e quale (ascoltaBattute)
+  const battuta = { t: 0, el: null };
+  const TIPI_TESTO = /^(text|search|tel|email|url|password)$/i;   // (un numero — le copie — no: si cambia e si lascia)
+  const eTesto = (el) => !!el && (el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && TIPI_TESTO.test(el.type || "text")));
+  // Su una radice nostra (il pannello, la Tabella esami): quando si scrive, e quando si smette di scrivere
+  // (Invio, Esc, Tab, F2, una scorciatoia col Ctrl, un tocco: un gesto, non una lettera — quello che ne segue non
+  // aspetta. Il Maiusc e il Bloc Maiusc no: sono lettere che stanno arrivando).
+  function ascoltaBattute(root) {
+    root.addEventListener("input", (e) => {
+      const t = e.composedPath ? e.composedPath()[0] : e.target;
+      if (eTesto(t)) { battuta.t = performance.now(); battuta.el = t; }
+    }, { capture: true, passive: true });
+    root.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === "Escape" || e.key === "Tab" || /^F\d+$/.test(e.key) || ((e.ctrlKey || e.metaKey) && !e.altKey)) battuta.t = 0;
+    }, { capture: true, passive: true });
+    root.addEventListener("pointerdown", () => { battuta.t = 0; }, { capture: true, passive: true });
+  }
+  // Sta scrivendo in un campo di `root`, col cursore ancora lì? Quanto manca alla pausa (ms), o 0.
+  function staBattendo(root) {
+    const el = battuta.el;
+    if (!el || !battuta.t || !el.isConnected) return 0;
+    const r = el.getRootNode();
+    if ((root && r !== root) || r.activeElement !== el) return 0;
+    return Math.max(0, (el.tagName === "TEXTAREA" ? TESTO_PAUSA_MS : DISEGNO_PAUSA_MS) - (performance.now() - battuta.t));
+  }
+  // Una ricerca che aspetta la pausa. f() la (ri)arma; f.ora() la fa subito (Invio); f.annulla(). La funzione
+  // riceve `vale()`: falso appena un tasto (o un annullo) è arrivato dopo di lei — la sua risposta si butta.
+  function dopoPausa(fn, ms = CERCA_PAUSA_MS) {
+    let t = 0, gen = 0;
+    const via = () => { t = 0; const g = gen; return fn(() => g === gen); };
+    const f = () => { clearTimeout(t); gen++; t = setTimeout(via, ms); };
+    f.ora = () => { clearTimeout(t); gen++; return via(); };
+    f.annulla = () => { clearTimeout(t); t = 0; gen++; };
+    f.inAttesa = () => !!t;
+    return f;
+  }
+  // Un'anteprima tutta locale: al più una volta per fotogramma, fuori dal tasto. f.ora(): subito.
+  function perFotogramma(fn) {
+    let r = 0;
+    const f = () => { if (!r) r = requestAnimationFrame(() => { r = 0; fn(); }); };
+    f.ora = () => { if (r) cancelAnimationFrame(r); r = 0; fn(); };
+    return f;
+  }
+  // Una scrittura che può aspettare (la bozza, lo stato dell'interfaccia): l'ultima, dopo `ms` senza tasti.
+  function piuTardi(fn, ms = 400) {
+    let t = 0;
+    const f = () => { clearTimeout(t); t = setTimeout(() => { t = 0; fn(); }, ms); };
+    f.ora = () => { if (!t) return; clearTimeout(t); t = 0; fn(); };
+    f.annulla = () => { clearTimeout(t); t = 0; };
+    return f;
+  }
+  // ---- rifaiTenendo: il contenuto di `box` rifatto da `html`, ma il campo dove si sta scrivendo (`campo`,
+  // ritrovato per id) resta lo STESSO nodo, e con lui i suoi contenitori: niente si stacca sotto le dita — né il
+  // fuoco, né il cursore, né le maiuscole, né (sul telefono) la tastiera. Del campo non si tocca il valore né lo
+  // stile; gli altri attributi si aggiornano. Se nel nuovo html quel campo non c'è (o non è dove era), false: il
+  // contenuto è rifatto intero. Chi lega gli ascolti per elemento li lega una volta sola al campo tenuto.
+  // (Lo stesso testo nel pannello, src/core/05-utili.js, e nell'app del telefono, public/ponte/app.js.)
+  function rifaiTenendo(box, html, campo) {
+    const t = document.createElement("template");
+    t.innerHTML = html;
+    const nuovo = campo && campo.id && box.contains(campo) ? t.content.querySelector("#" + CSS.escape(campo.id)) : null;
+    const catena = (a, fine) => { const l = []; for (let x = a; x && x !== fine; x = x.parentNode) l.push(x); return l; };
+    const vecchi = nuovo ? catena(campo, box) : [], nuovi = nuovo ? catena(nuovo, t.content) : [];
+    if (!nuovo || vecchi.length !== nuovi.length || vecchi.some((x, i) => x.nodeName !== nuovi[i].nodeName) || (campo.type || "") !== (nuovo.type || "")) {
+      box.innerHTML = html;
+      return false;
+    }
+    let pv = box, pn = t.content;
+    for (let i = vecchi.length - 1; i >= 0; i--) {
+      const v = vecchi[i], n = nuovi[i], tieni = i === 0 ? ["value", "style"] : [];
+      for (const x of [...pv.childNodes]) if (x !== v) pv.removeChild(x);
+      while (pn.firstChild && pn.firstChild !== n) pv.insertBefore(pn.firstChild, v);
+      while (n.nextSibling) pv.appendChild(n.nextSibling);
+      for (const a of [...v.attributes]) if (!tieni.includes(a.name) && !n.hasAttribute(a.name)) v.removeAttribute(a.name);
+      for (const a of [...n.attributes]) if (!tieni.includes(a.name) && v.getAttribute(a.name) !== a.value) v.setAttribute(a.name, a.value);
+      pv = v; pn = n;
+    }
+    return true;
+  }
+  // ---- fine rifaiTenendo
+  // Un ascolto legato a un elemento una volta sola (il campo tenuto da rifaiTenendo li ha già).
+  const primaVolta = (el, k) => { if (!el) return false; const s = el._psaLegati || (el._psaLegati = new Set()); if (s.has(k)) return false; s.add(k); return true; };
+  // Il campo di testo col fuoco in `root`, e dove ha il cursore (per rimetterlo uguale dopo un ridisegno).
+  function cursoreDi(root) {
+    const a = root && root.activeElement;
+    if (!eTesto(a) || !a.id) return null;
+    try { return { id: a.id, a: a.selectionStart, b: a.selectionEnd, dir: a.selectionDirection || "none", su: a.scrollTop }; } catch { return { id: a.id, a: null }; }
+  }
+  // …e rimesso: il fuoco (se non è andato altrove) e lo stesso cursore.
+  function rimettiCursore(root, c, fuocoLibero = true) {
+    const el = c && root.getElementById ? root.getElementById(c.id) : null;
+    if (!eTesto(el)) return;
+    if (root.activeElement !== el) { if (!fuocoLibero) return; el.focus({ preventScroll: true }); }
+    if (c.a == null) return;
+    try { if (el.selectionStart !== c.a || el.selectionEnd !== c.b) el.setSelectionRange(c.a, c.b, c.dir); el.scrollTop = c.su; } catch { /* niente */ }
   }
 
   function param(url, name) {
@@ -4906,8 +5024,8 @@
       segInputUltimo = ora;
       ask({ t: "segueInput", ...(scrive ? { scrive: true } : {}) }).catch(() => {});
     };
-    document.addEventListener("pointerdown", dici, true);
-    document.addEventListener("keydown", dici, true);
+    document.addEventListener("pointerdown", dici, { capture: true, passive: true });
+    document.addEventListener("keydown", dici, { capture: true, passive: true });
   }
 
   // ---- le letture che chiede il service worker: una GET, da questa scheda
@@ -7285,6 +7403,9 @@
              background: #F4F8FB; border: 1px solid #E3E8EF; border-radius: 5px; padding: 1px 5px; }
     .acitem.on .actag { margin-left: 0; }
     .acempty { padding: 8px; font-size: 12px; color: var(--neutro); }
+    /* (3.98.6) una ricerca in attesa della pausa: lo dice l'elenco, piano — mai la casella */
+    .accerco, .cerco { padding: 4px 8px; font-size: 11.5px; color: var(--neutro); }
+    .cerco[hidden] { display: none; }
     .list { border: 1px solid #D9E2EC; border-radius: 10px; max-height: 320px; overflow: auto; margin-top: 6px; }
     .list label { display: flex; gap: 8px; padding: 9px 10px; font-size: 12px; cursor: pointer; align-items: baseline; border-bottom: 1px solid #EEF2F6; }
     .list label:hover { background: #F4F8FB; }
@@ -9127,6 +9248,8 @@
       window.addEventListener("pointerdown", this._fuori, true);
       // il fuoco sopravvive al ridisegno: dopo ogni azione resta dov'era
       this.root.addEventListener("focusin", (e) => { const id = e.target && e.target.id; if (id) this._fuocoId = id; });
+      // (3.98.6) chi scrive in un campo del pannello: un ridisegno da fuori aspetta la pausa (render)
+      ascoltaBattute(this.root);
       // …ma uscito dal pannello verso un campo della pagina, il pannello non lo rivuole (fuocoLibero)
       this.root.addEventListener("focusout", () => setTimeout(() => { if (!this.fuocoLibero()) { this._fuocoId = null; this._qFocus = false; this.acFocus = false; this._filtroFuoco = false; this._icdFocus = false; } }, 0));
       // I promemoria: un tocco sulla pill apre il suo elenco, la sveglia apre
@@ -9592,6 +9715,16 @@
         ts: Date.now(),
       });
     }
+    // (3.98.6) mentre si scrive: lo stato si salva dopo l'ultimo tasto, non a ogni tasto (e prima che la pagina se ne vada)
+    persistUiPresto() {
+      if (!this._persistPresto) {
+        this._persistPresto = piuTardi(() => this.persistUi(), 400);
+        addEventListener("pagehide", () => this._persistPresto.ora());
+      }
+      this._persistPresto();
+    }
+    // la zona della Conferma, una volta per fotogramma mentre si scrive
+    refreshCommitPresto() { (this._commitPresto || (this._commitPresto = perFotogramma(() => this.refreshCommit())))(); }
     applyAfterNav() {
       const a = tabStore.get("afterNav.v1", null);
       if (!a || a.ep !== this.episodeId || Date.now() - (a.ts || 0) > 60e3) return;
@@ -11477,6 +11610,14 @@
       // sa e la può chiudere). Ogni chiamata a render() finisce qui.
       if (SOLA_LETTURA) return this.renderBadge();
       if (extPersa()) return this.renderScaduta();
+      // (3.98.6) il medico sta scrivendo in un campo del pannello: il campo non si rifà sotto le sue dita. Un
+      // ridisegno che non viene da un suo gesto (dati arrivati, il tempo che passa) aspetta la pausa; i suoi
+      // gesti (Invio, Esc, Tab, un tocco) passano subito (ascoltaBattute).
+      const rinvio = staBattendo(this.root);
+      clearTimeout(this._rinvioT);
+      if (rinvio) { this._rinvioT = setTimeout(() => this.render(), rinvio + 30); return; }
+      // il campo col cursore, se il ridisegno lo rifà: lo stesso cursore, dopo
+      const cursore = cursoreDi(this.root);
       const patientName = this.pageType === "vista" ? this.nomePaziente() : nomeInPagina();
       // (su una pagina «altra» l'episodio è quello che il pannello ha
       // riconosciuto, o nessuno: non il primo link che la pagina porta)
@@ -11747,6 +11888,8 @@
         if (el) { el.scrollTop = top; el.scrollLeft = left; }
       }
       this._bordiStanza?.();   // i bordi sfumati della mappa, sullo scorrimento appena rimesso
+      // (il campo dove scriveva, rifatto: il cursore e la selezione di prima, non «in fondo»)
+      if (cursore) rimettiCursore(this.root, cursore, !this.root.activeElement && this.fuocoLibero());
       if (this._fuocoId && !this.root.activeElement && this.fuocoLibero()) {
         const f = this.root.getElementById ? this.root.getElementById(this._fuocoId) : null;
         if (f && !/^(INPUT|TEXTAREA)$/.test(f.tagName)) f.focus({ preventScroll: true });
@@ -12596,7 +12739,7 @@
     stanzaNome(tipo, o) {
       const r = this._stanzaRinomina;
       if (this.stanzaEdit && r && r.tipo === tipo && r.id === o.id) {
-        return `<input type="text" class="stnomein" maxlength="24" value="${esc(r.testo)}" spellcheck="false" autocomplete="off" aria-label="Nome ${tipo === "area" ? "dell'area" : o.forma === "sedia" ? "della sedia" : "del letto"}">`;
+        return `<input type="text" class="stnomein" id="stnomein" maxlength="24" value="${esc(r.testo)}" spellcheck="false" autocomplete="off" aria-label="Nome ${tipo === "area" ? "dell'area" : o.forma === "sedia" ? "della sedia" : "del letto"}">`;
       }
       return this.stanzaEdit
         ? `<span class="stname" data-stnome="${tipo}" role="button" tabindex="0" title="Tocca per rinominare, trascina per spostare">${esc(o.nome)}</span>`
@@ -12747,10 +12890,12 @@
           cerca.setSelectionRange(a, z);
           this._filtroFuoco = false; this._filtroSel = null;
         }
-        cerca.addEventListener("input", () => { this._filtro = cerca.value; this.filtroApplica(); });
+        // (3.98.6) la lista si stringe al prossimo fotogramma, non nel tasto
+        const applica = this._filtroPresto || (this._filtroPresto = perFotogramma(() => this.filtroApplica()));
+        cerca.addEventListener("input", () => { this._filtro = cerca.value; applica(); });
         cerca.addEventListener("keydown", (e) => {
           if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); this.filtroChiudi(); }
-          else if (e.key === "Enter") { e.preventDefault(); const ep = this.filtroUnico(); if (ep) this.apriPaziente(ep, "esiti"); }
+          else if (e.key === "Enter") { e.preventDefault(); applica.ora(); const ep = this.filtroUnico(); if (ep) this.apriPaziente(ep, "esiti"); }
         });
       }
       $("#pzcercax")?.addEventListener("click", () => this.filtroChiudi());
@@ -12840,11 +12985,12 @@
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
       const esc = e.key === "Escape";
       if (!esc && !/^\p{L}$/u.test(e.key || "")) return;
-      if (this.collapsed || this.stanzaEdit || this.menuAperto || this._stanzaPresa || this._stanzaMenu?.menu?.isConnected || this._promMenu?.menu?.isConnected
-          || this._df || !this.root.querySelector(".pzunita")) return;
+      if (this.collapsed || this.stanzaEdit || this.menuAperto || this._stanzaPresa || this._stanzaMenu?.menu?.isConnected || this._promMenu?.menu?.isConnected || this._df) return;
       const via = e.composedPath ? e.composedPath() : [], t = via[0];
       // dal pannello, o da nessuna parte (la finestra copre la pagina): mai da un elemento del gestionale
+      // (3.98.6: prima questo, poi il resto — un tasto nella pagina non cerca niente nel pannello)
       if (!via.includes(this.host) && t && t !== document.body && t !== document.documentElement && t !== document) return;
+      if (!this.root.querySelector(".pzunita")) return;
       const campo = t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || "") || t.isContentEditable);
       // Esc col filtro aperto lo toglie, prima di ridurre la finestra (vedi escLocale);
       // dal campo di un promemoria, l'Esc è del campo
@@ -13581,11 +13727,7 @@
       // se somiglia a degli esami del catalogo, sotto compaiono — per primo
       // «usa come quesito», poi gli esami. Scelto un esame, nella casella
       // torna il quesito di prima.
-      const qTesto = (this._q || "").trim();
-      const qHits = canOneClick && this._cerca ? this.esamiDalQuesito(qTesto, cat) : [];
-      const qDrop = qHits.length ? `<div class="acdrop" id="qdrop">
-          <button type="button" class="acquesito" id="usaq" title="Tieni il testo come quesito (Invio)">Quesito: «${esc(qTesto)}»</button>
-          ${this.vociEsami(qHits, cat)}</div>` : "";
+      const qDrop = canOneClick ? this.qDropHtml(cat) : "";
       const quesitoSec = canOneClick ? `
         <div class="sec rq">
           <div class="qrow">
@@ -15090,7 +15232,9 @@
       });
       // trascinare dalla maniglia ⋮⋮, col mouse o col dito
       pop.addEventListener("pointerdown", (ev) => { const g = ev.target.closest(".dfgrip"); if (g) this.dfTrascina(ev, g.closest(".dfi")); });
-      inp.addEventListener("input", () => { if (this._df) this._df.testo = inp.value; this.dfSuggerisci(inp); });
+      // (3.98.6) un tasto: il testo; «promemoria: …» sotto il campo al prossimo fotogramma
+      const suggerisci = perFotogramma(() => { if (inp.isConnected) this.dfSuggerisci(inp); });
+      inp.addEventListener("input", () => { if (this._df) this._df.testo = inp.value; suggerisci(); });
       inp.addEventListener("keydown", (ev) => {
         if (ev.key !== "Enter") return;
         ev.preventDefault();
@@ -15159,7 +15303,9 @@
     perLega(inp, box, ep) {
       if (!inp || !box) return;
       const rifai = () => this.perAggiorna(inp, box, typeof ep === "function" ? ep() : ep);
-      inp.addEventListener("input", rifai);
+      // (3.98.6) «per chi?» cerca fra i pazienti: al prossimo fotogramma, non nel tasto
+      const presto = perFotogramma(() => { if (inp.isConnected) rifai(); });
+      inp.addEventListener("input", presto);
       box.addEventListener("pointerdown", (ev) => { if (ev.target.closest("button")) ev.preventDefault(); });
       box.addEventListener("click", (ev) => {
         const b = ev.target.closest("button");
@@ -16118,7 +16264,7 @@
       if (!e) return;
       const testo = e.testo, n = (e.nAnt = (e.nAnt || 0) + 1);
       ask({ t: "etichettaAnteprima", testo }).then((r) => {
-        if (this._eti !== e || e.nAnt !== n) return;
+        if (this._eti !== e || e.nAnt !== n || e.testo !== testo) return;   // (per un testo che non c'è più: via)
         e.ant = r && (r.ok || r.errore) ? r : { ok: false, errore: "PS Assist non risponde: ricarica la pagina" };
         const d = (r && r.dove) || {};
         if (!e.dest || (e.dest !== "stazione" && !d.qui) || (e.dest !== "qui" && !d.stazione)) e.dest = this.etiDestIniziale(d);
@@ -16167,7 +16313,7 @@
       if (t) {
         t.addEventListener("input", () => {
           e.testo = t.value; e.sel = [t.selectionStart, t.selectionEnd]; e.rid = ""; e.esito = null;
-          clearTimeout(this._etiT); this._etiT = setTimeout(() => this.etiAnteprima(), 120);
+          clearTimeout(this._etiT); this._etiT = setTimeout(() => this.etiAnteprima(), CERCA_PAUSA_MS);   // (la chiede al PC: dopo la pausa)
         });
         t.addEventListener("focus", () => { e.fuoco = true; });
         // (un ridisegno toglie il campo e lo rimette, col cursore: lì il fuoco non si è perso)
@@ -16254,7 +16400,9 @@
         if (this._icdStato !== "assente") this.icdCarica();
         return `<div class="hint">${this._icdStato === "assente" ? ICD_MANCA : "Carico il catalogo ICD-10…"}</div>`;
       }
-      const r = icdCerca(this._icd, q, tue);
+      // (3.98.6) la ricerca si fa dopo la pausa, una volta per testo: le frecce e i ridisegni rifanno solo l'elenco
+      const c = this._icdCache;
+      const r = c && c.q === q && c.cat === this._icd ? c.r : (this._icdCache = { q, cat: this._icd, r: icdCerca(this._icd, q, tue) }).r;
       this._icdRighe = r.righe.map(({ k }) => ({ c: this._icd.voci[k].c, t: this._icd.voci[k].t }));
       if (!r.totale) return `<div class="hint">${ICD_NESSUNA}</div>`;
       const I = this._icd;
@@ -16299,6 +16447,7 @@
       }
       if (ok || scritto) {
         if (ok) diagCopiata(x.c, x.t);
+        this._icdCache = null;   // («Le tue» sono cambiate)
         b?.closest(".icdr")?.classList.add("fatto");   // «✓ copiato» sulla riga, finché il pannello si riduce
         if (b && avviso) b.title = avviso;
         // riaperto, la casella è vuota e mostra «Le tue»: pronta per un'altra diagnosi
@@ -16311,8 +16460,18 @@
       if (!q) return;
       q.addEventListener("focus", () => { this._icdFocus = true; if (!this._icd && this._icdStato !== "assente") this.icdCarica(); });
       q.addEventListener("blur", () => { if (!this._staccando) this._icdFocus = false; });
-      q.addEventListener("input", () => { this._icdQ = q.value; this._icdSel = 0; this.icdAggiorna(); });
+      // (3.98.6) un tasto: il testo e «Cerco…» sopra l'elenco; la ricerca nel catalogo (migliaia di voci) mezzo
+      // secondo dopo l'ultimo tasto, e una per testo. A casella vuota «Le tue» subito (sono poche).
+      const cerca = (q._cerca = dopoPausa((vale) => { if (vale() && q.isConnected) this.icdAggiorna(); }));
+      q.addEventListener("input", () => {
+        this._icdQ = q.value; this._icdSel = 0;
+        if (!diagParole(q.value).length) { cerca.annulla(); this.icdAggiorna(); return; }
+        this.acCerco(this.root.querySelector("#icdris"));
+        cerca();
+      });
       q.addEventListener("keydown", (e) => {
+        // (Invio o una freccia prima della pausa: la ricerca adesso, sul testo scritto — mai la voce di un testo vecchio)
+        if ((e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Enter") && cerca.inAttesa()) cerca.ora();
         const n = (this._icdRighe || []).length;
         if (e.key === "ArrowDown" || e.key === "ArrowUp") {
           if (!n) return;
@@ -16325,6 +16484,7 @@
         } else if (e.key === "Escape") {
           // piena: Esc la svuota; vuota: Esc fa quello che fa sul pannello (lo riduce alla pill)
           e.preventDefault(); e.stopPropagation();
+          cerca.annulla();
           if (!q.value) { this.riduci(); return; }
           q.value = this._icdQ = ""; this._icdSel = 0; this.icdAggiorna();
         }
@@ -16336,6 +16496,7 @@
           const tue = { ...(store.get(DIAG_TUE, {}) || {}) };
           delete tue[v.getAttribute("data-icdvia")];
           store.set(DIAG_TUE, tue);
+          this._icdCache = null;
           this.icdAggiorna();
         } else if (t) this.icdCopia(Number(t.getAttribute("data-icdtesto")), true);
         else if (c) this.icdCopia(Number(c.getAttribute("data-icdi")), false);
@@ -16655,15 +16816,24 @@
       const el = id && /^ter/.test(id) && this.root.getElementById ? this.root.getElementById(id) : null;
       if (el) { el.focus({ preventScroll: true }); if (sel) { try { el.setSelectionRange(sel[0], sel[1]); } catch { /* niente */ } } }
     }
-    viewTerapia() {
-      const t = this.ter || (this.ter = { voci: [], q: "" });
-      const pref = terapiaPreferiti(), q = normTer(t.q).toUpperCase();
-      const scelte = new Set(t.voci.map(chiaveTer));
-      const dose = (p) => [p.qta && `${p.qta}${p.um ? " " + p.um.t : ""}`, !p.qta && p.um && p.um.t, p.via && p.via.t, p.dil && p.dil.t,
+    terDose(p) {
+      return [p.qta && `${p.qta}${p.um ? " " + p.um.t : ""}`, !p.qta && p.um && p.um.t, p.via && p.via.t, p.dil && p.dil.t,
         p.freq && `freq. ${p.freq}`, p.durata && `durata ${p.durata}`, p.continua && "continua", p.bisogno && "al bisogno"].filter(Boolean).join(" · ");
+    }
+    // i preferiti che tornano col testo scritto, e «＋ inserito così»: rifatti da soli mentre si scrive (3.98.6: la
+    // casella resta quella — terRisultati, una volta per fotogramma; il testo scritto non si tocca, si confronta in maiuscolo)
+    terRisHtml() {
+      const t = this.ter, pref = terapiaPreferiti(), q = normTer(t.q).toUpperCase(), dose = (p) => this.terDose(p);
+      const scelte = new Set(t.voci.map(chiaveTer));
       const lista = (q ? pref.filter((p) => normTer(p.descr).toUpperCase().includes(q)) : pref).slice(0, 30);
       const righe = lista.map((p) => { const k = chiaveTer(p); return `<button class="ricrisv${scelte.has(k) ? " on" : ""}" data-terpref="${esc(k)}" aria-pressed="${scelte.has(k)}" title="${esc(p.descr)} — ${esc(dose(p) || "senza dose")}"><b>${esc(p.descr)}</b> ${esc(dose(p))}</button>`; }).join("");
       const nuovo = q.length >= 3 && !lista.some((p) => normTer(p.descr).toUpperCase() === q);
+      return `${righe || `<span class="ricnota">${pref.length ? `Nessun preferito con «${esc(t.q)}».` : "Ancora nessuno: si imparano da soli da quello che confermi nella pagina Terapia del gestionale."}</span>`}
+            ${nuovo ? `<button class="ricrisv" id="ternuovo" title="Lo scrivo così nella riga nuova della pagina Terapia, senza la tendina: la dose la scrivi tu">＋ «${esc(farmacoTesto({ descr: t.q, nuovo: true }))}»: inserito così, senza la tendina</button>` : ""}`;
+    }
+    viewTerapia() {
+      const t = this.ter || (this.ter = { voci: [], q: "" });
+      const dose = (p) => this.terDose(p);
       const voci = t.voci.map((v, i) => `
         <div class="ricv"><span class="ricvd" title="${esc(v.descr)}">${i + 1}. ${esc(v.descr)} <i>${esc(v.nuovo ? "scritto a mano, senza la tendina: la dose la scrivi tu" : dose(v))}</i></span>
           <button class="ricx" data-tervia="${i}" title="Togli" aria-label="Togli ${esc(v.descr)}">✕</button></div>`).join("");
@@ -16673,8 +16843,7 @@
           ${link ? "" : `<div class="ricstato warn">Il pulsante «Terapia» del gestionale non c'è in questa pagina: la terapia si scrive a mano.</div>`}
           <div class="lbl">Preferiti</div>
           <div class="riccerca"><input id="terq" type="search" autocomplete="off" spellcheck="false" value="${esc(t.q)}" placeholder="Cerca un farmaco…" aria-label="Cerca fra i preferiti, o un farmaco nuovo"></div>
-          <div class="ricris">${righe || `<span class="ricnota">${pref.length ? `Nessun preferito con «${esc(t.q)}».` : "Ancora nessuno: si imparano da soli da quello che confermi nella pagina Terapia del gestionale."}</span>`}
-            ${nuovo ? `<button class="ricrisv" id="ternuovo" title="Lo scrivo così nella riga nuova della pagina Terapia, senza la tendina: la dose la scrivi tu">＋ «${esc(farmacoTesto({ descr: t.q, nuovo: true }))}»: inserito così, senza la tendina</button>` : ""}</div>
+          <div class="ricris" id="terris">${this.terRisHtml()}</div>
           <div class="lbl">Da preparare${t.voci.length ? ` (${t.voci.length})` : ""}</div>
           <div class="ricvoci">${voci || `<span class="ricnota">Scegli un preferito, o cerca un farmaco.</span>`}</div>
           <button class="btn primary" id="terprepara" style="margin-top:10px"${link && t.voci.length && !this.giroQui() ? "" : " disabled"}>Prepara nel gestionale</button>
@@ -16685,18 +16854,23 @@
     legaTerapia($) {
       const t = this.ter;
       if (!t) return;
-      $("#terq")?.addEventListener("input", (e) => { t.q = e.target.value; this.terRidisegna(); });
-      $("#ternuovo")?.addEventListener("click", () => {
-        const d = normTer(t.q).slice(0, 200);
-        if (d.length >= 3 && t.voci.length < 10) t.voci.push({ descr: farmacoTesto({ descr: d, nuovo: true }), nuovo: true });   // (scritto a mano: così com'è, in maiuscolo)
-        t.q = ""; this.terRidisegna();
+      // (3.98.6) un tasto: il testo, e l'elenco sotto rifatto al prossimo fotogramma — mai il pannello, mai la casella
+      const ris = (this._terRis || (this._terRis = perFotogramma(() => { const el = this.root.querySelector("#terris"); if (el && this.ter) el.innerHTML = this.terRisHtml(); })));
+      $("#terq")?.addEventListener("input", (e) => { t.q = e.target.value; ris(); });
+      // (i tocchi sull'elenco: ascoltati dal suo contenitore, che resta mentre l'elenco si rifà)
+      $("#terris")?.addEventListener("click", (e) => {
+        const nuovo = e.target.closest?.("#ternuovo"), b = e.target.closest?.("[data-terpref]");
+        if (nuovo) {
+          const d = normTer(t.q).slice(0, 200);
+          if (d.length >= 3 && t.voci.length < 10) t.voci.push({ descr: farmacoTesto({ descr: d, nuovo: true }), nuovo: true });   // (scritto a mano: così com'è, in maiuscolo)
+          t.q = ""; this.terRidisegna();
+        } else if (b) {
+          const k = b.getAttribute("data-terpref"), p = terapiaPreferiti().find((x) => chiaveTer(x) === k);
+          if (t.voci.some((v) => chiaveTer(v) === k)) t.voci = t.voci.filter((v) => chiaveTer(v) !== k);
+          else if (p && t.voci.length < 10) { const { n, ts, ...v } = p; t.voci.push(v); }
+          this.terRidisegna();
+        }
       });
-      this.root.querySelectorAll("[data-terpref]").forEach((b) => b.addEventListener("click", () => {
-        const k = b.getAttribute("data-terpref"), p = terapiaPreferiti().find((x) => chiaveTer(x) === k);
-        if (t.voci.some((v) => chiaveTer(v) === k)) t.voci = t.voci.filter((v) => chiaveTer(v) !== k);
-        else if (p && t.voci.length < 10) { const { n, ts, ...v } = p; t.voci.push(v); }
-        this.terRidisegna();
-      }));
       this.root.querySelectorAll("[data-tervia]").forEach((b) => b.addEventListener("click", () => { t.voci.splice(Number(b.getAttribute("data-tervia")), 1); this.terRidisegna(); }));
       $("#terprepara")?.addEventListener("click", () => this.terPrepara());
       $("#tercopia")?.addEventListener("click", (e) => this.copiaResoconto("terapia", e.currentTarget));
@@ -17097,10 +17271,26 @@
 
     // la ricerca nella pagina esami (là non c'è un quesito)
     viewBrowse(cat) {
+      return `<div class="ac"><input id="acq" type="search" autocomplete="off" placeholder="altri esami…" value="${esc(this.acq || "")}">${this.acDropHtml(cat)}</div>`;
+    }
+    // le tendine sotto le due caselle (3.98.6: rifatte da sole dopo la pausa, la casella resta quella — acCerca, qCerca)
+    acDropHtml(cat) {
       const q = (this.acq || "").trim().toUpperCase();
-      const hits = this.cercaEsami(q, cat);
-      const drop = q.length >= 2 ? `<div class="acdrop">${this.vociEsami(hits, cat) || `<div class="acempty">Nessun esame trovato</div>`}</div>` : "";
-      return `<div class="ac"><input id="acq" type="search" autocomplete="off" placeholder="altri esami…" value="${esc(this.acq || "")}">${drop}</div>`;
+      if (q.length < 2) return "";
+      return `<div class="acdrop">${this.vociEsami(this.cercaEsami(q, cat), cat) || `<div class="acempty">Nessun esame trovato</div>`}</div>`;
+    }
+    qDropHtml(cat) {
+      const qTesto = (this._q || "").trim();
+      const qHits = this._cerca ? this.esamiDalQuesito(qTesto, cat) : [];
+      return qHits.length ? `<div class="acdrop" id="qdrop">
+          <button type="button" class="acquesito" id="usaq" title="Tieni il testo come quesito (Invio)">Quesito: «${esc(qTesto)}»</button>
+          ${this.vociEsami(qHits, cat)}</div>` : "";
+    }
+    // «Cerco…» al posto delle voci di un elenco già aperto (mai nella casella): la ricerca aspetta la pausa, e le
+    // voci di prima — di un testo che non c'è più — non si toccano più (una sola scrittura, al primo tasto)
+    acCerco(drop) {
+      if (!drop || drop.firstElementChild?.classList.contains("accerco")) return;
+      drop.innerHTML = `<div class="accerco" role="status">Cerco…</div>`;
     }
     vociEsami(hits, cat) {
       return hits.slice(0, 12).map((h) => `<button class="acitem ${this.isSel(h.res, h.code) ? "on" : ""}" data-res="${esc(h.res)}" data-code="${esc(h.code)}" title="${esc(h.label)}">
@@ -17691,7 +17881,10 @@
         if (k && eoVoci()[k]) this.setView("eotesto", k);
       }));
       const eoArea = this.root.querySelector("#eoarea");
-      if (eoArea) eoArea.addEventListener("input", () => tabStore.set(this.eoDraftKey(this.viewId), { ts: Date.now(), testo: eoArea.value }));
+      // (3.98.6) la bozza si salva dopo l'ultimo tasto (e uscendo dal campo, o dalla pagina), non a ogni tasto
+      const vistaId = this.viewId;   // (la bozza è di QUESTO foglio, anche scritta dopo un ridisegno su un altro)
+      const bozzaEo = eoArea && this.bozzaPresto(() => tabStore.set(this.eoDraftKey(vistaId), { ts: Date.now(), testo: eoArea.value }));
+      if (eoArea) { eoArea.addEventListener("input", bozzaEo); eoArea.addEventListener("blur", bozzaEo.ora); }
       $("#eocopia")?.addEventListener("click", async () => {
         const ok = await copiaTesto(eoArea ? eoArea.value : "");
         segnaCopia(this.root.querySelector("#eocopia"), ok);
@@ -17702,6 +17895,7 @@
         if (!eoArea || !v) return;
         if (!eoArea.value.trim()) { this.message = "Il testo è vuoto: non lo salvo."; this.render(); return; }
         const scritto = salvaEo(this.viewId, eoArea.value);
+        this._bozza?.annulla();   // (la bozza che aspettava non torna dopo il salvataggio)
         tabStore.set(this.eoDraftKey(this.viewId), null);
         this.setView("eo", null, scritto
           ? { ok: `«${v.nome}» salvato: sarà questo il testo copiato d'ora in poi.` }
@@ -17714,6 +17908,7 @@
         const mostra = () => { const x = this.root.querySelector("#eoreset"); if (!x) return; const a = this.armatoDi(k); x.textContent = a ? EO_RESET_ARMATO : "↺ Originale"; x.classList.toggle("armato", a); };
         if (!this.dueTocchi(k, mostra)) return;
         const scritto = ripristinaEo(this.viewId);
+        this._bozza?.annulla();   // (la bozza che aspettava non torna dopo il salvataggio)
         tabStore.set(this.eoDraftKey(this.viewId), null);
         this.setView("eo", null, scritto ? { ok: `«${v.nome || "Testo"}» riportato all'originale.` } : "Non ripristinato: la memoria di questo browser è bloccata.");
       });
@@ -17721,10 +17916,13 @@
       // or a mis-click can no longer throw away a rewritten sheet
       const area = this.root.querySelector("#dimarea");
       const inNome = this.root.querySelector("#dimnome");
-      const bozza = () => tabStore.set(this.dimDraftKey(this.viewId), { ts: Date.now(), testo: area ? area.value : "", ...(inNome ? { nome: inNome.value } : {}) });
-      if (area) area.addEventListener("input", bozza);
+      const bozza = () => tabStore.set(this.dimDraftKey(vistaId), { ts: Date.now(), testo: area ? area.value : "", ...(inNome ? { nome: inNome.value } : {}) });
+      // (3.98.6) a ogni tasto solo la sveglia: la bozza (il foglio intero) si scrive dopo l'ultimo tasto, e uscendo
+      const bozzaPresto = (area || inNome) && this.bozzaPresto(bozza);
+      if (area) { area.addEventListener("input", bozzaPresto); area.addEventListener("blur", bozzaPresto.ora); }
       if (inNome) {
-        inNome.addEventListener("input", bozza);
+        inNome.addEventListener("input", bozzaPresto);
+        inNome.addEventListener("blur", bozzaPresto.ora);
         inNome.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); area?.focus(); } });
         if (!inNome.value && !this.root.activeElement && this.fuocoLibero()) inNome.focus();   // un foglio nuovo comincia dal nome
       }
@@ -17752,6 +17950,7 @@
         let k = this.viewId;
         if (nuovo) do k = "mio-" + Math.random().toString(36).slice(2, 8); while (tutte[k] || DIMISSIONI[k]);
         const scritto = salvaDimissione(k, nome, area.value);
+        this._bozza?.annulla();   // (la bozza che aspettava non torna dopo il salvataggio)
         tabStore.set(this.dimDraftKey(this.viewId), null);
         this.log(`${now()}  foglio di dimissione «${nome}» ${nuovo ? "aggiunto" : "aggiornato"}`);
         // never say "saved" when the browser refused to write it
@@ -17768,6 +17967,7 @@
         if (!this.dueTocchi(k, mostra)) return;
         const nome = d.nome || this.viewId;
         const scritto = ripristinaDimissione(this.viewId);
+        this._bozza?.annulla();   // (la bozza che aspettava non torna dopo il salvataggio)
         tabStore.set(this.dimDraftKey(this.viewId), null);
         this.setView("dimissioni", null, !scritto
           ? `«${nome}» non ${d.mio ? "eliminato" : "ripristinato"}: la memoria di questo browser è bloccata.`
@@ -17968,30 +18168,40 @@
       // scelto un esame (o con Esc) nella casella torna il quesito di prima.
       if (qEl) {
         if (!this._cerca) this._qBase = this._q || "";
-        const chiudi = (testo) => { this._q = testo; qEl.value = testo; this._cerca = false; this.persistUi(); this.render(); };
-        qEl.addEventListener("input", () => {
-          this._q = qEl.value; this.quesitoMio = true; this.persistUi();
-          const ha = this.esamiDalQuesito(this._q, fullCatalog()).length > 0;
-          if (!ha) this._qBase = this._q;   // non somiglia a un esame: è il quesito
-          const aperto = !!root.querySelector("#qdrop");
-          this._cerca = ha;
-          if (ha || aperto) { this._qFocus = true; this.render(); } else this.refreshCommit();
-        });
-        qEl.addEventListener("keydown", (e) => {
-          if (e.key === "Enter" && !e.ctrlKey && !e.metaKey && root.querySelector("#qdrop")) { e.preventDefault(); this._qBase = this._q; this._qFocus = true; chiudi(this._q); }
-          else if (e.key === "Escape" && (root.querySelector("#qdrop") || qEl.value !== this._qBase)) { e.preventDefault(); e.stopPropagation(); this._qFocus = true; chiudi(this._qBase || ""); }
-        });
-        qEl.addEventListener("blur", () => {
-          if (!qEl.isConnected || this._staccando) return;   // (tolta da un ridisegno: non è il medico che se ne va)
-          this._qFocus = false;
-          setTimeout(() => {
-            if (root.activeElement?.id === "q" || !this._cerca) return;
-            this._cerca = false; this._qBase = this._q;
-            if (root.querySelector("#qdrop")) this.render();
-          }, 200);
-        });
+        const chiudi = (testo) => { qEl._cerca?.annulla(); this._q = testo; if (qEl.value !== testo) qEl.value = testo; this._cerca = false; this.persistUi(); this.render(); };
+        // (3.98.6) un tasto: il testo e la Conferma (una volta per fotogramma), niente altro; la ricerca degli
+        // esami nel testo parte mezzo secondo dopo l'ultimo tasto, e rifà solo la tendina sotto la casella.
+        // (La casella tenuta da un ridisegno della Tabella — rifaiTenendo — ha già i suoi ascolti.)
+        if (primaVolta(qEl, "q")) {
+          qEl._cerca = dopoPausa((vale) => this.qCerca(root, qEl, vale));
+          qEl.addEventListener("input", () => {
+            // (il testo di prima non è ancora stato guardato — la pausa non c'è stata: lo guarda qCerca, per il quesito di prima)
+            if (qEl._cerca.inAttesa()) this._qSospeso = this._q;
+            this._q = qEl.value; this.quesitoMio = true; this._qFocus = true;
+            this.persistUiPresto();
+            this.refreshCommitPresto();
+            this.acCerco(root.querySelector("#qdrop"));
+            qEl._cerca();
+          });
+          qEl.addEventListener("keydown", (e) => {
+            // (Invio o Esc prima della pausa: prima la ricerca, sul testo scritto — com'era quando cercava a ogni tasto)
+            if ((e.key === "Enter" || e.key === "Escape") && qEl._cerca.inAttesa()) qEl._cerca.ora();
+            if (e.key === "Enter" && !e.ctrlKey && !e.metaKey && root.querySelector("#qdrop")) { e.preventDefault(); this._qBase = this._q; this._qFocus = true; chiudi(this._q); }
+            else if (e.key === "Escape" && (root.querySelector("#qdrop") || qEl.value !== this._qBase)) { e.preventDefault(); e.stopPropagation(); this._qFocus = true; chiudi(this._qBase || ""); }
+          });
+          qEl.addEventListener("blur", () => {
+            if (!qEl.isConnected || this._staccando) return;   // (tolta da un ridisegno: non è il medico che se ne va)
+            this._qFocus = false;
+            setTimeout(() => {
+              if (root.activeElement?.id === "q" || !this._cerca) return;
+              qEl._cerca.annulla();
+              this._cerca = false; this._qBase = this._q;
+              if (root.querySelector("#qdrop")) this.render();
+            }, 200);
+          });
+        }
         $("#usaq")?.addEventListener("click", () => { this._qBase = this._q; chiudi(this._q); });
-        if (pannello && this._qFocus && this.fuocoLibero()) { qEl.focus(); qEl.setSelectionRange(qEl.value.length, qEl.value.length); }
+        if (pannello && this._qFocus && root.activeElement !== qEl && this.fuocoLibero()) { qEl.focus(); qEl.setSelectionRange(qEl.value.length, qEl.value.length); }
       }
       root.querySelectorAll("[data-espandi]").forEach((b) => b.addEventListener("click", () => {
         const p = b.getAttribute("data-espandi"), s = this.profiliAperti || (this.profiliAperti = new Set());
@@ -18012,7 +18222,7 @@
         });
       }
       const qrxEl = $("#qrx");
-      qrxEl?.addEventListener("input", () => { this._qrx = qrxEl.value; this.persistUi(); this.refreshCommit(); });
+      if (primaVolta(qrxEl, "qrx")) qrxEl.addEventListener("input", () => { this._qrx = qrxEl.value; this.persistUiPresto(); this.refreshCommitPresto(); });
       root.querySelectorAll("[data-q]").forEach((b) => b.addEventListener("click", () => {
         const q = b.getAttribute("data-q");
         // un pacchetto (o un pacchetto da lasciare) cambia anche gli esami: si ridisegna
@@ -18030,14 +18240,24 @@
       root.querySelectorAll("[data-unsel]").forEach((b) => b.addEventListener("click", () => { this.selected.delete(b.getAttribute("data-unsel")); this.persistUi(); this.render(); }));
       const ac = $("#acq");
       if (ac) {
-        ac.addEventListener("input", () => { this.acq = ac.value; this.acFocus = true; this.render(); });
-        ac.addEventListener("keydown", (e) => {
-          if (e.key === "Enter") {
-            const first = root.querySelector(".acitem[data-code]");
-            if (first) { e.preventDefault(); this.toggle(first.getAttribute("data-res"), first.getAttribute("data-code")); }
-          } else if (e.key === "Escape") { e.stopPropagation(); this.acq = ""; this.render(); }
-        });
-        if (pannello && this.acFocus && this.fuocoLibero()) { ac.focus(); ac.setSelectionRange(ac.value.length, ac.value.length); }
+        // (3.98.6) «altri esami…»: la ricerca nel catalogo mezzo secondo dopo l'ultimo tasto, e rifà solo la sua tendina
+        if (primaVolta(ac, "acq")) {
+          ac._cerca = dopoPausa((vale) => this.acCerca(root, ac, vale));
+          ac.addEventListener("input", () => {
+            this.acq = ac.value; this.acFocus = true;
+            this.persistUiPresto();
+            this.acCerco(ac.parentElement?.querySelector(".acdrop"));
+            ac._cerca();
+          });
+          ac.addEventListener("keydown", (e) => {
+            if (e.key === "Enter") {
+              if (ac._cerca.inAttesa()) ac._cerca.ora();   // (Invio prima della pausa: la ricerca adesso, sul testo scritto)
+              const first = ac.parentElement?.querySelector(".acdrop .acitem[data-code]");
+              if (first) { e.preventDefault(); this.toggle(first.getAttribute("data-res"), first.getAttribute("data-code")); }
+            } else if (e.key === "Escape") { e.stopPropagation(); ac._cerca.annulla(); this.acq = ""; this.render(); }
+          });
+        }
+        if (pannello && this.acFocus && root.activeElement !== ac && this.fuocoLibero()) { ac.focus(); ac.setSelectionRange(ac.value.length, ac.value.length); }
       }
       // (dalla pagina: prima il fuoco esce dalla casella — e non va da nessuna parte nostra —, poi l'ordine, segnato «dalla pagina»)
       const lancia = (conferma) => { if (!pannello) root.activeElement?.blur?.(); this.launch(conferma, pannello ? {} : { daRiquadro: true }); };
@@ -18066,6 +18286,51 @@
         if (box) box.innerHTML = problems.go[0] ? `<div class="problem">${esc(problems.go[0])}</div>` : "";
       }
       tabellaBlocca(this);   // (nella pagina la Conferma resta spenta, col perché, se l'ordine non sarebbe di questa pagina)
+    }
+
+    // (3.98.6) Una bozza che si salva dopo l'ultimo tasto. Una sola alla volta: quella del foglio di prima, se
+    // aspettava ancora, si scrive subito (un ridisegno, un altro foglio); e prima che la pagina se ne vada.
+    bozzaPresto(fn) {
+      this._bozza?.ora();
+      const b = piuTardi(fn, 300);
+      this._bozza = b;
+      if (!this._bozzaUscita) { this._bozzaUscita = true; addEventListener("pagehide", () => this._bozza?.ora()); }
+      return b;
+    }
+
+    // (3.98.6) Le due ricerche nel catalogo degli esami, dopo la pausa (dopoPausa): rifanno la tendina sotto la
+    // loro casella, e basta — la casella resta quella, col suo testo e il suo cursore. Un clic su una voce passa
+    // dall'ascolto della tendina (la stessa scelta dei bottoni legati da legaRichieste).
+    tendinaMetti(dopo, vecchia, html, suVoce) {
+      vecchia?.remove();
+      if (!html) return null;
+      dopo.insertAdjacentHTML("afterend", html);
+      const d = dopo.nextElementSibling;
+      d.addEventListener("click", (e) => {
+        const b = e.target.closest?.(".acitem[data-code], #usaq");
+        if (b) suVoce(b);
+      });
+      return d;
+    }
+    qCerca(root, qEl, vale) {
+      if (!qEl.isConnected || !vale()) return;
+      const cat = fullCatalog();
+      const sosp = this._qSospeso;
+      this._qSospeso = null;
+      if (sosp != null && sosp !== this._q && !this.esamiDalQuesito(sosp, cat).length) this._qBase = sosp;
+      const ha = this.esamiDalQuesito(this._q, cat).length > 0;
+      if (!ha) this._qBase = this._q;   // non somiglia a un esame: è il quesito
+      this._cerca = ha;
+      this.tendinaMetti(qEl, root.querySelector("#qdrop"), this.qDropHtml(cat), (b) => {
+        if (b.id === "usaq") { this._qBase = this._q; this._cerca = false; this.persistUi(); this.render(); return; }
+        // scelto l'esame, nella casella torna il quesito di prima
+        this._q = this._qBase || ""; this._cerca = false; this._qFocus = false; this.persistUi();
+        this.toggle(b.getAttribute("data-res"), b.getAttribute("data-code"));
+      });
+    }
+    acCerca(root, ac, vale) {
+      if (!ac.isConnected || !vale()) return;
+      this.tendinaMetti(ac, ac.parentElement?.querySelector(".acdrop"), this.acDropHtml(fullCatalog()), (b) => this.toggle(b.getAttribute("data-res"), b.getAttribute("data-code")));
     }
 
     // (`daRiquadro`: dalla Tabella esami nella pagina — l'ordine si segna, e le sue etichette non aprono
@@ -18993,9 +19258,11 @@
     s.cerca = q; s.errVoci = "";
     farmaciRidisegna();
     const r = await farmaciChiedi({ cmd: "terapiaCerca", ep: s.ep, q }, FARM_LEGGI_MS);
-    if (r && r.ok) { s.voci = Array.isArray(r.dati && r.dati.voci) ? r.dati.voci : []; s.qVoci = q; }
-    else s.errVoci = r && r.perso ? "Il PC non ha risposto" : (r && r.errore) || "Tendina non letta";
     s.cerca = "";
+    // (3.98.6) intanto ha cambiato il nome scritto: la risposta di prima non si mostra (né si scrive nella casella)
+    if (FARM === f && f.tf === s && farmaciNome(f).toLowerCase() !== q.toLowerCase()) s.errVoci = "";
+    else if (r && r.ok) { s.voci = Array.isArray(r.dati && r.dati.voci) ? r.dati.voci : []; s.qVoci = q; }
+    else s.errVoci = r && r.perso ? "Il PC non ha risposto" : (r && r.errore) || "Tendina non letta";
     if (FARM !== f || f.tf !== s) return;
     farmaciRidisegna();
     if (s.ancora) { s.ancora = false; farmaciCerca(); }
@@ -19092,6 +19359,14 @@
   // niente («Inserisci: FUROSEMIDE 20MG · Dose 20 · Unità mg · Via ev · di serie»); poi i preferiti col suo nome; la
   // tendina del gestionale solo a richiesta, col nome soltanto.
   function farmaciSceltaHtml(f) {
+    const s = f.tf;
+    return `<div class="tfcapo"><b>Farmaco</b><button type="button" class="tfchiudi" data-tf="chiudi">Chiudi</button></div>
+      <input id="tfq" class="tfq" type="search" autocomplete="off" spellcheck="false" placeholder="es. furosemide 20 mg ev" aria-label="Scrivi il farmaco" value="${esc(s.q)}">
+      <div id="tfsotto">${farmaciSottoHtml(f)}</div>`;
+  }
+  // (3.98.6) quello che sta sotto la casella: rifatto da solo mentre si scrive (farmaciAnteprima, una volta per
+  // fotogramma), la casella resta quella. Il testo scritto non si tocca: si normalizza la copia per leggerlo.
+  function farmaciSottoHtml(f) {
     const s = f.tf, qq = s.q.replace(/\s+/g, " ").trim(), q = qq.toLowerCase(), x = farmacoLibero(qq, farmaciOpz(f)), nome = x.nome.replace(/\s+/g, " ").trim(), nb = nome.toLowerCase();
     const pref = (f.l.pref || []).map((v, i) => ({ v, i })).filter(({ v }) => !q || v.descr.toLowerCase().includes(q) || (nb.length >= 3 && v.descr.toLowerCase().includes(nb))).slice(0, 30);
     const voce = (dati, b, sotto) => `<button type="button" class="tfvoce" ${dati}><b>${esc(b)}</b>${sotto ? `<span>${esc(sotto)}</span>` : ""}</button>`;
@@ -19108,9 +19383,7 @@
       <span class="tfchips">${farmacoChips(x).map(([k, val]) => `<i>${esc(k)} <b>${esc(val)}</b></i>`).join("")}</span></button></div>` : "";
     const cerca = nome.length >= 3 && nome.length <= 60 && !s.cerca && nb !== s.qVoci.toLowerCase()
       ? `<button type="button" class="tflink" data-tf="cerca">Cerca anche nella tendina del gestionale: «${esc(nome)}»</button>` : "";
-    return `<div class="tfcapo"><b>Farmaco</b><button type="button" class="tfchiudi" data-tf="chiudi">Chiudi</button></div>
-      <input id="tfq" class="tfq" type="search" autocomplete="off" spellcheck="false" placeholder="es. furosemide 20 mg ev" aria-label="Scrivi il farmaco" value="${esc(s.q)}">
-      ${ins || (pref.length ? "" : `<div class="tfvuoto">Scrivi il farmaco come va nella terapia: lo inserisco così, senza la tendina.</div>`)}
+    return `${ins || (pref.length ? "" : `<div class="tfvuoto">Scrivi il farmaco come va nella terapia: lo inserisco così, senza la tendina.</div>`)}
       ${pref.length ? `<div class="tflbl">Preferiti</div><div class="tfcarta">${pref.map(({ v, i }) => voce(`data-tf="pref" data-i="${i}"`, v.descr, farmacoDose(v) || "senza dose")).join("")}</div>` : ""}
       ${tendina ? `<div class="tflbl">Tendina del gestionale</div>${tendina}` : ""}${cerca}`;
   }
@@ -19178,10 +19451,9 @@
     if (!s || !TB || TB.scheda !== "farmaci" || !t || !t.id) return;
     if (t.id === "tfq") {
       if (e.type !== "input") return;
+      // (3.98.6) un tasto: il testo, e basta; la riga «Inserisci: …» e i preferiti al prossimo fotogramma (farmaciAnteprima)
       s.q = t.value;
-      // (scrivere non chiede niente al PC: la riga «Inserisci» è di qui; le voci cercate valgono per il loro nome)
-      if (farmaciNome(f).toLowerCase() !== s.qVoci.toLowerCase()) Object.assign(s, { voci: null, qVoci: "", errVoci: "" });
-      farmaciRidisegna();
+      farmaciAnteprima();
       return;
     }
     const k = FARM_CAMPI[t.id];
@@ -19191,8 +19463,27 @@
     else s.v[k] = t.value;
     if (k === "via") delete s.v.viaSerie;   // (scelta da lui: non è più di serie)
     if (s.esito && s.esito.tono === "err") s.esito = null;
-    farmaciRidisegna();
+    // (3.98.6) scrivendo la dose (una casella di testo): solo il riepilogo, al prossimo fotogramma; una tendina o una spunta: tutto
+    if (e.type === "input") farmaciRiepPresto(); else farmaciRidisegna();
   }
+  // la riga «Inserisci», i preferiti e la tendina sotto la casella del farmaco (le voci cercate valgono per il loro nome)
+  const farmaciAnteprima = perFotogramma(() => {
+    const f = FARM, s = f && f.tf;
+    if (!s || !TB || TB.scheda !== "farmaci" || s.passo !== "scegli") return;
+    if (farmaciNome(f).toLowerCase() !== s.qVoci.toLowerCase()) Object.assign(s, { voci: null, qVoci: "", errVoci: "" });
+    const el = TB.root.getElementById("tfsotto");
+    if (el) el.innerHTML = farmaciSottoHtml(f);
+  });
+  // il riepilogo della dose, rifatto da solo mentre si scrive (le caselle restano quelle)
+  const farmaciRiepPresto = perFotogramma(() => {
+    const f = FARM, s = f && f.tf, el = TB && TB.root.querySelector(".tfriep");
+    if (!s || !s.v || !el || TB.scheda !== "farmaci") return;
+    const p = farmaciChi(TB.panel).p;
+    if (!p) return farmaciRidisegna();
+    const t = document.createElement("template");
+    t.innerHTML = farmaciRiepilogo(p, f);
+    if (t.content.firstElementChild) el.replaceWith(t.content.firstElementChild);
+  });
 
   // In fondo a ogni render() del pannello: monta, aggiorna o toglie.
   function tabellaEsami(panel) {
@@ -19269,7 +19560,11 @@
       let sel = null;
       try { sel = fid && typeof a.selectionStart === "number" ? [a.selectionStart, a.selectionEnd] : null; } catch { sel = null; }
       const sc = TB.corpo.scrollTop, mz = TB.inn.querySelector(".tbrqmezzo"), scm = mz ? mz.scrollTop : 0;
-      TB.inn.innerHTML = html;
+      // (3.98.6) la casella dove il medico scrive resta lo STESSO elemento: si rifà quello che le sta intorno
+      // (rifaiTenendo) — né il fuoco, né il cursore, né il testo si toccano. Gli ascolti di «Farmaci» stanno sulla
+      // radice; quelli delle Richieste li lega legaRichieste, una volta sola per la casella tenuta.
+      const tenuta = !!fid && eTesto(a) && rifaiTenendo(TB.inn, html, a);
+      if (!tenuta) TB.inn.innerHTML = html;
       TB.html = html;
       // il passaggio del mouse della Compatta (data-spiega) qui è il title di sempre
       for (const el of TB.inn.querySelectorAll("[data-spiega]:not([title])")) el.setAttribute("title", el.getAttribute("data-spiega"));
@@ -19280,9 +19575,9 @@
         if (mz2) mz2.scrollTop = scm;
         panel.legaRichieste(TB.root, { pannello: false });   // gli stessi gesti del pannello, sulla stessa selezione
         tabellaBlocca(panel);
-        const f = fid ? TB.root.getElementById(fid) : null;
+        const f = fid && !tenuta ? TB.root.getElementById(fid) : null;
         if (f) { f.focus({ preventScroll: true }); try { f.setSelectionRange(sel[0], sel[1]); } catch { /* niente */ } }
-      } else if (farm && fid) {
+      } else if (farm && fid && !tenuta) {
         const f = TB.root.getElementById(fid);
         if (f && !f.disabled) { f.focus({ preventScroll: true }); try { if (sel) f.setSelectionRange(sel[0], sel[1]); } catch { /* niente */ } }
       }
@@ -19563,9 +19858,9 @@
     addEventListener("keydown", (e) => {
       tabPunto.tasto = Date.now();
       if (!TB) return;
-      clearTimeout(TB.tAp); TB.tAp = 0;
+      if (TB.tAp) { clearTimeout(TB.tAp); TB.tAp = 0; }
       if (e.key === "Escape" && TB.sovra && fuoriDaNoi(e) && !farmaciInvio()) tabellaChiudiSovra();
-    }, true);
+    }, { capture: true, passive: true });
     // uno scorrimento della pagina: serve di nuovo un movimento vero; e se la barra esce dallo schermo, si chiude
     addEventListener("scroll", () => {
       tabPunto.ancora = null; tabPunto.vero = false;
@@ -19802,6 +20097,7 @@
     .tfgrande.quiet:hover { background: #F4F8FB; border-color: var(--azione); }
     .tfgrande:focus-visible, .tfagg:focus-visible, .tfchiudi:focus-visible, .tfcopia:focus-visible, .tfvoce:focus-visible, .tfpiu:focus-visible { outline: 2px solid var(--azione); outline-offset: 2px; }
     .tffoglio { display: flex; flex-direction: column; gap: 8px; }
+    #tfsotto { display: contents; }   /* (3.98.6: quello che sta sotto la casella, rifatto da solo: nel foglio come prima) */
     .tfcapo { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 28px; }
     .tfcapo b { font-size: 13px; }
     .tfins b { font-weight: 700; }
@@ -20017,9 +20313,9 @@
     addEventListener("mouseup", (e) => { icoPunto.tasti = e.buttons || 0; }, true);
     addEventListener("keydown", (e) => {
       icoPunto.tasto = Date.now();
-      clearTimeout(icoPunto.tAp); icoPunto.tAp = 0;
+      if (icoPunto.tAp) { clearTimeout(icoPunto.tAp); icoPunto.tAp = 0; }
       if (e.key === "Escape" && ICA) icoChiudi();
-    }, true);
+    }, { capture: true, passive: true });
     // uno scorrimento della pagina (non del riquadro): si chiude, e per aprire serve di nuovo un movimento vero
     addEventListener("scroll", (e) => {
       if (icoNostro(e)) return;
@@ -23773,6 +24069,11 @@
       }));
       return fine({ ok: nomi.every((n) => verificati[n]), verificati, letta });
     }
+    // (3.98.5) già così: ogni campo ha già, sul PC, il testo nuovo — un salvataggio rimandato (la coda del telefono)
+    // dopo che era riuscito, o lo stesso testo scritto anche qui. Niente scritto, niente cliccato: «già così»
+    if (nomi.every((n) => { const ta = f.querySelector(`textarea[name="${n}"]`); return !!ta && normTesto(ta.value) === normTesto(c.campi[n].dopo); })) {
+      return fine({ ok: true, gia: true, letta: rilette() });
+    }
     const btn = f.querySelector('input[type="submit"][name="Update"]');
     if (!btn) return fine({ ok: false, testo: "nella pagina non c'è «Conferma»" });
     const chiusi = [], cambiati = [];
@@ -24683,6 +24984,14 @@
     Object.assign(x.tendina.style, { left: left + "px", width: w + "px", maxHeight: h + "px",
       top: su ? "" : r.bottom + 3 + "px", bottom: su ? innerHeight - r.top + 3 + "px" : "" });
   }
+  // «Cerco…» al posto delle voci (le voci di un testo che non c'è più non si scelgono); aperta, se era chiusa — la
+  // misura del posto una volta sola, al primo tasto, non a ogni tasto
+  function dpagCerco(x) {
+    if (x.tendina.firstElementChild?.classList.contains("dpcerco")) return;
+    x.tendina.innerHTML = `<div class="dpv dpcerco" role="status">Cerco…</div>`;
+    x.righe = [];
+    if (x.tendina.hidden) { x.tendina.hidden = false; dpagPosto(x); }
+  }
   function dpagChiudi(x) { x.tendina.hidden = true; x.tendina.innerHTML = ""; x.sel = 0; }
 
   function dpagLega(panel, x) {
@@ -24695,8 +25004,17 @@
     };
     x.campo.addEventListener("focus", carica);
     x.campo.addEventListener("mousedown", () => { carica(); setTimeout(() => { if (x.tendina.hidden) dpagDisegna(panel, x); }, 0); });
-    x.campo.addEventListener("input", () => { x.sel = 0; x.nota.hidden = true; dpagDisegna(panel, x); });
-    x.campo.addEventListener("blur", () => setTimeout(() => { if (!x.root.activeElement) dpagChiudi(x); }, 120));
+    // (3.98.6) un tasto: il testo, e «Cerco…» nella tendina; la ricerca nel catalogo mezzo secondo dopo l'ultimo
+    // tasto (una risposta per un testo vecchio non si mostra). A campo vuoto «Le tue», subito.
+    const cerca = (x.cerca = dopoPausa((vale) => { if (vale() && x.campo.isConnected) dpagDisegna(panel, x); }));
+    x.campo.addEventListener("input", () => {
+      x.sel = 0;
+      if (!x.nota.hidden) x.nota.hidden = true;
+      if (!diagParole(x.campo.value).length) { cerca.annulla(); dpagDisegna(panel, x); return; }
+      dpagCerco(x);
+      cerca();
+    });
+    x.campo.addEventListener("blur", () => setTimeout(() => { if (!x.root.activeElement) { x.cerca?.annulla(); dpagChiudi(x); } }, 120));
     // i tasti restano qui: né Invio al modulo, né le scorciatoie della pagina
     const ferma = (e) => e.stopPropagation();
     x.campo.addEventListener("keyup", ferma);
@@ -24705,6 +25023,8 @@
       e.stopPropagation();
       if (!["ArrowDown", "ArrowUp", "Enter", "Escape"].includes(e.key)) return;
       e.preventDefault();
+      // (prima della pausa: la ricerca adesso, sul testo scritto — mai la voce di un testo vecchio; Esc la lascia)
+      if (e.key === "Escape") cerca.annulla(); else if (cerca.inAttesa()) cerca.ora();
       // ↓ a tendina chiusa la apre (e basta)
       if (e.key === "ArrowDown" && x.tendina.hidden) { carica(); x.sel = 0; return dpagDisegna(panel, x); }
       const t = diagPagTasto(e.key, x.righe.length, x.sel, !x.campo.value);
@@ -24721,8 +25041,8 @@
       if (r) dpagScegli(panel, x, Number(r.getAttribute("data-dpi")));
     });
     const riposiziona = () => { for (const y of DPAG) dpagPosto(y); };
-    addEventListener("scroll", riposiziona, true);
-    addEventListener("resize", riposiziona);
+    addEventListener("scroll", riposiziona, { capture: true, passive: true });
+    addEventListener("resize", riposiziona, { passive: true });
   }
 
   // La scelta: il codice nella casella di QUELLA riga (sostituisce), negli appunti, fra «Le tue»; la nota accanto.
@@ -25603,7 +25923,7 @@
     // quello che scrive lui nel campo (le frecce della tendina lo cambiano senza «input»: non contano)
     document.addEventListener("input", (e) => {
       if (e.isTrusted && e.target && e.target.id === "DESCRIZIONE") { TERMINE_TER = normTer(e.target.value).slice(0, 60); SCELTA_TER = null; }
-    }, true);
+    }, { capture: true, passive: true });
     document.addEventListener("click", (e) => {
       const li = e.isTrusted && e.target && e.target.closest ? e.target.closest("ul.ui-autocomplete li.ui-menu-item") : null;
       if (li && visibileTer(li.closest("ul.ui-autocomplete"))) prendi(li);
@@ -25613,7 +25933,7 @@
       const menu = [...document.querySelectorAll("ul.ui-autocomplete")].filter(visibileTer);
       const att = menu.length === 1 ? [...menu[0].querySelectorAll("li.ui-menu-item")].filter((li) => li.matches(ATTIVA_TER) || li.querySelector(ATTIVA_TER)) : [];
       if (att.length === 1) prendi(att[0]);
-    }, true);
+    }, { capture: true, passive: true });   // (3.98.6: passivi; la pagina si guarda solo a Invio o Tab nel campo del farmaco, mai a ogni lettera)
   }
   // la riga confermata, con la scelta del medico se è ancora quella (stesso campo, stesso CODICE)
   function conSceltaTer(x, n) {
@@ -25772,7 +26092,7 @@
         const att = [...document.querySelectorAll("ul.ui-autocomplete li.ui-menu-item")].filter((li) => visibileTer(li) && (li.matches(ATTIVA_TER) || li.querySelector(ATTIVA_TER)));
         terT("medico", `${e.key} nella tendina dei farmaci${att.length === 1 ? `: «${normTer(att[0].textContent).slice(0, 100)}»` : ""}`);
       } catch { /* niente */ }
-    }, true);
+    }, { capture: true, passive: true });
   }
   // la fine di un giro che merita il resoconto: fermo, errore, o tocca al medico — mai un giro riuscito
   const resocontoTer = (fine) => fine === "fermo" || fine === "errore" || fine === "tocca al medico";
