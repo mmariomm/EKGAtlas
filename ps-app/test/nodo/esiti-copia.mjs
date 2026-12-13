@@ -101,7 +101,7 @@ console.log("\nC3 · «Letti alle HH:MM» e «Nuovi risultati nella pagina, non 
   const P50 = leggi("ps-app/src/core/50-panel-referti.js");
   const cv = taglia(P50, "    async caricaValori(", "    async leggiValori(");
   check(/firmaLab\(document, location\.href\)[\s\S]*await this\.leggiValori\(opts\)[\s\S]*if \(letto\)[\s\S]*labLetto\(ep, firma\)/.test(cv), "caricaValori (↻ Rileggi compreso): la firma di PRIMA della lettura, scritta solo se la lettura è riuscita");
-  check(/this\.epDiQuesta\(\) === ep\) labLetto/.test(cv), "…e solo se il pannello è ancora su quel paziente");
+  check(/this\.epLettura\(\) === ep\) labLetto/.test(cv), "…e solo se il pannello è ancora su quel paziente (3.99.3: l'episodio da leggere, epLettura)");
   const P48 = leggi("ps-app/src/core/48-panel-esiti.js");
   check(/Letti alle \$\{hhmm\(lettiAlle\)\}/.test(P48) && /lettiAlle > 3600e3 \? " amb"/.test(P48), "pannello: «Letti alle HH:MM» sulla tabella, ambra dopo un'ora");
   check(/!legge && !\(au && !au\.labFatto\)\s*\n?\s*&& labNuovoInPagina\(/.test(P48) && /Nuovi risultati nella pagina, non ancora letti · \$\{rilegge\}Rileggi/.test(P48), "pannello: «Nuovi risultati nella pagina, non ancora letti · ↻ Rileggi» quando non si sta leggendo");
@@ -234,7 +234,7 @@ console.log("\nC6 · uscire da un paziente e tornarci: i valori già letti non s
     let richieste = 0;
     const mk = () => new Function("hasExt", "firmaLab", "labLetto", "document", "location", "sleep", "now", "PACE_MS", "tabStore", "prelievoComeTabella", "shortLabel", "risMeta", `return ({ ${metodi.replace(/\n    \}\n\s*async leggiValori/, "\n    },\n    async leggiValori").replace(/\n    \}\n\s*$/, "\n    }")} });`)(
       () => true, () => "F-REFERTATO", (ep, f) => labLetto(ep, f, NOW), {}, { href: "" }, async () => {}, () => "", 0, { get: () => null }, () => null, (x) => x, (x) => x);
-    const pannello = () => Object.assign(mk(), { pageType: "patient", episodeId: "E10", epDiQuesta: () => "E10", conPortale: () => false, log() {}, render() {}, rottiTab: new Set(), risKey: (id) => "ris." + id, vistoKey: (id) => "visto." + id,
+    const pannello = () => Object.assign(mk(), { pageType: "patient", episodeId: "E10", epDiQuesta: () => "E10", epLettura: () => "E10", conPortale: () => false, log() {}, render() {}, rottiTab: new Set(), risKey: (id) => "ris." + id, vistoKey: (id) => "visto." + id,
       esiti: [{ kind: "referto", sistema: "LIS", id: "L1" }], leggiPrelievo: async () => { richieste++; return []; },
       // (le finestre che la copia non ha: qui, mai lette — 48 finestreMancanti, provata in tabella-completa.mjs)
       finestreMancanti() { return this.esiti.filter((e) => e.kind === "valori" && !e.storico); } });

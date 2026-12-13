@@ -8,3 +8,6 @@ self.PSA_SOLA_LETTURA = false;
 // La build «Stampa Infermeria» (tools/lettura.mjs) è anche SOLO STAZIONE: la
 // stazione di stampa sempre sul ponte, niente iPhone associato a questo PC.
 self.PSA_SOLO_STAZIONE = false;
+// (3.99.3) La build «Stampa Infermeria» con gli esami nel gestionale: la Tabella esami in sola lettura, sotto il
+// login dell'infermiera, e nient'altro del pannello (bootInfermeria, 80-avvio.js). Solo tools/lettura.mjs la mette a `true`.
+self.PSA_INFERMERIA = false;

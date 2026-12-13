@@ -77,7 +77,7 @@ export function carica(w, { nome = "ROSSI MARIO" } = {}) {
   const stub = {
     tabStore: w.tabStore, store: w.store, ask: w.ask, hasExt: () => true, document: { querySelector: () => null, querySelectorAll: () => [] },
     location: { href: "https://gestionale.esempio/sa4pso/x" }, nomeInPagina: () => nome, impronta: (x) => "imp-" + x,
-    PACE_MS: 0, segRisLetto: () => {}, segnaChiave: () => {}, statoDi: () => null,
+    PACE_MS: 0, segRisLetto: () => {}, segnaChiave: () => {}, statoDi: () => null, INFERMERIA: false,
     leggiFinestra: async (url) => { w.richieste.push(url); const f = w.finestre[url]; if (!f) throw new Error("finestra sconosciuta " + url); return { doc: { ...f, title: "", body: { textContent: "" } } }; },
   };
   const nomi = ["prelievoComeTabella", "fondiStorico", "normalizzaStorico", "unisciStorico", "mettiInScheda", "presentaLab", "chiaveArchivio", "chiaveCol",
@@ -144,7 +144,7 @@ export function pannello(api, w, { esiti = [], conPortale = true } = {}) {
   const p = new api.Pannello();
   Object.assign(p, {
     episodeId: "EP1", esiti, storico: null, rottiTab: new Set(), refBusy: {}, soloAlterati: false, _refreshAll: null, notaPortale: "",
-    log: () => {}, render: () => {}, cfNoto: () => "", conPortale: () => conPortale, pageType: "patient", epDiQuesta: () => "EP1",
+    log: () => {}, render: () => {}, cfNoto: () => "", conPortale: () => conPortale, pageType: "patient", epDiQuesta: () => "EP1", epLettura: () => "EP1",
     storicoAltri: "", storicoDaConfermare: false, storicoVia: "",
     vistoKey: (id) => `visto.EP1.${id}`, risKey: (id) => `ris.EP1.${id}`, segnaVisto: () => {},
     // (la scheda di questo paziente come la sceglie schedaMia: l'episodio, il codice fiscale, il nome)

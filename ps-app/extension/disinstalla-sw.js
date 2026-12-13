@@ -89,8 +89,11 @@ async function disDati() {
   })());
   return tutto;
 }
-// …e le note del pannello nel sito del gestionale: dalle schede aperte adesso (una basta: il localStorage è del sito).
-// Solo la build intera (la Stampa Infermeria non entra nel gestionale). → quante schede pulite, -1 se nessuna si è lasciata.
+// …e le note del pannello nel sito del gestionale: dalle schede aperte adesso (il localStorage è del sito; il
+// sessionStorage è di ogni scheda: tutte). La build intera, e (3.99.3) la Stampa Infermeria con la Tabella esami: lei
+// scrive solo nel sessionStorage (DIS_NS e DIS_NS_INF), e anche una Cache Storage col nostro nome (nessuna, oggi) se ne va.
+// → quante schede pulite, -1 se nessuna si è lasciata.
+const DIS_NS_INF = "psassist-inf:";    // (20-magazzino-cancello.js: il magazzino della build Infermeria, in sessionStorage)
 async function disPagine() {
   let host = [];
   try { host = (chrome.runtime.getManifest().host_permissions || []).filter((x) => typeof x === "string"); } catch { /* niente */ }
@@ -100,10 +103,11 @@ async function disPagine() {
   for (const t of schede) {
     if (!t || !Number.isInteger(t.id)) continue;
     provate++;
-    const r = await disEntro(chrome.scripting.executeScript({ target: { tabId: t.id }, args: [DIS_NS], func: (ns) => {
+    const r = await disEntro(chrome.scripting.executeScript({ target: { tabId: t.id }, args: [DIS_NS, DIS_NS_INF], func: async (ns, nsInf) => {
       for (const m of [localStorage, sessionStorage]) {
-        try { for (const k of Object.keys(m)) if (k.startsWith(ns)) m.removeItem(k); } catch { /* niente */ }
+        try { for (const k of Object.keys(m)) if (k.startsWith(ns) || k.startsWith(nsInf)) m.removeItem(k); } catch { /* niente */ }
       }
+      try { if (self.caches) for (const k of await caches.keys()) if (/^psassist/i.test(k)) await caches.delete(k); } catch { /* niente */ }
       return true;
     } }), 5e3);
     if (r) n++;

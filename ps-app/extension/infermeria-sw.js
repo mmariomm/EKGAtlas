@@ -13,7 +13,7 @@
  *
  * Un'installazione vale 12 ore: poi si toglie da sola, tutta (sotto, «12 ore e poi via»).
  */
-/* global pt, ponteCaricato, ponteVia, staCaricato, stzAvvia, stz, stzScollega, staAttendi, ospite, annForse, annSpento: writable, cassaSvuota */
+/* global pt, ponteCaricato, ponteVia, staCaricato, stzAvvia, stz, stzScollega, staAttendi, ospite, annForse, annSpento: writable, cassaSvuota, disPagine */
 
 // Caricata la prima volta: la pagina della stazione, per collegarla e scegliere le stampanti.
 chrome.runtime.onInstalled?.addListener((d) => {
@@ -21,7 +21,9 @@ chrome.runtime.onInstalled?.addListener((d) => {
 });
 
 // L'iPhone associato a questo PC quando era la mini «Lettura e stampa»: via (la chiave, dalla cassa).
+// (3.99.3: la build Infermeria non carica più ponte-sw.js — niente da chiudere; resta per una copia che lo carica)
 const infermeriaPulita = (async () => {
+  if (typeof ponteCaricato === "undefined" || typeof pt === "undefined") return;
   await ponteCaricato;
   if (pt.coppia) await ponteVia("questo PC ora è solo la stazione di stampa", "Questo PC ora è solo la stazione di stampa dell'infermeria: l'iPhone non è più associato qui");
 })().catch(() => {});
@@ -40,7 +42,10 @@ chrome.runtime.onStartup?.addListener(() => { staCaricato.then(() => stzAvvia())
 // un foglio in arrivo o in stampa si finisce (al più INF_ATTESA_MAX), poi, ogni passo anche se quello
 // prima non è andato:
 //   a. scollegata dal PC del medico («Scollega»: lo sa adesso, se c'è) e fuori dal registro dei PC;
-//   b. via tutto quello che l'estensione tiene: storage.local, storage.session, la cassa (IndexedDB);
+//   b. via tutto quello che l'estensione tiene: storage.local (anche i referti salvati), storage.session (anche la mappa
+//      condivisa), la cassa (IndexedDB), la Cache Storage; e (3.99.3) quello che la Tabella esami ha messo nel sito del
+//      gestionale (le sue chiavi in sessionStorage e localStorage) da ogni scheda aperta (disPagine, disinstalla-sw.js) —
+//      una scheda che si carica prima che l'estensione se ne vada lo pulisce da sé (bootInfermeria, `infermeria.tolta`);
 //   c. l'aiutante si toglie da sé ({t:"togli"}: installa.ps1 -Togli -Zitto, come disinstalla.cmd);
 //   d. l'estensione si toglie da Chrome (management.uninstallSelf, senza dialogo) — anche se c. non va.
 const INF_DURATA = 12 * 3600e3;                 // quanto vale un'installazione
@@ -126,7 +131,13 @@ async function infSgombera() {
     await infEntro(chrome.storage.local.set({ [INF_TOLTA]: infOra() }), 5e3);
     await infEntro(chrome.storage.session.clear(), 5e3);
   };
+  // (3.99.3) le schede del gestionale aperte: via quello che la Tabella esami ha scritto nel sito (prima di tutto il resto:
+  // dopo, l'estensione non ha più come entrarci)
+  if (typeof disPagine === "function") await infEntro(disPagine(), 15e3);
   await svuota();
+  await infEntro((async () => {
+    if (typeof caches !== "undefined" && caches && caches.keys) for (const k of await caches.keys()) await caches.delete(k);
+  })(), 5e3);
   await infEntro((async () => {
     await cassaSvuota();
     if (typeof indexedDB === "undefined" || !indexedDB.databases) return;
@@ -137,7 +148,8 @@ async function infSgombera() {
   // c. l'aiutante di stampa, i suoi file e la cartella dell'estensione (installa.ps1 -Togli, fra 10 secondi)
   await infEntro(ospite({ t: "togli" }, 30e3), 35e3);
   // (quello che il resto dell'estensione ha scritto intanto — una risposta dell'aiutante arrivata dopo, un
-  // risveglio a metà —: via di nuovo)
+  // risveglio a metà, una scheda del gestionale caricata intanto —: via di nuovo)
+  if (typeof disPagine === "function") await infEntro(disPagine(), 15e3);
   await svuota();
   // d. l'estensione, da Chrome: per ultima, comunque sia andato l'aiutante
   try { await chrome.management.uninstallSelf({ showConfirmDialog: false }); }

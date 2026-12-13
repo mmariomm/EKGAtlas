@@ -78,6 +78,11 @@
   // niente pannello degli ordini — solo un distintivo e le letture per il
   // telefono — e ogni comando di SCRITTURA del ponte è rifiutato sul PC.
   const SOLA_LETTURA = (() => { try { return typeof self !== "undefined" && self.PSA_SOLA_LETTURA === true; } catch { return false; } })();
+  // (3.99.3) La build «Stampa Infermeria» con la Tabella esami: nel gestionale solo la Tabella (la scheda «Esami»), in
+  // sola lettura, sotto il login di chi è nel gestionale — bootInfermeria (80-avvio.js). Niente pannello, niente
+  // ordini, niente telefono, niente portale; le richieste solo GET, solo le pagine dei risultati e dei referti che la
+  // pagina stessa indica (infPorta, 05-utili.js). La mette sola-lettura.js (tools/lettura.mjs), con SOLA_LETTURA.
+  const INFERMERIA = (() => { try { return typeof self !== "undefined" && self.PSA_INFERMERIA === true; } catch { return false; } })();
   // I comandi del ponte che una scheda in sola lettura esegue: letture e
   // ristampa (legge la pagina aperta e stampa, non scrive). Tutto il resto è
   // già fermato nel service worker; questo è il secondo muro, nella scheda.

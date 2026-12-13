@@ -20,6 +20,39 @@
 // mini (sola lettura) la mette a `true`; la normale a `false`.
 try { importScripts("sola-lettura.js"); } catch (e) { self.PSA_SOLA_LETTURA = false; Promise.resolve().then(() => { try { segnaErrore("avvio", { modulo: "sola-lettura.js", perche: String(e && e.message || e).slice(0, 200) }); } catch { /* niente */ } }); }
 
+// (3.99.3) La build «Stampa Infermeria» con la Tabella esami (self.PSA_INFERMERIA, tools/lettura.mjs): il service worker
+// accetta SOLO questi messaggi, un elenco esplicito — da chi, lo guarda poi ogni ascoltatore come sempre. Tutto il resto
+// (gli ordini, il ponte, il registratore, la ricetta, le schede di sottofondo, il portale, i comandi del tabellone…) è
+// rifiutato qui, prima di ogni ascoltatore: risponde {ok:false, infermeria:true}, e si conta (bgInfRifiuti, per le prove).
+//  - la pagina della stazione (stazione.html): il suo stato, il QR, il nome, «Scollega», le stampanti con la prova, la mappa;
+//  - il documento fuori schermo (fuori.html): le prese verso il ripetitore;
+//  - la Tabella esami nel gestionale (bootInfermeria): gli errori, pdf.js, i referti salvati su questo PC (cacheRef solo
+//    coi byte già letti dalla pagina: mai un indirizzo da seguire), di chi è una copia, quali ci sono, via una copia sbagliata.
+const BG_INFERMERIA = typeof self !== "undefined" && self.PSA_INFERMERIA === true;
+const BG_INF_TIPI = new Set([
+  "stazioneStato", "stazioneOfferta", "stazioneNome", "stazioneScollega", "stazioneVisto", "stazioneMappaStato", "stazioneSposta",
+  "stampaStato", "stampaProva", "stampaProvaRisposta",
+  "fuoriDati", "fuoriStato", "fuoriLibero",
+  "errore", "pdfjs", "cacheRef", "getRef", "listRef", "chiRef", "delRef",
+]);
+const bgInfRifiuti = [];
+if (BG_INFERMERIA) {
+  // il primo ascoltatore: il no, detto una volta sola
+  chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+    const t = msg && typeof msg === "object" && typeof msg.t === "string" ? msg.t : "";
+    if (BG_INF_TIPI.has(t)) return;
+    bgInfRifiuti.push(t.slice(0, 40) || "?");
+    if (bgInfRifiuti.length > 50) bgInfRifiuti.shift();
+    reply({ ok: false, infermeria: true, why: "non in questa build (Stampa Infermeria)" });
+  });
+  // …e tutti gli altri ascoltatori (anche quelli dei file caricati dopo) non vedono un tipo fuori dall'elenco
+  const aggiungi = chrome.runtime.onMessage.addListener.bind(chrome.runtime.onMessage);
+  chrome.runtime.onMessage.addListener = (f) => aggiungi((msg, sender, reply) => {
+    const t = msg && typeof msg === "object" && typeof msg.t === "string" ? msg.t : "";
+    return BG_INF_TIPI.has(t) ? f(msg, sender, reply) : undefined;
+  });
+}
+
 const PDF_SMELL = /uploaddownloadservlet|mimetype=application\/pdf|get_pdf|jasperservlet|refertostream|report|\.pdf(?:[?&"']|$)/i;
 
 // The chain may only walk hosts this extension is FOR (host_permissions):
@@ -506,6 +539,8 @@ const bgComandi = (msg, _sender, reply) => {
       salva(msg.data, msg.size || 1).catch((e) => reply({ ok: false, why: String(e && e.message || e).slice(0, 60) }));
       return true;
     }
+    // (la build Infermeria: solo i byte che la pagina ha già letto — il service worker non segue indirizzi per lei)
+    if (BG_INFERMERIA) return reply({ ok: false, infermeria: true, why: "non in questa build" }), true;
     // (una pagina del gestionale, con la sessione del medico: mai mentre un motore inserisce)
     dopoIlMotore().then(() => grabPdf(msg.url))
       .then(async (r) => {
@@ -2870,6 +2905,7 @@ async function registraPortale(pattern) {
   }]).catch(() => {});
 }
 async function riallineaPortale() {
+  if (BG_INFERMERIA) return;   // (la build Infermeria: nessun portale, mai)
   const o = await chrome.storage.local.get("portale");
   if (!o.portale) return;
   const pattern = o.portale + "/*";
@@ -2892,14 +2928,18 @@ catch (e) { console.error("PS Assist: il documento fuori schermo non parte", e);
 // Il diario delle icone degli esami (diario-icone.js): annota, senza nessuna
 // richiesta, le icone d'esame delle pagine che il medico carica; finisce nello
 // zip di ogni Registrazione. Prima del registratore, che lo mette nello zip.
-try { importScripts("diario-icone.js"); }
-catch (e) { console.error("PS Assist: il diario delle icone non parte", e); try { segnaErrore("avvio", { modulo: "diario-icone.js", perche: String(e && e.message || e).slice(0, 200) }); } catch { /* niente */ } }
+if (!BG_INFERMERIA) {
+  try { importScripts("diario-icone.js"); }
+  catch (e) { console.error("PS Assist: il diario delle icone non parte", e); try { segnaErrore("avvio", { modulo: "diario-icone.js", perche: String(e && e.message || e).slice(0, 200) }); } catch { /* niente */ } }
+}
 
 // Il registratore (⋯ → Registrazioni, registra.js): osserva e basta — mentre
 // il medico registra, e gli ultimi 3 minuti per la registrazione automatica.
 // Sta in un file suo; un errore lì non tocca il resto.
-try { importScripts("registra.js"); }
-catch (e) { console.error("PS Assist: il registratore non parte", e); try { segnaErrore("avvio", { modulo: "registra.js", perche: String(e && e.message || e).slice(0, 200) }); } catch { /* niente */ } }
+if (!BG_INFERMERIA) {
+  try { importScripts("registra.js"); }
+  catch (e) { console.error("PS Assist: il registratore non parte", e); try { segnaErrore("avvio", { modulo: "registra.js", perche: String(e && e.message || e).slice(0, 200) }); } catch { /* niente */ } }
+}
 
 // L'aggiornamento da solo (aggiorna.js): la versione nuova da GitHub, applicata
 // quando è sicuro, attraverso l'aiutante di Windows. Un errore lì non tocca il resto.
@@ -2913,18 +2953,31 @@ catch (e) { console.error("PS Assist: l'aggiornamento non parte", e); try { segn
 // (le chiavi, sue e della stazione, nella cassa: l'IndexedDB del service worker, cassa.js)
 // (i registri «per numero» del ponte e i nomi delle chiavi lette da più file: archivio.js, prima di lui —
 // caricato una seconda volta con la stazione, non si rifà)
-try { importScripts("cassa.js", "ponte-host.js", "ponte-cripto.js", "archivio.js", "ponte-sw.js"); }
-catch (e) { console.error("PS Assist: il ponte verso l'iPhone non parte", e); try { segnaErrore("avvio", { modulo: "cassa.js, ponte-host.js, ponte-cripto.js, archivio.js, ponte-sw.js", perche: String(e && e.message || e).slice(0, 200) }); } catch { /* niente */ } }
+// (3.99.3) la build Infermeria: della strada del ponte solo quello che la stazione usa — la cassa, l'indirizzo del
+// ripetitore, la crittografia, i registri —, MAI ponte-sw.js (il telefono, le schede del gestionale che eseguono)
+if (BG_INFERMERIA) {
+  try { importScripts("cassa.js", "ponte-host.js", "ponte-cripto.js", "archivio.js"); }
+  catch (e) { console.error("PS Assist: la cassa della stazione non parte", e); try { segnaErrore("avvio", { modulo: "cassa.js, ponte-host.js, ponte-cripto.js, archivio.js", perche: String(e && e.message || e).slice(0, 200) }); } catch { /* niente */ } }
+} else {
+  try { importScripts("cassa.js", "ponte-host.js", "ponte-cripto.js", "archivio.js", "ponte-sw.js"); }
+  catch (e) { console.error("PS Assist: il ponte verso l'iPhone non parte", e); try { segnaErrore("avvio", { modulo: "cassa.js, ponte-host.js, ponte-cripto.js, archivio.js, ponte-sw.js", perche: String(e && e.message || e).slice(0, 200) }); } catch { /* niente */ } }
+}
 // «Vedi» sul telefono (immagine-sw.js): il visualizzatore aperto col link della pagina, l'immagine copiata, la finestra chiusa.
-try { importScripts("immagine-sw.js"); }
-catch (e) { console.error("PS Assist: «Vedi» non parte", e); try { segnaErrore("avvio", { modulo: "immagine-sw.js", perche: String(e && e.message || e).slice(0, 200) }); } catch { /* niente */ } }
+if (!BG_INFERMERIA) {
+  try { importScripts("immagine-sw.js"); }
+  catch (e) { console.error("PS Assist: «Vedi» non parte", e); try { segnaErrore("avvio", { modulo: "immagine-sw.js", perche: String(e && e.message || e).slice(0, 200) }); } catch { /* niente */ } }
+}
 // «Aggiorna da solo · i miei pazienti» (segue-sw.js): le letture da sé degli esami dei suoi pazienti, una al
 // minuto al più, dalle schede del gestionale (regola 15). Dopo il ponte: ne guarda le schede dietro e la pausa.
-try { importScripts("segue-sw.js"); }
-catch (e) { console.error("PS Assist: «Aggiorna da solo» non parte", e); try { segnaErrore("avvio", { modulo: "segue-sw.js", perche: String(e && e.message || e).slice(0, 200) }); } catch { /* niente */ } }
+if (!BG_INFERMERIA) {
+  try { importScripts("segue-sw.js"); }
+  catch (e) { console.error("PS Assist: «Aggiorna da solo» non parte", e); try { segnaErrore("avvio", { modulo: "segue-sw.js", perche: String(e && e.message || e).slice(0, 200) }); } catch { /* niente */ } }
+}
 // I pin «Da rivedere» (appunti-sw.js): cifrati sul ripetitore del ponte, con la chiave che dà l'iPhone.
-try { importScripts("appunti-sw.js"); }
-catch (e) { console.error("PS Assist: i pin «Da rivedere» non partono", e); try { segnaErrore("avvio", { modulo: "appunti-sw.js", perche: String(e && e.message || e).slice(0, 200) }); } catch { /* niente */ } }
+if (!BG_INFERMERIA) {
+  try { importScripts("appunti-sw.js"); }
+  catch (e) { console.error("PS Assist: i pin «Da rivedere» non partono", e); try { segnaErrore("avvio", { modulo: "appunti-sw.js", perche: String(e && e.message || e).slice(0, 200) }); } catch { /* niente */ } }
+}
 
 // La stazione di stampa (stazione-sw.js): i fogli di un ordine sulle stampanti
 // di un altro PC (l'infermeria), cifrati da un capo all'altro attraverso il
@@ -2956,14 +3009,16 @@ try { importScripts("disinstalla-sw.js"); }
 catch (e) { console.error("PS Assist: «Disinstalla» non parte", e); try { segnaErrore("avvio", { modulo: "disinstalla-sw.js", perche: String(e && e.message || e).slice(0, 200) }); } catch { /* niente */ } }
 
 // L'etichetta libera (etichetta-sw.js, con l'impaginazione di etichetta.js): dal pannello e dall'iPhone
-try { importScripts("etichetta.js", "etichetta-sw.js"); }
-catch (e) { console.error("PS Assist: l'etichetta libera non parte", e); try { segnaErrore("avvio", { modulo: "etichetta.js, etichetta-sw.js", perche: String(e && e.message || e).slice(0, 200) }); } catch { /* niente */ } }
+if (!BG_INFERMERIA) {
+  try { importScripts("etichetta.js", "etichetta-sw.js"); }
+  catch (e) { console.error("PS Assist: l'etichetta libera non parte", e); try { segnaErrore("avvio", { modulo: "etichetta.js, etichetta-sw.js", perche: String(e && e.message || e).slice(0, 200) }); } catch { /* niente */ } }
+}
 
 // «Ricetta SISS» (ricetta-sw.js): la ricetta del pannello consegnata a una
 // scheda del Prescrittivo, che la compila e si ferma sull'Anteprima. È una
 // SCRITTURA: nella build mini (sola lettura) non si carica nemmeno (niente
 // pannello e niente content script sul Prescrittivo: non avrebbe come partire).
-if (self.PSA_SOLA_LETTURA !== true) {
+if (self.PSA_SOLA_LETTURA !== true && !BG_INFERMERIA) {
   try { importScripts("ricetta-sw.js"); }
   catch (e) { console.error("PS Assist: la ricetta SISS non parte", e); try { segnaErrore("avvio", { modulo: "ricetta-sw.js", perche: String(e && e.message || e).slice(0, 200) }); } catch { /* niente */ } }
   // La traccia di ogni giro della ricetta e della terapia (traccia.js, traccia-sw.js): osserva e

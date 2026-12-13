@@ -145,8 +145,9 @@
       }
       const lib = await pdfjsPronto().catch(() => null);
       if (!lib) return false;
+      // (la build Infermeria: il visore in sola lettura — niente «Stampa»)
       return apriVisore(lib, buf, [this.nomePaziente(), shortLabel(e.label), e.when].filter(Boolean).join(" · "),
-        { stampa: () => this.stampaReferto(e, buf) });
+        { stampa: INFERMERIA ? null : () => this.stampaReferto(e, buf) });
     }
 
     // «Stampa» nel visore: sull'A4 del medico con la stampa automatica (lo

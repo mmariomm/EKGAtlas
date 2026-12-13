@@ -156,7 +156,18 @@
   const EXT_AVVIO = hasExt();
   const extPersa = () => EXT_AVVIO && !hasExt();
   // (nessuna risposta = `perso`: il service worker non l'ha detta, non ha detto di no)
+  // (3.99.3) La build Infermeria chiede al service worker solo questo (il secondo muro: il primo è bg.js, BG_INF_TIPI):
+  // gli errori, pdf.js per leggere un referto, e i referti salvati su questo PC (cacheRef coi byte già letti, mai un
+  // indirizzo). Tutto il resto non parte: {ok:false, infermeria:true}, e si annota (INF_RIFIUTI).
+  const INF_ASK = new Set(["errore", "pdfjs", "cacheRef", "getRef", "listRef", "chiRef", "delRef"]);
+  const infAskPermesso = (msg) => !!msg && typeof msg === "object" && INF_ASK.has(msg.t) && !(msg.t === "cacheRef" && typeof msg.data !== "string");
   const ask = (msg) => new Promise((res) => {
+    if (INFERMERIA && !infAskPermesso(msg)) {
+      const t = msg && typeof msg === "object" ? String(msg.t || "?").slice(0, 40) : "?";
+      INF_RIFIUTI.push({ ts: Date.now(), cosa: "messaggio", dettaglio: t });
+      if (INF_RIFIUTI.length > 50) INF_RIFIUTI.shift();
+      return res({ ok: false, infermeria: true, why: "non in questa build" });
+    }
     try { chrome.runtime.sendMessage(msg, (r) => { void chrome.runtime.lastError; res(r || { ok: false, perso: true }); }); }
     catch { res({ ok: false, perso: true }); }
   });

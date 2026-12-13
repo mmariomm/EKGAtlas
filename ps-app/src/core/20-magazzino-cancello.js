@@ -122,7 +122,16 @@
     }
     return t;
   }
-  const store = TABELLONE ? magazzino(MEM, inoltra) : magazzino(localStorage, specchia);
+  // (3.99.3) La build Infermeria non scrive niente che resti nel sito del gestionale: il suo magazzino «di PC» sta nel
+  // sessionStorage della scheda, sotto un prefisso suo (INF_NS: muore con la scheda, e lo sgombero lo toglie da ogni
+  // scheda aperta — disPagine, disinstalla-sw.js), senza lo specchio del tabellone (niente in chrome.storage).
+  const INF_NS = "psassist-inf:";
+  const depInfermeria = {
+    getItem: (k) => sessionStorage.getItem(INF_NS + k), setItem: (k, v) => sessionStorage.setItem(INF_NS + k, v),
+    removeItem: (k) => sessionStorage.removeItem(INF_NS + k),
+    chiavi: () => Object.keys(sessionStorage).filter((k) => k.startsWith(INF_NS)).map((k) => k.slice(INF_NS.length)),
+  };
+  const store = TABELLONE ? magazzino(MEM, inoltra) : INFERMERIA ? magazzino(depInfermeria) : magazzino(localStorage, specchia);
   // il presidio del giro: chi lo tiene, su quale richiesta, e da quando
   const presidioLibero = (rid, token) => {
     const p = store.get(PRESIDIO, null);

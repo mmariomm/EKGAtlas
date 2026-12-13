@@ -76,12 +76,12 @@
     // Dice se i valori sono arrivati (una finestra, o lo storico).
     // (riuscita: la firma del laboratorio di quando è partita — labLetto —, e l'ora della lettura)
     async caricaValori(opts = {}) {
-      const ep = this.epDiQuesta(), firma = hasExt() && ep && this.pageType === "patient" ? firmaLab(document, location.href) : null;
+      const ep = this.epLettura(), firma = hasExt() && ep && this.pageType === "patient" ? firmaLab(document, location.href) : null;
       const letto = await this.leggiValori(opts);
       if (letto) {
         this._labLetto = Date.now();
         this._autoEsito = null;   // (riuscita: l'errore della lettura da sé, nella barra della Tabella, non vale più)
-        if (firma != null && this.epDiQuesta() === ep) labLetto(ep, firma);
+        if (firma != null && this.epLettura() === ep) labLetto(ep, firma);
       }
       return letto;
     }
@@ -101,9 +101,10 @@
       const storico = await this.storicoInSottofondo();
       return lette || !!storico;
     }
-    conPortale() { return this.pageType !== "vista" && hasExt() && !!this.nomePaziente() && !!this.linkStorico(); }
+    conPortale() { return !INFERMERIA && this.pageType !== "vista" && hasExt() && !!this.nomePaziente() && !!this.linkStorico(); }
 
     async caricaStorico() {
+      if (INFERMERIA) return;   // (la build Infermeria: niente scheda clinica né portale)
       // (anche su una pagina «altra» del suo paziente: la scheda in archivio, da leggere e basta)
       if (!(this.pageType === "patient" || (this.pageType === "vista" && this.epDiQuesta())) || !hasExt()) return;
       const prima = (this.storico?.letto || 0) + "|" + this.storicoAltri;
@@ -283,10 +284,12 @@
         // un sistema che si è già visto stare nel portale (ECG, RIS) ci va
         // diretto: chiedere di nuovo il link al gestionale solo per scoprire
         // che rimanda là sarebbe una richiesta in più
-        if (nelPortale(e)) return { buf: await this.refertoDalPortale(e), salvato: true };
+        if (!INFERMERIA && nelPortale(e)) return { buf: await this.refertoDalPortale(e), salvato: true };
         buf = await (await fetchPdf(e.url, {})).blob.arrayBuffer();
       } catch (err) {
         if (err?.name === "AbortError" || !hasExt()) throw err;
+        // (3.99.3) la build Infermeria: né il portale (una scheda dietro), né il service worker che segue l'indirizzo
+        if (INFERMERIA) throw err && err.portale ? new StopError("Il referto sta nel portale", "si apre dall'icona del gestionale") : err;
         if (err && err.portale) {
           segnaPortale(e);
           return { buf: await this.refertoDalPortale(e), salvato: true };
@@ -386,11 +389,13 @@
     // (`referti: false`: solo i valori — il ⟳ del tabellone, che rilegge dietro chi è stato aperto: lo stato e il laboratorio, niente PDF)
     // (`apertura`: la chiamata dell'avvio della pagina — con la Tabella esami accesa decide anche lei, una volta per pagina: tabellaApertura)
     async autoCarica({ referti = true, apertura = false } = {}) {
-      const ep = this.epDiQuesta();
+      // (3.99.3) la build Infermeria: all'apertura MAI un referto — solo i valori, dalle finestre Risultati
+      if (INFERMERIA) referti = false;
+      const ep = this.epLettura();
       if (!hasExt() || !ep || this._auto || this._salva || this._refreshAll || this._sotto) return;
       if (this.ordineInCorso()) return this.autoDopoOrdine({ referti, apertura });
       await Promise.all([this.refreshRefCache().catch(() => {}), this.caricaStorico().catch(() => {})]);
-      if (this.epDiQuesta() !== ep || this._auto || this._salva || this._refreshAll || this._sotto) return;
+      if (this.epLettura() !== ep || this._auto || this._salva || this._refreshAll || this._sotto) return;
       const tutti = store.get(AUTO_CARICA, {}) || {};
       const prima = tutti[ep] || {};
       const ora = Date.now();
@@ -414,7 +419,7 @@
       store.set(AUTO_CARICA, tutti);
       const au = this._auto = { ep, nLab: leggiVal ? (this.conPortale() ? 1 : 0) + this.finestreMancanti({ incomplete: true }).length : 0,
         nRef: daSalvare.length, labFatto: !leggiVal, stop: false };
-      const ferma = () => au.stop || this.epDiQuesta() !== ep;
+      const ferma = () => au.stop || this.epLettura() !== ep;
       // un ordine partito intanto: chi è già in volo finisce, il resto aspetta
       const aspetta = async () => { while (this.ordineInCorso() && !ferma()) await sleep(2000); };
       const via = () => { au.stop = true; };
@@ -472,6 +477,7 @@
     // pagina lo scarica e lo mostra da sé, e lo script del portale ne passa
     // una copia; la scheda si chiude. Nessuna richiesta nostra.
     async refertoDalPortale(e) {
+      if (INFERMERIA) throw new StopError("Non in questa build", "il portale");
       // con chi è e cosa si è chiesto: là, fra i PDF che il portale mostra, si tiene il suo
       const chi = this.identitaPaz();
       const r = await ask({ t: "apriRefertoSotto", url: e.url, id: e.id, ep: this.episodeId, pk: this.chiavePaz(),

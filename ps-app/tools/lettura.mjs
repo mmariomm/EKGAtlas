@@ -9,9 +9,14 @@
  *    aggiorna da sé in questa, e tiene la memoria dell'estensione: il
  *    collegamento della stazione e le stampanti scelte. È la chiave PUBBLICA
  *    (serve solo a fissare l'id): la privata non sta nel repository.
- *  - niente content script, niente host_permissions, niente risorse per le
- *    pagine: sul PC dell'infermeria PS Assist non entra nel gestionale, non
- *    legge niente per il telefono (il ruolo `pc` della mini non c'è più);
+ *  - (3.99.3, richiesta del medico) UN content script e UN host: il gestionale
+ *    (smarthealth.multimedica.it, lo stesso modello e le stesse esclusioni della
+ *    build intera), con sola-lettura.js e content.js — e basta: niente
+ *    registratore, niente diario delle icone, niente ricetta, niente traccia, niente
+ *    portale, niente SISS, niente visualizzatore, nessun host facoltativo, nessuna
+ *    risorsa per le pagine. Lì la bandiera PSA_INFERMERIA fa partire bootInfermeria
+ *    (80-avvio.js): la sola Tabella esami, in sola lettura, sotto il login di chi è
+ *    nel gestionale. Non legge niente per il telefono (il ruolo `pc` della mini non c'è più);
  *  - la sua pagina (options_ui e l'icona) è stazione.html: il QR, le due
  *    stampanti con la prova, lo stato. Serve solo a collegarla e a scegliere le
  *    stampanti: la stazione lavora col service worker, con o senza pagina.
@@ -27,6 +32,9 @@ export const LETTURA_KEY = "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAytiHbR7R
 
 export const LETTURA_NOME = "PS Assist · Stampa Infermeria";
 
+// (3.99.3) Il solo indirizzo dove la build Infermeria entra: il gestionale (la Tabella esami in sola lettura).
+export const LETTURA_HOST = "https://smarthealth.multimedica.it/*";
+
 // I file che nella copia della build Infermeria non ci sono: le pagine con cui si
 // associa un iPhone (il ruolo `pc`, che qui non c'è) e il popup della mini 3.87.
 export const LETTURA_VIA = ["ponte.html", "ponte.js", "azione.html", "azione.js"];
@@ -36,10 +44,18 @@ export function manifestLettura(base) {
   const m = JSON.parse(JSON.stringify(base));
   m.name = LETTURA_NOME;
   m.short_name = "PS Stampa Infermeria";
-  m.description = "Stazione di stampa dell'infermeria: riceve dal PC del medico i fogli degli ordini (etichette e A4) e li stampa qui. Non entra nel gestionale.";
+  m.description = "Stazione di stampa dell'infermeria: riceve dal PC del medico i fogli degli ordini (etichette e A4) e li stampa qui. Nel gestionale solo la Tabella esami, in sola lettura.";
   m.key = LETTURA_KEY;
-  // niente nel gestionale: né content script, né permessi sugli indirizzi, né risorse per le sue pagine
+  // nel gestionale solo la Tabella esami (bootInfermeria): il content script del gestionale com'è nella build intera
+  // (stesso modello, stesse esclusioni), senza traccia.js; nient'altro — né il portale, né il SISS, né il
+  // visualizzatore, né il registratore, né il diario delle icone, né la ricetta; nessun host facoltativo, nessuna
+  // risorsa per le pagine.
+  const gest = (base.content_scripts || []).find((c) => Array.isArray(c.js) && c.js.includes("content.js") && (c.matches || []).includes(LETTURA_HOST));
+  if (!gest) throw new Error("manifest: il content script del gestionale non c'è");
   for (const k of ["content_scripts", "host_permissions", "optional_host_permissions", "web_accessible_resources"]) delete m[k];
+  m.content_scripts = [{ matches: [LETTURA_HOST], ...(gest.exclude_matches ? { exclude_matches: [...gest.exclude_matches] } : {}),
+    js: ["sola-lettura.js", "content.js"], run_at: gest.run_at || "document_idle", all_frames: false }];
+  m.host_permissions = [LETTURA_HOST];
   // la sua pagina, dall'icona (senza popup: un clic apre la stazione) e dalle Opzioni
   m.options_ui = { page: "stazione.html", open_in_tab: true };
   m.action = { default_title: LETTURA_NOME };
@@ -56,4 +72,4 @@ export function preparaLettura(dir, { readFileSync, writeFileSync, rmSync }, joi
 }
 
 // La bandiera della build mini (sola-lettura.js, nella copia dell'estensione).
-export const LETTURA_BANDIERA = "// Build «Stampa Infermeria»: solo la stazione di stampa (e sola lettura). Generato da tools (dist/ext-mini).\nself.PSA_SOLA_LETTURA = true;\nself.PSA_SOLO_STAZIONE = true;\n";
+export const LETTURA_BANDIERA = "// Build «Stampa Infermeria»: la stazione di stampa, e nel gestionale la sola Tabella esami in sola lettura. Generato da tools (dist/ext-mini).\nself.PSA_SOLA_LETTURA = true;\nself.PSA_SOLO_STAZIONE = true;\nself.PSA_INFERMERIA = true;\n";
