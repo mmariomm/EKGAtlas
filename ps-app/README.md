@@ -1306,7 +1306,7 @@ non c'è niente; spegnerlo la toglie subito anche dalle altre schede.
 
 ### Aggiorna da solo · i miei pazienti
 
-Sotto ogni paziente, nella lista del pannello e sul telefono, una riga quieta dice che cosa aspetta e che
+Sotto ogni paziente, nella Lista del pannello (non nella colonna stretta accanto alla mappa, che resta compatta) e sul telefono, una riga quieta dice che cosa aspetta e che
 cosa è arrivato: «in attesa: Lab (da 35 min) · TC torace» → «✓ Lab pronto 14:32 · RX refertata 14:40». Viene
 dalle icone della lista dell'area che carichi e dalle pagine lette — per **tutti** i pazienti, senza
 nessuna richiesta in più. Quello che è arrivato dopo l'ultima volta che hai aperto il paziente resta in
