@@ -3469,7 +3469,7 @@ async function scenarioUiErgonomics(browser) {
     return {
       hdr: cols.map((c) => c.querySelector(".rch").textContent.trim()),
       affiancate: cols.length === 3 && new Set(cols.map((c) => Math.round(c.getBoundingClientRect().top))).size === 1,
-      profili: Object.fromEntries([...root.querySelectorAll(".rcol .rprofs .chip.preset")].map((c) => [c.textContent.trim(), colDi(c)])),
+      profili: Object.fromEntries([...root.querySelectorAll(".rcol .rprofs .chip.preset")].map((c) => [(c.querySelector(".pnm") || c).textContent.trim(), colDi(c)])),   // (il nome: una pill a metà dice anche «2/3»)
       profiliPrima: cols.every((c) => !c.querySelector(".rprofs") || c.querySelector(".rch").nextElementSibling === c.querySelector(".rprofs")),
       qrx: colDi(root.querySelector("#qrx")),
       caselle: root.querySelectorAll(".opt .box").length,

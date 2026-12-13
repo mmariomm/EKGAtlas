@@ -354,6 +354,10 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .q-w .chips, .gruppo .chips { gap: 6px; margin-top: 8px; }
 .q-w .chip, .gruppo .chip { min-height: 38px; min-width: 38px; padding: 0 10px; font-size: 13.5px; }
 .gruppo .chip.prof.on { background: var(--azione); border-color: var(--azione); color: #fff; border-style: solid; }
+/* parziale: alcuni dei suoi esami — bordo pieno e testo del colore dei comandi, fondo appena tinto, «2/3» */
+.gruppo .chip.prof.parz { background: var(--blu-chiaro); border-color: var(--azione); color: var(--blu); border-style: solid; }
+.chip.prof .pn { font-weight: 750; font-variant-numeric: tabular-nums; }
+.chip.prof .pdove { font-weight: 500; opacity: .85; }
 .chip.prof .pila { flex: none; opacity: .8; }
 .gruppo { padding: 0 12px 8px; }
 .gruppo + .gruppo { border-top: 1px solid var(--linea); }
@@ -717,3 +721,62 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .forse { display: flex !important; align-items: flex-start; gap: 6px; color: var(--ambra) !important; font-size: 13px !important; font-weight: 600; }
 .forse .x { flex: none; border: 0; background: none; color: var(--grigio); font-size: 16px; width: 44px; height: 44px; margin: -10px -12px -10px auto; border-radius: 10px; }
 .btnmini.forsebtn { white-space: normal; max-width: 9.5em; line-height: 1.2; padding-top: 6px; padding-bottom: 6px; }
+
+/* --- la coda delle modifiche dal telefono (3.97.1) ---------------------------
+   Il posto sulla mappa e «Da fare» si vedono subito; finché il PC non li ha, un segno piccolo sulla cosa cambiata
+   (un orologio, ambra) e, in testata, una riga sola: «3 in attesa di connessione», «Salvo…», «Salvato», «1 non applicata».
+   Le forme, non solo i colori: l'orologio (in attesa), il segno di spunta (salvato), il punto esclamativo (non applicata). */
+.top.conaz { padding-bottom: 44px; }
+/* il bottone è alto 44 pt (si tocca bene); la pillola che si vede sta dentro */
+.azchip { position: absolute; left: calc(var(--sx) - 4px); bottom: 0; max-width: calc(100% - var(--sx) - var(--dx) + 8px); min-height: 44px; display: inline-flex; align-items: center;
+  padding: 0 4px; border: 0; background: none; color: var(--ambra); font-size: 13px; font-weight: 650; }
+.azchip .azp { display: inline-flex; align-items: center; gap: 7px; min-width: 0; min-height: 30px; padding: 0 12px 0 10px; border-radius: 999px; background: var(--ambraf); }
+.azchip .azp > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.azchip i { flex: none; width: 12px; height: 12px; border-radius: 50%; border: 2px solid currentColor; box-sizing: border-box; position: relative; }
+.azchip i::before { content: ""; position: absolute; left: 3px; top: 1px; width: 2px; height: 4px; background: currentColor; box-shadow: 1px 2px 0 -0.5px currentColor; }
+.azchip.run { color: var(--testo2); } .azchip.run .azp { background: var(--pill); }
+.azchip.run i { border-top-color: transparent; animation: gira .9s linear infinite; }
+.azchip.run i::before { display: none; }
+.azchip.ok { color: var(--verde); } .azchip.ok .azp { background: var(--verdef); }
+.azchip.ok i { border: 0; }
+.azchip.ok i::before { left: 2px; top: 1px; width: 7px; height: 4px; background: none; border-left: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); box-shadow: none; }
+.azchip.err { color: var(--rosso); } .azchip.err .azp { background: var(--rossof); }
+.azchip.err i::before { left: 3px; top: 1.5px; width: 2px; height: 4px; box-shadow: 0 5px 0 -0.2px currentColor; }
+.azchip:active .azp { opacity: .7; }
+/* il segno sulla cosa cambiata */
+.azs { display: inline-block; flex: none; width: 12px; height: 12px; margin-left: 5px; vertical-align: -1px; border-radius: 50%; box-sizing: border-box; position: relative; }
+.azs.attesa { border: 2px solid var(--ambra); }
+.azs.attesa::before { content: ""; position: absolute; left: 3px; top: 1px; width: 2px; height: 4px; background: var(--ambra); box-shadow: 1px 2px 0 -0.5px var(--ambra); }
+.azs.salvato::before { content: ""; position: absolute; left: 2px; top: 2px; width: 7px; height: 4px; border-left: 2px solid var(--verde); border-bottom: 2px solid var(--verde); transform: rotate(-45deg); }
+.letto.occ.azattesa, .pa.azattesa { outline: 2px dashed var(--ambra); outline-offset: -2px; }
+.letto.occ .azs { margin-left: 4px; }
+.pa .azs { margin-left: 2px; }
+.letto.occ.azsalvato, .pa.azsalvato { outline: 2px solid var(--verdeb); outline-offset: -2px; }
+/* la lista */
+.azl .azr { display: flex; align-items: center; gap: 10px; padding: 10px 14px; }
+.azl .azr + .azr { border-top: 1px solid var(--linea); }
+.azl .azt { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.azl .azt b { font-size: 15px; font-weight: 650; overflow-wrap: anywhere; }
+.azl .azt small { font-size: 13px; color: var(--grigio); }
+.azl .azst { font-size: 13px; font-weight: 650; color: var(--ambra); }
+.azl .azr.invio .azst { color: var(--testo2); }
+.azl .azr.salvata .azst { color: var(--verde); }
+.azl .azr.no .azst { color: var(--rosso); }
+.azl .azbtn { flex: none; min-height: 44px; min-width: 64px; border: 1px solid var(--campo); border-radius: 10px; background: var(--carta); color: var(--blu); font-size: 15px; font-weight: 650; padding: 0 12px; }
+.azl .azbtn:active { background: var(--fondo); }
+.foglio .pannello[data-k="coda"] .piede { margin-top: 12px; }
+@media (prefers-reduced-motion: reduce) { .azchip.run i { animation: none; } }
+/* Il Triage letto dal PC a richiesta (triageLeggi): l'attesa coi secondi (come «Vedi»), il perché, «Aggiorna» sotto l'elenco */
+.immattesa.triatt { min-height: 0; padding: 18px 14px 12px; margin: 6px 0 10px; text-align: center; }
+.triatt .immpassoat { margin-top: 14px; }
+.tristato { margin: 6px 0 10px; padding: 14px 16px; border-radius: 12px; background: var(--carta2); border: 1px solid var(--bordo); display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.tristato b { font-weight: 650; font-size: 15px; line-height: 1.35; color: var(--testo); }
+.tristato small { font-size: 13px; color: var(--grigio); line-height: 1.35; }
+.tristato.warn { background: var(--ambraf); border-color: var(--ambrab); }
+.tristato.warn b { color: var(--ambra); }
+.tristato.err { background: var(--rossof); border-color: var(--rossob); }
+.tristato.err b { color: var(--rosso); }
+.tristato .btnmini { margin-top: 4px; }
+.grande.triagg { display: block; margin: 14px auto 0; min-width: 0; padding: 12px 28px; }
+.carta.vecchia { opacity: .72; }
+.triatt ~ .grande, .tristato ~ .grande { display: block; margin: 14px auto 0; }

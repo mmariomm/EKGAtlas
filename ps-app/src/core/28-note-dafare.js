@@ -238,16 +238,18 @@
   }
   // Una voce nuova, in fondo (la prima resta il post-it). Con un'ora scritta
   // dentro è un promemoria; senza, una cosa da fare. null: troppe, o vuota.
-  function dfAggiungi(ep, testo, { t, inCima = false, max = DF_LUNGO } = {}) {
+  // `id`: il numero che la voce ha già sul telefono (la sua coda, 3.97.1): la stessa voce mandata due volte è una sola.
+  function dfAggiungi(ep, testo, { t, inCima = false, max = DF_LUNGO, id = "" } = {}) {
     const s = String(testo || "").replace(/\s+/g, " ").trim();
     const l = dfDi(ep);
+    if (id && l.some((x) => x.id === id)) return l.find((x) => x.id === id);
     if (!ep || !s || l.filter((x) => !x.fatto).length >= PROM_MAX) return null;
     let quando = t ?? null, cosa = s;
     if (t === undefined) {
       const p = leggiPromemoria(s, Date.now(), DF_LUNGO);
       if (p) { quando = p.t; cosa = p.testo; }
     }
-    const x = { id: dfId(), testo: cosa.slice(0, max), t: quando, fatto: null, ord: 0, ts: Date.now() };
+    const x = { id: id || dfId(), testo: cosa.slice(0, max), t: quando, fatto: null, ord: 0, ts: Date.now() };
     if (inCima) l.unshift(x); else l.push(x);
     return dfScrivi(ep, l) ? x : null;
   }
