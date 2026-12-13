@@ -120,7 +120,7 @@
     eoSheet: false, eoQ: "", // «Altri…»: il foglio, e la ricerca (solo se la lista è lunga)
     eoAnnulla: null,     // l'ultimo EO inserito, per 5 secondi: { ep, nome, prima, ins, t }
     terapiaSi: null,     // il PC conosce la Terapia? (null: non si sa ancora; false: un PC più vecchio — niente scheda)
-    terapiaLibero: false, // il PC sa inserire un farmaco scritto a mano (`libero`, dalla 3.98.2)? Se no, la casella cerca nella tendina, come prima
+    terapiaLibero: false, // il PC sa inserire un farmaco scritto a mano (`libero`, dalla 3.98.3)? Se no, la casella cerca nella tendina, come prima
     terOpz: null,        // le ultime voci delle tendine della pagina Terapia (unità, vie, diluizioni: niente del paziente) — per leggere il farmaco scritto
     terapie: new Map(),  // ep → le terapie lette sul PC: { ep, letto, righe: [{ prog, descr, qta, um, via, dil, … }], opz: { um, via, dil }, pref }
     tf: null,            // «＋ Farmaco», il foglio: { ep, passo: "scegli" | "dose", q, voci, qVoci, cerca, errVoci, v, altro, rq, stato, esito }
@@ -5569,7 +5569,7 @@
       ${pref.length ? `<div class="lbl">Preferiti</div><div class="carta">${pref.map(({ v, i }) => voce(`data-a="tpref" data-i="${i}"`, v.descr, doseTer(v) || "senza dose")).join("")}</div>` : ""}
       ${q.length >= 3 || f.voci || f.cerca ? `<div class="lbl">Tendina del gestionale</div>${tendina}` : !pref.length ? tendina : ""}`;
   }
-  // Con un PC che sa inserire il farmaco scritto (3.98.2): la prima riga è il farmaco com'è scritto, subito, senza
+  // Con un PC che sa inserire il farmaco scritto (3.98.3): la prima riga è il farmaco com'è scritto, subito, senza
   // chiedere niente al PC («Inserisci: FUROSEMIDE 20MG · Dose 20 · Unità mg · Via ev · di serie»); poi i preferiti col
   // suo nome; la tendina del gestionale solo a richiesta, col nome soltanto.
   function sceltaLiberaHtml(f, l) {

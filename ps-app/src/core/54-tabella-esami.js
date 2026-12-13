@@ -850,7 +850,7 @@
     farmaciRidisegna();
   }
   // Cercare nella tendina della pagina Terapia (cercaFarmaco): la cerca la scheda dietro, come una persona. Dalla
-  // 3.98.2 solo a richiesta (il tocco su «Cerca anche nella tendina del gestionale»), mai mentre scrive, e col nome
+  // 3.98.3 solo a richiesta (il tocco su «Cerca anche nella tendina del gestionale»), mai mentre scrive, e col nome
   // soltanto (dose, unità, via e diluizione tolte); una alla volta, e alla fine l'ultima chiesta.
   async function farmaciCerca() {
     const f = FARM, s = f && f.tf;
@@ -957,7 +957,7 @@
   function farmaciFoglio(p, f) {
     return `<div class="tffoglio" role="group" aria-label="Aggiungi un farmaco">${f.tf.passo === "dose" && f.tf.v ? farmaciDoseHtml(p, f) : farmaciSceltaHtml(f)}</div>`;
   }
-  // Il farmaco come lo scrive il medico (3.98.2): la prima riga è il farmaco com'è scritto, subito, senza chiedere
+  // Il farmaco come lo scrive il medico (3.98.3): la prima riga è il farmaco com'è scritto, subito, senza chiedere
   // niente («Inserisci: FUROSEMIDE 20MG · Dose 20 · Unità mg · Via ev · di serie»); poi i preferiti col suo nome; la
   // tendina del gestionale solo a richiesta, col nome soltanto.
   function farmaciSceltaHtml(f) {

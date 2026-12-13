@@ -395,7 +395,7 @@ try {
   await sospendi(1200);
   check(await val("DESCRIZIONE_5") === "" && srv.termini.length === t2 && await giro() === null, "la riga nuova resta vuota, nessuna ricerca nella tendina");
 
-  // ---- 5. un farmaco nuovo (3.98.2): scritto a mano, si inserisce così com'è — niente tendina, nessuna scelta
+  // ---- 5. un farmaco nuovo (3.98.3): scritto a mano, si inserisce così com'è — niente tendina, nessuna scelta
   await apriTerapiaPannello();
   await $p("#terq").fill("pantopra");
   await $p("#ternuovo").click();
@@ -588,7 +588,7 @@ try {
   await foto("2-farmaco");
   const q0 = srv.termini.length, p12 = srv.pagineTer.length;
   await tel.locator("#tq").fill("metoc");
-  // (3.98.2: scrivere non chiede niente al PC — la tendina si cerca solo col tocco su «Cerca anche…», col nome soltanto)
+  // (3.98.3: scrivere non chiede niente al PC — la tendina si cerca solo col tocco su «Cerca anche…», col nome soltanto)
   await sospendi(1500);
   check(srv.termini.length === q0 && srv.pagineTer.length === p12 && /Inserisci: METOC/.test(await tel.locator(".foglio").innerText()),
     "scritto «metoc»: la riga «Inserisci: METOC», e nessuna richiesta al PC (né pagina né tendina)");
@@ -630,7 +630,7 @@ try {
   check(/Terapia di ROSSI MARIO dal telefono: confermata METOCLOPRAMIDE/.test(JSON.stringify(await sw.evaluate(() => chrome.storage.session.get("ponte").then((o) => o.ponte?.registro || []))) ),
     "nel registro del ponte: confermata, col farmaco");
 
-  // ---- 13b. scritto a mano dal telefono (3.98.2): «furosemide 20mg» → «Inserisci», la dose già nei campi, la via EV di
+  // ---- 13b. scritto a mano dal telefono (3.98.3): «furosemide 20mg» → «Inserisci», la dose già nei campi, la via EV di
   // serie, la diluizione vuota; il PC scrive la descrizione così com'è (niente tendina), rilegge, preme Conferma, e la
   // ritrova fra le confermate con la stessa descrizione
   {

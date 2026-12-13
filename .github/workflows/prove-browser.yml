@@ -49,6 +49,7 @@ jobs:
           - test/ext-registra-eviewer.mjs
           - test/ext-registrazioni.mjs
           - test/ext-ricetta-siss.mjs
+          - test/terapia-libera.mjs
           - test/ext-terapia.mjs
           - test/ext-accetta.mjs
           - test/ext-area-tel.mjs
