@@ -1631,7 +1631,7 @@
     if (altre.size) tono = tono || "warn";
     if (!parti.length && salvate) { parti.push("Salvato"); tono = "ok"; }
     if (!parti.length) return "";
-    return `<button type="button" class="azchip ${tono}" data-a="coda" aria-label="Modifiche dal telefono: ${esc(parti.join(", "))}. Tocca per vederle"><i aria-hidden="true"></i><span>${esc(parti.join(" · "))}</span></button>`;
+    return `<button type="button" class="azchip ${tono}" data-a="coda" aria-label="Modifiche dal telefono: ${esc(parti.join(", "))}. Tocca per vederle"><span class="azp"><i aria-hidden="true"></i><span>${esc(parti.join(" · "))}</span></span></button>`;
   }
   // la lista: che cosa, quando, per quale PC, com'è — «Annulla» su ognuna che non è ancora partita
   function foglioCoda() {

@@ -722,23 +722,23 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
    Il posto sulla mappa e «Da fare» si vedono subito; finché il PC non li ha, un segno piccolo sulla cosa cambiata
    (un orologio, ambra) e, in testata, una riga sola: «3 in attesa di connessione», «Salvo…», «Salvato», «1 non applicata».
    Le forme, non solo i colori: l'orologio (in attesa), il segno di spunta (salvato), il punto esclamativo (non applicata). */
-.top.conaz { padding-bottom: 42px; }
-.azchip { position: absolute; left: var(--sx); bottom: 6px; max-width: calc(100% - var(--sx) - var(--dx)); display: inline-flex; align-items: center; gap: 7px;
-  min-height: 30px; padding: 0 12px 0 10px; border: 0; border-radius: 999px; background: var(--ambraf); color: var(--ambra); font-size: 13px; font-weight: 650; }
-.azchip span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.azchip::after { content: ""; position: absolute; inset: -7px -4px; }   /* (44 pt da toccare) */
+.top.conaz { padding-bottom: 44px; }
+/* il bottone è alto 44 pt (si tocca bene); la pillola che si vede sta dentro */
+.azchip { position: absolute; left: calc(var(--sx) - 4px); bottom: 0; max-width: calc(100% - var(--sx) - var(--dx) + 8px); min-height: 44px; display: inline-flex; align-items: center;
+  padding: 0 4px; border: 0; background: none; color: var(--ambra); font-size: 13px; font-weight: 650; }
+.azchip .azp { display: inline-flex; align-items: center; gap: 7px; min-width: 0; min-height: 30px; padding: 0 12px 0 10px; border-radius: 999px; background: var(--ambraf); }
+.azchip .azp > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .azchip i { flex: none; width: 12px; height: 12px; border-radius: 50%; border: 2px solid currentColor; box-sizing: border-box; position: relative; }
 .azchip i::before { content: ""; position: absolute; left: 3px; top: 1px; width: 2px; height: 4px; background: currentColor; box-shadow: 1px 2px 0 -0.5px currentColor; }
-.azchip.run { background: var(--pill); color: var(--testo2); }
+.azchip.run { color: var(--testo2); } .azchip.run .azp { background: var(--pill); }
 .azchip.run i { border-top-color: transparent; animation: gira .9s linear infinite; }
 .azchip.run i::before { display: none; }
-.azchip.ok { background: var(--verdef); color: var(--verde); }
+.azchip.ok { color: var(--verde); } .azchip.ok .azp { background: var(--verdef); }
 .azchip.ok i { border: 0; }
 .azchip.ok i::before { left: 2px; top: 1px; width: 7px; height: 4px; background: none; border-left: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); box-shadow: none; }
-.azchip.err { background: var(--rossof); color: var(--rosso); }
-.azchip.err i { border-radius: 50%; }
+.azchip.err { color: var(--rosso); } .azchip.err .azp { background: var(--rossof); }
 .azchip.err i::before { left: 3px; top: 1.5px; width: 2px; height: 4px; box-shadow: 0 5px 0 -0.2px currentColor; }
-.azchip:active { opacity: .7; }
+.azchip:active .azp { opacity: .7; }
 /* il segno sulla cosa cambiata */
 .azs { display: inline-block; flex: none; width: 12px; height: 12px; margin-left: 5px; vertical-align: -1px; border-radius: 50%; box-sizing: border-box; position: relative; }
 .azs.attesa { border: 2px solid var(--ambra); }
