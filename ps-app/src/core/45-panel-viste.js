@@ -356,6 +356,7 @@
         const f = this.root.getElementById ? this.root.getElementById(this._fuocoId) : null;
         if (f && !/^(INPUT|TEXTAREA)$/.test(f.tagName)) f.focus({ preventScroll: true });
       }
+      this.dentroSchermo();    // la pill (e la striscia, le righe dei fogli) e la finestra: tutte dentro la pagina che si vede
       this.pubblicaLavoro();   // la scheda di sottofondo racconta a che punto è
       tabellaEsami(this);      // la Tabella esami nella pagina del paziente, se accesa (54)
       iconeEsami(this);        // con la Tabella accesa: l'anteprima sulle icone dei risultati e dei referti del diario (55)
