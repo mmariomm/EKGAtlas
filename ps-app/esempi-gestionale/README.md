@@ -8,7 +8,7 @@ autentiche senza avere accesso al gestionale — e senza che nulla di reale esca
 | file | cos'è |
 |---|---|
 | `paziente-1.html` | scheda paziente completa: anamnesi, diario, parametri, richieste, referti |
-| `paziente-2.html` | scheda paziente con **risultati di laboratorio in corso** (icona colorata) |
+| `paziente-2.html` | scheda paziente con **risultati di laboratorio in corso** (icona colorata); in fondo al diario, aggiunta a mano, una richiesta **in attesa** (`prenotata.gif`, l'«orologio», RICHIESTA_ID 880022: titolo inventato) |
 | `paziente-presa-carico.html` | `paziente-2` com'è prima della presa in carico: la barra col solo «Presa Carico», l'anamnesi in sola lettura (derivata a mano da `paziente-2`, non da `tools/esempi.mjs`) |
 | `crea-laboratorio.html`, `crea-laboratorio-2.html` | nuova richiesta di laboratorio |
 | `crea-radiologia.html` | nuova richiesta di radiologia |

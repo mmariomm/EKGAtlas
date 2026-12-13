@@ -36,7 +36,28 @@
         <button role="menuitemcheckbox" aria-checked="${dp}" id="diagpagmenu" class="mtab${dp ? " on" : ""}" title="${dp
         ? "Acceso: nella pagina di dimissione, accanto a ogni casella della diagnosi, un campo «Cerca diagnosi…»: un clic sulla voce scrive lì il codice (salvi tu). Tocca per spegnerlo"
         : "Spento: la pagina di dimissione resta com'è. Tocca per mettere accanto a ogni casella della diagnosi un campo «Cerca diagnosi…» che scrive lì il codice scelto"}">
-        <span class="mtabt"><b>Cerca diagnosi</b><small>nella pagina di dimissione</small></span><span class="mtabsw" aria-hidden="true"><i></i></span></button></div>`;
+        <span class="mtabt"><b>Cerca diagnosi</b><small>nella pagina di dimissione</small></span><span class="mtabsw" aria-hidden="true"><i></i></span></button>${this.voceSegue()}</div>`;
+    }
+    // «Aggiorna da solo · i miei pazienti» (27, segue-sw.js): spento di norma; sotto, che cosa fa adesso o
+    // perché è fermo, e chi sei nella colonna Medico (imparato dalla tua presa in carico, o scelto qui).
+    voceSegue() {
+      const ora = Date.now();
+      if (!this._segChiesto || ora - this._segChiesto > 15e3) {
+        this._segChiesto = ora;
+        ask({ t: "segueStato" }).then((r) => { if (r && r.ok) { SEG_SW = r.stato; if (this.menuAperto) this.render(); } }).catch(() => {});
+      }
+      const on = !!(SEG_SW && SEG_SW.acceso), nome = segNomeMio();
+      const medici = ((store.get(SEG_MEDICI, null) || {}).nomi || []).filter((m) => typeof m === "string").slice(0, 12);
+      const chi = !SEG_OP ? "" : nome
+        ? `<div class="msegchi">Nella colonna Medico sei <b>${esc(nome)}</b> <button type="button" id="segnonio" class="msegb" title="Dimentica questo nome per il codice con cui sei entrato: niente si legge da sé finché non lo impara di nuovo">Non sono io</button></div>`
+        : `<div class="msegchi"><span>Chi sei nella colonna Medico?</span>${medici.length
+          ? medici.map((m) => `<button type="button" class="msegb" data-segchi="${esc(m)}" title="Sono io: i pazienti con questo nome nella colonna Medico sono i miei">${esc(m)}</button>`).join("")
+          : `<small>apri la lista dell'area e scegli il tuo nome, o prendi in carico un paziente</small>`}</div>`;
+      return `<button role="menuitemcheckbox" aria-checked="${on}" id="segmenu" class="mtab${on ? " on" : ""}" title="${on
+        ? "Acceso: gli esami e i referti dei tuoi pazienti si leggono da soli quando arrivano, al più una richiesta al minuto (30 l'ora). Tocca per spegnerlo"
+        : "Spento: niente si legge da sé. Tocca per far leggere da soli, quando arrivano, gli esami e i referti dei tuoi pazienti (al più una richiesta al minuto)"}">
+        <span class="mtabt"><b>Aggiorna da solo</b><small>i miei pazienti</small></span><span class="mtabsw" aria-hidden="true"><i></i></span></button>
+        <div class="mseg" role="status">${esc(SEG_SW ? SEG_SW.testo || "" : "…")}</div>${chi}`;
     }
 
     // Il distintivo della build mini (sola lettura): niente pannello, solo una

@@ -27,6 +27,7 @@ export const FRAMMENTI = [
   "22-pazienti-aree.js",
   "24-segue-gestionale.js",
   "26-stato-esami-vitali.js",
+  "27-segue-esami.js",
   "28-note-dafare.js",
   "29-catalogo.js",
   "30-motore.js",
