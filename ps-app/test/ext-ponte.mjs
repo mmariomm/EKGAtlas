@@ -914,7 +914,8 @@ check(await tel.locator("#promin").getAttribute("placeholder") === "+ nota" && a
   "un solo campo, «+ nota»: niente «+ Da fare» né «+ Con l'ora»");
 check(!/\bNota\b|Promemoria/.test(await tel.locator(".foglio .note").innerText()), "niente «Nota» né «Promemoria» sullo schermo");
 await aggiungiNota(tel, "dolore dalle 6, allergico a PCN", true);
-await aspettaTel(tel, /Da fare salvato sul PC/, 10000);
+// (3.97.1: niente più «Da fare salvato sul PC»: la voce si vede subito, va nella coda, e la testata dice «Salvo…», poi «Salvato»)
+check(await finche(async () => (await daFarePc()).length === 1, 10000) && await tel.locator(".dfr").count() === 1, "la voce si vede subito sul telefono, e arriva sul PC (la coda del telefono)");
 const noteSuPc = await daFarePc();
 check(noteSuPc.length === 1 && noteSuPc[0].testo === "dolore dalle 6, allergico a PCN" && noteSuPc[0].t === null,
   `senza un'ora è una cosa da fare: la prima voce di «Da fare» del PC, senza ora (got: ${JSON.stringify(noteSuPc.map((x) => [x.testo, x.t]))})`);
@@ -2992,11 +2993,12 @@ check(!!(await statoPonte())?.sessione, "a 2 minuti la sessione c'è ancora");
 await avanti(4 * 60e3);
 check(!(await statoPonte())?.sessione, "a 4 minuti senza comandi la sessione è chiusa");
 await orologio();
-// (3.95, decisione del medico: i pazienti restano a schermo come copia — «dati delle HH:MM» —, l'icona «non collegato»)
+// (3.95, decisione del medico: i pazienti restano a schermo come copia — «aggiornato alle HH:MM» accanto all'icona (3.97.1; prima «dati delle») —, l'icona «non collegato»)
+const copiaOra = () => tel.locator(".stpc small").innerText().catch(() => "");
 await finche(async () => await tel.locator(".stpc.no").count() === 1, 10000);
 const inatt = await testoTel(tel);
-check(/Non collegato/.test(inatt) && /dati delle \d\d:\d\d/.test(inatt) && /ROSSI/.test(inatt) && !/Sessione chiusa/.test(inatt),
-  "il telefono davanti lo dice con l'icona («Non collegato», «dati delle HH:MM»), e i pazienti restano come copia");
+check(/Non collegato/.test(inatt) && /^aggiornato alle \d\d:\d\d$/.test(await copiaOra()) && /ROSSI/.test(inatt) && !/Sessione chiusa/.test(inatt),
+  "il telefono davanti lo dice con l'icona («Non collegato», «aggiornato alle HH:MM»), e i pazienti restano come copia");
 await shot(tel, "tel-7-sessione-chiusa");
 check(await finche(async () => (await $panel(doc, ".pontespia").count()) === 0, 8000), "e sul PC la spia si spegne");
 // (che cosa si vede, da qui in poi: «Sessione chiusa» non deve passare nemmeno per un attimo)
@@ -3040,7 +3042,7 @@ await aspettaTel(tel, /Rileggi/, 15000);
 await tocca(tel, '[data-a="scheda"][data-s="richieste"]');
 await aggiungiNota(tel, "nota C");
 await tocca(tel, '[data-a="scheda"][data-s="esiti"]');
-await aspettaTel(tel, /Da fare salvato sul PC/, 10000);
+await finche(async () => (await notePc()).includes("nota C"), 10000);   // (3.97.1: la coda l'ha portata al PC)
 await $panel(doc, "#ponteoff").click();
 const scollegata = await aspettaTel(tel, /Sessione chiusa/, 10000);
 check(/Chiusa dal PC con «Chiudi la sessione»/.test(scollegata), "«Chiudi la sessione»: il telefono si chiude, «Chiusa dal PC con «Chiudi la sessione»» (con la maiuscola)");
@@ -3059,8 +3061,8 @@ await tel.reload();   // (la sessione di nuovo da capo, senza gestionale)
 check(/ROSSI MARIO/.test(await aspettaTel(tel, /ROSSI MARIO/, 15000)) && !/Mi collego al PC/.test(await testoTel(tel)),
   "riaperta: subito l'elenco salvato (la copia), non «Mi collego al PC…»");
 await shot(tel, "tel-8a-copia-si-collega");   // (l'elenco dalla copia, l'icona che gira — se il PC non ha già risposto)
-check(await finche(async () => /Apri il gestionale sul PC/.test(await tel.locator(".stpc.no").innerText().catch(() => "")), 15000) && /dati delle \d\d:\d\d/.test(await testoTel(tel)),
-  "senza gestionale: l'icona «non collegato» dice «Apri il gestionale sul PC», e l'elenco resta la copia («dati delle HH:MM»), non una rotella per sempre");
+check(await finche(async () => /Apri il gestionale sul PC/.test(await tel.locator(".stpc.no").innerText().catch(() => "")), 15000) && /^aggiornato alle \d\d:\d\d$/.test(await copiaOra()),
+  "senza gestionale: l'icona «non collegato» dice «Apri il gestionale sul PC», e l'elenco resta la copia («aggiornato alle HH:MM»), non una rotella per sempre");
 await shot(tel, "tel-8-elenco-non-letto");
 const doc2 = await ctx.newPage();
 // il gestionale aperto, ma su una pagina che non è la lista né un paziente (qui una che il gestionale finto non
@@ -3068,9 +3070,9 @@ const doc2 = await ctx.newPage();
 await suPagina(doc2, A.worklistUrl.replace("MVPG=PsoLista", "MVPG=PsoAltraPagina"));
 await sospendi(1500);
 await tocca(tel, ".stpc.no");   // (l'icona: riprova)
-await finche(async () => !/dati delle/.test(await testoTel(tel)) || /apri la lista del pronto soccorso/.test(await testoTel(tel)), 15000);
+await finche(async () => !(await tel.locator(".stpc small").count()) || /apri la lista del pronto soccorso/.test(await testoTel(tel)), 15000);
 const altrove = await testoTel(tel);
-check(/ROSSI MARIO/.test(altrove) && !/Elenco non letto|dati delle/.test(altrove) && await tel.locator(".stpc.ok").count() === 1,
+check(/ROSSI MARIO/.test(altrove) && !/Elenco non letto/.test(altrove) && !(await tel.locator(".stpc small").count()) && await tel.locator(".stpc.ok").count() === 1,
   `il gestionale aperto su una pagina che non è la lista né un paziente: un tocco sull'icona dà l'elenco del PC al posto della copia (${altrove.replace(/\s+/g, " ").slice(0, 80)})`);
 await suPagina(doc2, A.worklistUrl);
 await rileggiTel(tel);
