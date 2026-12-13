@@ -1566,6 +1566,11 @@ allora i codici nuovi portano «dal 1° gen 2027» (in fondo ai risultati) e i 1
 terminali e non lo sono più «fino al 31 dic 2026»; dal 1° gennaio, secondo la data del PC, le etichette
 spariscono e i secondi non si mostrano più. Sulla pagina di dimissione, la prima volta, il Registro annota i soli
 nomi tecnici dei suoi campi (mai i valori), per la fase in cui si saprà qual è la casella della diagnosi.
+**«(+ possibile)» non si mostra** (3.98): in coda a 3825 titoli dell'Elenco è la croce (†, scritta «+») del sistema
+croce/asterisco — la voce *può* fare da codice d'eziologia accanto a un codice asterisco; non vuol dire diagnosi
+«possibile». Si toglie nei risultati del pannello e della pagina, in «+ testo», in «Le tue» e nei conteggi (anche
+in quelle annotate prima), e non si cerca più; il file resta alla lettera e il codice scritto o copiato è lo stesso.
+«(+)» da solo (75 voci) resta.
 
 In cima, **una riga sola con quello che è ancora aperto**, solo quando c'è qualcosa:
 `Aperti: Troponina ultrasensibile (14:30) · RX torace non refertato (13:05) · Da fare: 2 · letto alle 15:10`
