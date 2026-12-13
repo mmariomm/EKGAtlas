@@ -1,22 +1,22 @@
 /*
  * PS Assist — «Ricetta SISS», nella scheda del Prescrittivo Regionale.
  *
- * Fa qualcosa SOLO per una ricetta che il service worker le consegna
- * (ricetta-sw.js: «chi sono?», una volta sola). Allora guida l'app come una
- * persona, attraverso la sua interfaccia — mai una richiesta fatta da noi:
+ * Fa qualcosa SOLO per una richiesta che il service worker le consegna
+ * (ricetta-sw.js: «chi sono?», una volta sola) — il medico ha toccato «Apri
+ * SISS prescrizioni» nel pannello. Allora guida l'app come una persona,
+ * attraverso la sua interfaccia — mai una richiesta fatta da noi:
  *   Home → «Nuova Prescrizione» → identificazione col codice fiscale → Cerca
  *   → l'intestazione del SISS deve essere il paziente del gestionale (Cognome,
- *   Nome, Id personale = CF), o «Errore grave» e stop → ogni farmaco scritto
- *   nella ricerca del SISS e scelto col suo codice esatto → Quantità,
- *   «Non sostituibile» → quesito → ANTEPRIMA, e qui si ferma.
+ *   Nome, Id personale = CF), o «Errore grave» e stop → e qui si ferma: la
+ *   ricetta la fa il medico, a mano (3.98: nessun farmaco cercato, scelto o
+ *   scritto da noi).
  * Registra, Salva, Stampa, Cancella: mai (clicca() li rifiuta). Le pagine di
  * accesso, la carta, il PIN: mai toccati. Ogni passo si rilegge dal DOM; una
- * cosa che non torna ferma tutto e dice dove, lasciando quello che è scritto.
- * Il medico che scrive in questa scheda ferma la compilazione.
+ * cosa che non torna ferma tutto e dice dove. Il medico che scrive in questa
+ * scheda ferma il giro.
  *
- * Fuori da una ricetta: dice al service worker quando la scheda è entrata
- * (per la ricetta che aspettava il login) e, su ogni Anteprima, quali farmaci
- * mostra (codice, descrizione, quantità: i preferiti del pannello).
+ * Fuori da un giro: dice al service worker quando la scheda è entrata (per la
+ * richiesta che aspettava il login).
  */
 (() => {
   if (window.__psaRicetta || window.top !== window) return;
@@ -26,10 +26,7 @@
   });
   // I tempi. La scheda del SISS di solito è dietro, e da tanto: Chrome ne
   // rallenta i timer (anche a uno al minuto, se sono in fila). Qui si aspetta
-  // sui cambiamenti della pagina (MutationObserver), col timer solo di riserva,
-  // e le pause brevi passano dai messaggi (MessageChannel), che non rallentano.
-  const tick = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });
-  async function dorme(ms) { for (const fine = Date.now() + ms; Date.now() < fine;) await tick(); }
+  // sui cambiamenti della pagina (MutationObserver), col timer solo di riserva.
   const cambio = (ms) => new Promise((r) => {
     let t = null;
     const mo = new MutationObserver(() => { mo.disconnect(); clearTimeout(t); r(); });
@@ -44,12 +41,10 @@
   // ------------------------------------------------------------ la traccia
   // Ogni passo del giro va nella traccia (traccia-sw.js), già pulito qui
   // (traccia.js): mai il nome o il codice fiscale del paziente (`trNomi`, e
-  // quelli dell'intestazione del SISS), mai un testo libero (il quesito, il
-  // codice fiscale scritto: solo la lunghezza). Sì: i selettori, quanti
-  // elementi, le voci della tendina (codice e descrizione dei farmaci), quale
-  // si è scelta e perché, i valori riletti di quantità e posologia, le attese
+  // quelli dell'intestazione del SISS), mai un testo libero (il codice fiscale
+  // scritto: solo la lunghezza). Sì: i selettori, quanti elementi, le attese
   // scadute. Poi, finito il giro, quello che fa il medico su questa scheda
-  // (`osserva`). Mai un errore da qui: la ricetta va avanti comunque.
+  // (`osserva`). Mai un errore da qui: il giro va avanti comunque.
   const TR = globalThis.PsaTraccia || null;
   let trId = "", trNomi = [], osserva = null, trForma = false;
   function trNomiPagina() {
@@ -109,7 +104,6 @@
   const ricercaBox = () => $("app-prescription-regional-specialties-search input") || $('input[placeholder="Ricerca specialistica/farmaco"]');
   const quesitoBox = () => $("app-prescription-create app-prescription-diagnostic-question input[formcontrolname=diagnosticQuestionText]");
   const righeFarmaci = (r = document) => $$("app-prescription-drugs tbody tr", r).filter((tr) => $("td.mat-column-code", tr));
-  const codiceRiga = (tr) => (testo($("td.mat-column-code", tr)).match(/\b\d{6,10}\b/) || [""])[0];
   // c'è già una ricetta qui? (una scheda così non si usa: è del medico)
   const conContenuto = () => vista() === "anteprima"
     || (vista() === "editing" && (righeFarmaci().length > 0 || !!(quesitoBox()?.value || "").trim() || !!(ricercaBox()?.value || "").trim()));
@@ -134,19 +128,10 @@
   }
   // Un campo di Angular: il valore col setter nativo, poi gli eventi che l'app ascolta
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
-  function scrivi(el, v, { tasti = false } = {}) {
+  function scrivi(el, v) {
     el.focus();
-    if (tasti) {
-      for (let i = 1; i <= v.length; i++) {
-        setter.call(el, v.slice(0, i));
-        el.dispatchEvent(new KeyboardEvent("keydown", { key: v[i - 1], bubbles: true }));
-        el.dispatchEvent(new Event("input", { bubbles: true }));
-        el.dispatchEvent(new KeyboardEvent("keyup", { key: v[i - 1], bubbles: true }));
-      }
-    } else {
-      setter.call(el, v);
-      el.dispatchEvent(new Event("input", { bubbles: true }));
-    }
+    setter.call(el, v);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
     el.dispatchEvent(new Event("change", { bubbles: true }));
   }
   const lascia = (el) => { el.dispatchEvent(new Event("blur")); el.dispatchEvent(new FocusEvent("focusout", { bubbles: true })); el.blur(); };
@@ -165,8 +150,8 @@
   }
   class Fermo extends Error {}
 
-  // ------------------------------------------------------------ la ricetta
-  let lavoro = null, fermata = false, cercate = 0, compilando = false;
+  // ------------------------------------------------------------ il giro
+  let lavoro = null, fermata = false;
   const passo = (t, extra = {}) => ask({ t: "ricettaPasso", id: lavoro.id, testo: t, ...extra });
   const fine = (esito, testo, extra = {}) => ask({ t: "ricettaFine", id: lavoro.id, esito, testo, ...extra });
 
@@ -226,237 +211,19 @@
       e.grave = true; e.passo = "paziente"; e.dati = { cf: cfOk ? "uguale" : "diverso", nome: nomeOk ? "uguale" : "diverso" };
       throw e;
     }
-    T("cerco", "la casella della ricerca: app-prescription-regional-specialties-search input, o input[placeholder=\"Ricerca specialistica/farmaco\"]", { trovata: !!ricercaBox() });
-    if (!ricercaBox()) throw new Fermo("Fermato sulla ricerca: non trovo «Ricerca specialistica/farmaco»");
   }
 
-  // le voci della tendina della ricerca: «039785098 - AUGMENTIN*OS …»
-  const opzioni = () => $$(".cdk-overlay-container mat-option").map((o) => {
-    const m = /^(\S+)\s+-\s+(.+)$/.exec(testo($(".mat-option-text", o) || o));
-    return m ? { el: o, codice: m[1], descr: m[2] } : null;
-  }).filter(Boolean);
-  const chiudiTendina = (box) => { box.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", keyCode: 27, bubbles: true })); };
-  async function digita(q) {
-    const box = ricercaBox();
-    if (!box) throw new Fermo("Fermato sulla ricerca: il campo non c'è più");
-    scrivi(box, "");
-    scrivi(box, q, { tasti: true });
-    // la tendina, ferma per un attimo (le voci arrivano dal SISS)
-    let prima = -1, da = Date.now();
-    const t0 = Date.now();
-    await finche(() => {
-      const n = opzioni().length;
-      if (n !== prima) { prima = n; da = Date.now(); }
-      return n > 0 && Date.now() - da >= 600;
-    }, 12000, `le voci della tendina per «${q}» (ferme da 600 ms)`);
-    const l = opzioni(), grezze = $$(".cdk-overlay-container mat-option").length;
-    T("tendina", `scritto «${q}» nella ricerca (a tasti): la tendina offre ${l.length} voci`, { ms: Date.now() - t0, matOption: grezze, nonLette: grezze - l.length,
-      riletto: box.value === q ? "uguale" : `diverso «${box.value.slice(0, 40)}»`, voci: l.map((o) => `${o.codice} - ${o.descr}`) });
-    return box;
-  }
-  async function svuota(box) { chiudiTendina(box); scrivi(box, ""); lascia(box); await dorme(200); }
-
-  async function cerca(c) {
-    cercate = c.n;
-    const box = await digita(c.q);
-    const tutte = opzioni();
-    // (farmaci e visite/esami: il service worker li distingue dal codice)
-    const voci = tutte.map((o) => ({ codice: o.codice, descr: o.descr }));
-    await svuota(box);
-    await ask({ t: "ricettaRisultati", id: lavoro.id, q: c.q, n: c.n, voci, altri: 0, why: tutte.length ? "" : "il SISS non ha trovato niente" });
-  }
-
-  // Una visita o un esame: la stessa ricerca, la voce col codice esatto. La
-  // tabella delle prestazioni non è nelle registrazioni: si controlla che la
-  // tendina si sia chiusa e che il codice ora compaia nella ricetta (fuori
-  // dalla tendina), dove prima non c'era. Priorità, durata, quantità: no —
-  // li mette il medico.
-  const nelModulo = (codice) => {
-    const f = $("app-prescription-create");
-    return !!f && testo(f).split(/[\s,;:()\[\]|]+/).some((t) => t.replace(/[-.]+$/, "") === codice);
-  };
-  async function aggiungiVisita(v) {
-    if (nelModulo(v.codice)) throw new Fermo(`Fermato su ${v.descr || v.codice}: è già nella ricetta del SISS`);
-    await passo(`Cerco ${v.descr || v.codice} nel SISS…`);
-    const prove = [...new Set([v.cerca, v.codice].map((x) => String(x || "").trim()).filter(Boolean))];
-    let scelta = null, box = null;
-    for (const q of prove) {
-      box = await digita(q);
-      scelta = opzioni().find((o) => o.codice === v.codice);
-      if (scelta) break;
-      await svuota(box);
-    }
-    T("scelta", scelta ? `la visita ${v.codice}: trovata (uguaglianza esatta del codice)` : `nessuna voce col codice ${v.codice}`, { prove: prove.length });
-    if (!scelta) throw new Fermo(`Fermato su ${v.descr || v.codice}: la ricerca del SISS non la trova col codice ${v.codice} — aggiungila tu`);
-    clicca(scelta.el);
-    const ok = await finche(() => (dialogo() ? "dialogo" : !opzioni().length && nelModulo(v.codice) ? "si" : null), 15000, `la visita ${v.codice} nel modulo (app-prescription-create)`);
-    if (ok === "dialogo") throw new Fermo(`Fermato su ${v.descr || v.codice}: il SISS mostra un messaggio — leggilo tu`);
-    if (!ok) throw new Fermo(`Fermato su ${v.descr || v.codice}: scelta nella ricerca, ma non compare nella ricetta del SISS`);
-    if (box && box.value) await svuota(box);
-  }
-
-  async function aggiungi(v) {
-    if (v.tipo === "visita") return aggiungiVisita(v);
-    const gia = righeFarmaci().filter((tr) => codiceRiga(tr) === v.codice).length;
-    T("farmaco", `${v.codice} ${v.descr || ""}: lo cerco`, { qta: v.qta, ns: v.ns, campi: Object.keys(v.campi || {}), righePrima: righeFarmaci().length, giaNellaRicetta: gia });
-    if (gia) throw new Fermo(`Fermato su ${v.descr || v.codice}: è già nella ricetta del SISS`);
-    await passo(`Cerco ${v.descr || v.codice} nel SISS…`);
-    const prove = [...new Set([v.cerca, v.codice].map((x) => String(x || "").trim()).filter(Boolean))];
-    let scelta = null, box = null;
-    for (const q of prove) {
-      box = await digita(q);
-      const l = opzioni();
-      scelta = l.find((o) => o.codice === v.codice);
-      T("scelta", scelta ? `la voce col codice ${v.codice}: trovata (uguaglianza esatta del codice)` : `nessuna voce col codice ${v.codice} per «${q}»`,
-        { stessoCodice: l.filter((o) => o.codice === v.codice).length, stessaDescrizione: l.filter((o) => norm(o.descr) === norm(v.descr)).length, voci: l.length, posizione: scelta ? l.indexOf(scelta) + 1 : 0 });
-      if (scelta) break;
-      await svuota(box);
-    }
-    if (!scelta) throw new Fermo(`Fermato su ${v.descr || v.codice}: la ricerca del SISS non lo trova col codice ${v.codice} — aggiungilo tu`);
-    clicca(scelta.el);
-    const riga = await finche(() => righeFarmaci().find((tr) => codiceRiga(tr) === v.codice) || (dialogo() ? "dialogo" : null), 15000, `la riga di ${v.codice} nella tabella (app-prescription-drugs tbody tr con td.mat-column-code)`);
-    T("riga", riga && riga !== "dialogo" ? `la riga di ${v.codice} c'è` : `la riga di ${v.codice} non c'è`,
-      { righe: righeFarmaci().length, codici: righeFarmaci().map(codiceRiga), dialogo: riga === "dialogo" ? senzaNumeri(testo(dialogo())).slice(0, 200) : "—", tendinaAperta: opzioni().length });
-    if (riga === "dialogo") throw new Fermo(`Fermato su ${v.descr || v.codice}: il SISS mostra un messaggio — leggilo tu`);
-    if (!riga) throw new Fermo(`Fermato su ${v.descr || v.codice}: scelto nella ricerca, ma non compare nella ricetta del SISS`);
-    if (box && box.value) await svuota(box);
-    // Quantità
-    if (v.qta !== 1 || $("input[formcontrolname=quantity]", riga)?.value !== "1") {
-      const qb = $("input[formcontrolname=quantity]", riga);
-      if (!qb) throw new Fermo(`Fermato su «Quantità» di ${v.descr}: il campo non c'è`);
-      setter.call(qb, String(v.qta));
-      qb.dispatchEvent(new Event("input", { bubbles: true }));
-      qb.dispatchEvent(new Event("change", { bubbles: true }));
-      await dorme(150);
-      T("scrivo", `Quantità di ${v.codice}: input[formcontrolname=quantity]`, { voluto: v.qta, riletto: qb.value });
-      if (qb.value !== String(v.qta)) throw new Fermo(`Fermato su «Quantità» di ${v.descr}: il SISS non ha preso ${v.qta}`);
-    }
-    // Sostituibile / Non sostituibile
-    if (v.ns) {
-      const cella = $("td.mat-column-substitutability", riga);
-      const rb = cella && $$("mat-radio-button", cella).find((r) => /^non sostituibile$/i.test(testo(r)));
-      const inp = rb && $("input[type=radio]", rb);
-      if (!inp) throw new Fermo(`Fermato su «Non sostituibile» di ${v.descr}: la scelta non c'è`);
-      const campi = $$("input:not([type=radio]), mat-select, textarea", cella).length;
-      clicca(inp);
-      const preso = await finche(() => inp.checked && rb.classList.contains("mat-radio-checked"), 5000, `«Non sostituibile» di ${v.codice} spuntato`);
-      T("scrivo", `«Non sostituibile» di ${v.codice}: td.mat-column-substitutability mat-radio-button`, { preso: !!preso, campiPrima: campi, campiDopo: $$("input:not([type=radio]), mat-select, textarea", cella).length });
-      if (!preso) throw new Fermo(`Fermato su «Non sostituibile» di ${v.descr}: il SISS non l'ha presa`);
-      await dorme(300);
-      if ($$("input:not([type=radio]), mat-select, textarea", cella).length > campi) {
-        throw new Fermo(`Fermato su «Non sostituibile» di ${v.descr}: il SISS chiede la motivazione — sceglila tu, poi Anteprima`);
-      }
-    }
-    // i campi imparati (posologia, note…): ognuno nel suo campo della riga, o stop
-    for (const [k, val] of Object.entries(v.campi || {})) {
-      const el = $$("input, textarea", riga).find((x) => x.getAttribute("formcontrolname") === k && x.type !== "radio" && x.type !== "checkbox");
-      const chiaro = /posolog|dos|freq|durat|quant/i.test(k);
-      T("cerco", `il campo «${k}» nella riga di ${v.codice} (input/textarea[formcontrolname=${k}])`, { trovato: !!el, campiDellaRiga: $$("input, textarea", riga).map((x) => x.getAttribute("formcontrolname") || x.type).filter(Boolean) });
-      if (!el) throw new Fermo(`Fermato su «${k}» di ${v.descr}: il campo non c'è nel SISS — scrivi tu «${val}»`);
-      const set = el.tagName === "TEXTAREA" ? Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set : setter;
-      el.focus();
-      set.call(el, val);
-      el.dispatchEvent(new Event("input", { bubbles: true }));
-      el.dispatchEvent(new Event("change", { bubbles: true }));
-      lascia(el);
-      await dorme(150);
-      T("scrivo", `«${k}» di ${v.codice}`, { voluto: TR ? TR.valore(val, chiaro) : "", riletto: TR ? TR.valore(el.value, chiaro) : "", uguale: el.value === val });
-      if (el.value !== val) throw new Fermo(`Fermato su «${k}» di ${v.descr}: il SISS non ha preso «${val}»`);
-    }
-  }
-
-  async function compila(voci, quesito) {
-    compilando = true;
-    const visite = voci.some((v) => v.tipo === "visita");
-    // Tipo prescrizione: deve poter avere quello che si mette (di norma «Specialistica/Farmaceutica»)
-    const tipo = testo($("mat-select[formcontrolname=prescriptionType] .mat-select-value"));
-    const serve = visite ? /specialistica/i : /farmaceutica/i;
-    T("compilo", `«Tipo prescrizione» (mat-select[formcontrolname=prescriptionType]): «${tipo.slice(0, 40) || "vuoto"}»`, { serve: visite ? "specialistica" : "farmaceutica", va: serve.test(tipo), voci: voci.length });
-    if (!serve.test(tipo)) throw new Fermo(`Fermato su «Tipo prescrizione»: è «${tipo || "vuoto"}», non ${visite ? "specialistica" : "farmaceutica"} — sceglila tu`);
-    for (const v of voci) await aggiungi(v);
-    if (quesito) {
-      const q = quesitoBox();
-      if (!q) throw new Fermo("Fermato sul quesito: il campo «Quesito diagnostico testuale» non c'è");
-      scrivi(q, quesito.slice(0, 256));
-      lascia(q);
-      await dorme(150);
-      T("scrivo", "il quesito in input[formcontrolname=diagnosticQuestionText] (il testo non si registra)", { voluto: TR ? TR.lunghezza(quesito.slice(0, 256)) : "", riletto: TR ? TR.lunghezza(q.value) : "", uguale: q.value === quesito.slice(0, 256) });
-      if (q.value !== quesito.slice(0, 256)) throw new Fermo("Fermato sul quesito: il SISS non l'ha preso");
-    }
-    // con una visita l'Anteprima NON si preme: quesito e durata li mette il medico
-    if (visite) {
-      if (!voci.every((v) => v.tipo !== "visita" || nelModulo(v.codice))) throw new Fermo("Fermato: nella ricetta del SISS non vedo tutte le visite scelte — controlla tu");
-      return "inserite";
-    }
-    // la ricetta è quella e basta: i farmaci scelti, nessuno in più
-    const codici = righeFarmaci().map(codiceRiga).sort().join(",");
-    T("controllo", "i farmaci nella ricetta del SISS contro quelli scelti", { nelSiss: codici || "—", scelti: voci.map((v) => v.codice).sort().join(","), uguali: codici === voci.map((v) => v.codice).sort().join(",") });
-    if (codici !== voci.map((v) => v.codice).sort().join(",")) throw new Fermo("Fermato prima dell'Anteprima: nella ricetta del SISS ci sono farmaci diversi da quelli scelti");
-    const ant = await finche(() => $$("app-sticky-bottom-toolbar button").find((b) => testo(b) === "Anteprima" && !b.disabled), 8000, "il bottone «Anteprima» acceso (app-sticky-bottom-toolbar button)");
-    T("cerco", "app-sticky-bottom-toolbar button «Anteprima»", { bottoni: $$("app-sticky-bottom-toolbar button").map((b) => `${testo(b).slice(0, 20)}${b.disabled ? " (spento)" : ""}`) });
-    if (!ant) throw new Fermo("Fermato su «Anteprima»: il SISS non la lascia premere (manca qualcosa?)");
-    // Il SISS vero, all'Anteprima, chiama da sé partition, prepare-register-request
-    // e register-prescriptions-by-client-response (con la carta), e mostra la
-    // ricetta in BOZZA: lo si dice al service worker PRIMA del clic, così la
-    // seconda guardia non le scambia per un Registra. Che non abbia registrato
-    // davvero lo dice la pagina dopo: «STATO: BOZZA», mai «REGISTRATA» né un NRE.
-    const detto = await passo("Anteprima…", { anteprima: true });
-    if (!detto || !detto.ok) throw new Fermo("Fermato prima dell'Anteprima: l'estensione non risponde — premi tu Anteprima");
-    clicca(ant);
-    const statoAnt = () => { const pv = $("app-prescription-previews"); return pv ? testo(pv) : ""; };
-    const registrata = (t) => /STATO:\s*REGISTRAT|\bNRE:\s*\S/i.test(t);
-    const fatto = await finche(() => {
-      if (dialogo()) return "dialogo";
-      if (vista() !== "anteprima") return null;
-      const t = statoAnt();
-      return registrata(t) ? "registrata" : /STATO:\s*BOZZA/.test(t) ? "si" : null;
-    }, 30000, "l'Anteprima con «STATO: BOZZA» (app-prescription-previews)");
-    T("anteprima", "dopo il clic su Anteprima", { esito: fatto || "niente", vista: vista(), stato: (/STATO:\s*([A-Z]+)/.exec(statoAnt()) || [, "—"])[1], dialogo: dialogo() ? senzaNumeri(testo(dialogo())).slice(0, 200) : "—" });
-    if (fatto === "registrata") {
-      const e = new Fermo("Attenzione: all'Anteprima il SISS ha registrato la ricetta (STATO: REGISTRATA). Controlla subito nel SISS.");
-      e.grave = true; e.passo = "anteprima"; throw e;
-    }
-    if (fatto !== "si") {
-      const d = dialogo();
-      if (d && /stampa|nre|registrat/i.test(testo(d))) {
-        const e = new Fermo("Attenzione: il SISS dice di aver registrato la ricetta. Controlla subito nel SISS.");
-        e.grave = true; e.passo = "anteprima"; throw e;
-      }
-      throw new Fermo(d ? "Fermato sull'Anteprima: il SISS mostra un messaggio — leggilo tu" : "Fermato sull'Anteprima: non si è aperta");
-    }
-    const visti = righeFarmaci($("app-prescription-previews")).map(codiceRiga);
-    T("controllo", "i farmaci che l'Anteprima mostra", { visti, scelti: voci.map((v) => v.codice) });
-    if (!voci.every((v) => visti.includes(v.codice))) throw new Fermo("Fermato sull'Anteprima: non mostra tutti i farmaci scelti — controlla tu");
-  }
-
-  // Il giro: identificazione, poi i comandi del pannello (una ricerca, i
-  // farmaci) finché non c'è l'Anteprima.
+  // Il giro: l'identificazione, e la scheda è del medico (il service worker la porta davanti).
   async function gira() {
     try {
       await identifica();
-      for (;;) {
-        campanello = false;
-        const r = await ask({ t: "ricettaPronto", id: lavoro.id });
-        if (!r || !r.ok) return;   // fermata, scaduta: il pannello lo dice già
-        if (r.voci) {
-          const esito = await compila(r.voci, r.quesito);
-          await fine(esito === "inserite" ? "inserite" : "anteprima");
-          return;
-        }
-        if (r.cerca && r.cerca.n > cercate) { await cerca(r.cerca); continue; }
-        // aspetta un comando (ricettaComando), al più 20 minuti — uno arrivato
-        // mentre si chiedeva non si perde
-        if (campanello) continue;
-        await new Promise((res) => { sveglia = res; setTimeout(res, 20 * 60e3); });
-        sveglia = null;
-        if (fermata) return;
-      }
+      await fine("aperta");
     } catch (e) {
       T("fermo", e instanceof Fermo ? "il giro si ferma" : "un errore inatteso nel giro", { messaggio: senzaNumeri(String(e && e.message || e)).slice(0, 200), grave: !!(e && e.grave), fermataDaTe: fermata, vista: vista() });
       forma("dove si è fermato");
       if (fermata) return;
       const t = e instanceof Fermo ? e.message : `Fermato: ${String(e && e.message || e).slice(0, 120)} — completa tu nel SISS`;
-      await fine(e && e.grave ? "errore" : "fermo", t, { grave: !!(e && e.grave), passo: (e && e.passo) || (compilando ? "compilazione" : "identificazione"), dati: (e && e.dati) || null });
+      await fine(e && e.grave ? "errore" : "fermo", t, { grave: !!(e && e.grave), passo: (e && e.passo) || "identificazione", dati: (e && e.dati) || null });
     } finally {
       lavoro = null;
       // da qui il «dopo»: quello che fa il medico su questa scheda, finché il service worker tiene aperta la traccia
@@ -464,7 +231,6 @@
       ask({ t: "tracciaQui", tipo: "ricetta" }).then((r) => { if (r && r.ok && osserva && r.id === osserva.id && r.fino) osserva.fino = r.fino; }).catch(() => {});
     }
   }
-  let sveglia = null, campanello = false;
 
   chrome.runtime.onMessage.addListener((m, _s, reply) => {
     if (!m || typeof m !== "object") return;
@@ -474,14 +240,13 @@
       if (lavoro) return;
       ask({ t: "ricettaChi" }).then((r) => {
         if (!r || !r.lavoro || lavoro) return;
-        lavoro = r.lavoro; fermata = false; cercate = 0; compilando = false;
+        lavoro = r.lavoro; fermata = false;
         try { trId = String(lavoro.id || ""); trNomi = TR ? TR.nomiDa(lavoro.nome, lavoro.cf) : []; trForma = false; osserva = { id: trId, fino: 0 }; osservaGesti(); } catch { /* niente */ }
         gira();
       });
       return;
     }
-    if (m.t === "ricettaComando") { reply({ ok: true }); if (lavoro && lavoro.id === m.id) { campanello = true; if (sveglia) sveglia(); } return; }
-    if (m.t === "ricettaFerma") { reply({ ok: true }); if (lavoro && lavoro.id === m.id) { fermata = true; if (sveglia) sveglia(); } return; }
+    if (m.t === "ricettaFerma") { reply({ ok: true }); if (lavoro && lavoro.id === m.id) fermata = true; return; }
   });
 
   // ------------------------------------------------------------ il medico, a mano
@@ -540,39 +305,10 @@
   }).catch(() => {});
   let vistaT = "", dialogoT = false;
 
-  // ------------------------------------------------------------ fuori dalla ricetta
+  // ------------------------------------------------------------ fuori dal giro
   // La vista cambia senza ricaricare (pushState): la si guarda ogni tanto.
-  // Entrata → lo si dice (una ricetta aspettava il login). Un'Anteprima → i
-  // farmaci che mostra diventano i preferiti (niente del paziente).
-  let ultima = "", imparato = "", nata = Date.now();
-  // Una riga di farmaco come la lascia il medico: quantità, «non sostituibile»,
-  // e i campi di testo della riga (posologia, note), per nome del campo. Mai
-  // un valore che contenga il nome o il codice fiscale dell'intestazione.
-  function rigaImparata(tr) {
-    const h = intestazione() || {};
-    const suoi = [h.cf, ...norm(`${h.cognome || ""} ${h.nome || ""}`).split(" ")].filter((x) => x && x.length >= 3).map(norm);
-    const campi = {}, visti = [];
-    for (const el of $$("input, textarea", tr)) {
-      const k = el.getAttribute("formcontrolname") || "";
-      if (!k || /^(quantity|substitutability)$/.test(k) || el.type === "radio" || el.type === "checkbox" || el.type === "hidden") continue;
-      if (!visti.includes(k)) visti.push(k);   // (il campo c'è: vuoto vuol dire tolto)
-      const t = String(el.value || "").replace(/\s+/g, " ").trim();
-      if (!t || suoi.some((x) => norm(t).split(" ").includes(x))) continue;
-      campi[k] = t.slice(0, 120);
-    }
-    const ns = !!$$("td.mat-column-substitutability mat-radio-button", tr).find((r) => /^non sostituibile$/i.test(testo(r)) && $("input[type=radio]", r)?.checked);
-    return { codice: codiceRiga(tr), descr: testo($("td.mat-column-description", tr)), qta: Number($("input[formcontrolname=quantity]", tr)?.value) || 1, ns, campi, visti };
-  }
-  // il medico preme Anteprima da sé (fuori da una nostra ricetta): la ricetta
-  // com'era scritta, per i farmaci frequenti (l'Anteprima può non mostrare i campi)
-  let scritta = {};
-  document.addEventListener("click", (e) => {
-    if (!e.isTrusted || lavoro || vista() !== "editing") return;
-    const b = e.target && e.target.closest && e.target.closest("button");
-    if (!b || testo(b) !== "Anteprima") return;
-    scritta = {};
-    for (const tr of righeFarmaci()) { const x = rigaImparata(tr); if (x.codice) scritta[x.codice] = x; }
-  }, true);   // (quando è nata questa pagina: la prima volta lo si dice)
+  // Entrata → lo si dice (una richiesta aspettava il login).
+  let ultima = "", nata = Date.now();   // (quando è nata questa pagina: la prima volta lo si dice)
   setInterval(() => {
     try {
       if (attivo()) {
@@ -583,21 +319,5 @@
     } catch { /* niente */ }
     const v = `${vista()}|${dentro()}`;
     if (v !== ultima) { ultima = v; if (dentro()) { ask({ t: "ricettaQui", vista: vista(), dentro: true, nata }); nata = 0; } }
-    // una ricetta che aspettava le scelte del pannello, e il medico è andato
-    // avanti da sé fino all'Anteprima: la ricetta è sua, questa finisce qui
-    if (lavoro && sveglia && !fermata && vista() === "anteprima") {
-      fermata = true;
-      ask({ t: "ricettaFine", id: lavoro.id, esito: "anteprima" });
-      sveglia();
-    }
-    if (vista() === "anteprima" && libero()) {
-      const pv = $("app-prescription-previews");
-      const voci = pv ? righeFarmaci(pv).map((tr) => {
-        const x = rigaImparata(tr), w = scritta[x.codice];
-        return w ? { ...x, ns: x.ns || w.ns, campi: { ...w.campi, ...x.campi }, visti: [...new Set([...(w.visti || []), ...(x.visti || [])])] } : x;
-      }).filter((x) => /^\d{9}$/.test(x.codice) && x.descr) : [];
-      const firma = location.href + "|" + voci.map((x) => `${x.codice}:${x.qta}`).join(",");
-      if (voci.length && firma !== imparato) { imparato = firma; ask({ t: "ricettaImpara", voci }); }
-    } else { imparato = ""; if (vista() !== "editing") scritta = {}; }
   }, 500);
 })();

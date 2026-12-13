@@ -639,8 +639,7 @@
           : "Esportazione non riuscita.";
         this.render();
       });
-      $("#dimricetta")?.addEventListener("click", () => this.setView("ricetta"));   // (solo dalle Dimissioni: chi va a casa porta la ricetta)
-      if (this.view === "ricetta") this.legaRicetta($);
+      if (this.view === "dimissioni") this.legaRicetta($);   // «Apri SISS prescrizioni» (solo dalle Dimissioni: chi va a casa porta la ricetta)
       $("#termenu")?.addEventListener("click", () => { this.menuAperto = false; this.setView("terapia"); });
       if (this.view === "terapia") this.legaTerapia($);
       if (this.view === "dimissioni") this.legaIcd($); else this._icdVisto = false;
@@ -829,11 +828,11 @@
         this.render();
       }));
       // Ctrl+Invio: la Conferma (quando c'è qualcosa da confermare); nella
-      // Ricetta SISS e nella Terapia, «Prepara» (Registra e Conferma restano del medico)
+      // Terapia, «Prepara» (Conferma resta del medico)
       if (pannello && !this._ctrlInvio) {
         this._ctrlInvio = true;
         this.root.addEventListener("keydown", (e) => {
-          const id = { richieste: "#goconfirm", ricetta: "#ricprepara", terapia: "#terprepara" }[this.view];
+          const id = { richieste: "#goconfirm", terapia: "#terprepara" }[this.view];
           if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey) || !id || this.runState) return;
           const b = root.querySelector(id);
           if (!b || b.disabled) return;

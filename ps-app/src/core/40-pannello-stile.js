@@ -668,38 +668,21 @@
     .tlab { flex: 1 1 auto; font-size: 12px; color: #35506B; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
     .ricetta .lbl { margin-top: 12px; }
     .ricetta .lbl:first-child { margin-top: 0; }
-    .ricpref, .ricris { display: flex; flex-wrap: wrap; gap: 5px; }
-    .ricchip { border: 1px solid #C4D0DC; background: #fff; color: var(--testo); border-radius: 999px; padding: 6px 11px; font: 600 11.5px/1.2 inherit; cursor: pointer; text-align: left; }
-    .ricchipw { display: inline-flex; align-items: center; gap: 1px; }
-    .ricchipw.fisso { cursor: grab; }
-    .ricpin { border: 0; background: none; cursor: pointer; padding: 2px 3px; font-size: 11px; opacity: .35; filter: grayscale(1); }
-    .ricpin.on, .ricpin:hover, .ricpin:focus-visible { opacity: 1; filter: none; }
-    .ricchip:hover, .ricrisv:hover { border-color: var(--azione); color: var(--azione); }
-    .ricchip.on, .ricrisv.on { background: var(--azione); border-color: var(--azione); color: #fff; }
+    .ricris { display: flex; flex-wrap: wrap; gap: 5px; }
+    .ricrisv:hover { border-color: var(--azione); color: var(--azione); }
+    .ricrisv.on { background: var(--azione); border-color: var(--azione); color: #fff; }
     .ricris { flex-direction: column; flex-wrap: nowrap; margin-top: 6px; max-height: 210px; overflow: auto; }
     .ricrisv { border: 1px solid #E3E8EF; background: #fff; color: var(--testo); border-radius: 8px; padding: 6px 9px; font: 12px/1.3 inherit; cursor: pointer; text-align: left; }
     .ricrisv b { font-variant-numeric: tabular-nums; margin-right: 4px; }
-    .rictipo { font-style: normal; font-size: 11px; font-weight: 700; color: #6A4C93; background: #F3EEFA; border-radius: 999px; padding: 1px 7px; white-space: nowrap; }
-    .ricrisv.on .rictipo { background: #fff; }
     .riccerca { display: flex; gap: 6px; }
-    .riccerca input, .ricquesito { flex: 1 1 auto; min-width: 0; border: 1px solid #D9E2EC; border-radius: 8px; padding: 7px 9px; font: 12.5px/1.3 inherit; color: var(--testo); }
-    .ricquesito { display: block; width: 100%; box-sizing: border-box; margin-bottom: 10px; }
-    .riccerca input:focus, .ricquesito:focus { outline: 2px solid var(--azione); outline-offset: 1px; }
+    .riccerca input { flex: 1 1 auto; min-width: 0; border: 1px solid #D9E2EC; border-radius: 8px; padding: 7px 9px; font: 12.5px/1.3 inherit; color: var(--testo); }
+    .riccerca input:focus { outline: 2px solid var(--azione); outline-offset: 1px; }
     .ricbtn { border: 1px solid var(--azione); background: #fff; color: var(--azione); border-radius: 8px; padding: 6px 12px; font: 700 12px/1 inherit; cursor: pointer; }
     .ricbtn:disabled, .ricetta .btn:disabled { opacity: .45; cursor: default; }
     .ricvoci { display: flex; flex-direction: column; gap: 4px; }
     .ricv { display: flex; align-items: center; gap: 8px; border: 1px solid #EDF1F6; border-radius: 8px; padding: 5px 6px 5px 9px; font-size: 12px; }
-    .ricv.concampi { flex-wrap: wrap; }
-    .ricv.concampi .ricvd { flex-basis: 0; }
-    .riccampi { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 4px; margin-top: -4px; }
-    .riccampo { display: inline-flex; align-items: center; max-width: 100%; background: var(--att-f); color: var(--testo); border-radius: 6px; padding: 0 0 0 6px; font-size: 11px; line-height: 18px; white-space: nowrap; }
-    .riccampot { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-    .riccampo .ricx { font-size: 11px; padding: 0 4px; }
     .ricvd { flex: 1 1 auto; min-width: 0; font-weight: 600; color: var(--testo); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .ricvd i { font-style: normal; font-weight: 400; color: var(--neutro); font-variant-numeric: tabular-nums; }
-    .ricq { display: flex; align-items: center; gap: 4px; color: var(--neutro); }
-    .ricq input { width: 46px; border: 1px solid #D9E2EC; border-radius: 6px; padding: 3px 5px; font: 12px/1.2 inherit; }
-    .ricns { display: flex; align-items: center; gap: 4px; color: #35506B; white-space: nowrap; }
     .ricx { border: 0; background: none; color: var(--neutro); cursor: pointer; font-size: 13px; padding: 2px 4px; }
     .ricnota { font-size: 11.5px; color: var(--neutro); margin-top: 6px; }
     .ricstato { margin-top: 8px; border-radius: 8px; padding: 8px 10px; font-size: 12.5px; background: #F4F8FB; color: var(--testo); border-left: 3px solid var(--azione); }
