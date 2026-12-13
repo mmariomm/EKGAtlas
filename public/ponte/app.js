@@ -1939,7 +1939,8 @@
     return { parti, tono: no ? "err" : dubbio || attesa ? "warn" : "", fatta: l.some((a) => a.stato === "salvata") };
   }
   // il conto alla rovescia si muove da sé (una volta ogni 15 secondi, se c'è qualcosa da contare)
-  setInterval(() => { if (document.visibilityState === "visible" && S.azioni.some((a) => a.tipo === "g" && a.stato === "attesa") && !(document.activeElement && document.activeElement.id)) { render(); gInvia(); } }, 15e3);
+  // (3.99.0: anche col medico in un campo — il ridisegno tiene il campo, o aspetta: render({ fuori }))
+  setInterval(() => { if (document.visibilityState === "visible" && S.azioni.some((a) => a.tipo === "g" && a.stato === "attesa")) { render({ fuori: true }); gInvia(); } }, 15e3);
   // ---- fine coda
 
   // ------------------------------------------------------------- i comandi
@@ -4739,7 +4740,7 @@
     if (tCoda) return;
     tCoda = setInterval(() => {
       if (![...S.coda.values()].some((c) => c.stato === "coda")) { clearInterval(tCoda); tCoda = 0; }
-      render();
+      render({ fuori: true });
     }, 1000);
   }
   // «Scaduta: non inviata», toccata: la scelta di prima torna, e il bottone chiede di nuovo conferma (un ordine nuovo)
@@ -4810,7 +4811,7 @@
     const tit = p ? `<b>${p.omonimo ? '<span class="om">⚠ </span>' : ""}${esc(chi(p))}</b>${p.prec ? "<small>Episodio precedente</small>" : ""}`
       : suZip ? `<b>${suZip}</b>${S.vista.nome === "dispositivi" && S.coppia && S.pcs.length ? `<small>in uso: ${esc(nomePc(S.coppia))}</small>` : ""}`
       : suPaz ? "" : S.aggiornato && !S.daCopia ? `<small>${nomePc(S.coppia) !== "PC" ? `${esc(nomePc(S.coppia))} · aggiornato` : "Aggiornato"} alle ${hhmm(S.aggiornato)}</small>` : "";
-    const nome = suPaz ? `<button type="button" class="tit" data-a="indietro" aria-label="Torna ${S.vista.df ? "al Da fare" : `alla ${S.modo === "mappa" && S.mappa ? "mappa" : "lista"}`}">${tit}</button>` : `<div class="tit">${tit}</div>`;
+    const nome = suPaz ? `<button type="button" class="tit" data-a="indietro"${p ? ` title="${esc(chi(p))}"` : ""} aria-label="Torna ${S.vista.df ? "al Da fare" : `alla ${S.modo === "mappa" && S.mappa ? "mappa" : "lista"}`}">${tit}</button>` : `<div class="tit">${tit}</div>`;
     // (3.96.4: i PC di questo iPhone — quale usare, scollegarne uno — stanno in Dispositivi, non più qui)
     // (l'elenco si rilegge da solo a ogni ritorno; la sessione finisce da sola; la stampante è quella toccata
     // l'ultima volta in «Stampa: PC · Infermeria»: nel ⋯ resta quello che non c'è altrove)
@@ -4822,7 +4823,11 @@
     const pinMenu = p && S.appunti ? `<button data-a="pin">${em("📌")}${pinDi(p) ? "Da rivedere: modifica o togli" : "Segna da rivedere…"}</button>`
       : `<button data-a="rivedere">${em("📌")}Da rivedere${nPin() ? ` (${nPin()})` : ""}</button>`;
     const chip = azChip();   // (3.97.1: le modifiche dal telefono in coda — «3 in attesa di connessione», «Salvo…», «Salvato»)
-    return `<header class="top${chip ? " conaz" : ""}">${sx}${nome}${statoPc()}${dfBtn}<button class="ico" data-a="menu" aria-label="Altro" aria-expanded="${S.menu}">${ICO.altro}</button>${chip}
+    // (3.99.0) sul paziente il nome («COGNOME N. · età · posto») ha bisogno della riga: lo stato del PC con le sue
+    // parole («Senza rete», «Mi collego…») scende sulla riga sotto, accanto alla coda — il nome sta in due righe
+    const st = statoPc(), sotto = suPaz && !!st && !/\bstpc ok\b/.test(st);
+    const riga2 = sotto ? `<div class="top2">${st}${chip}</div>` : chip;
+    return `<header class="top${chip || sotto ? " conaz" : ""}">${sx}${nome}${sotto ? "" : st}${dfBtn}<button class="ico" data-a="menu" aria-label="Altro" aria-expanded="${S.menu}">${ICO.altro}</button>${riga2}
       ${S.menu ? `<div class="menu" role="menu">
         <button data-a="stampaPdf" ${stampaNo() ? "disabled" : ""}>${em("📄")}Stampa PDF${staDi() ? ` · ${esc(doveTel() === "stazione" ? staDi() : "PC · locale")}` : ""}${stampaNo() ? ` <small>${esc(stampaNo())}</small>` : ""}</button>
         <button data-a="etichetta">${em("🏷️")}Etichetta</button>
@@ -6142,7 +6147,9 @@
   // (3.98.5: le scritture nel gestionale e le stampe — «Salva», «Conferma», «Accetta», le stampe — no: senza il PC vanno nella coda)
   const SERVE_PC = new Set(["pin", "pinsalva", "valori", "pdf", "aggiornaLista", "cricarica", "crileggi", "registrazioni", "zipLista", "zipScarica", "zipVia",
     "trileggi", "tarea", "triageLeggi", "areaApri", "vedi", "immriprova", "immdavanti", "immrifai", "immricopia", "esitiRiprova", "cartellaRiprova"]);
-  function render() {
+  // `fuori`: un ridisegno a tempo (i conti alla rovescia della coda, i promemoria) — col medico in un campo si fa solo
+  // se il campo resta (rifaiTenendo lo tiene); se no aspetta (3.99.0)
+  function render(opz = {}) {
     if (premuto || trascino || dimAnima) { rinviato = true; return; }
     azApplica();   // (3.97.1: la coda sopra i dati del PC — il posto sulla mappa, «Da fare»)
     if (S.vista.nome !== "dispositivi") S.dimAperta = "";   // (3.96.8: una riga aperta in Dispositivi non resta aperta altrove)
@@ -6160,6 +6167,7 @@
     // identica — con bottoni nuovi al posto di quelli sotto il dito. (Lì niente si ritocca fuori da qui.)
     const senza = !vedeDati() && S.vista.nome !== "dispositivi";
     if (senza && tutto === disegnata) return;
+    if (opz.fuori && eTesto(att) && !tutto.includes(`id="${att.id}"`)) return;
     disegnata = senza ? tutto : "";
     disegno = true;   // (un campo tolto dal ridisegno non è un campo lasciato)
     // (3.98.6) il campo dove scrive resta lo stesso nodo: si rifà tutto il resto (rifaiTenendo). Così la tastiera
@@ -6614,7 +6622,7 @@
     return false;
   }
   setInterval(() => {
-    if (!scadenze() && S.fase === "pronta" && !document.activeElement?.id) render();   // i tempi dei promemoria
+    if (!scadenze() && S.fase === "pronta") render({ fuori: true });   // i tempi dei promemoria (il campo dove si scrive resta: render)
   }, 30e3);
   // «Vedi» in attesa: i secondi, e lo stato (lavora / il PC non risponde / connessione persa), ogni secondo
   setInterval(() => { if (document.visibilityState === "visible" && S.imm) immBatti(); if (document.visibilityState === "visible") triBatti(); }, 1000);

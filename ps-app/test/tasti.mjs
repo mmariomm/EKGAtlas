@@ -389,6 +389,45 @@ await blocco("Il telefono: il campo tenuto mentre il foglio si ridisegna (rifaiT
   await context.close();
 });
 
+// (3.99.0) la coda del gestionale sul telefono: le carte «In attesa di invio» col conto alla rovescia si rifanno da sole
+// (ogni secondo «In coda · 0:24», ogni 15 s la coda, ogni 30 s i promemoria: render({ fuori: true })). Si scrive nella
+// cartella e nel nome di una stampante (Dispositivi · «Rinomina») mentre ticchettano: il campo resta quello.
+await blocco("Il telefono: la cartella e il nome di una stampante, mentre la coda del gestionale ticchetta", async () => {
+  const pezzo = (s, da, a) => { const i = s.indexOf(da), j = s.indexOf(a, i); if (i < 0 || j < 0) throw new Error("non trovato: " + da); return s.slice(i, j); };
+  const FN = pezzo(APP, "  function rifaiTenendo(", "  // ---- fine rifaiTenendo");
+  check(/function render\(opz = \{\}\)/.test(APP) && /if \(opz\.fuori && eTesto\(att\) && !tutto\.includes\(`id="\$\{att\.id\}"`\)\) return;/.test(APP),
+    "app.js: un ridisegno a tempo col medico in un campo che non c'è più aspetta (render({ fuori }))");
+  const context = await browser.newContext({ viewport: { width: 390, height: 800 } });
+  await context.addInitScript(strumenti);
+  const page = await context.newPage();
+  const PAGINA = `<!doctype html><meta charset="utf-8"><main id="app"></main><script>${FN}
+    const eTesto = (el) => !!el && (el.tagName === "TEXTAREA" || el.tagName === "INPUT");
+    let sec = 600, giri = 0;
+    const html = () => '<header class="top conaz"><b>ROSSI MARIO · 77 anni · OBI 2</b><div class="top2"><span class="statopc">Senza rete</span><button class="azchip">2 da inviare al gestionale</button></div></header>'
+      + '<div class="ord gq warn"><b>In attesa di invio · Ordine: 3 esami</b><small>parte da sola se il PC torna entro ' + Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, "0") + '</small></div>'
+      + '<div class="cc"><label>Anamnesi</label><textarea id="cc-ANAMNESI" rows="3"></textarea></div>'
+      + '<div class="starin"><input id="strin" type="text" maxlength="40" value=""><button>Salva</button></div><p class="giri">' + (++giri) + '</p>';
+    // render({ fuori: true }) come in app.js: il campo tenuto, o niente (mai rifatto sotto le dita)
+    const render = () => { const a = document.activeElement && document.activeElement.id ? document.activeElement : null, t = html();
+      if (eTesto(a) && !t.includes('id="' + a.id + '"')) return; if (!(eTesto(a) && rifaiTenendo(app, t, a))) app.innerHTML = t; };
+    const app = document.getElementById("app");
+    app.innerHTML = html();
+    setInterval(() => { sec--; render(); }, 1000);   // il conto alla rovescia
+    setInterval(render, 90);                         // gli stati che arrivano dal PC
+  </script>`;
+  await context.route("https://telefono.prova/**", (r) => r.fulfill({ status: 200, headers: { "content-type": "text/html; charset=utf-8" }, body: PAGINA }));
+  await page.goto("https://telefono.prova/");
+  await page.locator("#cc-ANAMNESI").click();
+  const r = await scrivi(page, { campo: () => document.getElementById("cc-ANAMNESI") });
+  check(r.stesso && r.giusto && r.cursore && !r.tocchi.length, `la cartella, scritta mentre le carte della coda ticchettano: lo stesso campo, il testo esatto, il cursore in fondo ${detto(r)}`);
+  await page.locator("#strin").click();
+  const r2 = await scrivi(page, { campo: () => document.getElementById("strin"), testo: "Zebra PS 2" });
+  const giri = await page.evaluate(() => [Number(document.querySelector(".giri").textContent), document.querySelector(".gq small").textContent]);
+  check(r2.stesso && r2.giusto && r2.cursore && !r2.tocchi.length && giri[0] > 30,
+    `il nome di una stampante («Rinomina»), scritto mentre tutto intorno si rifà (${giri[0]} ridisegni, «${giri[1]}»): lo stesso campo, il testo esatto ${detto(r2)}`);
+  await context.close();
+});
+
 await browser.close();
 console.log(fail ? `\n✗ ${fail} controlli rossi` : "\nTASTI: TUTTO OK");
 process.exit(fail ? 1 : 0);

@@ -113,5 +113,18 @@ console.log("\nnessun gestore di un tasto ridisegna il pannello, la Tabella o il
   check(/const rinvio = staBattendo\(this\.root\);/.test(S45), "PC · un ridisegno del pannello da fuori aspetta la pausa di chi scrive");
 }
 
+// ---- (3.99.0) la coda del gestionale e i nomi delle stampanti
+console.log("\nla coda del gestionale ticchetta, i nomi delle stampanti: mai sopra chi scrive");
+{
+  check(/if \(opz\.fuori && eTesto\(att\) && !tutto\.includes\(`id="\$\{att\.id\}"`\)\) return;/.test(TEL), "telefono · un ridisegno a tempo con un campo che non ci sarebbe più: aspetta");
+  check(/S\.azioni\.some\(\(a\) => a\.tipo === "g" && a\.stato === "attesa"\)\) \{ render\(\{ fuori: true \}\); gInvia\(\); \}/.test(TEL), "telefono · il conto alla rovescia della coda (15 s): render({ fuori }), il campo tenuto");
+  check(/clearInterval\(tCoda\); tCoda = 0; \}\n\s*render\(\{ fuori: true \}\);/.test(TEL), "telefono · «In coda · 0:24» (ogni secondo): render({ fuori })");
+  check(/S\.fase === "pronta"\) render\(\{ fuori: true \}\);/.test(TEL), "telefono · i promemoria (30 s): render({ fuori }), anche col medico in un campo");
+  check(/<input id="strin" type="text"/.test(TEL) && /<input id="starin" type="text"/.test(TEL), "telefono · i nomi di stampante e stazione hanno un id: il ridisegno li tiene");
+  const ST = leggi("extension", "stampanti.js");
+  check((ST.match(/dopoIlNome\(/g) || []).length >= 3 && /ch\["stampa\.alias"\]\)\) dopoIlNome\(/.test(ST) && /ch\["stazione\.tolte"\]\)\)\) dopoIlNome\(mostraStazione\)/.test(ST),
+    "Impostazioni · «Rinomina» (stampanti e stazioni): la pagina non si ridisegna finché il medico è nel campo");
+}
+
 console.log(`\ntasti: ${ok} ✓, ${ko} ✗`);
 process.exit(ko ? 1 : 0);
