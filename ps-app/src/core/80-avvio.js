@@ -671,7 +671,11 @@
     panel.restoreUi();
     panel.render();
     // la pagina di dimissione: i nomi dei suoi campi nel Registro, la prima volta (78-diagnosi.js, campiDimissione)
-    if (/^PsoEpisodioConclusione/.test(param(location.href, "MVPG") || "")) campiDimissione(panel);
+    if (/^PsoEpisodioConclusione/.test(param(location.href, "MVPG") || "")) {
+      campiDimissione(panel);
+      // la sua testata è il riquadro del paziente, come sulla pagina del paziente: l'icona che copia il codice fiscale
+      if (!LAVORO && !PONTE_VALORI) iconaCf(document);
+    }
     panel.caricaStorico();
     ponteRispondiQui(panel);   // (dentro /sa4pso/: risponde al telefono questo pannello, come la lista)
   }
