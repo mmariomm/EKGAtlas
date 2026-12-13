@@ -31,7 +31,7 @@ const TEL = taglia(APP, "  // ---- il triage letto dal PC (triageLeggi)", "  // 
 
 const O = "https://smarthealth.multimedica.it", DIR = `${O}/sa4pso/restrict/`;
 const LINK_SMART = `${DIR}menuPsoSmart.do?MVPG=PsoPazientiSmart&PAZIENTI_FILTRO=AMB_7`;
-const LINK_TRI = `${DIR}menuPsoSmart.do?MVPG=PsoPazientiSmart&PAZIENTI_FILTRO=TRI`;
+const LINK_TRI = `${DIR}menuPsoSmart.do?MVPG=PsoPazientiSmart&PAZIENTI_FILTRO=TRIAGE`;   // (la linguetta vera: il link, non il nome — triage-linguetta.mjs)
 const PAZ_URL = `${DIR}menuPsoEpisodio.do?MVPG=PsoEpisodioClinicoAmbulatorio&EPISODIO_ID=910001`;
 // le righe della scheda «Triage» (inventate)
 const RIGHE = [
@@ -40,10 +40,10 @@ const RIGHE = [
 ];
 // una pagina della smart, già letta (leggiSmartPagina): le schede coi loro link, quella scelta, le righe
 const smart = (sel, o = {}) => {
-  const schede = [{ base: "Triage", n: o.n ?? RIGHE.length, url: o.linkTri || LINK_TRI, triage: true, nostra: false }, { base: "Ambulatorio", n: 5, url: LINK_SMART, triage: false, nostra: true }]
+  const schede = [{ base: "IN ATTESA", filtro: "TRIAGE", n: o.n ?? RIGHE.length, url: o.linkTri || LINK_TRI, triage: true, nostra: false }, { base: "Ambulatorio", filtro: "AMB_7", n: 5, url: LINK_SMART, triage: false, nostra: true }]
     .map((s) => ({ ...s, sel: s.triage === (sel === "tri") }));
-  return { ok: true, schede: o.dueTriage ? [...schede, { ...schede[0], base: "Triage bis", sel: false }] : o.senzaTriage ? schede.filter((s) => !s.triage) : schede,
-    sel: schede.find((s) => s.sel), filtrata: !!o.filtrata, righe: sel === "tri" ? RIGHE : [{ name: "ROSSI MARIO", nato: "01/01/1950", eta: 76, triage: "ROSSO", area: "ALTA INTENSITA'" }] };
+  return { ok: true, schede: o.dueTriage ? [...schede, { ...schede[0], base: "IN ATTESA BIS", sel: false }] : o.senzaTriage ? schede.filter((s) => !s.triage) : schede,
+    sel: schede.find((s) => s.sel), filtrata: !!o.filtrata, finita: true, righe: sel === "tri" ? RIGHE : [{ name: "ROSSI MARIO", nato: "01/01/1950", eta: 76, triage: "ROSSO", area: "ALTA INTENSITA'" }] };
 };
 
 // ================================================================== il PC: la memoria del gestionale, le schede
@@ -118,7 +118,7 @@ function swNuovo(P, o = {}) {
     if (cmd === "triageLeggi") return C.triageLeggiQui();
     if (cmd === "triage") {
       const t = P.store.get("triage.lista.v1", null), l = P.store.get(C.TRIAGE_SYNC, null);
-      return { ok: true, dati: { ts: t?.ts || 0, righe: t?.righe || [], ...(l ? { lettura: { ts: l.ts, fine: l.fine || 0, esito: l.esito, n: l.n || 0, pagine: l.pagine || 0 } } : {}) } };
+      return { ok: true, dati: { ts: t?.ts || 0, righe: t?.righe || [], ...(l ? { lettura: { ts: l.ts, fine: l.fine || 0, esito: l.esito, n: l.n || 0, pagine: l.pagine || 0, ...(l.diag ? { diag: l.diag } : {}) } } : {}) } };
     }
     return { ok: false, errore: "Comando sconosciuto" };
   };
@@ -149,6 +149,7 @@ console.log("\nIl telefono chiede il triage: una scheda dietro, una lettura dell
   check(sw.chieste.join() === "triageLeggi,triage", `al gestionale: una domanda per aprire, una per l'elenco letto (got: ${sw.chieste.join()})`);
   check(!NIENTE_AREA(P).length && P.store.get("area.corrente.v1").k === "alta" && !P.mem.has("area.vai.v1") && !pagineArea(P).length,
     `l'area della sessione non si tocca: nessuna chiave d'area scritta, nessuna pagina d'area (scritte: ${JSON.stringify([...new Set(P.scritte)])})`);
+  check(sw.note.some((t) => t === "iPhone · triage: linguetta trovata dal link sì · scelta sì · righe 2 · conto nella linguetta sì, torna"), `una riga del Registro per la lettura: linguetta, scelta, righe, conto (got: ${JSON.stringify(sw.note)})`);
   check(sw.note.some((t) => /triage letto dietro: 2 in attesa \(una pagina\)/.test(t)) && sw.note.every((t) => !/MARINI|FERRO/.test(t)), `nel registro del ponte, senza nomi (got: ${JSON.stringify(sw.note)})`);
 }
 
