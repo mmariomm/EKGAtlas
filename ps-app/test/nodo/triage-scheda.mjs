@@ -22,8 +22,9 @@ const durata = (min) => (min >= 60 ? `${Math.floor(min / 60)}h${min % 60 ? Strin
 const TRIAGE = { ROSSO: "rosso", ARANCIONE: "arancione", AZZURRO: "azzurro", VERDE: "verde", BIANCO: "bianco" };
 
 const NOW = Date.UTC(2026, 10, 29, 12, 0, 0);
-const S = { triage: null, scarto: 0, acc: new Map(), accArma: null, occupato: new Set(), modo: "lista", mappa: null, pazienti: [], avviso: null, precAperti: false };
-const stub = { stampaHtml: () => "", codaDi: () => "", nPin: () => 0, barraOrdini: () => "", dafareHtml: () => "DAFARE", triTitolo: () => "", triParola: () => "", rigaPaz: (p) => `<paz ${p.ep}>`, mappaHtml: () => "", postoSuMappa: () => null, mappaScelta: () => null };
+const S = { triage: null, scarto: 0, acc: new Map(), accArma: null, occupato: new Set(), modo: "lista", mappa: null, pazienti: [], avviso: null, precAperti: false,
+  tri: { stato: "", inizio: 0, perche: "" } };   // (il Triage letto dal PC a richiesta: triageLeggi — la sua prova è triage-telefono.mjs)
+const stub = { pronto: () => true, stampaHtml: () => "", codaDi: () => "", nPin: () => 0, barraOrdini: () => "", dafareHtml: () => "DAFARE", triTitolo: () => "", triParola: () => "", rigaPaz: (p) => `<paz ${p.ep}>`, mappaHtml: () => "", postoSuMappa: () => null, mappaScelta: () => null };
 const nomi = Object.keys(stub);
 
 // ---- il codice nuovo: triageHtml & co. (da TRIAGE_ORDINE ad accPazHtml), commutatore, vistaLista
@@ -59,7 +60,9 @@ const righe5 = [
   riga({ k: "d", nome: "GIALLI <b>", breve: "GIALLI", triage: "ARANCIONE", arrivo: NOW - 20 * 60e3, eta: null }),
   riga({ k: "", nome: "SENZA CHIAVE", breve: "SENZA", triage: "AZZURRO", area: "" }),
 ];
-const imposta = (t, extra = {}) => { S.triage = t; S.occupato = new Set(extra.occ || []); S.acc = new Map(); S.accArma = extra.arma || null; S.modo = extra.modo || "lista"; S.scarto = 0; S.pazienti = [{ ep: "p1" }]; };
+const imposta = (t, extra = {}) => { S.tri = { stato: extra.tri || "", inizio: NOW, perche: "" }; S.triage = t; S.occupato = new Set(extra.occ || []); S.acc = new Map(); S.accArma = extra.arma || null; S.modo = extra.modo || "lista"; S.scarto = 0; S.pazienti = [{ ep: "p1" }]; };
+// (la triageHtml nuova: «aggiornato alle HH:MM» e «Aggiorna» sotto l'elenco — le righe, uguali a prima)
+const righeDi = (h) => h.replace(/<button class="grande quiet triagg" data-a="triageLeggi" >Aggiorna<\/button>$/, "").replace("· aggiornato alle", "· alle");
 const senzaNumero = (h) => /data-m="triage"[^>]*>Triage</.test(h) && !/Triage \d/.test(h);
 
 console.log("\nscheda Triage: il commutatore");
@@ -75,18 +78,19 @@ console.log("\nscheda Triage: le quattro situazioni");
 const letto = hhmm(NOW - 5 * 60e3);
 imposta(fresco(righe5), { modo: "triage" });
 let o = N.vistaLista();
-check(o.includes(`alle ${letto}`), "righe: «alle HH:MM» di quando è stato letto");
+check(o.includes(`aggiornato alle ${letto}`), "righe: «aggiornato alle HH:MM» di quando è stato letto");
+check(/data-a="triageLeggi" >Aggiorna</.test(o), "righe: «Aggiorna» resta (una lettura nuova)");
 check(o.includes("VERDI ANNA") && o.includes(">Accetta<"), "righe: i nomi e «Accetta»");
 check(o.includes("GIALLI &lt;b&gt;"), "righe: i nomi passano da esc");
 imposta(fresco([]), { modo: "triage" });
-check(N.vistaLista().includes(`Nessuno al triage · letto alle ${letto}`), "nessuno: «Nessuno al triage · letto alle HH:MM»");
+check(N.vistaLista().includes(`Nessuno al triage · aggiornato alle ${letto}`), "nessuno: «Nessuno al triage · aggiornato alle HH:MM»");
 imposta({ ts: NOW - 45 * 60e3, righe: righe5 }, { modo: "triage" });
 o = N.vistaLista();
 check(o.includes(`Elenco del triage non aggiornato (letto alle ${hhmm(NOW - 45 * 60e3)})`), "vecchio: «Elenco del triage non aggiornato (letto alle HH:MM)»");
 check(!o.includes("VERDI ANNA") && !o.includes("Accetta") && !o.includes('data-a="accetta"'), "vecchio: le righe vecchie NON si mostrano, e nessun «Accetta»");
-check(/data-a="aggiornaLista" >Aggiorna</.test(o), "vecchio: bottone «Aggiorna»");
-imposta({ ts: NOW - 45 * 60e3, righe: righe5 }, { modo: "triage", occ: ["lista"] });
-check(/data-a="aggiornaLista" disabled>Aggiorno…</.test(N.vistaLista()), "mentre aggiorna: «Aggiorno…» (spento)");
+check(/data-a="triageLeggi" >Aggiorna</.test(o), "vecchio: bottone «Aggiorna» (il PC legge il triage)");
+imposta({ ts: NOW - 45 * 60e3, righe: righe5 }, { modo: "triage", tri: "leggo" });
+check(/data-a="triageLeggi" disabled>Aggiorno…</.test(N.vistaLista()) && N.vistaLista().includes("Il PC sta aprendo il triage…"), "mentre il PC legge: «Il PC sta aprendo il triage…» e «Aggiorno…» (spento)");
 imposta({ ts: NOW - 45 * 60e3, righe: righe5, rilegge: true }, { modo: "triage" });
 check(N.vistaLista().includes("Il PC sta rileggendo la lista: un momento…"), "vecchio col PC che rilegge: «Il PC sta rileggendo la lista: un momento…»");
 imposta({ ts: 0, righe: [] }, { modo: "triage" });
@@ -96,7 +100,7 @@ imposta({ ts: 0, righe: [], rilegge: true }, { modo: "triage" });
 check(N.vistaLista().includes("sta rileggendo"), "mai letto col PC che rilegge: lo dice");
 // il PC che non ha mai visto la lista smart: non può rileggerla, e il telefono dice cosa fare
 imposta({ ts: 0, righe: [], senzaLink: true }, { modo: "triage" });
-check(N.vistaLista().includes("Sul PC apri una volta la lista smart (tutto il PS)") && N.vistaLista().includes("Il PC non ha ancora letto il triage"), "mai letto e il PC senza la lista smart: dice di aprirla una volta sul PC");
+check(N.vistaLista().includes("Sul PC apri una volta la lista del triage: poi da qui si aggiorna da sola quando lo chiedi") && N.vistaLista().includes("Il PC non ha ancora letto il triage"), "mai letto e il PC senza link: dice di aprire una volta la lista del triage sul PC");
 imposta({ ts: 0, righe: [] }, { modo: "triage" });
 check(!N.vistaLista().includes("lista smart"), "mai letto, ma la lista smart il PC la conosce: nessun consiglio in più");
 imposta({ ts: NOW - 2 * 60e3, righe: [{ nome: "PROVA UNO", triage: "VERDE" }], senzaLink: true }, { modo: "triage" });
@@ -104,15 +108,15 @@ check(!N.vistaLista().includes("lista smart"), "elenco fresco: nessun consiglio,
 
 console.log("\nscheda Triage: le righe, uguali a prima");
 imposta(fresco(righe5));
-check(N.triageHtml() === vecchia() && N.triageHtml() !== "", "righe miste: stesso ordine e stessa «Accetta» della triageHtml di prima");
+check(righeDi(N.triageHtml()) === vecchia() && N.triageHtml() !== "", "righe miste: stesso ordine e stessa «Accetta» della triageHtml di prima");
 imposta(fresco([righe5[1]]));
-check(N.triageHtml() === vecchia() && N.triageHtml() !== "", "una riga: identica");
+check(righeDi(N.triageHtml()) === vecchia() && N.triageHtml() !== "", "una riga: identica");
 imposta({ ts: NOW + 90e3 - 5 * 60e3, righe: righe5 }); S.scarto = 90e3;
-check(N.triageHtml() === vecchia() && N.triageHtml().includes(`alle ${letto}`), "con lo scarto d'orologio col PC: identica");
+check(righeDi(N.triageHtml()) === vecchia() && N.triageHtml().includes(`alle ${letto}`), "con lo scarto d'orologio col PC: identica");
 imposta(fresco(righe5), { arma: { id: "b", ts: NOW } });
 S.acc.set("c", { esito: { tono: "err", testo: "Non accettato: occupato" } }); S.acc.set("d", { stato: "corso" });
 const h = N.triageHtml();
-check(h === vecchia() && h.includes("armata") && h.includes("Tocca di nuovo") && h.includes("Accetto…") && h.includes("Non accettato"), "una riga armata, una in corso, un esito: identica (i due tocchi restano)");
+check(righeDi(h) === vecchia() && h.includes("armata") && h.includes("Tocca di nuovo") && h.includes("Accetto…") && h.includes("Non accettato"), "una riga armata, una in corso, un esito: identica (i due tocchi restano)");
 const ord = [...h.matchAll(/<span class="nome">([^<]*)</g)].map((m) => m[1]);
 check(ord.join("|") === "BIANCHI LUCA|GIALLI &lt;b&gt;|SENZA CHIAVE|NERI PAOLA|VERDI ANNA", "ordine: più urgente prima, poi chi aspetta da più tempo");
 
@@ -137,7 +141,7 @@ imposta(fresco(righe5), { modo: "triage" });
 check(N.modoVivo() === "triage", "PC che lo conosce: resta «triage»");
 check(/m === "mappa" \|\| m === "triage"\) S\.modo = m/.test(APP) && !/m === "dafare"/.test(APP), "all'avvio il modo «triage» si legge dal salvato (un «dafare» di prima no: si torna alla Lista)");
 check(/b\.dataset\.m === "triage" && S\.triage \? "triage"/.test(APP), "il tocco sulla scheda: «triage» solo se il PC lo sa");
-check(/S\.modo === "triage" && !triageFresco\(\) && !S\.occupato\.has\("lista"\)\) aggiornaLista\(true, true\)/.test(APP), "scheda aperta con l'elenco vecchio: una rilettura, una per apertura");
+check(/if \(modoVivo\(\) === "triage" && prima !== "triage"\) triageEntra\(\);/.test(APP), "scheda aperta (entrandoci): triageEntra — il PC legge il triage se l'elenco ha più di 5 minuti (triage-telefono.mjs)");
 
 console.log(`\ntriage-scheda: ${ok} ✓, ${ko} ✗`);
 process.exit(ko ? 1 : 0);

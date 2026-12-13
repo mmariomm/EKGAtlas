@@ -82,7 +82,7 @@
   // ristampa (legge la pagina aperta e stampa, non scrive). Tutto il resto è
   // già fermato nel service worker; questo è il secondo muro, nella scheda.
   const PONTE_LETTURA_SCHEDA = new Set([
-    "pazienti", "mappa", "eo", "triage", "esiti", "aggiornaValori",
+    "pazienti", "mappa", "eo", "triage", "triageLeggi", "esiti", "aggiornaValori",
     "richieste", "cartella", "terapie", "ristampe", "ristampa",
     "anagrafica",   // (l'etichetta anagrafica dal telefono: come la ristampa, legge la pagina e stampa)
     "immagine",   // («Vedi» sul telefono: legge la pagina del paziente e dà le sue fotocamere al service worker)

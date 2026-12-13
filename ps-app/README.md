@@ -1615,10 +1615,30 @@ come l'ha letto il PC (comando `triage`), dal colore più urgente e a pari color
 più tempo; età, attesa e, se nota, l'area; la riga si tocca solo nel suo **«Accetta»** (sotto,
 «Accettare in ambulatorio»). Sparisce se è vuota, se è
 stata letta più di 30 minuti fa o se il PC (un'estensione più vecchia) non conosce il comando.
-Aprendo l'app (o tornandoci, o con aggiorna) il telefono chiede al PC di rileggere la lista smart
+Aprendo l'app (o tornandoci) il telefono chiede al PC di rileggere la lista smart
 (`triage` con `rileggi`, al più ogni 2 minuti) e richiede l'elenco 25 secondi dopo; il PC la legge
 anche da sé, appena il gestionale è aperto. Così nell'elenco del telefono c'è **tutto il PS**, ogni
 area, anche chi il PC non ha mai aperto.
+
+**Il triage letto dal PC, a richiesta** (`triageLeggi`). Nella scheda Triage, **«Aggiorna»** fa aprire
+al PC la lista del triage — la scheda **«Triage» della lista smart**, quella con tutt'e due le aree —
+in una scheda dietro (non attiva, nessun fuoco rubato), letta e chiusa: il telefono mostra «Il PC sta
+aprendo il triage…» coi secondi, poi l'elenco con **«aggiornato alle HH:MM»**. Lo stesso, una volta, da
+solo, quando il medico **entra** nella scheda (il tocco su «Triage», o l'app aperta lì) e l'elenco ha più
+di 5 minuti o non c'è; mai a tempo, mai da un'altra scheda (regola 15). Al server: **una pagina** per
+lettura, la scheda «Triage» della smart col **suo link** (annotato quando la smart passa dal PC — aperta
+dal medico o letta dietro —, mai costruito, mai con un parametro in più); se il PC ha solo il link della
+smart (l'icona `elenco_smart` della lista dell'area), **due**: la smart, e da lì il link della sua
+scheda «Triage» (una volta: poi quel link è annotato). Nessun link: «Sul PC apri una volta la lista del
+triage: poi da qui si aggiorna da sola quando lo chiedi». **L'area non si tocca**: la smart è tutto il PS
+e si apre senza Imposta né lista dell'area, quindi non c'è niente da rimettere; per questo non parte
+mentre un'area sta cambiando (dal telefono o nel gestionale). Non parte nemmeno con un ordine al lavoro o
+in coda, un carrello aperto, la smart che si rilegge, un'accettazione dal triage, il medico che scrive
+nella scheda davanti, il PC in pausa (un altro utente) o la pagina d'accesso: allora «Il PC sta facendo
+altro: riprovo tra poco», una riprova dopo 8 secondi, poi il perché e «Riprova». Un doppio tocco è una
+lettura sola. È una lettura: non passa dalla coda del telefono; senza rete si vede la copia, «copia delle
+HH:MM», senza «Accetta». Una lista filtrata o arrivata a metà non si tiene (resta quella di prima, con
+la sua ora). Prova: `test/nodo/triage-telefono.mjs`.
 
 **Un tocco sul telefono è un clic sul PC.** Aprendo sul telefono un paziente che il PC in questo
 turno non ha ancora aperto (dodici ore: dalla lista dell'area, o di un altro turno), il PC apre la
