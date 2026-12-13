@@ -97,6 +97,8 @@
       if ((this.pageType === "patient" || this.pageType === "vista") && !TABELLONE) this.caricaStorico();
     };
     document.addEventListener("visibilitychange", this._visibile);
+    // una finestra più stretta, o lo zoom (Chrome manda «resize»): la pill e la finestra di nuovo tutte dentro
+    window.addEventListener("resize", () => { try { this.dentroSchermo(); } catch { /* niente */ } }, { passive: true });
     this._unload = (e) => { e.preventDefault(); e.returnValue = ""; };
       this._esc = (e) => {
         if (e.key !== "Escape") return;

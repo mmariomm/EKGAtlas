@@ -557,7 +557,9 @@
       tabellaEsamiAvvia(panel, panel.caricaStorico());
       // (all'apertura, e basta: nessun orologio che ricontrolla — un laboratorio a metà si rilegge aprendo il
       // paziente o i suoi Esiti dopo 30 minuti, serveLab; i referti salvati non cambiano più; ↻ subito)
-      if (daSolo) panel.autoCarica().catch(() => {});
+      // (con la Tabella esami accesa, l'apertura decide anche con la sua regola — letturaApertura, 54 — e lo dice nel Registro)
+      if (daSolo) panel.autoCarica({ apertura: true }).catch(() => {});
+      else tabellaAperturaNo(panel, ripresa ? "un giro da riprendere in questa scheda" : pending ? "una richiesta da confermare in questa scheda" : "scheda di un ordine o del ponte");
       // (la scheda dei valori del ponte legge e basta: niente conferme né stampe da qui)
       if (PONTE_VALORI) { ponteValoriQui(panel); return; }
       if (ripresa) return;   // il giro ripreso arriva da sé a conferma e stampa
