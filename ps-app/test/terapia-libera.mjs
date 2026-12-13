@@ -121,6 +121,12 @@ await apri();
 x = await giro(voceDi("ceftriaxone 2 g ev in 100 ml sf"));
 check(x.r.ok && x.riletta === "" && x.campi.DESCRIZIONE === "CEFTRIAXONE 2 G" && x.campi.QUANTITA === "2" && x.campi.UM === "g" && x.campi.VIA === "ev" && x.campi.DIL === "1",
   `«ceftriaxone 2 g ev in 100 ml sf»: la diluizione «fisiologica 100 ml» (voce 1) (${fuori(x.campi)})`);
+// «SF 500cc» (3.98.4: cc È ml), come l'ha scritto il medico dal telefono: dose 500 · ml · EV — inserito così, mai la tendina
+await apri();
+x = await giro(voceDi("SF 500cc"));
+check(x.r.ok && x.riletta === "" && x.campi.DESCRIZIONE === "SF 500CC" && x.campi.CODICE === "" && x.campi.QUANTITA === "500" && x.campi.UM === "ml" && x.campi.VIA === "ev" && x.campi.DIL === ""
+  && x.tendina === 0 && x.scelte.length === 0 && !/tendina/.test(JSON.stringify(x.r)),
+  `«SF 500cc»: DESCRIZIONE «SF 500CC», dose 500 ml, via ev, nessuna ricerca nella tendina, niente «non è nella tendina» (${fuori(x.campi)})`);
 await apri();
 x = await giro(voceDi("ketoprofene 160 mg im"));
 check(x.r.ok && x.riletta === "" && x.campi.VIA === "im" && x.campi.DIL === "", `una via scritta vince sulla via di serie: im (${fuori(x.campi)})`);

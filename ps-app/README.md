@@ -2774,6 +2774,22 @@ senza la tendina») — poi **Prepara nel gestionale** (o Ctrl+Invio).
   conferma riuscita impara il preferito, come la tua. L'ultima lettura sta in memoria
   (`storage.session`), solo con un iPhone associato, e se ne va con la sessione del telefono.
   Un PC più vecchio: niente scheda.
+- **Il gestionale sul PC su un'altra area (3.98.4)** — segnalato dal medico: l'area è della sessione, e su un'area che
+  non è quella del paziente la sua pagina arriva senza i pulsanti dell'episodio — le Richieste (vedi gli ordini) e il
+  pulsante «Terapia». La scheda dietro, senza il pulsante, guarda l'area in testa alla pagina (`areaInTesta`) e quella
+  del paziente che una lista ha detto (`areeLeggi().membri`): **tutt'e due note e diverse** — mai un'area indovinata —
+  e la frase è **«Sul PC è aperta l'area «Alta intensità»: questo paziente è in «Bassa». La terapia si può scrivere
+  solo dall'area giusta.»** (`terapiaAltraArea`), per la lettura, la ricerca e l'aggiunta («Non confermata. Sul PC…»);
+  se no la frase di sempre («…non c'è il pulsante «Terapia»»). Il service worker ci crede solo se la scheda si è
+  fermata **prima** del pulsante (fase `apro`, o `rileggo` per quella tenuta): niente premuto. Sul telefono, sotto,
+  **«Passa il PC all'area «Bassa»»** e la riga «Cambia l'area anche nelle schede del gestionale aperte sul PC»: il
+  tocco è `areaApri` (con `terapia: true`: la sua pagina il PC ce l'ha, ma non basta) col suo numero, tutti i suoi
+  controlli e le sue conferme (regola 23); un'area che il PC non offre, o un no: la ragione di sempre. Passato: «PC
+  ora sull'area «Bassa»: premi di nuovo «Conferma»» — **niente si rimanda da sé**; il «Conferma» lo ripreme il
+  medico, e porta **lo stesso numero** (`rq`): quel numero il PC non l'ha chiuso (annotato `fase: "area"`, senza
+  esito, e la sessione del telefono non tiene la risposta `riprova`), quindi il giro si rifà da capo coi suoi
+  controlli, una volta sola. Nella scheda «Farmaci» del PC la stessa frase, senza bottone: il medico è lì. Prova:
+  `test/nodo/terapia-area.mjs`.
 - **Il farmaco scritto a mano (3.98.3)** — deciso dal medico: «non va cercato nella tendina: va inserito; e mg
   eccetera li metti dove vanno». Vedi [Il farmaco scritto a mano](#il-farmaco-scritto-a-mano-3983).
 - **Dal PC, come dal telefono (3.96.6)**: **«Farmaci»** nella Tabella esami della pagina del paziente è
@@ -2797,7 +2813,9 @@ col nome soltanto (mai mentre scrive).
 - **Come si legge il testo** (`farmacoLibero`, lo stesso pezzo in `54-tabella-esami.js` e in `public/ponte/app.js`):
   la descrizione è il suo testo, in maiuscolo come le scritte del gestionale. **Dose e unità** (un numero — `2,5`,
   `0.5`, `1/2` — con un'unità attaccata o no) **restano nella descrizione e vanno anche nei loro campi**, se
-  l'unità è UNA voce della tendina «UM» della pagina (o un sinonimo: mcg/µg, cp/cpr); due dosi scritte: nessuna
+  l'unità è UNA voce della tendina «UM» della pagina (o un sinonimo: mcg/µg, cp/cpr, e dalla 3.98.4 cc/CC/cm3 = ml — la
+  stessa unità scritta in un altro modo, mai una conversione: «SF 500cc» è «SF 500CC» nella descrizione, com'è scritto, e
+  500 nella voce ml della pagina, se ce n'è UNA); due dosi scritte: nessuna
   nei campi. **La via** (una voce della tendina, anche di due parole — «ev lenta», «per os» — o un sinonimo: aerosol
   → inal, rettale → rett…), **la diluizione** («in 100 ml sf»: le parole dopo «in» che sono UNA voce della
   tendina; sf = fisiologica, sg = glucosata) e **«al bisogno»** (solo se la pagina chiama la sua spunta proprio
@@ -2814,7 +2832,8 @@ col nome soltanto (mai mentre scrive).
   quelle dell'ultima lettura, col nome della spunta «al bisogno» (non sono del paziente: il PC tiene le ultime,
   `terapia.opzioni.v1`).
 - **La descrizione è il suo testo**: se poi cambia dose o unità nei campi, non si riscrive; il riepilogo lo dice
-  piano («Nella descrizione c'è 20MG, nei campi 40 mg»). Il riepilogo mostra **campo per campo** quello che va nella
+  piano («Nella descrizione c'è 20MG, nei campi 40 mg»). La descrizione si legge con gli stessi sinonimi: «500CC» e
+  500 ml nei campi sono la stessa dose, e non si dice niente. Il riepilogo mostra **campo per campo** quello che va nella
   riga (descrizione, dose, unità, via, diluizione…), e le allergie come prima.
 - **Il comando** è quello di sempre (`terapiaAggiungi`), con la voce `nuovo: true` e senza codice — uguale, byte per
   byte, dal PC e dal telefono. Il service worker lo tiene (`ponteTerapiaVoce`; scritto a mano con un codice:
@@ -3369,7 +3388,9 @@ col nome soltanto (mai mentre scrive).
     `ponte.area.rq`), annotato «inviato» **prima** di darlo alla scheda: rimandato ha la stessa
     risposta, dopo un riavvio a metà è «incerto», mai un secondo passaggio. Il passaggio lo dicono il
     telefono, il pannello dove si atterra e il registro del ponte; indietro non si torna da soli.
-    Prova: `test/ext-area-tel.mjs`.
+    Lo stesso tocco sotto «Sul PC è aperta l'area …» della Terapia (3.98.4, `terapia: true`): lo stesso giro e gli
+    stessi controlli, anche se la pagina del paziente il PC ce l'ha; poi niente si rimanda da sé.
+    Prova: `test/ext-area-tel.mjs`, `test/nodo/terapia-area.mjs`.
 
 > **Postazione condivisa**: `localStorage` e la memoria dell'estensione sono legati al **profilo
 > Chrome**, non al login dell'ospedale. Usa l'estensione in un profilo tuo. Se il profilo è

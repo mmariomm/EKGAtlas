@@ -127,6 +127,7 @@
     acc: new Map(),      // «Accetta in ambulatorio»: chiave della riga del Triage (o episodio) → { rq, stato, esito }
     tri: { stato: "", inizio: 0, fine: 0, perche: "", tRiprova: 0, riprovato: false, vecchio: false },   // il Triage letto dal PC a richiesta (triageLeggi)
     areaTel: new Map(),  // «Passa il PC all'area …»: episodio (la chiave della smart) → { rq, stato, esito }
+    terArea: new Map(),  // la Terapia fermata dal gestionale su un'altra area: ep → { k, da, a, testo, rq, stato, esito, fatto } (il bottone «Passa il PC all'area «…»»)
     accArma: null,       // …dopo il primo tocco: { id, ts }
     // (3.87) la chiave rinnovata che aspetta il primo saluto, le chiavi d'entrata per la stanza, un QR nuovo che
     // sostituirebbe un PC che c'è (si chiede prima), il PC in pausa (un altro utente nel gestionale), la rinnova in corso
@@ -375,7 +376,7 @@
     S.sel.clear(); S.bloccati.clear(); S.aperti.clear(); S.occupato.clear(); S.inviati.clear(); S.promTesto = ""; S.arma = null; S.forse.clear(); S.forseArma = null;
     S.dfFoglio = false; S.precAperti = false; S.riprendi = null; S.anag = null;
     S.stampa = null; S.cartelle.clear(); S.cbozze.clear(); S.cstato.clear(); S.coda.clear();
-    S.terapiaSi = null; S.terapiaLibero = false; S.terapie.clear(); S.tf = null; S.acc.clear(); S.accArma = null; S.areaTel.clear();
+    S.terapiaSi = null; S.terapiaLibero = false; S.terapie.clear(); S.tf = null; S.acc.clear(); S.accArma = null; S.areaTel.clear(); S.terArea.clear();
     S.zip = null; S.zipErr = ""; S.zipArma = null; S.zipStato.clear();
     for (const f of S.zipFile.values()) try { URL.revokeObjectURL(f.url); } catch { /* già via */ }
     S.zipFile.clear();
@@ -1062,9 +1063,12 @@
     if (d.evento === "immagine") immEvento(d);
   }
   const errDa = (d) => Object.assign(new Error(d.errore || "Non riuscito sul PC"), { dalPc: true, dati: d.dati, incerto: !!d.incerto, dimesso: !!d.dimesso, scaduta: !!d.scaduto, smart: d.smart || null, occupato: !!d.occupato,
-    impegnato: !!d.impegnato, senzaLink: !!d.senzaLink,
+    impegnato: !!d.impegnato, senzaLink: !!d.senzaLink, area: areaTerDa(d.area), riprova: d.riprova === true,
     rifiutata: !!d.rifiutata, solaLettura: !!d.solaLettura,
     ricarica: Array.isArray(d.cambiati) || Array.isArray(d.chiusi) ? [...(d.cambiati || []), ...(d.chiusi || [])] : null });
+  // (la Terapia fermata dal gestionale su un'altra area: l'area del paziente `k` e i due nomi — dal PC, controllati)
+  const areaTerDa = (x) => (x && typeof x === "object" && typeof x.k === "string" && x.k && x.k.length <= 44 && typeof x.da === "string" && x.da
+    && typeof x.a === "string" && x.a ? { k: x.k, da: x.da.slice(0, 40), a: x.a.slice(0, 40) } : null);
   // Un comando al PC. `auto`: lo manda l'app da sé (non il medico), e non
   // tiene aperta la sessione — né qui né sul PC. `tempo`: quanto può volerci,
   // il PC e la rete (un pezzo grande ci mette di più). Una domanda rimasta
@@ -1866,7 +1870,8 @@
   async function caricaTerapie(ep, auto = false, rileggi = false) {
     if (S.occupato.has("terapie" + ep)) return;
     S.occupato.add("terapie" + ep); render();
-    try { const l = await chiedi("terapie", rileggi ? { ep, rileggi: true } : { ep }, ATTESA_TERAPIE, auto); terapieDalPc(nuovoEp(ep, l), l); } catch (e) { if (!auto && !(e.smart && e.smart.altra)) errore(e); }
+    try { const l = await chiedi("terapie", rileggi ? { ep, rileggi: true } : { ep }, ATTESA_TERAPIE, auto); terapieDalPc(nuovoEp(ep, l), l); S.terArea.delete(ep); }
+    catch (e) { if (e.area) terAreaMetti(ep, e); else if (!auto && !(e.smart && e.smart.altra)) errore(e); }
     S.occupato.delete("terapie" + ep); render();
   }
   // (una lettura senza i preferiti — quella che torna da un'aggiunta — tiene quelli di prima)
@@ -1896,7 +1901,8 @@
   // sbagliare è un errore clinico. "" = spenta: la frequenza scritta resta nella descrizione. Accesa solo con UN
   // significato deciso dal medico: "ore" («ogni 8 ore», «ogni 8h» → 8) o "volte" («x3», «3 volte al giorno» → 3).
   const LIB_FREQ = "";
-  const LIB_UM = [["mcg", "µg", "ug"], ["cp", "cpr"]];
+  // (i sinonimi di un'unità: la stessa unità scritta in un altro modo, mai una conversione — cc e cm3 SONO ml)
+  const LIB_UM = [["mcg", "µg", "ug"], ["cp", "cpr"], ["ml", "cc", "cm3"]];
   const LIB_VIA = [["ev", "e.v.", "endovena"], ["im", "i.m.", "intramuscolo"], ["sc", "s.c.", "sottocute"], ["os", "per os"], ["sl", "sublinguale"],
     ["inal", "aerosol"], ["rett", "rettale"]];
   // (parole che sono una via anche se la pagina non ha la sua voce: scritte, niente EV di serie)
@@ -2034,7 +2040,7 @@
     if (f.cerca) { f.ancora = true; return; }
     f.cerca = q; f.errVoci = ""; render();
     try { const d = await chiedi("terapiaCerca", { ep: f.ep, q }, ATTESA_TERAPIE); f.voci = Array.isArray(d && d.voci) ? d.voci : []; f.qVoci = q; }
-    catch (e) { f.errVoci = e.offline ? "Senza collegamento col PC" : e.message; }
+    catch (e) { f.errVoci = e.offline ? "Senza collegamento col PC" : e.message; if (e.area) terAreaMetti(f.ep, e); }
     f.cerca = "";
     if (S.tf !== f) return;
     render();
@@ -2054,10 +2060,14 @@
       terapieDalPc(ep, d);
       if (!d || !Array.isArray(d.righe)) caricaTerapie(ep, true);
       f.stato = ""; f.esito = { tono: "ok", testo: "Confermata" };
+      S.terArea.delete(ep);   // (l'area giusta, adesso: «PC ora sull'area …» non serve più)
     };
     const no = (e) => {
       if (e.dati) terapieDalPc(ep, e.dati);
       f.stato = ""; f.esito = { tono: e.incerto ? "warn" : "err", testo: e.message };
+      // Il gestionale sul PC è su un'altra area (`area`, `riprova`): niente premuto, e il PC tiene aperto il numero.
+      // Sotto, «Passa il PC all'area …»; poi «Conferma» lo ripreme il medico, con LO STESSO numero (mai rimandato da sé).
+      if (e.area && e.riprova) { f.esito.area = true; terAreaMetti(ep, e); return; }
       if (!e.incerto) f.rq = "";   // non è partita: un nuovo tocco è una richiesta nuova
     };
     // (il foglio chiuso intanto: com'è andata lo dice un avviso)
@@ -2100,7 +2110,7 @@
     if (p && !paziente(a)) { p.ep = a; delete p.smart; }
     else if (p) S.pazienti = S.pazienti.filter((x) => x !== p);
     if (S.vista.ep === da) S.vista = { ...S.vista, ep: a };
-    for (const m of [S.esiti, S.esitiTs, S.copie, S.cartelle, S.terapie, S.ristampe, S.areaTel]) m.delete(da);
+    for (const m of [S.esiti, S.esitiTs, S.copie, S.cartelle, S.terapie, S.ristampe, S.areaTel, S.terArea]) m.delete(da);
     return a;
   }
   const nuovoEp = (ep, d) => (d && d.rinomina && d.rinomina.da === ep && typeof d.rinomina.a === "string" ? rinomina(ep, d.rinomina.a) : ep);
@@ -4794,6 +4804,54 @@
     }
     render();
   }
+  // La Terapia fermata perché il gestionale sul PC è su un'altra area (la lettura, la ricerca, l'aggiunta: il PC
+  // risponde con `area` — l'area del paziente e i due nomi — solo quando è certo). Sotto la frase, un bottone:
+  // «Passa il PC all'area «Bassa»» — il comando di sempre, areaApri, coi suoi controlli e le sue conferme, e il suo
+  // numero; `terapia`: la sua pagina il PC ce l'ha, ma senza il pulsante «Terapia» finché l'area è l'altra. Passato,
+  // niente si rimanda da sé: «Conferma» (o la lettura) la ripreme il medico — la terapia col numero di prima.
+  function terAreaMetti(ep, e) {
+    const x = S.terArea.get(ep);
+    if (x && x.stato) return;
+    S.terArea.set(ep, { k: e.area.k, da: e.area.da, a: e.area.a, testo: e.message, rq: x && x.k === e.area.k && !x.fatto ? x.rq : "", stato: "", esito: null, fatto: false });
+  }
+  async function areaTerapia(ep) {
+    const p = paziente(ep), x = S.terArea.get(ep);
+    if (!p || !x || x.stato || x.fatto || (x.esito && x.esito.tono === "warn")) return;
+    if (!x.rq) x.rq = nuovoRq();
+    x.stato = "invio"; x.esito = null; render();
+    const si = (d) => {
+      x.stato = ""; x.rq = ""; x.fatto = true;
+      const nome = (d && d.area) || x.a, f = S.tf;
+      x.esito = { tono: "ok", testo: d && d.gia ? `Il PC è già sull'area «${nome}»` : `PC ora sull'area «${nome}»` };
+      // (la frase di prima non vale più: il medico ripreme lui «Conferma», col numero di prima)
+      if (f && f.ep === ep && f.esito && f.esito.area) f.esito = null;
+      avviso(`${x.esito.testo} · ${p.breve || p.nome}`);
+      aggiornaLista(true);
+    };
+    const no = (e) => {
+      x.stato = ""; x.esito = { tono: e.incerto ? "warn" : "err", testo: e.message };
+      if (!e.incerto) x.rq = "";   // il PC ha detto di no (niente cambiato): un tocco nuovo è una richiesta nuova
+      avviso(e.message, e.incerto ? "" : "err", !!e.incerto);
+    };
+    try {
+      const quando = Date.now();
+      si(await chiedi("areaApri", { ep, nato: Math.round(quando + S.scarto), terapia: true }, ATTESA_AREA, false, { rq: x.rq, scade: quando + 30e3,
+        tardi: (d) => { if (d.ok) si(d.dati); else no(errDa(d)); render(); } }));
+    } catch (e) {
+      no(e.inviata ? Object.assign(new Error(nonSo("lo spostamento")), { incerto: true }) : e);
+    }
+    render();
+  }
+  // il bottone e la riga sotto la frase (passato: «PC ora sull'area …», e tocca a lui)
+  function terAreaHtml(ep, dopo = "") {
+    const x = S.terArea.get(ep);
+    if (!x) return "";
+    if (x.fatto) return `<div class="terarea"><span class="accesito ok">${esc(x.esito ? x.esito.testo : `PC ora sull'area «${x.a}»`)}${dopo ? `: ${esc(dopo)}` : ""}</span></div>`;
+    const incerto = x.esito && x.esito.tono === "warn";
+    return `<div class="terarea">${incerto ? "" : `<button type="button" class="btnmini pri" data-a="tarea" data-ep="${esc(ep)}" ${x.stato ? "disabled" : ""}>${
+      esc(x.stato ? `Passo il PC all'area «${x.a}»…` : `Passa il PC all'area «${x.a}»`)}</button>`}
+      <p class="piede">Cambia l'area anche nelle schede del gestionale aperte sul PC</p>${x.esito ? `<span class="accesito ${x.esito.tono}">${esc(x.esito.testo)}</span>` : ""}</div>`;
+  }
   // ------------------------------------------------------ l'etichetta libera
   // ⋯ → Etichetta: poche righe, sull'etichettatrice del PC e/o in Infermeria. L'anteprima si fa QUI, con
   // l'impaginazione che fa il PDF sul PC (etichetta.js, lo stesso file) e la misura che il PC dice (il
@@ -5530,7 +5588,10 @@
   // ciascuna (il TERAPIA_PROG cresce; senza, l'ordine della pagina). Si legge e basta: si aggiunge con «＋ Farmaco».
   function vistaTerapia(p) {
     const l = S.terapie.get(p.ep), legge = S.occupato.has("terapie" + p.ep);
+    const ar = S.terArea.get(p.ep);
     if (!l) return legge ? `<div class="carica"><div class="giro"></div></div>` : (smartDi(p) || {}).altra ? soloSmartHtml(p)
+      : ar ? `<div class="vuoto">${ar.fatto ? "" : `<p class="tesito err" role="alert">${esc(ar.testo)}</p>`}${terAreaHtml(p.ep, "tocca per leggere la terapia")}
+        <button class="agg" data-a="trileggi"${ar.stato ? " disabled" : ""}>Tocca per leggere la terapia</button></div>`
       : `<div class="vuoto"><button class="agg" data-a="trileggi">Tocca per leggere la terapia</button></div>`;
     const letto = `<small class="letti${Date.now() - l.letto > 60 * 60e3 ? " amb" : ""}">Letto sul PC ${alle(l.letto)}</small>`;
     const righe = l.righe.map((r, i) => ({ r, i })).sort((a, b) => (Number(b.r.prog) || 0) - (Number(a.r.prog) || 0) || b.i - a.i).map(({ r }) =>
@@ -5561,7 +5622,7 @@
       ? `<div class="voce no"><b>${esc(t)}</b><span>Più voci uguali nella tendina: si sceglie sul PC</span></div>`
       : voce(`data-a="tvoce" data-t="${esc(t)}"`, t, "")).join("");
     const tendina = f.cerca ? `<div class="carica"><div class="giro"></div></div>`
-      : f.errVoci ? `<div class="vuoto stretto">${esc(f.errVoci)}</div>`
+      : f.errVoci ? `<div class="vuoto stretto">${esc(f.errVoci)}${S.terArea.has(f.ep) ? terAreaHtml(f.ep) : ""}</div>`
       : f.voci && f.qVoci ? (voci ? `<div class="carta">${voci}</div>` : `<div class="vuoto stretto">Niente nella tendina per «${esc(f.qVoci)}».</div>`)
       : `<div class="vuoto stretto">Da 3 lettere cerco nella tendina della pagina Terapia sul PC.</div>`;
     return `<div class="capo"><b>Farmaco</b><button type="button" class="chiudi" data-a="tchiudi">Chiudi</button></div>
@@ -5584,7 +5645,7 @@
       ? `<div class="voce no"><b>${esc(t)}</b><span>Più voci uguali nella tendina: si sceglie sul PC</span></div>`
       : voce(`data-a="tvoce" data-t="${esc(t)}"`, t, "")).join("");
     const tendina = f.cerca ? `<div class="carica"><div class="giro"></div></div>`
-      : f.errVoci ? `<div class="vuoto stretto">${esc(f.errVoci)}</div>`
+      : f.errVoci ? `<div class="vuoto stretto">${esc(f.errVoci)}${S.terArea.has(f.ep) ? terAreaHtml(f.ep) : ""}</div>`
       : f.voci && f.qVoci ? (voci ? `<div class="carta">${voci}</div>` : `<div class="vuoto stretto">Niente nella tendina per «${esc(f.qVoci)}».</div>`) : "";
     const cerca = nome.length >= 3 && nome.length <= 60 && !f.cerca && nome.toLowerCase() !== f.qVoci.toLowerCase()
       ? `<button type="button" class="tcerca" data-a="tcerca">Cerca anche nella tendina del gestionale: «${esc(nome)}»</button>` : "";
@@ -5616,7 +5677,9 @@
   // il riepilogo e il bottone (rifatti da soli mentre si scrive la dose: un ridisegno chiuderebbe la tastiera)
   function riepilogoHtml(p, f) {
     const v = f.v, e = f.esito;
-    const stato = e ? `<div class="tesito ${e.tono}" role="${e.tono === "ok" ? "status" : "alert"}">${e.tono === "ok" ? "✓ " : ""}${esc(e.testo)}</div>` : "";
+    const ar = S.terArea.get(f.ep);
+    const stato = (e ? `<div class="tesito ${e.tono}" role="${e.tono === "ok" ? "status" : "alert"}">${e.tono === "ok" ? "✓ " : ""}${esc(e.testo)}</div>` : "")
+      + ((e && e.area) || (ar && ar.fatto && !e) ? terAreaHtml(f.ep, `premi di nuovo «Conferma»`) : "");
     const bottoni = f.stato ? `<button type="button" class="grande" disabled>Confermo sul PC…</button>`
       : e && e.tono === "ok" ? `<button type="button" class="grande" data-a="tchiudi">Fatto</button>`
       : e && e.tono === "warn" ? `<button type="button" class="grande quiet" data-a="trileggi">↻ Rileggi la Terapia</button>`
@@ -5642,7 +5705,7 @@
   // le azioni che senza il PC non vanno
   // (l'ordine no: senza collegamento va in coda)
   const SERVE_PC = new Set(["pin", "pinsalva", "valori", "pdf", "aggiornaLista", "stampaPdf", "stampaRef", "ordQui", "csalva", "cricarica", "crileggi", "registrazioni", "zipLista", "zipScarica", "zipVia",
-    "trileggi", "tconferma", "triageLeggi", "accetta", "areaApri", "etistampa", "vedi", "immriprova", "immdavanti", "immrifai", "immricopia", "esitiRiprova", "cartellaRiprova"]);
+    "trileggi", "tconferma", "tarea", "triageLeggi", "accetta", "areaApri", "etistampa", "vedi", "immriprova", "immdavanti", "immrifai", "immricopia", "esitiRiprova", "cartellaRiprova"]);
   function render() {
     if (premuto || trascino || dimAnima) { rinviato = true; return; }
     azApplica();   // (3.97.1: la coda sopra i dati del PC — il posto sulla mappa, «Da fare»)
@@ -5987,6 +6050,7 @@
     else if (a === "tscegli") { if (S.tf && !S.tf.stato) { S.tf.passo = "scegli"; S.tf.esito = null; render(); } }
     else if (a === "taltro") { if (S.tf) { S.tf.altro = true; render(); } }
     else if (a === "tconferma") confermaFarmaco(ep);
+    else if (a === "tarea") areaTerapia(b.dataset.ep || ep);
     else if (a === "csalva") salvaCartella(ep);
     else if (a === "eo") inserisciEo(b.dataset.k);
     else if (a === "eoaltri") { S.eoSheet = true; S.eoQ = ""; render(); }

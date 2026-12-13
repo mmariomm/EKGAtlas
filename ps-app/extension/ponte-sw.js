@@ -1308,6 +1308,14 @@ async function ponteComandoOra(s, d) {
           return no;
         }
         const x = await ponteRisposta(s, d);
+        // (una terapia fermata dal gestionale su un'altra area, prima di ogni clic: niente fatto, e il numero resta
+        // aperto — il medico, passato il PC all'area giusta, ripreme «Conferma» con lo stesso: ponteTerapiaAggiungiOra)
+        if (d.cmd === "terapiaAggiungi" && x && !x.ok && x.riprova === true) {
+          if (s.rqSalvo) delete s.rqSalvo[rq];
+          if (s.rq && s.rq.get(rq) === r) s.rq.delete(rq);
+          await ponteSessioneSalva().catch(() => {});
+          return x;
+        }
         await ponteRqSegna(s, rq, x).catch(() => {});
         return x;
       })();
@@ -2357,9 +2365,19 @@ function ponteTerapiaErrore(perche, grave = false, dalPc = false) {
 const ponteNonSo = (cosa, f = false) => `Non so se ${cosa} è andat${f ? "a" : "o"} a buon fine: il PC non ha risposto. Guarda${f ? "la" : "lo"} sul PC prima di rifar${f ? "la" : "lo"}.`;
 const PONTE_ERRORE_SW = "Il PC ha avuto un errore. Guarda sul PC com'è andata prima di rifarlo; se continua, ricarica la pagina del gestionale sul PC.";
 const PONTE_TERAPIA_GRAVE = "Errore grave: la pagina delle terapie sul PC è di un altro paziente";
+// Il gestionale sul PC è su un'altra area (la scheda dietro l'ha visto: l'area in testa e quella del paziente, tutt'e
+// due note e diverse): `k` l'area del paziente (per «Passa il PC all'area …», areaApri), `da` e `a` i loro nomi.
+// La frase è questa, uguale ovunque (lettura, ricerca, aggiunta), e la si scrive qui: dalla scheda vengono solo i nomi.
+function ponteTerapiaArea(x) {
+  if (!x || typeof x !== "object" || typeof x.k !== "string" || !/^[\w:' .\-À-ÿ]{1,44}$/.test(x.k)) return null;
+  const da = corto(typeof x.da === "string" ? x.da : "", 40), a = corto(typeof x.a === "string" ? x.a : "", 40);
+  return da && a && da !== a ? { k: x.k, da, a } : null;
+}
+const ponteTerapiaAreaTesto = (ar) => `Sul PC è aperta l'area «${ar.da}»: questo paziente è in «${ar.a}». La terapia si può scrivere solo dall'area giusta.`;
 // una lettura o una ricerca non riuscite, in parole
 function ponteTerapiaNo(e, cosa) {
   if (e.grave) { ponteTerapiaErrore(e.grave, true); return { ok: false, errore: `${PONTE_TERAPIA_GRAVE} — non mostrata` }; }
+  if (e.area) { ponteTerapiaErrore("altra area"); return { ok: false, errore: ponteTerapiaAreaTesto(e.area), area: e.area }; }
   return { ok: false, errore: `${cosa}: ${e.testo || "la pagina Terapia sul PC non risponde"}` };
 }
 // Leggere. Senza paziente il telefono chiede solo se il PC conosce il comando (e, dalla 3.98.3, se sa inserire
@@ -2435,6 +2453,16 @@ async function ponteTerapiaAggiungiOra(ep, rq, v, visti) {
   }
   if (e.incerto || e.ok) return fatto({ ok: false, incerto: true, errore: e.grave ? `${PONTE_TERAPIA_GRAVE}. ${ponteNonSo("la terapia", true)}` : ponteNonSo("la terapia", true), ...dati }, e.grave || "conferma non vista", !!e.grave);
   if (e.grave) return fatto({ ok: false, errore: `${PONTE_TERAPIA_GRAVE} — niente confermato`, ...dati }, e.grave, true);
+  if (e.area) {
+    // Il gestionale è su un'altra area: la scheda si è fermata sulla pagina del paziente, prima di ogni clic — niente
+    // premuto, niente scritto. Il numero NON si chiude con questa risposta (`riprova`): passato il PC all'area giusta,
+    // il medico ripreme «Conferma» col numero di prima, e il giro si rifà da capo, coi suoi controlli. (Mai da sé.)
+    ponteTerapiaErrore("altra area", false, dalPc);
+    ponteNota(`Terapia di ${paz} ${dalPc ? "da «Farmaci» sul PC" : "dal telefono"}: non confermata, il gestionale è sull'area ${e.area.da} e il paziente in ${e.area.a}`);
+    await ponteScriviStato();
+    await ponteTerapiaRqScrivi(rq, { ep, fase: "area" }).catch(() => {});
+    return { ok: false, riprova: true, area: e.area, errore: `Non confermata. ${ponteTerapiaAreaTesto(e.area)}`, ...dati };
+  }
   return fatto({ ok: false, errore: `Non confermata: ${e.testo || "la pagina Terapia sul PC non risponde"}`, ...dati }, e.gia ? "già confermata" : e.perche || e.testo);
 }
 // Ogni scheda del gestionale (non quelle di sottofondo) dice se la Terapia di
@@ -2961,7 +2989,7 @@ function ponteAreaApri(d) {
       await ponteAreaRqScrivi(rq, { fase: "fatto", esito }).catch(() => {});
       return esito;
     }
-    return ponteAreaApriOra(a.ep, rq);
+    return ponteAreaApriOra(a.ep, rq, d.terapia === true);
   })();
   pt.areaRq.set(rq, p);
   p.finally(() => pt.areaRq.delete(rq)).catch(() => {});
@@ -2981,10 +3009,13 @@ async function ponteAreaAtterrato(id, ep) {
     if (r && r.ok) return;
   }
 }
-async function ponteAreaApriOra(ep, rq) {
+// (`terapia`: il tocco sotto «Sul PC è aperta l'area …» della Terapia — la sua pagina c'è, ma senza il pulsante
+// «Terapia» finché il gestionale è sull'area di prima: si passa all'area lo stesso, con gli stessi controlli. Il
+// telefono poi non rimanda niente da sé: «Conferma» lo ripreme il medico, con lo stesso numero della terapia.)
+async function ponteAreaApriOra(ep, rq, terapia = false) {
   let nota = "";
   const fatto = async (esito) => {
-    ponteNota(`iPhone · «Passa il PC all'area»${nota ? ` per ${nota}` : ""}: ${esito.ok ? (esito.dati.gia ? "già con la sua pagina, niente cambiato" : `gestionale ora sull'area ${esito.dati.area}`) : esito.errore}`);
+    ponteNota(`iPhone · «Passa il PC all'area»${terapia ? " (Terapia)" : ""}${nota ? ` per ${nota}` : ""}: ${esito.ok ? (esito.dati.gia ? (terapia ? "già su quell'area, niente cambiato" : "già con la sua pagina, niente cambiato") : `gestionale ora sull'area ${esito.dati.area}`) : esito.errore}`);
     await ponteScriviStato();
     await ponteAreaRqScrivi(rq, { fase: "fatto", esito }).catch(() => {});   // (chi lo rimanda ha la stessa risposta)
     return esito;
@@ -3007,7 +3038,7 @@ async function ponteAreaApriOra(ep, rq) {
     let r = null;
     const perche = new Set();
     for (const t of await ponteSchede()) {
-      r = await Promise.race([chrome.tabs.sendMessage(t.id, { t: "ponteEsegui", cmd: "areaApri", args: { ep, rq } }).catch(() => null), attendi(10e3, { no: "tempo" })]);
+      r = await Promise.race([chrome.tabs.sendMessage(t.id, { t: "ponteEsegui", cmd: "areaApri", args: { ep, rq, ...(terapia ? { terapia: true } : {}) } }).catch(() => null), attendi(10e3, { no: "tempo" })]);
       if (r && !r.no) break;
       perche.add(r ? r.no : "assente");
       r = null;
@@ -3021,7 +3052,7 @@ async function ponteAreaApriOra(ep, rq) {
     nota = corto(r.dati && r.dati.nome, 40);
     if (r.registro) delete r.registro;
     if (!r.ok) return no(r.errore || "Non cambiato");
-    if (r.dati.gia) return fatto({ ok: true, dati: { ep: String(r.dati.ep || ep), gia: true } });
+    if (r.dati.gia) return fatto({ ok: true, dati: { ep: String(r.dati.ep || ep), gia: true, ...(terapia && r.dati.area ? { area: corto(r.dati.area, 40) } : {}) } });
     const area = corto(r.dati.area, 40);
     ponteNota(`iPhone · passo il gestionale all'area ${area}${nota ? ` per aprire ${nota}` : ""}`);
     await ponteScriviStato();
@@ -3251,6 +3282,10 @@ function ponteDaPagina(msg, sender, reply) {
       const ok = !!msg.ok && !!w && w.fase === (cosa === "aggiungi" ? "inviato" : "pagina");
       const esito = { ok, testo: corto(msg.testo, 160), incerto: !!msg.incerto || (!!w && w.fase === "inviato" && !ok), gia: msg.gia === true, perche: corto(msg.perche, 40) };
       if (typeof msg.grave === "string" && msg.grave) esito.grave = corto(msg.grave, 40);
+      // (il gestionale su un'altra area — terapiaAltraArea, core.js —: solo PRIMA di ogni clic nella pagina, sulla pagina
+      // del paziente o, tenuta, prima del «Prescrizione»: niente premuto, quindi lo stesso numero si può rifare)
+      const ar = ponteTerapiaArea(msg.area);
+      if (!ok && ar && w && (w.fase === "apro" || w.fase === "rileggo")) esito.area = ar;
       const l = w ? ponteTerapiaPulita(msg.lettura) : null;
       if (l && l.ep === w.ep) esito.lettura = l;
       if (ok && cosa === "cerca") esito.voci = (Array.isArray(msg.voci) ? msg.voci : []).filter((x) => typeof x === "string").map((x) => x.slice(0, 200)).slice(0, 40);
