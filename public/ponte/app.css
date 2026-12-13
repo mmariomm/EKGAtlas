@@ -354,6 +354,10 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .q-w .chips, .gruppo .chips { gap: 6px; margin-top: 8px; }
 .q-w .chip, .gruppo .chip { min-height: 38px; min-width: 38px; padding: 0 10px; font-size: 13.5px; }
 .gruppo .chip.prof.on { background: var(--azione); border-color: var(--azione); color: #fff; border-style: solid; }
+/* parziale: alcuni dei suoi esami — bordo pieno e testo del colore dei comandi, fondo appena tinto, «2/3» */
+.gruppo .chip.prof.parz { background: var(--blu-chiaro); border-color: var(--azione); color: var(--blu); border-style: solid; }
+.chip.prof .pn { font-weight: 750; font-variant-numeric: tabular-nums; }
+.chip.prof .pdove { font-weight: 500; opacity: .85; }
 .chip.prof .pila { flex: none; opacity: .8; }
 .gruppo { padding: 0 12px 8px; }
 .gruppo + .gruppo { border-top: 1px solid var(--linea); }

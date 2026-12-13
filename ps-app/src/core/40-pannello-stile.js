@@ -280,6 +280,12 @@
     .opt.on .box { background: #fff; border-color: #fff; color: var(--azione); }
     .opt .nm { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
     .chip.preset.on { background: var(--azione); border-color: var(--azione); color: #fff; }
+    /* parziale: solo alcuni dei suoi esami — quieta ma chiara: bordo e testo del colore dei comandi, fondo appena tinto */
+    .chip.preset.parz { background: var(--info-f); border-color: var(--azione); color: var(--azione); }
+    .chip.preset { flex-wrap: wrap; justify-content: center; }
+    .chip.preset .pnm, .chip.preset .pn, .chip.preset .pdove { white-space: nowrap; }
+    .chip.preset .pn { font-weight: 700; font-variant-numeric: tabular-nums; }
+    .chip.preset .pdove { font-weight: 500; font-size: 10.5px; opacity: .85; }
     .qrx { grid-column: 1 / -1; min-width: 0; }
     /* Richieste: una casella «Quesito o esame…», poi tre colonne strette di
        parole da accendere — POC · Lab · RX. Niente caselle da spuntare: la

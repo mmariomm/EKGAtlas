@@ -3977,11 +3977,46 @@
     s.pkgDa.delete(k); s.oid = "";
     if (s.esami.has(k)) s.esami.delete(k); else s.esami.add(k);
   }
-  function togglaProfilo(ep, esami) {
-    const s = selDi(ep);
-    const tutti = esami.every((k) => s.esami.has(k));
+  // Le pill dei profili come sul pannello (ps-app/src/core/29-catalogo.js, statoPill: lo stesso
+  // testo, riga per riga — lo confronta test/nodo/pill-esami.mjs): accesa con tutti i suoi esami,
+  // «Coag 2/3» con alcuni, in qualunque variante (PT del laboratorio per una pill POC: «lab
+  // centrale»). Un tocco su una pill accesa o parziale toglie i suoi esami che ci sono (non quelli
+  // che un'altra pill completa si tiene); su una spenta mette i suoi.
+  //@statoPill-inizio
+  function statoPill(profili, sel, varianti) {
+    const scelte = [...sel];
+    const conta = profili.map(() => new Map());   // pill → chiave scelta → [chiave della pill, dove]
+    for (const k of scelte) {
+      const esatte = [];
+      profili.forEach((p, i) => { if (p.items.includes(k)) esatte.push([i, k, ""]); });
+      // nessuna col codice: le varianti dello stesso posto prima («Lab centrale» per «Coag»), poi le altre
+      const vv = ((varianti && varianti[k]) || []).filter(([i]) => profili[i]), stesso = vv.filter(([, , d]) => !d);
+      for (const [i, di, dove] of esatte.length ? esatte : stesso.length ? stesso : vv) conta[i].set(k, [di, dove || ""]);
+    }
+    const coperte = (m) => new Set([...m.values()].map(([di]) => di)).size;
+    const piena = conta.map((m, i) => coperte(m) === profili[i].items.length);
+    // una pill non completa non vede quello che una completa si tiene
+    const tenute = (k, i) => piena.some((pi, j) => pi && j !== i && conta[j].has(k));
+    return profili.map((p, i) => {
+      const m = new Map([...conta[i]].filter(([k]) => piena[i] || !tenute(k, i)));
+      const n = coperte(m), tot = p.items.length;
+      const dove = [...m.values()].map(([, d]) => d).find(Boolean) || "";
+      // (una pill tutta dentro un'altra completa: il tocco toglie lo stesso, e l'altra si vede farsi parziale)
+      const via = [...m.keys()].filter((k) => !tenute(k, i));
+      return { n, tot, accesa: n > 0, piena: n > 0 && n === tot, dove, chiavi: [...m.keys()], via: via.length ? via : [...m.keys()] };
+    });
+  }
+  //@statoPill-fine
+  function statiProfili(ep) {
+    const c = S.catalogo, tutti = c ? c.gruppi.flatMap((g) => g.profili) : [];
+    const stati = statoPill(tutti.map((p) => ({ items: p.esami })), selDi(ep).esami, c && c.pillVarianti);
+    return new Map(tutti.map((p, i) => [p, stati[i]]));
+  }
+  function togglaProfilo(ep, pr) {
+    const s = selDi(ep), st = statiProfili(ep).get(pr);
     s.oid = "";
-    for (const k of esami) { s.pkgDa.delete(k); if (tutti) s.esami.delete(k); else s.esami.add(k); }
+    if (st && st.accesa) for (const k of st.via) { s.pkgDa.delete(k); s.esami.delete(k); }
+    else for (const k of pr.esami) { s.pkgDa.delete(k); s.esami.add(k); }
   }
   // Il bottone chiede conferma col nome del paziente: dal telefono, un tocco
   // sulla riga sbagliata non deve diventare un ordine. Il numero dell'ordine
@@ -4970,9 +5005,12 @@
       const on = s.pacchetto === q;
       return `<button class="chip${on ? " on" : ""}" data-a="quesito" data-q="${esc(q)}" aria-pressed="${!!on}" aria-label="${esc(q)}">${esc(BREVE[q.toLowerCase()] || q)}</button>`;
     }).join("");
+    const stati = statiProfili(p.ep);
     const gruppi = c.gruppi.map((g) => `<div class="gruppo"><h3>${esc(g.nome)}</h3>${g.profili.length ? `<div class="chips">${g.profili.map((pr, i) => {
-      const on = pr.esami.every((k) => s.esami.has(k));
-      return `<button class="chip prof${on ? " on" : ""}" data-a="profilo" data-g="${esc(g.nome)}" data-i="${i}">${ICO_PROFILO}${esc(pr.nome)}</button>`;
+      const st = stati.get(pr), dove = st && st.dove ? st.dove.toLowerCase() : "";
+      const parz = st && st.accesa && !st.piena;
+      return `<button class="chip prof${st && st.piena ? " on" : parz ? " parz" : ""}" data-a="profilo" data-g="${esc(g.nome)}" data-i="${i}" aria-pressed="${st && st.piena ? "true" : parz ? "mixed" : "false"}">${ICO_PROFILO}${esc(pr.nome)}${
+        parz ? `<span class="pn">${st.n}/${st.tot}</span>` : ""}${dove ? `<span class="pdove">· ${esc(dove)}</span>` : ""}</button>`;
     }).join("")}</div>` : ""}<div class="griglia">${g.esami.map((k) => { const u = suffissoEsame(p.ep, k); return `<button class="esame${s.esami.has(k) ? " on" : ""}" data-a="esame" data-k="${esc(k)}"${
       u ? ` aria-label="${esc(`${c.nomi[k] || k} · ${u.titolo}`)}"` : ""}><span class="nm">${esc(c.nomi[k] || k)}</span>${u ? u.html : ""}</button>`; }).join("")}</div></div>`).join("");
     return `<div class="carta q-w"><input id="quesito" type="text" enterkeyhint="done" autocomplete="off" placeholder="Quesito diagnostico" value="${esc(s.q)}"><div class="chips">${quesiti}</div></div>
@@ -5708,7 +5746,7 @@
     else if (a === "profilo") {
       const g = (S.catalogo?.gruppi || []).find((x) => x.nome === b.dataset.g);
       const pr = g && g.profili[Number(b.dataset.i)];
-      if (pr) { togglaProfilo(ep, pr.esami); S.arma = null; render(); }
+      if (pr) { togglaProfilo(ep, pr); S.arma = null; render(); }
     }
     else if (a === "ordina") ordina(ep);
     else if (a === "riarma") riarma(b.dataset.oid);
