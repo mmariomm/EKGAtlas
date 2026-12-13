@@ -5204,7 +5204,9 @@
       c.parziale ? `<small class="parz">parziale</small>` : ""}</th>`).join("")}</tr>`;
     const corpo = t.gruppi.map((g) => `<tr class="sez"><th class="nm" colspan="1">${esc(g.nome)}</th><td colspan="${col.length}"></td></tr>${g.righe.map((r) =>
       `<tr><th class="nm">${esc(r.nome)}${r.um ? ` <small>(${esc(r.um)})</small>` : ""}</th>${r.valori.map((v) => (!v ? `<td class="vuota">·</td>`
-        : `<td class="${v[1] ? "fuori" : ""}${v[2] ? " parz" : ""}">${esc(v[0])}${v[1] ? (v[1] < 0 ? "↓" : "↑") : ""}${v[3] ? `<span class="pct"> (${esc(v[3])}%)</span>` : ""}</td>`)).join("")}</tr>`).join("")}`).join("");
+        : `<td class="${v[1] ? "fuori" : ""}${v[2] ? " parz" : ""}">${esc(v[0])}${v[1] ? (v[1] < 0 ? "↓" : "↑") : ""}${v[3] ? `<span class="pct"> (${esc(v[3])}%)</span>` : ""}${
+          // il gestionale e il portale non coincidono: il secondo valore, sotto, nella stessa cella (mai nascosto)
+          Array.isArray(v[4]) ? `<span style="display:block;font-size:11px;font-style:normal;font-weight:${v[4][1] ? 600 : 400};color:${v[4][1] ? "#B3261E" : "#4A5B6B"}">portale ${esc(v[4][0])}${v[4][1] ? (v[4][1] < 0 ? "↓" : "↑") : ""}</span>` : ""}</td>`)).join("")}</tr>`).join("")}`).join("");
     return `<div class="tabw"><table class="val"><thead>${testa}</thead><tbody>${corpo}</tbody></table></div>`;
   }
   // Il PC conosce il paziente solo dalla lista smart: della sua pagina non ha ancora l'indirizzo (lo dà la

@@ -383,7 +383,9 @@
       gruppi: raggruppaStorico(righe).map((g) => ({ nome: g.nome, righe: g.righe.map((r) => ({
         nome: etichettaRiga(r, ambS),
         um: unitaChiara((r.valori.find((v) => v && v.um) || {}).um || "", r.nome),
-        valori: col.map((c) => { const v = r.valori[c.i]; return v && v.v ? [v.v, v.stato || 0, v.parziale ? 1 : 0, v.pct || ""] : null; }),
+        // (5°: il gestionale e il portale non coincidono — [valore del portale, fuori range]: il telefono lo mostra
+        // sotto, nella stessa cella, 3.98.7)
+        valori: col.map((c) => { const v = r.valori[c.i]; return v && v.v ? [v.v, v.stato || 0, v.parziale ? 1 : 0, v.pct || "", ...(v.altro && v.altro.v ? [[v.altro.v, v.altro.stato || 0]] : [])] : null; }),
       })) })),
     };
   }

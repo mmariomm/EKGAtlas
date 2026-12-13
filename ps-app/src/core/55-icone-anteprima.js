@@ -84,7 +84,9 @@
     if (i < 0) return null;
     const rows = (st.righe || []).filter((r) => r.valori[i] && r.valori[i].v).map((r) => {
       const v = r.valori[i];
-      return { nome: r.etichetta || r.nome, valore: v.v, um: v.um || "", range: v.range || "", stato: v.parziale || st.date[i].parziale ? "parziale" : "" };
+      return { nome: r.etichetta || r.nome, valore: v.v, um: v.um || "", range: v.range || "", stato: v.parziale || st.date[i].parziale ? "parziale" : "",
+        // (il gestionale e il portale non coincidono: tutt'e due, in vista — 3.98.7)
+        ...(v.altro && v.altro.v ? { altro: { v: v.altro.v, stato: v.altro.stato || 0 } } : {}) };
     });
     const ts = Math.max(0, ...(st.righe || []).map((r) => Number(r.valori[i] && r.valori[i].ts) || 0));
     return rows.length ? { rows, ts, copia: true } : null;
@@ -92,7 +94,7 @@
   // le righe da mostrare: nome, valore, unità, intervallo; fuori norma come la Tabella (outOfRange: -1, 0, +1)
   const icoRighe = (rows) => (rows || []).filter((r) => r && r.nome && String(r.valore ?? "").trim()).map((r) => ({
     nome: String(r.nome).replace(/\s+/g, " ").trim(), v: String(r.valore).trim(), um: String(r.um || "").trim(), range: String(r.range || "").trim(),
-    stato: outOfRange(r.valore, r.range), parz: /parz/i.test(r.stato || "") }));
+    stato: outOfRange(r.valore, r.range), parz: /parz/i.test(r.stato || ""), ...(r.altro ? { altro: r.altro } : {}) }));
   // Quante colonne: tutte le righe in vista senza scorrere. `largo`, `alto`: lo spazio per il riquadro.
   // Prima la scrittura normale, poi un passo più piccola; se nemmeno così, scorre (l'ultima risorsa).
   // (una colonna non va oltre ICO_MAX_RIGHE righe se di lato c'è posto per un'altra: un riquadro largo si legge meglio di una striscia)
@@ -402,8 +404,9 @@
     const n = m.righe.length;
     const { colonne: c, posto } = icoPostoLab({ icona: x.rect, n, vw: innerWidth, vh: innerHeight });
     const per = Math.max(1, c.righe);
-    const riga = (r) => `<div class="r${r.stato ? " fuori" : ""}${r.parz ? " parz" : ""}" title="${esc(`${r.nome} ${r.v}${r.um ? " " + r.um : ""}${r.range ? ` · intervallo ${r.range}` : ""}${r.parz ? " · parziale" : ""}`)}">`
-      + `<span class="n">${esc(r.nome)}</span><span class="v">${esc(r.v)}${r.stato ? `<b>${r.stato < 0 ? "↓" : "↑"}</b>` : ""}</span><span class="u">${esc(r.um)}</span><span class="g">${esc(r.range)}</span></div>`;
+    const riga = (r) => `<div class="r${r.stato ? " fuori" : ""}${r.parz ? " parz" : ""}${r.altro ? " due" : ""}" title="${esc(`${r.nome} ${r.v}${r.um ? " " + r.um : ""}${r.range ? ` · intervallo ${r.range}` : ""}${r.parz ? " · parziale" : ""}`)}">`
+      + `<span class="n">${esc(r.nome)}</span><span class="v">${esc(r.v)}${r.stato ? `<b>${r.stato < 0 ? "↓" : "↑"}</b>` : ""}${
+        r.altro ? `<small class="alt2${r.altro.stato ? " fuori" : ""}">portale ${esc(r.altro.v)}${r.altro.stato ? (r.altro.stato < 0 ? "↓" : "↑") : ""}</small>` : ""}</span><span class="u">${esc(r.um)}</span><span class="g">${esc(r.range)}</span></div>`;
     const colonne = [];
     for (let i = 0; i < n; i += per) colonne.push(`<div class="col">${m.righe.slice(i, i + per).map(riga).join("")}</div>`);
     const fuori = m.righe.filter((r) => r.stato).length;
@@ -543,6 +546,9 @@
     .n { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: #16232E; }
     .v { text-align: right; font-weight: 600; color: var(--testo); }
     .v b { font-weight: 700; margin-left: 1px; }
+    .r.due { height: auto; line-height: 16px; padding: 2px 0; }
+    .v .alt2 { display: block; font-size: 11px; font-weight: 400; font-style: normal; color: #4A5B6B; white-space: nowrap; }
+    .v .alt2.fuori { color: var(--err); font-weight: 600; }
     .u { color: var(--neutro); font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
     .g { color: #7F8D9A; font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
     .r.fuori .v, .r.fuori .n { color: var(--err); font-weight: 700; }

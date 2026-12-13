@@ -320,7 +320,8 @@
   // Due valori per la stessa cella (lo stesso analita, la stessa colonna). Della stessa fonte vince la lettura
   // più recente (`ts`; a parità, quella arrivata dopo). Fra le due fonti vince la finestra Risultati — è quello
   // che il medico stesso vede nel gestionale — e il valore del portale, se è un altro, resta accanto (`altro`):
-  // la tabella lo dice con un segno discreto, «portale: 12.2». Mai due righe anonime.
+  // la tabella li mostra tutt'e due, nella stessa cella: «12.4» e sotto «portale 12.2» (non si sa ancora quale
+  // vale: la finestra è «parziale»). Mai due righe anonime, mai un valore nascosto.
   function scegliCella(a, b) {
     if (!a || !a.v) return b || a;
     if (!b || !b.v) return a;
@@ -340,7 +341,7 @@
   //  · una colonna del portale allo stesso minuto di una (o più) finestre Risultati è lo stesso prelievo visto
   //    dal portale: i suoi valori entrano nella colonna della finestra — ognuno in quella che ha lo stesso
   //    analita; se non ce l'ha nessuna, in quella che ne ha di più in comune —, e la colonna del portale sparisce;
-  //    dove la finestra ha un valore, vale la finestra (scegliCella: «portale: …» nel tooltip se diverso), dove
+  //    dove la finestra ha un valore, vale la finestra (scegliCella: se diverso, il portale resta sotto, in vista), dove
   //    non ce l'ha resta quello del portale: niente si perde.
   //  · le colonne del portale senza una finestra (i giorni prima, i prelievi già refertati) restano: la storia.
   //  · una colonna di finestra tutta «parziale» lo dice UNA volta, in testa (`parziale`), non su ogni valore.

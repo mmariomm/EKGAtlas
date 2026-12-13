@@ -352,6 +352,10 @@
     const pct = FORMULA.has(sg) && (/%/.test(n) || String(um || "").trim() === "%");
     return "s:" + sg + (pct ? "|%" : "") + ega;
   }
+  // (3.98.7) Il secondo valore, quando le due fonti non coincidono: «portale 12.2↑» — sempre in vista, mai solo
+  // in un tooltip, finché una registrazione vera non dice quale delle due vale (la finestra è «parziale»).
+  const frecciaDi = (s) => (s ? (s < 0 ? "↓" : "↑") : "");
+  const testoAltro = (a) => (a && a.v ? `${a.fonte === "portale" || !a.fonte ? "portale" : a.fonte} ${a.v}${frecciaDi(a.stato)}` : "");
   // Il nome che si legge in tabella: la sigla; un nome fuori elenco per esteso (sottolineato a puntini);
   // una seconda misura dello stesso analita nello stesso prelievo con la SUA etichetta («GB · 2ª misura»,
   // «Hb · tHb»), mai due righe anonime. `ambS`: le sigle ambigue rimaste (sigleAmbigue) — dopo la fusione

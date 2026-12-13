@@ -24,6 +24,7 @@ const appoggi = {
   provenienze: () => ({ segno: (x) => (x.esame === "POC" ? "*" : ""), solita: "LAB" }), unitaChiara: (um) => um, chiaveCol: (c) => c.label, valKey: (n) => String(n).toLowerCase(),
   eEga: (e) => /EMOGAS/i.test(e || ""), sigla: (n) => n, esc: (s) => String(s),
   rigaGrezza: () => false, etichettaRiga: (r) => r.etichetta || r.nome,
+  frecciaDi: (s) => (s ? (s < 0 ? "↓" : "↑") : ""), testoAltro: (a) => (a && a.v ? `portale ${a.v}` : ""),
 };
 const Panel = new Function(...Object.keys(appoggi), `return class {\n${src}\n};`)(...Object.values(appoggi));
 const panel = Object.assign(new Panel(), { soloAlterati: false, tabellaStorico: () => ({ html: "CLASSICA", legenda: [], nRighe: 1, nCol: 3 }) });

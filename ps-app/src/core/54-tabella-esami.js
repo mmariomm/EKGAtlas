@@ -88,7 +88,8 @@
 
   // ---- la riga dei fuori norma, nella barra
   // Una voce: sigla, valore e freccia — «K 3.2↓» (niente «prima»: sta nel corpo).
-  const voceFuori = (x) => `${x.sigla} ${x.v}${x.stato < 0 ? "↓" : "↑"}`;
+  // (3.98.7: quando il gestionale e il portale non coincidono, tutt'e due — «GB 12.4↑ / 12.2↑»)
+  const voceFuori = (x) => `${x.sigla} ${x.v}${x.stato ? (x.stato < 0 ? "↓" : "↑") : ""}${x.altro && x.altro.v ? ` / ${x.altro.v}${x.altro.stato ? (x.altro.stato < 0 ? "↓" : "↑") : ""}` : ""}`;
   // Quanto è fuori, in proporzione all'intervallo (lo stesso modo di leggerlo di outOfRange): 0 se non si sa.
   function distanzaFuori(v, range) {
     const num = (s) => { const m = /-?\d+(?:[.,]\d+)?/.exec(String(s)); return m ? parseFloat(m[0].replace(",", ".")) : NaN; };
@@ -668,7 +669,7 @@
     const manca = m.mancano.length ? `<div class="tbmancar">${tabellaMancaHtml(m, busy)}</div>` : "";
     // la legenda dei due segni, solo se ci sono: «parziale» e il valore diverso del portale
     const leg = m.tab ? [m.tab.conParz ? `<span><i class="pzl">p</i> parziale: il laboratorio non ha ancora finito</span>` : "",
-      m.tab.conAltro ? `<span><i class="altl">≠</i> il portale dice un altro valore (passa sopra)</span>` : ""].filter(Boolean).join(" · ") : "";
+      m.tab.conAltro ? `<span title="Il primo valore è della finestra Risultati del gestionale, il secondo del portale">Due valori: il gestionale e il portale non coincidono</span>` : ""].filter(Boolean).join(" · ") : "";
     const lab = `<section class="tbsez" aria-label="Laboratorio">
         <div class="tbh">Laboratorio${meta ? ` <span class="m">${meta}</span>` : ""}</div>
         ${manca}
