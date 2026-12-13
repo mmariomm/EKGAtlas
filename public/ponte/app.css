@@ -37,16 +37,24 @@ button { cursor: pointer; touch-action: manipulation; }
 [hidden] { display: none !important; }
 
 /* --- la testata -------------------------------------------------------- */
-.top { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 8px; min-height: calc(56px + env(safe-area-inset-top));
+/* (3.99.2) Due righe al più, e sempre le stesse su ogni schermata: in alto «‹», il titolo, il solo pallino del PC,
+   «Da fare» e ⋯; sotto (.top2), se c'è, lo stato del PC con le sue parole e la coda. Così il titolo ha sempre la sua
+   larghezza (a 320 px almeno 132 px): prima una pillola «PC non raggiungibile · aggiornato alle 17:38» lo stringeva
+   a una lettera per riga, e la testata diventava alta 700 px. Alta al più 112 px (+ la tacca): telefono-testata.mjs. */
+.top { position: sticky; top: 0; z-index: 10; display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-height: calc(56px + env(safe-area-inset-top));
        padding: env(safe-area-inset-top) var(--dx) 0 var(--sx); background: var(--vetro); -webkit-backdrop-filter: saturate(180%) blur(14px);
        backdrop-filter: saturate(180%) blur(14px); border-bottom: 1px solid var(--bordo); }
-.top .tit { flex: 1 1 auto; min-width: 0; padding: 6px 0; }
+.top .tit { flex: 1 1 0; min-width: 0; padding: 6px 0; }
 /* il titolo del paziente è un bottone: come «‹», torna a Lista o Mappa (senza altro che il tocco) */
 .top button.tit { background: none; border: 0; font: inherit; color: inherit; text-align: left; min-height: 44px; -webkit-tap-highlight-color: transparent; }
 .top button.tit:active { opacity: .6; }
-/* il nome non si taglia mai: va a capo */
-.top .tit b { display: block; font-size: 17px; font-weight: 650; line-height: 1.25; overflow-wrap: anywhere; }
-.top .tit small { display: block; font-size: 13px; color: var(--grigio); margin-top: 1px; }
+/* il titolo: al più due righe, poi i puntini (il nome intero nel title); le parole vanno a capo intere, e una
+   parola più lunga della riga si spezza dove serve — mai una lettera per riga. Con la riga piccola sotto («in uso:
+   …», «Episodio precedente»): una riga ciascuno */
+.top .tit b, .top .tit small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: break-word; }
+.top .tit b { font-size: 17px; font-weight: 650; line-height: 1.25; }
+.top .tit small { font-size: 13px; line-height: 1.3; color: var(--grigio); margin-top: 1px; }
+.top .tit b:not(:only-child), .top .tit b ~ small { -webkit-line-clamp: 1; }
 .ico { display: inline-grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 10px; background: transparent; color: var(--testo); padding: 0; flex: none; }
 .ico:active { background: var(--fondo); }
 .om { color: var(--ambra); font-weight: 700; }
@@ -57,6 +65,8 @@ button { cursor: pointer; touch-action: manipulation; }
    (collegato), anello vuoto ambra (non collegato: si tocca, 44 pt) — e accanto, con la copia, «dati delle HH:MM» */
 .stpc i { flex: none; width: 11px; height: 11px; box-sizing: border-box; }
 .stpc small { font-weight: 500; font-size: 13px; opacity: .85; white-space: nowrap; }
+/* le parole dello stato: sulla riga sotto il titolo vanno a capo (due righe al più, poi i puntini; intere nel title) */
+.stpc .stt { min-width: 0; text-align: left; line-height: 1.25; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: break-word; }
 .stpc.ok { background: none; padding: 0 6px; color: var(--grigio); }
 .stpc.ok i { background: var(--verde); }
 .stpc.gira { background: var(--pill); color: var(--testo2); }
@@ -91,7 +101,7 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .piena .tondo { width: 68px; height: 68px; border-radius: 20px; display: grid; place-items: center; background: var(--azione); color: #fff; margin-bottom: 18px;
                 box-shadow: 0 10px 28px rgba(11,92,173,.28); }
 .piena .tondo.amb { background: var(--ambrap); box-shadow: 0 10px 28px rgba(138,90,0,.22); }
-.piena h1 { font-size: 22px; margin: 0 0 8px; letter-spacing: -.2px; }
+.piena h1 { font-size: 22px; margin: 0 0 8px; letter-spacing: -.2px; max-width: 100%; overflow-wrap: break-word; }
 .piena p { margin: 0 0 6px; color: var(--grigio); max-width: 330px; }
 .piena .codice { color: var(--testo); font-variant-numeric: tabular-nums; letter-spacing: .04em; white-space: nowrap; }
 .piena .passi { text-align: left; background: var(--carta); border: 1px solid var(--bordo); border-radius: 14px; padding: 14px 16px 14px 34px; margin: 14px 0 0; color: var(--testo); font-size: 15px; }
@@ -505,7 +515,10 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .foglio .pannello { position: relative; width: 100%; max-width: 760px; max-height: 78vh; overflow: auto; background: var(--fondo); border-radius: 18px 18px 0 0; box-shadow: 0 -10px 30px var(--ombra);
   padding: 8px var(--dx) calc(18px + env(safe-area-inset-bottom)) var(--sx); overscroll-behavior: contain; }
 #tsotto { display: contents; }   /* (3.98.6: sotto la casella del farmaco, rifatto da solo mentre si scrive) */
-.foglio .capo { display: flex; align-items: center; justify-content: space-between; font-size: 17px; margin: 0 4px 2px; }
+.foglio .capo { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 17px; margin: 0 4px 2px; }
+/* (3.99.2) il titolo del foglio: al più due righe, poi i puntini; «Chiudi» resta intero */
+.foglio .capo > b { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: break-word; }
+.foglio .capo > .chiudi { flex: none; }
 .foglio .capo .chiudi { min-height: 44px; min-width: 44px; border: 0; background: none; color: var(--blu); font-size: 16px; font-weight: 650; padding: 0 4px; }   /* (scuro: --blu, 7:1; --azione era 3,6:1) */
 .foglio input { display: block; width: 100%; min-height: 44px; margin: 4px 0 2px; border: 1px solid var(--campo); border-radius: 10px; background: var(--carta); padding: 8px 12px; font-size: 16px; }
 .foglio .voce { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; min-height: 52px; text-align: left; border: 0; background: none; padding: 9px 14px; }
@@ -736,15 +749,20 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
    Il posto sulla mappa e «Da fare» si vedono subito; finché il PC non li ha, un segno piccolo sulla cosa cambiata
    (un orologio, ambra) e, in testata, una riga sola: «3 in attesa di connessione», «Salvo…», «Salvato», «1 non applicata».
    Le forme, non solo i colori: l'orologio (in attesa), il segno di spunta (salvato), il punto esclamativo (non applicata). */
-.top.conaz { padding-bottom: 44px; }
-/* (3.99.0) sul paziente, senza il PC: lo stato e la coda sulla riga sotto il nome, che così sta in due righe */
-.top2 { position: absolute; left: calc(var(--sx) - 4px); right: var(--dx); bottom: 0; min-height: 44px; display: flex; align-items: center; gap: 4px; min-width: 0; }
-.top2 .statopc { margin-left: 4px; }
+/* (3.99.0 sul paziente, 3.99.2 ovunque) lo stato del PC con le parole e la coda: la riga sotto il titolo, larga
+   quanto la testata (una riga a sé: niente li mette più accanto al titolo) */
+.top2 { flex: 1 0 100%; order: 9; display: flex; align-items: center; gap: 4px; min-width: 0; min-height: 44px; margin-left: -4px; }
+/* (lo stato prende quello che gli serve, fino a 62% della riga con la coda accanto; la coda il resto, coi puntini) */
+.top2 .statopc { margin-left: 4px; flex: 0 0 auto; max-width: calc(100% - 4px); height: auto; min-height: 28px; padding-top: 3px; padding-bottom: 3px; }
+.top2 .statopc:not(:only-child) { max-width: 62%; }
+/* (con la coda accanto, «aggiornato alle …» va sotto le parole: la pillola resta larga quanto la riga più lunga) */
+.top2 .statopc:not(:only-child) small { display: block; }
+.top2 .stpc.ok, .top2 .stpc.gira, .top2 .stpc.no { border-radius: 15px; }
 /* (si tocca su 44 pt, come la coda accanto; la pillola che si vede è alta come la sua) */
-/* (320 pt: al più due righe anche coi nomi lunghi — il nome viene prima, e quello che non ci sta è il posto, coi puntini) */
-@media (max-width: 360px) { .top { gap: 4px; } .top .tit b { font-size: 15.5px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: break-word; } }
-.top2 button.stpc { box-sizing: border-box; height: 44px; border-top: 7px solid transparent; border-bottom: 7px solid transparent; background-clip: padding-box; }
+@media (max-width: 360px) { .top { column-gap: 4px; } .top .tit b { font-size: 15.5px; } }
+.top2 button.stpc { box-sizing: border-box; min-height: 44px; border-top: 7px solid transparent; border-bottom: 7px solid transparent; background-clip: padding-box; }
 .top2 .azchip { position: static; max-width: none; flex: 0 1 auto; min-width: 0; }
+.top.conaz .menu { top: calc(100% - 4px); }
 /* il bottone è alto 44 pt (si tocca bene); la pillola che si vede sta dentro */
 .azchip { position: absolute; left: calc(var(--sx) - 4px); bottom: 0; max-width: calc(100% - var(--sx) - var(--dx) + 8px); min-height: 44px; display: inline-flex; align-items: center;
   padding: 0 4px; border: 0; background: none; color: var(--ambra); font-size: 13px; font-weight: 650; }

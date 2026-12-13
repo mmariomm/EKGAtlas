@@ -1702,7 +1702,7 @@
     if (!parti.length && salvate) { parti.push("Salvato"); tono = "ok"; }
     if (!parti.length && g.fatta) { parti.push("Inviata al gestionale"); tono = "ok"; }
     if (!parti.length) return "";
-    return `<button type="button" class="azchip ${tono}" data-a="coda" aria-label="Modifiche dal telefono: ${esc(parti.join(", "))}. Tocca per vederle"><span class="azp"><i aria-hidden="true"></i><span>${esc(parti.join(" · "))}</span></span></button>`;
+    return `<button type="button" class="azchip ${tono}" data-a="coda" title="${esc(parti.join(" · "))}" aria-label="Modifiche dal telefono: ${esc(parti.join(", "))}. Tocca per vederle"><span class="azp"><i aria-hidden="true"></i><span>${esc(parti.join(" · "))}</span></span></button>`;
   }
   // la lista: che cosa, quando, per quale PC, com'è — «Annulla» su ognuna che non è ancora partita
   function foglioCoda() {
@@ -4793,11 +4793,13 @@
     if (S.fase === "chiusa") return { k: "no", t: "Non collegato", perche: `${S.testoFine || "Sessione chiusa"}: tocca per ricollegarti` };
     return { k: "no", t: "PC non raggiungibile", perche: S.pari ? "Il PC è sul ponte ma non risponde" : "PC non raggiungibile" };
   }
+  // (3.99.2) le parole in uno <span class="stt">, che sulla riga sotto il titolo va a capo o finisce coi puntini; intere nel title
   const statoPc = () => {
-    const x = statoIcona(), dati = S.daCopia ? `<small>aggiornato alle ${hhmm(S.daCopia)}</small>` : "";
-    if (x.k === "ok") return `<span class="statopc stpc ok" role="status" aria-label="Collegato al PC"><i></i>${dati}</span>`;
-    if (x.k === "gira") return `<span class="statopc stpc gira" role="status"><i></i>${x.t}${dati}</span>`;
-    return `<button type="button" class="statopc stpc no" data-a="statopc" aria-label="${esc(x.t)}: tocca per riprovare"><i></i>${esc(x.t)}${dati}</button>`;
+    const x = statoIcona(), ora = S.daCopia ? `aggiornato alle ${hhmm(S.daCopia)}` : "", dati = ora ? `<small>${ora}</small>` : "";
+    const tit = ` title="${esc([x.t, ora].filter(Boolean).join(" "))}"`;
+    if (x.k === "ok") return `<span class="statopc stpc ok" role="status" aria-label="Collegato al PC"${ora ? tit : ""}><i></i>${dati ? `<span class="stt">${dati}</span>` : ""}</span>`;
+    if (x.k === "gira") return `<span class="statopc stpc gira" role="status"${tit}><i></i><span class="stt">${x.t}${dati ? ` ${dati}` : ""}</span></span>`;
+    return `<button type="button" class="statopc stpc no" data-a="statopc" aria-label="${esc(x.t)}: tocca per riprovare"${tit}><i></i><span class="stt">${esc(x.t)}${dati ? ` ${dati}` : ""}</span></button>`;
   };
   // il menu ⋯: un'emoji e poche parole, che si leggono a colpo d'occhio
   const em = (e) => `<span class="em" aria-hidden="true">${e}</span> `;
@@ -4811,7 +4813,10 @@
     const tit = p ? `<b>${p.omonimo ? '<span class="om">⚠ </span>' : ""}${esc(chi(p))}</b>${p.prec ? "<small>Episodio precedente</small>" : ""}`
       : suZip ? `<b>${suZip}</b>${S.vista.nome === "dispositivi" && S.coppia && S.pcs.length ? `<small>in uso: ${esc(nomePc(S.coppia))}</small>` : ""}`
       : suPaz ? "" : S.aggiornato && !S.daCopia ? `<small>${nomePc(S.coppia) !== "PC" ? `${esc(nomePc(S.coppia))} · aggiornato` : "Aggiornato"} alle ${hhmm(S.aggiornato)}</small>` : "";
-    const nome = suPaz ? `<button type="button" class="tit" data-a="indietro"${p ? ` title="${esc(chi(p))}"` : ""} aria-label="Torna ${S.vista.df ? "al Da fare" : `alla ${S.modo === "mappa" && S.mappa ? "mappa" : "lista"}`}">${tit}</button>` : `<div class="tit">${tit}</div>`;
+    // (3.99.2: il titolo sta in due righe al più, coi puntini: le parole intere nel title)
+    const titT = suPaz ? "" : (S.vista.nome === "dispositivi" && S.coppia && S.pcs.length ? `Dispositivi · in uso: ${nomePc(S.coppia)}` : "")
+      || (!suZip && S.aggiornato && !S.daCopia ? `${nomePc(S.coppia) !== "PC" ? `${nomePc(S.coppia)} · aggiornato` : "Aggiornato"} alle ${hhmm(S.aggiornato)}` : "");
+    const nome = suPaz ? `<button type="button" class="tit" data-a="indietro"${p ? ` title="${esc(chi(p))}"` : ""} aria-label="Torna ${S.vista.df ? "al Da fare" : `alla ${S.modo === "mappa" && S.mappa ? "mappa" : "lista"}`}">${tit}</button>` : `<div class="tit"${titT ? ` title="${esc(titT)}"` : ""}>${tit}</div>`;
     // (3.96.4: i PC di questo iPhone — quale usare, scollegarne uno — stanno in Dispositivi, non più qui)
     // (l'elenco si rilegge da solo a ogni ritorno; la sessione finisce da sola; la stampante è quella toccata
     // l'ultima volta in «Stampa: PC · Infermeria»: nel ⋯ resta quello che non c'è altrove)
@@ -4823,10 +4828,12 @@
     const pinMenu = p && S.appunti ? `<button data-a="pin">${em("📌")}${pinDi(p) ? "Da rivedere: modifica o togli" : "Segna da rivedere…"}</button>`
       : `<button data-a="rivedere">${em("📌")}Da rivedere${nPin() ? ` (${nPin()})` : ""}</button>`;
     const chip = azChip();   // (3.97.1: le modifiche dal telefono in coda — «3 in attesa di connessione», «Salvo…», «Salvato»)
-    // (3.99.0) sul paziente il nome («COGNOME N. · età · posto») ha bisogno della riga: lo stato del PC con le sue
-    // parole («Senza rete», «Mi collego…») scende sulla riga sotto, accanto alla coda — il nome sta in due righe
-    const st = statoPc(), sotto = suPaz && !!st && !/\bstpc ok\b/.test(st);
-    const riga2 = sotto ? `<div class="top2">${st}${chip}</div>` : chip;
+    // (3.99.0 sul paziente, 3.99.2 su ogni schermata) il titolo ha bisogno della riga: lo stato del PC con le sue
+    // parole («Senza rete», «Mi collego…», «PC non raggiungibile · aggiornato alle 17:38») scende sulla riga sotto,
+    // accanto alla coda; sulla riga del titolo resta solo il pallino verde. Mai più una pillola che stringe il titolo
+    // a una lettera per riga (Dispositivi, dall'iPhone del medico)
+    const st = statoPc(), sotto = !!st && (!/\bstpc ok\b/.test(st) || st.includes("<small>"));
+    const riga2 = sotto || chip ? `<div class="top2">${sotto ? st : ""}${chip}</div>` : "";
     return `<header class="top${chip || sotto ? " conaz" : ""}">${sx}${nome}${sotto ? "" : st}${dfBtn}<button class="ico" data-a="menu" aria-label="Altro" aria-expanded="${S.menu}">${ICO.altro}</button>${riga2}
       ${S.menu ? `<div class="menu" role="menu">
         <button data-a="stampaPdf" ${stampaNo() ? "disabled" : ""}>${em("📄")}Stampa PDF${staDi() ? ` · ${esc(doveTel() === "stazione" ? staDi() : "PC · locale")}` : ""}${stampaNo() ? ` <small>${esc(stampaNo())}</small>` : ""}</button>
