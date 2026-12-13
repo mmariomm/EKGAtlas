@@ -381,7 +381,7 @@
     stanzaNome(tipo, o) {
       const r = this._stanzaRinomina;
       if (this.stanzaEdit && r && r.tipo === tipo && r.id === o.id) {
-        return `<input type="text" class="stnomein" maxlength="24" value="${esc(r.testo)}" spellcheck="false" autocomplete="off" aria-label="Nome ${tipo === "area" ? "dell'area" : o.forma === "sedia" ? "della sedia" : "del letto"}">`;
+        return `<input type="text" class="stnomein" id="stnomein" maxlength="24" value="${esc(r.testo)}" spellcheck="false" autocomplete="off" aria-label="Nome ${tipo === "area" ? "dell'area" : o.forma === "sedia" ? "della sedia" : "del letto"}">`;
       }
       return this.stanzaEdit
         ? `<span class="stname" data-stnome="${tipo}" role="button" tabindex="0" title="Tocca per rinominare, trascina per spostare">${esc(o.nome)}</span>`
@@ -532,10 +532,12 @@
           cerca.setSelectionRange(a, z);
           this._filtroFuoco = false; this._filtroSel = null;
         }
-        cerca.addEventListener("input", () => { this._filtro = cerca.value; this.filtroApplica(); });
+        // (3.98.6) la lista si stringe al prossimo fotogramma, non nel tasto
+        const applica = this._filtroPresto || (this._filtroPresto = perFotogramma(() => this.filtroApplica()));
+        cerca.addEventListener("input", () => { this._filtro = cerca.value; applica(); });
         cerca.addEventListener("keydown", (e) => {
           if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); this.filtroChiudi(); }
-          else if (e.key === "Enter") { e.preventDefault(); const ep = this.filtroUnico(); if (ep) this.apriPaziente(ep, "esiti"); }
+          else if (e.key === "Enter") { e.preventDefault(); applica.ora(); const ep = this.filtroUnico(); if (ep) this.apriPaziente(ep, "esiti"); }
         });
       }
       $("#pzcercax")?.addEventListener("click", () => this.filtroChiudi());
@@ -625,11 +627,12 @@
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
       const esc = e.key === "Escape";
       if (!esc && !/^\p{L}$/u.test(e.key || "")) return;
-      if (this.collapsed || this.stanzaEdit || this.menuAperto || this._stanzaPresa || this._stanzaMenu?.menu?.isConnected || this._promMenu?.menu?.isConnected
-          || this._df || !this.root.querySelector(".pzunita")) return;
+      if (this.collapsed || this.stanzaEdit || this.menuAperto || this._stanzaPresa || this._stanzaMenu?.menu?.isConnected || this._promMenu?.menu?.isConnected || this._df) return;
       const via = e.composedPath ? e.composedPath() : [], t = via[0];
       // dal pannello, o da nessuna parte (la finestra copre la pagina): mai da un elemento del gestionale
+      // (3.98.6: prima questo, poi il resto — un tasto nella pagina non cerca niente nel pannello)
       if (!via.includes(this.host) && t && t !== document.body && t !== document.documentElement && t !== document) return;
+      if (!this.root.querySelector(".pzunita")) return;
       const campo = t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || "") || t.isContentEditable);
       // Esc col filtro aperto lo toglie, prima di ridurre la finestra (vedi escLocale);
       // dal campo di un promemoria, l'Esc è del campo

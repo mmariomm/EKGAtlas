@@ -427,6 +427,7 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .avviso.alto { bottom: auto; top: calc(64px + env(safe-area-inset-top)); }
 .carica { display: flex; justify-content: center; padding: 26px; }
 .carica .giro { margin: 0; width: 26px; height: 26px; }
+.carica .cerco { align-self: center; margin-left: 10px; font-size: 14px; color: var(--grigio); }   /* (3.98.6) la tendina che aspetta la pausa, o il PC */
 @media (prefers-reduced-motion: reduce) { .giro, .ord.run .seg-o { animation-duration: 3s; } }
 
 /* --- «Scansiona il QR»: la fotocamera a tutto schermo, un quadrato dove mettere il QR --- */
@@ -503,6 +504,7 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .foglio .velo { position: absolute; inset: 0; border: 0; background: rgba(9, 20, 30, .45); }
 .foglio .pannello { position: relative; width: 100%; max-width: 760px; max-height: 78vh; overflow: auto; background: var(--fondo); border-radius: 18px 18px 0 0; box-shadow: 0 -10px 30px var(--ombra);
   padding: 8px var(--dx) calc(18px + env(safe-area-inset-bottom)) var(--sx); overscroll-behavior: contain; }
+#tsotto { display: contents; }   /* (3.98.6: sotto la casella del farmaco, rifatto da solo mentre si scrive) */
 .foglio .capo { display: flex; align-items: center; justify-content: space-between; font-size: 17px; margin: 0 4px 2px; }
 .foglio .capo .chiudi { min-height: 44px; min-width: 44px; border: 0; background: none; color: var(--blu); font-size: 16px; font-weight: 650; padding: 0 4px; }   /* (scuro: --blu, 7:1; --azione era 3,6:1) */
 .foglio input { display: block; width: 100%; min-height: 44px; margin: 4px 0 2px; border: 1px solid var(--campo); border-radius: 10px; background: var(--carta); padding: 8px 12px; font-size: 16px; }

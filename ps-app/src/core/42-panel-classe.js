@@ -183,6 +183,8 @@
       window.addEventListener("pointerdown", this._fuori, true);
       // il fuoco sopravvive al ridisegno: dopo ogni azione resta dov'era
       this.root.addEventListener("focusin", (e) => { const id = e.target && e.target.id; if (id) this._fuocoId = id; });
+      // (3.98.6) chi scrive in un campo del pannello: un ridisegno da fuori aspetta la pausa (render)
+      ascoltaBattute(this.root);
       // …ma uscito dal pannello verso un campo della pagina, il pannello non lo rivuole (fuocoLibero)
       this.root.addEventListener("focusout", () => setTimeout(() => { if (!this.fuocoLibero()) { this._fuocoId = null; this._qFocus = false; this.acFocus = false; this._filtroFuoco = false; this._icdFocus = false; } }, 0));
       // I promemoria: un tocco sulla pill apre il suo elenco, la sveglia apre
@@ -648,6 +650,16 @@
         ts: Date.now(),
       });
     }
+    // (3.98.6) mentre si scrive: lo stato si salva dopo l'ultimo tasto, non a ogni tasto (e prima che la pagina se ne vada)
+    persistUiPresto() {
+      if (!this._persistPresto) {
+        this._persistPresto = piuTardi(() => this.persistUi(), 400);
+        addEventListener("pagehide", () => this._persistPresto.ora());
+      }
+      this._persistPresto();
+    }
+    // la zona della Conferma, una volta per fotogramma mentre si scrive
+    refreshCommitPresto() { (this._commitPresto || (this._commitPresto = perFotogramma(() => this.refreshCommit())))(); }
     applyAfterNav() {
       const a = tabStore.get("afterNav.v1", null);
       if (!a || a.ep !== this.episodeId || Date.now() - (a.ts || 0) > 60e3) return;

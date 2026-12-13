@@ -68,11 +68,7 @@
       // se somiglia a degli esami del catalogo, sotto compaiono — per primo
       // «usa come quesito», poi gli esami. Scelto un esame, nella casella
       // torna il quesito di prima.
-      const qTesto = (this._q || "").trim();
-      const qHits = canOneClick && this._cerca ? this.esamiDalQuesito(qTesto, cat) : [];
-      const qDrop = qHits.length ? `<div class="acdrop" id="qdrop">
-          <button type="button" class="acquesito" id="usaq" title="Tieni il testo come quesito (Invio)">Quesito: «${esc(qTesto)}»</button>
-          ${this.vociEsami(qHits, cat)}</div>` : "";
+      const qDrop = canOneClick ? this.qDropHtml(cat) : "";
       const quesitoSec = canOneClick ? `
         <div class="sec rq">
           <div class="qrow">
