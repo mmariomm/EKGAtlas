@@ -102,6 +102,17 @@
       // sa e la può chiudere). Ogni chiamata a render() finisce qui.
       if (SOLA_LETTURA) return this.renderBadge();
       if (extPersa()) return this.renderScaduta();
+      // (3.98.6) il medico sta scrivendo in un campo del pannello: il campo non si rifà sotto le sue dita. Un
+      // ridisegno che non viene da un suo gesto (dati arrivati, il tempo che passa) aspetta la pausa; i suoi
+      // gesti (Invio, Esc, Tab, un tocco) passano subito (ascoltaBattute).
+      const rinvio = staBattendo(this.root);
+      clearTimeout(this._rinvioT);
+      if (rinvio) { this._rinvioT = setTimeout(() => this.render(), rinvio + 30); return; }
+      // il campo col cursore, se il ridisegno lo rifà: lo stesso cursore, dopo
+      const cursore = cursoreDi(this.root);
+      // (una bozza che aspettava l'ultimo tasto si scrive adesso: la schermata nuova la ritrova — piuTardi.ora)
+      this._bozza?.ora();
+      this._persistPresto?.ora();
       const patientName = this.pageType === "vista" ? this.nomePaziente() : nomeInPagina();
       // (su una pagina «altra» l'episodio è quello che il pannello ha
       // riconosciuto, o nessuno: non il primo link che la pagina porta)
@@ -372,6 +383,8 @@
         if (el) { el.scrollTop = top; el.scrollLeft = left; }
       }
       this._bordiStanza?.();   // i bordi sfumati della mappa, sullo scorrimento appena rimesso
+      // (il campo dove scriveva, rifatto: il cursore e la selezione di prima, non «in fondo»)
+      if (cursore) rimettiCursore(this.root, cursore, !this.root.activeElement && this.fuocoLibero());
       if (this._fuocoId && !this.root.activeElement && this.fuocoLibero()) {
         const f = this.root.getElementById ? this.root.getElementById(this._fuocoId) : null;
         if (f && !/^(INPUT|TEXTAREA)$/.test(f.tagName)) f.focus({ preventScroll: true });

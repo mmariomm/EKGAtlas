@@ -528,7 +528,10 @@
         if (k && eoVoci()[k]) this.setView("eotesto", k);
       }));
       const eoArea = this.root.querySelector("#eoarea");
-      if (eoArea) eoArea.addEventListener("input", () => tabStore.set(this.eoDraftKey(this.viewId), { ts: Date.now(), testo: eoArea.value }));
+      // (3.98.6) la bozza si salva dopo l'ultimo tasto (e uscendo dal campo, o dalla pagina), non a ogni tasto
+      const vistaId = this.viewId;   // (la bozza è di QUESTO foglio, anche scritta dopo un ridisegno su un altro)
+      const bozzaEo = eoArea && this.bozzaPresto(() => tabStore.set(this.eoDraftKey(vistaId), { ts: Date.now(), testo: eoArea.value }));
+      if (eoArea) { eoArea.addEventListener("input", bozzaEo); eoArea.addEventListener("blur", bozzaEo.ora); }
       $("#eocopia")?.addEventListener("click", async () => {
         const ok = await copiaTesto(eoArea ? eoArea.value : "");
         segnaCopia(this.root.querySelector("#eocopia"), ok);
@@ -539,6 +542,7 @@
         if (!eoArea || !v) return;
         if (!eoArea.value.trim()) { this.message = "Il testo è vuoto: non lo salvo."; this.render(); return; }
         const scritto = salvaEo(this.viewId, eoArea.value);
+        this._bozza?.annulla();   // (la bozza che aspettava non torna dopo il salvataggio)
         tabStore.set(this.eoDraftKey(this.viewId), null);
         this.setView("eo", null, scritto
           ? { ok: `«${v.nome}» salvato: sarà questo il testo copiato d'ora in poi.` }
@@ -551,6 +555,7 @@
         const mostra = () => { const x = this.root.querySelector("#eoreset"); if (!x) return; const a = this.armatoDi(k); x.textContent = a ? EO_RESET_ARMATO : "↺ Originale"; x.classList.toggle("armato", a); };
         if (!this.dueTocchi(k, mostra)) return;
         const scritto = ripristinaEo(this.viewId);
+        this._bozza?.annulla();   // (la bozza che aspettava non torna dopo il salvataggio)
         tabStore.set(this.eoDraftKey(this.viewId), null);
         this.setView("eo", null, scritto ? { ok: `«${v.nome || "Testo"}» riportato all'originale.` } : "Non ripristinato: la memoria di questo browser è bloccata.");
       });
@@ -558,10 +563,13 @@
       // or a mis-click can no longer throw away a rewritten sheet
       const area = this.root.querySelector("#dimarea");
       const inNome = this.root.querySelector("#dimnome");
-      const bozza = () => tabStore.set(this.dimDraftKey(this.viewId), { ts: Date.now(), testo: area ? area.value : "", ...(inNome ? { nome: inNome.value } : {}) });
-      if (area) area.addEventListener("input", bozza);
+      const bozza = () => tabStore.set(this.dimDraftKey(vistaId), { ts: Date.now(), testo: area ? area.value : "", ...(inNome ? { nome: inNome.value } : {}) });
+      // (3.98.6) a ogni tasto solo la sveglia: la bozza (il foglio intero) si scrive dopo l'ultimo tasto, e uscendo
+      const bozzaPresto = (area || inNome) && this.bozzaPresto(bozza);
+      if (area) { area.addEventListener("input", bozzaPresto); area.addEventListener("blur", bozzaPresto.ora); }
       if (inNome) {
-        inNome.addEventListener("input", bozza);
+        inNome.addEventListener("input", bozzaPresto);
+        inNome.addEventListener("blur", bozzaPresto.ora);
         inNome.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); area?.focus(); } });
         if (!inNome.value && !this.root.activeElement && this.fuocoLibero()) inNome.focus();   // un foglio nuovo comincia dal nome
       }
@@ -589,6 +597,7 @@
         let k = this.viewId;
         if (nuovo) do k = "mio-" + Math.random().toString(36).slice(2, 8); while (tutte[k] || DIMISSIONI[k]);
         const scritto = salvaDimissione(k, nome, area.value);
+        this._bozza?.annulla();   // (la bozza che aspettava non torna dopo il salvataggio)
         tabStore.set(this.dimDraftKey(this.viewId), null);
         this.log(`${now()}  foglio di dimissione «${nome}» ${nuovo ? "aggiunto" : "aggiornato"}`);
         // never say "saved" when the browser refused to write it
@@ -605,6 +614,7 @@
         if (!this.dueTocchi(k, mostra)) return;
         const nome = d.nome || this.viewId;
         const scritto = ripristinaDimissione(this.viewId);
+        this._bozza?.annulla();   // (la bozza che aspettava non torna dopo il salvataggio)
         tabStore.set(this.dimDraftKey(this.viewId), null);
         this.setView("dimissioni", null, !scritto
           ? `«${nome}» non ${d.mio ? "eliminato" : "ripristinato"}: la memoria di questo browser è bloccata.`
@@ -805,30 +815,40 @@
       // scelto un esame (o con Esc) nella casella torna il quesito di prima.
       if (qEl) {
         if (!this._cerca) this._qBase = this._q || "";
-        const chiudi = (testo) => { this._q = testo; qEl.value = testo; this._cerca = false; this.persistUi(); this.render(); };
-        qEl.addEventListener("input", () => {
-          this._q = qEl.value; this.quesitoMio = true; this.persistUi();
-          const ha = this.esamiDalQuesito(this._q, fullCatalog()).length > 0;
-          if (!ha) this._qBase = this._q;   // non somiglia a un esame: è il quesito
-          const aperto = !!root.querySelector("#qdrop");
-          this._cerca = ha;
-          if (ha || aperto) { this._qFocus = true; this.render(); } else this.refreshCommit();
-        });
-        qEl.addEventListener("keydown", (e) => {
-          if (e.key === "Enter" && !e.ctrlKey && !e.metaKey && root.querySelector("#qdrop")) { e.preventDefault(); this._qBase = this._q; this._qFocus = true; chiudi(this._q); }
-          else if (e.key === "Escape" && (root.querySelector("#qdrop") || qEl.value !== this._qBase)) { e.preventDefault(); e.stopPropagation(); this._qFocus = true; chiudi(this._qBase || ""); }
-        });
-        qEl.addEventListener("blur", () => {
-          if (!qEl.isConnected || this._staccando) return;   // (tolta da un ridisegno: non è il medico che se ne va)
-          this._qFocus = false;
-          setTimeout(() => {
-            if (root.activeElement?.id === "q" || !this._cerca) return;
-            this._cerca = false; this._qBase = this._q;
-            if (root.querySelector("#qdrop")) this.render();
-          }, 200);
-        });
+        const chiudi = (testo) => { qEl._cerca?.annulla(); this._q = testo; if (qEl.value !== testo) qEl.value = testo; this._cerca = false; this.persistUi(); this.render(); };
+        // (3.98.6) un tasto: il testo e la Conferma (una volta per fotogramma), niente altro; la ricerca degli
+        // esami nel testo parte mezzo secondo dopo l'ultimo tasto, e rifà solo la tendina sotto la casella.
+        // (La casella tenuta da un ridisegno della Tabella — rifaiTenendo — ha già i suoi ascolti.)
+        if (primaVolta(qEl, "q")) {
+          qEl._cerca = dopoPausa((vale) => this.qCerca(root, qEl, vale));
+          qEl.addEventListener("input", () => {
+            // (il testo di prima non è ancora stato guardato — la pausa non c'è stata: lo guarda qCerca, per il quesito di prima)
+            if (qEl._cerca.inAttesa()) this._qSospeso = this._q;
+            this._q = qEl.value; this.quesitoMio = true; this._qFocus = true;
+            this.persistUiPresto();
+            this.refreshCommit();   // (la Conferma si accende subito: poche letture, nessun ridisegno)
+            this.acCerco(root.querySelector("#qdrop"));
+            qEl._cerca();
+          });
+          qEl.addEventListener("keydown", (e) => {
+            // (Invio o Esc prima della pausa: prima la ricerca, sul testo scritto — com'era quando cercava a ogni tasto)
+            if ((e.key === "Enter" || e.key === "Escape") && qEl._cerca.inAttesa()) qEl._cerca.ora();
+            if (e.key === "Enter" && !e.ctrlKey && !e.metaKey && root.querySelector("#qdrop")) { e.preventDefault(); this._qBase = this._q; this._qFocus = true; chiudi(this._q); }
+            else if (e.key === "Escape" && (root.querySelector("#qdrop") || qEl.value !== this._qBase)) { e.preventDefault(); e.stopPropagation(); this._qFocus = true; chiudi(this._qBase || ""); }
+          });
+          qEl.addEventListener("blur", () => {
+            if (!qEl.isConnected || this._staccando) return;   // (tolta da un ridisegno: non è il medico che se ne va)
+            this._qFocus = false;
+            setTimeout(() => {
+              if (root.activeElement?.id === "q" || !this._cerca) return;
+              qEl._cerca.annulla();
+              this._cerca = false; this._qBase = this._q;
+              if (root.querySelector("#qdrop")) this.render();
+            }, 200);
+          });
+        }
         $("#usaq")?.addEventListener("click", () => { this._qBase = this._q; chiudi(this._q); });
-        if (pannello && this._qFocus && this.fuocoLibero()) { qEl.focus(); qEl.setSelectionRange(qEl.value.length, qEl.value.length); }
+        if (pannello && this._qFocus && root.activeElement !== qEl && this.fuocoLibero()) { qEl.focus(); qEl.setSelectionRange(qEl.value.length, qEl.value.length); }
       }
       root.querySelectorAll("[data-espandi]").forEach((b) => b.addEventListener("click", () => {
         const p = b.getAttribute("data-espandi"), s = this.profiliAperti || (this.profiliAperti = new Set());
@@ -849,7 +869,7 @@
         });
       }
       const qrxEl = $("#qrx");
-      qrxEl?.addEventListener("input", () => { this._qrx = qrxEl.value; this.persistUi(); this.refreshCommit(); });
+      if (primaVolta(qrxEl, "qrx")) qrxEl.addEventListener("input", () => { this._qrx = qrxEl.value; this.persistUiPresto(); this.refreshCommit(); });
       root.querySelectorAll("[data-q]").forEach((b) => b.addEventListener("click", () => {
         const q = b.getAttribute("data-q");
         // un pacchetto (o un pacchetto da lasciare) cambia anche gli esami: si ridisegna
@@ -867,14 +887,24 @@
       root.querySelectorAll("[data-unsel]").forEach((b) => b.addEventListener("click", () => { this.selected.delete(b.getAttribute("data-unsel")); this.persistUi(); this.render(); }));
       const ac = $("#acq");
       if (ac) {
-        ac.addEventListener("input", () => { this.acq = ac.value; this.acFocus = true; this.render(); });
-        ac.addEventListener("keydown", (e) => {
-          if (e.key === "Enter") {
-            const first = root.querySelector(".acitem[data-code]");
-            if (first) { e.preventDefault(); this.toggle(first.getAttribute("data-res"), first.getAttribute("data-code")); }
-          } else if (e.key === "Escape") { e.stopPropagation(); this.acq = ""; this.render(); }
-        });
-        if (pannello && this.acFocus && this.fuocoLibero()) { ac.focus(); ac.setSelectionRange(ac.value.length, ac.value.length); }
+        // (3.98.6) «altri esami…»: la ricerca nel catalogo mezzo secondo dopo l'ultimo tasto, e rifà solo la sua tendina
+        if (primaVolta(ac, "acq")) {
+          ac._cerca = dopoPausa((vale) => this.acCerca(root, ac, vale));
+          ac.addEventListener("input", () => {
+            this.acq = ac.value; this.acFocus = true;
+            this.persistUiPresto();
+            this.acCerco(ac.parentElement?.querySelector(".acdrop"));
+            ac._cerca();
+          });
+          ac.addEventListener("keydown", (e) => {
+            if (e.key === "Enter") {
+              if (ac._cerca.inAttesa()) ac._cerca.ora();   // (Invio prima della pausa: la ricerca adesso, sul testo scritto)
+              const first = ac.parentElement?.querySelector(".acdrop .acitem[data-code]");
+              if (first) { e.preventDefault(); this.toggle(first.getAttribute("data-res"), first.getAttribute("data-code")); }
+            } else if (e.key === "Escape") { e.stopPropagation(); ac._cerca.annulla(); this.acq = ""; this.render(); }
+          });
+        }
+        if (pannello && this.acFocus && root.activeElement !== ac && this.fuocoLibero()) { ac.focus(); ac.setSelectionRange(ac.value.length, ac.value.length); }
       }
       // (dalla pagina: prima il fuoco esce dalla casella — e non va da nessuna parte nostra —, poi l'ordine, segnato «dalla pagina»)
       const lancia = (conferma) => { if (!pannello) root.activeElement?.blur?.(); this.launch(conferma, pannello ? {} : { daRiquadro: true }); };
@@ -903,6 +933,51 @@
         if (box) box.innerHTML = problems.go[0] ? `<div class="problem">${esc(problems.go[0])}</div>` : "";
       }
       tabellaBlocca(this);   // (nella pagina la Conferma resta spenta, col perché, se l'ordine non sarebbe di questa pagina)
+    }
+
+    // (3.98.6) Una bozza che si salva dopo l'ultimo tasto. Una sola alla volta: quella del foglio di prima, se
+    // aspettava ancora, si scrive subito (un ridisegno, un altro foglio); e prima che la pagina se ne vada.
+    bozzaPresto(fn) {
+      this._bozza?.ora();
+      const b = piuTardi(fn, 300);
+      this._bozza = b;
+      if (!this._bozzaUscita) { this._bozzaUscita = true; addEventListener("pagehide", () => this._bozza?.ora()); }
+      return b;
+    }
+
+    // (3.98.6) Le due ricerche nel catalogo degli esami, dopo la pausa (dopoPausa): rifanno la tendina sotto la
+    // loro casella, e basta — la casella resta quella, col suo testo e il suo cursore. Un clic su una voce passa
+    // dall'ascolto della tendina (la stessa scelta dei bottoni legati da legaRichieste).
+    tendinaMetti(dopo, vecchia, html, suVoce) {
+      vecchia?.remove();
+      if (!html) return null;
+      dopo.insertAdjacentHTML("afterend", html);
+      const d = dopo.nextElementSibling;
+      d.addEventListener("click", (e) => {
+        const b = e.target.closest?.(".acitem[data-code], #usaq");
+        if (b) suVoce(b);
+      });
+      return d;
+    }
+    qCerca(root, qEl, vale) {
+      if (!qEl.isConnected || !vale()) return;
+      const cat = fullCatalog();
+      const sosp = this._qSospeso;
+      this._qSospeso = null;
+      if (sosp != null && sosp !== this._q && !this.esamiDalQuesito(sosp, cat).length) this._qBase = sosp;
+      const ha = this.esamiDalQuesito(this._q, cat).length > 0;
+      if (!ha) this._qBase = this._q;   // non somiglia a un esame: è il quesito
+      this._cerca = ha;
+      this.tendinaMetti(qEl, root.querySelector("#qdrop"), this.qDropHtml(cat), (b) => {
+        if (b.id === "usaq") { this._qBase = this._q; this._cerca = false; this.persistUi(); this.render(); return; }
+        // scelto l'esame, nella casella torna il quesito di prima
+        this._q = this._qBase || ""; this._cerca = false; this._qFocus = false; this.persistUi();
+        this.toggle(b.getAttribute("data-res"), b.getAttribute("data-code"));
+      });
+    }
+    acCerca(root, ac, vale) {
+      if (!ac.isConnected || !vale()) return;
+      this.tendinaMetti(ac, ac.parentElement?.querySelector(".acdrop"), this.acDropHtml(fullCatalog()), (b) => this.toggle(b.getAttribute("data-res"), b.getAttribute("data-code")));
     }
 
     // (`daRiquadro`: dalla Tabella esami nella pagina — l'ordine si segna, e le sue etichette non aprono

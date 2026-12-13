@@ -43,7 +43,7 @@ function mondo() {
     manda: (f) => { T.mandati.push(f); return true; },
     stanzeDi: (c, k) => [k], rispondiSfida: () => {}, WebSocket: null, location: { protocol: "https:", host: "ponte.prova" },
     // (3.97.1: la coda delle modifiche dal telefono — qui solo chi la chiama; con la coda: telefono-coda.mjs)
-    azInvia: () => {}, azTogliPc: () => {}, azRinomina: () => {},
+    azInvia: () => {}, azTogliPc: () => {}, azRinomina: () => {}, gInvia: () => {},
   };
   // un canale finto: cifra «verso» il suo PC (e, se `lento`, finisce di cifrare solo quando glielo si dice)
   function canaleVerso(pc) {

@@ -427,6 +427,7 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .avviso.alto { bottom: auto; top: calc(64px + env(safe-area-inset-top)); }
 .carica { display: flex; justify-content: center; padding: 26px; }
 .carica .giro { margin: 0; width: 26px; height: 26px; }
+.carica .cerco { align-self: center; margin-left: 10px; font-size: 14px; color: var(--grigio); }   /* (3.98.6) la tendina che aspetta la pausa, o il PC */
 @media (prefers-reduced-motion: reduce) { .giro, .ord.run .seg-o { animation-duration: 3s; } }
 
 /* --- «Scansiona il QR»: la fotocamera a tutto schermo, un quadrato dove mettere il QR --- */
@@ -503,6 +504,7 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .foglio .velo { position: absolute; inset: 0; border: 0; background: rgba(9, 20, 30, .45); }
 .foglio .pannello { position: relative; width: 100%; max-width: 760px; max-height: 78vh; overflow: auto; background: var(--fondo); border-radius: 18px 18px 0 0; box-shadow: 0 -10px 30px var(--ombra);
   padding: 8px var(--dx) calc(18px + env(safe-area-inset-bottom)) var(--sx); overscroll-behavior: contain; }
+#tsotto { display: contents; }   /* (3.98.6: sotto la casella del farmaco, rifatto da solo mentre si scrive) */
 .foglio .capo { display: flex; align-items: center; justify-content: space-between; font-size: 17px; margin: 0 4px 2px; }
 .foglio .capo .chiudi { min-height: 44px; min-width: 44px; border: 0; background: none; color: var(--blu); font-size: 16px; font-weight: 650; padding: 0 4px; }   /* (scuro: --blu, 7:1; --azione era 3,6:1) */
 .foglio input { display: block; width: 100%; min-height: 44px; margin: 4px 0 2px; border: 1px solid var(--campo); border-radius: 10px; background: var(--carta); padding: 8px 12px; font-size: 16px; }
@@ -735,6 +737,14 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
    (un orologio, ambra) e, in testata, una riga sola: «3 in attesa di connessione», «Salvo…», «Salvato», «1 non applicata».
    Le forme, non solo i colori: l'orologio (in attesa), il segno di spunta (salvato), il punto esclamativo (non applicata). */
 .top.conaz { padding-bottom: 44px; }
+/* (3.99.0) sul paziente, senza il PC: lo stato e la coda sulla riga sotto il nome, che così sta in due righe */
+.top2 { position: absolute; left: calc(var(--sx) - 4px); right: var(--dx); bottom: 0; min-height: 44px; display: flex; align-items: center; gap: 4px; min-width: 0; }
+.top2 .statopc { margin-left: 4px; }
+/* (si tocca su 44 pt, come la coda accanto; la pillola che si vede è alta come la sua) */
+/* (320 pt: al più due righe anche coi nomi lunghi — il nome viene prima, e quello che non ci sta è il posto, coi puntini) */
+@media (max-width: 360px) { .top { gap: 4px; } .top .tit b { font-size: 15.5px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: break-word; } }
+.top2 button.stpc { box-sizing: border-box; height: 44px; border-top: 7px solid transparent; border-bottom: 7px solid transparent; background-clip: padding-box; }
+.top2 .azchip { position: static; max-width: none; flex: 0 1 auto; min-width: 0; }
 /* il bottone è alto 44 pt (si tocca bene); la pillola che si vede sta dentro */
 .azchip { position: absolute; left: calc(var(--sx) - 4px); bottom: 0; max-width: calc(100% - var(--sx) - var(--dx) + 8px); min-height: 44px; display: inline-flex; align-items: center;
   padding: 0 4px; border: 0; background: none; color: var(--ambra); font-size: 13px; font-weight: 650; }
@@ -800,3 +810,26 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .tcampi dd { margin: 0; font-size: 15px; font-weight: 650; overflow-wrap: anywhere; }
 .tcampi dd i { font-style: normal; font-weight: 500; color: var(--grigio); }
 .tnota { margin: 8px 0 0; font-size: 13px; color: var(--grigio); }
+
+/* --- le scritture nel gestionale in coda (3.98.5) -----------------------------
+   Sul paziente, una carta per ognuna: «In attesa di invio» (bordo tratteggiato ambra, l'orologio), «Da inviare al
+   gestionale» (ferma: il bottone «Invia ora»), «Da controllare», «Non inviata», «Inviata». Distinta dalle modifiche
+   proprie (il posto, «Da fare»), che hanno solo il segno piccolo. */
+.ord.gq { flex-wrap: wrap; }
+.ord.gq.attesa { border: 1.5px dashed var(--ambra); background: var(--carta); }
+.ord.gq.attesa .seg-o { background: none; border: 2px solid var(--ambra); position: relative; }
+.ord.gq.attesa .seg-o::before { content: ""; position: absolute; left: 8px; top: 3px; width: 2px; height: 7px; background: var(--ambra); box-shadow: 2px 5px 0 -0.5px var(--ambra); }
+.ord.gq .c small { display: block; margin-top: 3px; font-size: 13px; font-weight: 650; color: var(--ambra); }
+.ord.gq.err .c small { color: var(--rosso); } .ord.gq.ok .c small { color: var(--verde); } .ord.gq.run .c small { color: var(--testo2); }
+.gbtn { display: flex; flex-wrap: wrap; gap: 8px; }
+.ord.gq .gbtn { flex: 1 0 100%; padding-left: 34px; }
+.ord.gq .gbtn:empty { display: none; }
+.azl .azr.g { flex-wrap: wrap; }
+.azl .azr.g .gbtn { flex: 1 0 100%; }
+.azl .azr.g.ferma .azst, .azl .azr.g.dubbio .azst { color: var(--ambra); }
+.azbtn { min-height: 44px; min-width: 64px; border: 1px solid var(--campo); border-radius: 10px; background: var(--carta); color: var(--blu); font-size: 15px; font-weight: 650; padding: 0 12px; }
+.azbtn.pri { background: var(--azione); border-color: var(--azione); color: #fff; }
+.azbtn:disabled { opacity: .5; }
+.azbtn:active { background: var(--fondo); } .azbtn.pri:active { background: var(--azione2); }
+.foglio .pannello[data-k="coda"] .lbl { margin: 12px 4px 6px; }
+.foglio .pannello[data-k="coda"] .gpiede { margin-top: 8px; }

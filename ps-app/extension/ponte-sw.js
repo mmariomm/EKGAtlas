@@ -103,7 +103,26 @@ const PONTE_CARTELLA_MAX = 60e3;            // salvare la cartella: aprire, cont
 const PONTE_CARTELLA_BYTE = 250e3;          // ponte.cartella in storage.session: al più tanto (caratteri), in tutto
 const PONTE_TERAPIE = "ponte.terapie";      // storage.session: le schede aperte per la pagina Terapia (solo { ep, ts, fermo? })
 const PONTE_TERAPIA = "ponte.terapia";      // storage.session: l'ultima lettura delle terapie di ogni paziente (memoria, mai disco)
-const PONTE_TERAPIA_RQ = "ponte.terapia.rq"; // storage.session: le terapie mandate dal telefono, per numero: { fase, esito }
+const PONTE_TERAPIA_RQ = "ponte.terapia.rq"; // storage.session: le terapie mandate dal telefono, per numero: { fase, esito } — e (3.98.5) la copia pulita in storage.local
+// (3.98.5) un registro dei numeri in storage.local: ci va solo la fase e com'è finita (ok, il dubbio, il perché, l'area
+// per «Passa il PC all'area …»), mai l'episodio, la riga della terapia o un nome. Chi legge ha la stessa risposta, senza dati.
+function ponteRqPulito(x) {
+  if (!x || typeof x !== "object") return {};
+  const e = x.esito, o = {};
+  if (typeof x.fase === "string") o.fase = x.fase;
+  if (e && typeof e === "object") o.esito = e.ok ? { ok: true, ...(e.dati && typeof e.dati.area === "string" ? { dati: { area: corto(e.dati.area, 40) } } : {}) }
+    : { ok: false, ...(e.incerto ? { incerto: true } : {}), ...(e.riprova ? { riprova: true } : {}), ...(typeof e.errore === "string" ? { errore: corto(e.errore, 200) } : {}) };
+  return o;
+}
+// Il registro di sempre in storage.session (com'era: la risposta intera, per la sessione) e, accanto, la sua copia pulita
+// in storage.local, che regge un riavvio di Chrome. Si legge prima la sessione, poi il locale; si scrive in tutt'e due.
+function ponteRqDoppio(chiave) {
+  const ses = PsaArchivio.registro({ area: "session", chiave, n: 60, ms: PONTE_REGISTRO, ora: () => ponteOra() });
+  const loc = PsaArchivio.registro({ area: "local", chiave, n: 60, ms: PONTE_REGISTRO, ora: () => ponteOra() });
+  const tutti = async () => { const s = await ses.tutti(), l = await loc.tutti(); return Object.assign(Object.create(null), l, s); };
+  return { chiave, area: "session", tutti, leggi: async (rq) => (await tutti())[rq], cambia: ses.cambia,
+    scrivi: async (rq, x) => { await ses.scrivi(rq, x); await loc.scrivi(rq, ponteRqPulito(x)); } };
+}
 const PONTE_TERAPIA_MAX = 90e3;             // la pagina Terapia: il paziente, il pulsante, la tendina, «Conferma», rileggere
 const PONTE_TERAPIA_FERMA = 2 * 60e3;       // la scheda della Terapia tenuta per il telefono: 2 minuti senza lavoro, e si chiude
 // i campi della cartella (modulo AmbulatorioPSO) che il telefono può chiedere di scrivere:
@@ -803,6 +822,7 @@ function ponteSessioneSalva() {
     const ses = s && s.nTel && s.nPc && s.canale ? {
       nTel: s.nTel, nPc: s.nPc, dal: s.dal, ultimo: s.ultimo, n: s.n, seqIn: s.canale.seqIn, seqOut: s.canale.seqOut,
       pdf: s.pdf ? [...s.pdf].slice(-400) : null, zip: s.zip ? [...s.zip].slice(-200) : null, rq: s.rqSalvo || {},
+      ...(Number.isFinite(s.scartoTel) ? { scartoTel: s.scartoTel } : {}),
       // (i gettoni degli studi offerti al telefono e il loro sale: mai un numero di studio, mai un'immagine)
       ...(s.immSale ? { imm: { sale: s.immSale, tok: s.immTok ? [...s.immTok].slice(-100) : [] } } : {}),
     } : null;
@@ -840,6 +860,7 @@ async function ponteSessioneRiprendi() {
       c.seqOut = s.seqOut + PONTE_SEQ_SALTO;
       const rq = s.rq && typeof s.rq === "object" ? s.rq : {};
       pt.sessione = { canale: c, dal: s.dal, ultimo: s.ultimo, n: s.n || 0, nTel: s.nTel, nPc: s.nPc, rqSalvo: rq,
+        ...(Number.isFinite(s.scartoTel) ? { scartoTel: s.scartoTel } : {}),
         ...(Array.isArray(s.pdf) ? { pdf: new Set(s.pdf) } : {}), ...(Array.isArray(s.zip) ? { zip: new Set(s.zip) } : {}),
         ...(s.imm && typeof s.imm.sale === "string" && Array.isArray(s.imm.tok) ? { immSale: s.imm.sale, immTok: new Set(s.imm.tok) } : {}) };
     }
@@ -856,6 +877,42 @@ async function ponteSessioneRiprendi() {
 // Una scrittura del telefono (rq): «sta andando» (r = null), poi la sua risposta. Poche e fresche: il
 // telefono rimanda una scrittura senza risposta al più per 10 minuti, e storage.session è piccola (1 MB su Chrome 109).
 const PONTE_RQ_INCERTO = { ok: false, incerto: true, errore: "Il PC si è riavviato mentre lo faceva: non si sa se è fatto, guarda sul PC" };
+// (3.98.5) La coda del telefono per le scritture nel gestionale e le stampe (decisione del medico): confermate col PC
+// irraggiungibile, partono da sole solo se la sessione col loro PC torna entro 10 minuti dalla conferma; dopo,
+// solo col tocco del medico («Invia ora»), al più fino a 12 ore. Il PC lo misura da sé (ponteCodaGate): la conferma
+// (`coda.nato`) e l'invio (`coda.ora`) sono sull'orologio del telefono; lo scarto fra quell'orologio e il nostro lo
+// misura il «ciao» di ogni sessione (`s.scartoTel`, salvato con la sessione). L'età = adesso − (nato − scarto): un
+// orologio solo sbagliato si annulla; uno cambiato fra la conferma e il ritorno dà un'età nel futuro (rifiutata) o
+// più vecchia (a mano); uno cambiato dentro la sessione (l'invio non torna con lo scarto del «ciao»): a mano.
+const PONTE_CODA_AUTO = 10 * 60e3, PONTE_CODA_MAX = 12 * 3600e3, PONTE_CODA_SALTO = 2 * 60e3;
+const PONTE_CODA_A_MANO = "Più di 10 minuti dalla conferma: parte solo col tuo «Invia ora»";
+function ponteCodaGate(s, d) {
+  const c = d.coda, ora = ponteOra();
+  const no = (errore, x = {}) => ({ ok: false, errore, ...x });
+  if (!c || typeof c !== "object" || !Number.isFinite(c.nato) || !Number.isFinite(c.ora)) return no("Invio dalla coda non valido: niente fatto");
+  const adesso = Math.round(c.ora - ora), scarto = Number.isFinite(s && s.scartoTel) ? s.scartoTel : adesso;
+  const aMano = c.manuale === true;
+  // (l'orologio del telefono cambiato dentro questa sessione: i suoi minuti non valgono — solo col tocco)
+  if (Math.abs(adesso - scarto) > PONTE_CODA_SALTO && !aMano) return no("L'orologio del telefono è cambiato: parte solo col tuo «Invia ora»", { codaFerma: true });
+  const eta = ora - (c.nato - scarto);
+  if (eta < -PONTE_CODA_SALTO) return no("L'ora della conferma è nel futuro per questo PC: parte solo col tuo «Invia ora»", aMano ? {} : { codaFerma: true });
+  if (eta > PONTE_CODA_MAX) return no("Confermata più di 12 ore fa: non si manda più");
+  if (eta > PONTE_CODA_AUTO && !aMano) return no(PONTE_CODA_A_MANO, { codaFerma: true });
+  d.__coda = { eta: Math.max(0, Math.round(eta)), aMano };
+  return null;
+}
+// «non adesso»: niente fatto, e nessun dubbio — il telefono tiene la scrittura e la rimanda (dentro i suoi minuti)
+const ponteNonAdesso = (x) => !!x && !x.ok && !x.incerto && !!(x.nonAdesso || x.pausa || x.occupato || x.sessione || x.senzaGestionale || x.riprova || x.codaFerma);
+// le scritture col loro numero che durano oltre la sessione e oltre un riavvio (terapia e accettazione: i loro
+// registri, ora in storage.local; il PDF a pezzi dal telefono: il suo `rid`, ponteStampa)
+const PONTE_DUREVOLI = new Set(["ordina", "cartellaSalva", "ristampa", "anagrafica", "etichetta", "ordineQui", "stampaReferto"]);
+const PONTE_SCRITTE = "ponte.scritte";   // storage.local: numero → { fase: corso|fatto, r: com'è finita, senza dati né nomi }
+const ponteScritte = (() => {
+  const reg = PsaArchivio.registro({ area: "local", chiave: PONTE_SCRITTE, n: 400, ms: 48 * 3600e3, ora: () => ponteOra() });
+  return { leggi: reg.leggi, scrivi: reg.scrivi, togli: (k) => reg.cambia((m) => (k in m ? (delete m[k], true) : false)) };
+})();
+// com'è finita, da ricordare: riuscita o no, il dubbio, il perché (frasi del PC, mai un nome) — i dati no
+const ponteScrittaCorta = (x) => (x && x.ok ? { ok: true } : { ok: false, ...(x && x.incerto ? { incerto: true } : {}), ...(x && x.errore ? { errore: corto(x.errore, 200) } : {}) });
 const PONTE_RQ_PROPRI = new Set(["terapiaAggiungi", "accetta", "areaApri", "azione"]);   // (tengono già le loro, coi passi: ponte.terapia.rq, ponte.accetta.rq, ponte.area.rq; `azione` la sua, ponte.azioni — e rifatta è la stessa: ponteAzione)
 const PONTE_RQ_TIENI = { n: 20, ms: 15 * 60e3, byte: 8000 };
 // Una risposta tenuta senza i suoi dati (troppo grande, o i nomi via): riuscita, non è più un «fatto»
@@ -1307,6 +1364,12 @@ async function ponteComandoOra(s, d) {
     if (prima && (prima.r || !PONTE_RQ_PROPRI.has(d.cmd))) r = Promise.resolve(prima.r || PONTE_RQ_INCERTO);
     else {
       r = (async () => {
+        // (3.98.5) le scritture nel gestionale e le stampe: il loro numero resta anche dopo un riavvio del service worker
+        // o di Chrome (ponte.scritte, storage.local) — fatta, la stessa risposta; a metà, «non si sa», mai di nuovo
+        // (qui dentro: lo stesso numero due volte insieme è già una risposta sola — s.rq)
+        const dura = PONTE_DUREVOLI.has(d.cmd) ? await ponteScritte.leggi(rq).catch(() => null) : null;
+        if (dura && dura.fase === "fatto" && dura.r) return { ...dura.r, gia: true };
+        if (dura && dura.fase === "corso") return PONTE_RQ_INCERTO;
         // «sta andando», prima di cominciare — non annotato (storage.session piena), non si comincia:
         // dopo un riavvio, rimandata, si rifarebbe
         try { await ponteRqSegna(s, rq, null); }
@@ -1315,15 +1378,26 @@ async function ponteComandoOra(s, d) {
           if (s.rqSalvo && s.rqSalvo[rq]) s.rqSalvo[rq].r = no;   // (com'è andata, non «sta andando»)
           return no;
         }
+        const durevole = PONTE_DUREVOLI.has(d.cmd);
+        if (durevole) {
+          // (annotato prima di cominciare; non annotato, non si comincia — come qui sopra)
+          try { await ponteScritte.scrivi(rq, { fase: "corso", r: null }); }
+          catch { return { ok: false, errore: "Il PC non riesce ad annotarlo: niente fatto" }; }
+        }
         const x = await ponteRisposta(s, d);
         // (una terapia fermata dal gestionale su un'altra area, prima di ogni clic: niente fatto, e il numero resta
         // aperto — il medico, passato il PC all'area giusta, ripreme «Conferma» con lo stesso: ponteTerapiaAggiungiOra)
-        if (d.cmd === "terapiaAggiungi" && x && !x.ok && x.riprova === true) {
+        // (3.98.5) …e così ogni «non adesso» di una scrittura della coda del telefono (il gestionale chiuso o alla pagina
+        // d'accesso, il PC in pausa o occupato, l'area sbagliata, la porta dei 10 minuti): niente fatto, il numero
+        // resta aperto, e la coda lo rimanda più tardi con lo stesso
+        if ((d.cmd === "terapiaAggiungi" && x && !x.ok && x.riprova === true) || (d.coda !== undefined && ponteNonAdesso(x))) {
           if (s.rqSalvo) delete s.rqSalvo[rq];
           if (s.rq && s.rq.get(rq) === r) s.rq.delete(rq);
           await ponteSessioneSalva().catch(() => {});
+          if (durevole) await ponteScritte.togli(rq).catch(() => {});
           return x;
         }
+        if (durevole) await ponteScritte.scrivi(rq, { fase: "fatto", r: ponteScrittaCorta(x) }).catch(() => {});
         await ponteRqSegna(s, rq, x).catch(() => {});
         return x;
       })();
@@ -1424,13 +1498,19 @@ async function ponteRisposta(s, d) {
     if (ponteSolaLettura() && !PONTE_LETTURA.has(d.cmd)) return { ok: false, errore: "Questo PC è in sola lettura", solaLettura: true };
     // un altro utente nel gestionale: niente letture e niente scritture, finché il medico non riconferma sul PC
     if (pt.coppia && pt.coppia.pausa && !PONTE_IN_PAUSA.has(d.cmd)) return { ok: false, errore: PONTE_PAUSA, pausa: true };
+    // (3.98.5) una scrittura della coda del telefono: i 10 minuti dalla conferma, misurati qui (ponteCodaGate)
+    if (d.coda !== undefined) { const no = ponteCodaGate(s, d); if (no) return no; }
     // (gli esiti controllati da meno di un minuto non valgono più dopo un comando su quel paziente: un «visto», un ordine…)
     if (d.cmd !== "esiti" && d.cmd !== "pdf" && typeof d.ep === "string") ponteEsitiVisti.delete(d.ep);
     // gli esiti con la copia: la copia non chiede niente al gestionale, nemmeno mentre un ordine lavora (il controllo sì: ponteEsitiControlla)
     if (d.cmd === "esiti" && d.copia === true) return await ponteEsitiDomanda(s, d, ponteArgomenti(d));
     // (3.90) una lettura mentre un ordine lavora sul PC: «occupato», subito (ponteOccupato)
     if (PONTE_LETTURE_MOTORE.has(d.cmd) && await ponteOccupato()) return { ok: false, occupato: true, errore: PONTE_OCCUPATO };
-    if (d.cmd === "ciao") return { ok: true, dati: { inattivoMin: PONTE_INATTIVO / 60e3, ...(await ponteChiSono()) } };
+    if (d.cmd === "ciao") {
+      // (3.98.5) l'orologio del telefono rispetto al nostro, a ogni sessione: la coda del telefono si misura con questo (ponteCodaGate)
+      if (Number.isFinite(d.ora) && d.ora > 0) { s.scartoTel = Math.round(d.ora - ponteOra()); ponteSessioneSalva().catch(() => {}); }
+      return { ok: true, dati: { inattivoMin: PONTE_INATTIVO / 60e3, ...(await ponteChiSono()) } };
+    }
     if (d.cmd === "rinnova") return await ponteRinnova(d);
     // il medico tocca o scorre il telefono (al più uno al minuto): conta come un comando — l'orologio dei 3
     // minuti si è già spostato qui sopra (ponteComando) — e basta
@@ -1452,8 +1532,9 @@ async function ponteRisposta(s, d) {
       // Un ordine arrivato più di 30 secondi dopo il tocco (rimasto in una presa
       // morta, ritardato per strada, rimandato tardi) non si fa: il telefono l'ha
       // già dato per scaduto. `nato` è l'ora del tocco, già sull'orologio del PC.
+      // (3.98.5: un ordine della coda del telefono ha passato la sua porta — ponteCodaGate: i 10 minuti, o «Invia ora»)
       const eta = ponteOra() - d.nato;
-      if (!Number.isFinite(d.nato) || eta > PONTE_ORDINE_MAX || eta < -PONTE_ORDINE_MAX) {
+      if (!d.__coda && (!Number.isFinite(d.nato) || eta > PONTE_ORDINE_MAX || eta < -PONTE_ORDINE_MAX)) {
         ponteNota("iPhone · un ordine arrivato tardi: scaduto, non fatto");
         await ponteScriviStato();
         return { ok: false, scaduto: true, errore: "Scaduta: non inviata" };
@@ -1714,6 +1795,10 @@ async function ponteStampa(s, d) {
   if (i === 0) {
     // già chiesta (la risposta si era persa): com'è andata, e niente seconda stampa
     if (await stampaTelVista(rid)) { const { nota, ...p } = ponteStampaParole(await ponteStampaEsito(rid, 0)); return { ok: true, dati: p }; }
+    // (3.98.5) …anche dopo un riavvio di Chrome (ponte.scritte, «pdf:» e il suo numero): stampata, «già stampata»; a metà, non si sa
+    const dura = await ponteScritte.leggi("pdf:" + rid).catch(() => null);
+    if (dura && dura.fase === "fatto" && dura.r && dura.r.ok) return { ok: true, gia: true, dati: { tono: "ok", titolo: "Già mandato a stampare", testo: "questo PDF era già partito: niente stampato di nuovo" } };
+    if (dura && dura.fase === "corso") return { ok: false, incerto: true, errore: ponteNonSo("la stampa", true) };
     if (size > PONTE_PDF_MAX) return no("PDF troppo grande: oltre 15 MB");
     let testa = "";
     try { testa = atob(b.slice(0, 8)); } catch { /* sotto */ }
@@ -1736,7 +1821,9 @@ async function ponteStampa(s, d) {
   const pdf = c.parti.join("");
   c.parti = null;
   if (ponteMisura(pdf) !== size) return male;
+  try { await ponteScritte.scrivi("pdf:" + rid, { fase: "corso", r: null }); } catch { return { ok: false, errore: "Il PC non riesce ad annotarlo: niente stampato" }; }
   const r = await stampaDalTel(rid, pdf, c.dest, undefined, null, c.sta);
+  await ponteScritte.scrivi("pdf:" + rid, { fase: "fatto", r: { ok: !!r.ok } }).catch(() => {});
   if (!r.ok) return no(corto(r.why, 120));
   const rec = await ponteStampaEsito(rid, PONTE_STAMPA_ATTESA);
   const { nota, ...p } = ponteStampaParole(rec);
@@ -1871,7 +1958,10 @@ async function ponteOrdina(d) {
 // (ordQui, bg.js) — il tocco è il consenso, mai una stampa da sola; un ordine
 // che stampa già qui, o già stampato, non si rifà. Solo un ordine del telefono.
 async function ponteOrdineQui(d) {
-  const id = typeof d.id === "string" && /^tel[\w-]{8,40}$/.test(d.id) ? d.id : "";
+  // (3.98.5) il numero dell'ordine è `ord`: `id` è il numero del messaggio (la presa lo vuole intero), e il telefono che
+  // mandava `{ id }` se lo vedeva sovrascritto — il comando non arrivava mai. Un telefono di prima: niente di diverso.
+  const v = typeof d.ord === "string" ? d.ord : d.id;
+  const id = typeof v === "string" && /^tel[\w-]{8,40}$/.test(v) ? v : "";
   if (!id || !(await ponteOrdiniMemo()).some((m) => m.id === id)) return { ok: false, errore: "Ordine non trovato sul PC" };
   const r = await ordQui(id, { daTel: true });
   ponteNota(r.ok ? "iPhone · «Stampa sul PC» per un ordine della stazione" : `iPhone · «Stampa sul PC» non riuscita: ${corto(r.errore || "", 80)}`);
@@ -1900,7 +1990,7 @@ async function ponteStampaTel(d, cmd, nome, manca, piu = {}) {
   if (typeof d.oid !== "string" || !/^[\w-]{8,24}$/.test(d.oid)) return { ok: false, errore: `${nome} senza numero: ricarica il pannello sul telefono` };
   // (come un ordine: arrivata più di 30 secondi dopo il tocco — una presa morta, un ritardo — non si fa)
   const eta = ponteOra() - d.nato;
-  if (!Number.isFinite(d.nato) || eta > PONTE_ORDINE_MAX || eta < -PONTE_ORDINE_MAX) return { ok: false, scaduto: true, errore: "Scaduta: non inviata" };
+  if (!d.__coda && (!Number.isFinite(d.nato) || eta > PONTE_ORDINE_MAX || eta < -PONTE_ORDINE_MAX)) return { ok: false, scaduto: true, errore: "Scaduta: non inviata" };
   const a = { ...ponteArgomenti(d), ...piu, id: cmd.slice(0, 3) + d.oid + "x" };   // (ris…x, ana…x; la x: un id che finisce per «r» sarebbe una radiologia)
   const no = manca(a) || await ponteVerso(a);
   if (no) return { ok: false, errore: no };
@@ -1947,16 +2037,17 @@ async function ponteSuScheda(cmd, args) {
   const incerto = no.has("tempo") ? { incerto: true } : {};
   if (incerto.incerto && (cmd === "promemoria" || cmd === "dfAggiungi")) return { ok: false, errore: "Il gestionale sul PC tarda: guarda i promemoria prima di rifarlo", incerto: true };
   if (no.has("login")) return { ok: false, errore: "Gestionale da riaprire: sul PC la sessione è scaduta", sessione: true, ...incerto };
-  if (no.has("pannello") && !incerto.incerto) return { ok: false, errore: "Sul PC apri la lista del pronto soccorso o un paziente, nel gestionale" };
+  // (3.98.5 `nonAdesso`: niente fatto, e si può rifare — la coda del telefono la rimanda più tardi)
+  if (no.has("pannello") && !incerto.incerto) return { ok: false, nonAdesso: true, errore: "Sul PC apri la lista del pronto soccorso o un paziente, nel gestionale" };
   // Nessuna scheda risponde, e PS Assist si è aggiornato da poco (aggiorna.js): nelle schede aperte
   // prima c'è il pannello vecchio, che non parla più con l'estensione finché la pagina non si ricarica.
   if ([...no].every((x) => x === "assente")) {
     const u = (await chrome.storage.local.get(PONTE_K.aggiornaUltima).catch(() => ({})))[PONTE_K.aggiornaUltima];
     if (u && ponteOra() - (u.quando || 0) < PONTE_AGGIORNATA_MS) {
-      return { ok: false, errore: ponteSolaLettura() ? "PS Assist si è aggiornato: sul PC ricarica la pagina del gestionale" : "PS Assist si è aggiornato: sul PC tocca «Ricarica la pagina»" };
+      return { ok: false, nonAdesso: true, errore: ponteSolaLettura() ? "PS Assist si è aggiornato: sul PC ricarica la pagina del gestionale" : "PS Assist si è aggiornato: sul PC tocca «Ricarica la pagina»" };
     }
   }
-  return { ok: false, errore: "Il gestionale sul PC non risponde: ricarica la sua pagina", ...incerto };
+  return { ok: false, errore: "Il gestionale sul PC non risponde: ricarica la sua pagina", ...(incerto.incerto ? incerto : { nonAdesso: true }) };
 }
 
 // «Aggiorna i valori»: lo stesso «⭳ Carica i valori» del pannello, in una
@@ -2205,11 +2296,11 @@ async function ponteCartellaSalva(d) {
   const paz = corto(r.dati.paziente, 40) || "un paziente";
   const e = await ponteCartellaSotto(r.dati.url, a.ep, campi);
   if (e.ok) {
-    ponteNota(`Cartella di ${paz} dal telefono: salvati ${ponteCartellaNomi(nomi)}`);
+    ponteNota(`Cartella di ${paz} dal telefono: ${e.gia ? `già così sul PC: ${ponteCartellaNomi(nomi)} (niente salvato di nuovo)` : `salvati ${ponteCartellaNomi(nomi)}`}`);
     await ponteScriviStato();
     await ponteCartellaMemoScrivi(a.ep, e.letta);
-    await ponteCartellaAvvisa(a.ep);
-    return { ok: true, dati: { ...e.letta, salvati: nomi } };
+    if (!e.gia) await ponteCartellaAvvisa(a.ep);
+    return { ok: true, dati: { ...e.letta, salvati: nomi, ...(e.gia ? { gia: true } : {}) } };
   }
   const salvati = nomi.filter((n) => e.verificati && e.verificati[n]), mancano = nomi.filter((n) => !salvati.includes(n));
   const errore = e.cambiati ? "Cambiato sul PC: ricarica"
@@ -2306,7 +2397,9 @@ async function ponteCartellaFine(id, esito) {
 const ponteTerapieMemo = async () => (await chrome.storage.session.get(PONTE_TERAPIA))[PONTE_TERAPIA] || {};
 const ponteTerapieTutte = async () => (await chrome.storage.session.get(PONTE_TERAPIE))[PONTE_TERAPIE] || {};
 // (il registro dei numeri: archivio.js — la sua fila, 14 ore, i 60 più recenti)
-const ponteTerapiaRq = PsaArchivio.registro({ area: "session", chiave: PONTE_TERAPIA_RQ, n: 60, ms: PONTE_REGISTRO, ora: () => ponteOra() });
+// (3.98.5) anche in storage.local: regge un riavvio di Chrome (la coda del telefono rimanda lo stesso numero anche dopo) —
+// lì solo la fase e com'è finita, mai l'episodio, il farmaco o un nome (ponteRqDoppio, ponteRqPulito)
+const ponteTerapiaRq = ponteRqDoppio(PONTE_TERAPIA_RQ);
 const ponteTerapiaRqTutti = ponteTerapiaRq.tutti;
 // i comandi della Terapia che «Farmaci» (la Tabella esami del PC) manda come il telefono (ponteTerapiaDalPc)
 const PONTE_TERAPIA_DAL_PC = new Set(["terapie", "terapiaCerca", "terapiaAggiungi", "terapiaFine"]);
@@ -2727,12 +2820,12 @@ const ponteSottoSmart = async () => Object.entries(await chrome.storage.session.
 // «Non so se l'accettazione è andata a buon fine…». Lo stesso rq non si rifà mai; un nome diverso
 // è «Errore grave», e niente si clicca.
 const PONTE_ACCETTE = "ponte.accette";       // storage.session: le schede aperte per accettare (solo { ts })
-const PONTE_ACCETTA_RQ = "ponte.accetta.rq"; // storage.session: le accettazioni dal telefono, per numero: { fase, esito }
+const PONTE_ACCETTA_RQ = "ponte.accetta.rq"; // storage.session: le accettazioni dal telefono, per numero: { fase, esito } — e (3.98.5) la copia pulita in storage.local
 const PONTE_ACCETTA_MAX = 60e3;              // la lista, il clic, le pagine di passaggio, la verifica
 const PONTE_ACCETTA_RIPROVA = 8e3;           // una scheda che in tanto non ha ancora chiesto chi è: si riapre sulla lista, una volta
 const PONTE_ACCETTA_GRAVE = "Errore grave: la riga del triage sul PC è di un altro paziente";
 const ponteAccetteTutte = async () => (await chrome.storage.session.get(PONTE_ACCETTE))[PONTE_ACCETTE] || {};
-const ponteAccettaRq = PsaArchivio.registro({ area: "session", chiave: PONTE_ACCETTA_RQ, n: 60, ms: PONTE_REGISTRO, ora: () => ponteOra() });
+const ponteAccettaRq = ponteRqDoppio(PONTE_ACCETTA_RQ);   // (3.98.5: e la copia pulita in storage.local, come la terapia)
 const ponteAccettaRqTutti = ponteAccettaRq.tutti;
 const ponteAccettaDopo = (id) => ["inviato", "verifica"].includes(pt.accette.get(id)?.fase);
 // (questa può fallire: chi annota «inviato» non deve credere di averlo fatto)
@@ -3262,7 +3355,9 @@ function ponteDaPagina(msg, sender, reply) {
     return fai(async () => {
       const id = sender.tab.id, w = pt.cartelle.get(id);
       const nomi = (l) => (Array.isArray(l) && w ? l.filter((n) => w.campi[n]) : []);
-      const esito = { ok: !!msg.ok && !!w && w.fase === "inviato", testo: corto(msg.testo, 120), incerto: !!msg.incerto };
+      // (3.98.5 `gia`: i campi avevano già, sul PC, i testi nuovi — un salvataggio rimandato dopo che era riuscito: niente cliccato)
+      const gia = msg.gia === true && !!msg.ok && !!w && w.fase !== "inviato";
+      const esito = { ok: !!msg.ok && !!w && (w.fase === "inviato" || gia), testo: corto(msg.testo, 120), incerto: !!msg.incerto, ...(gia ? { gia: true } : {}) };
       if (nomi(msg.cambiati).length) esito.cambiati = nomi(msg.cambiati);
       if (nomi(msg.chiusi).length) esito.chiusi = nomi(msg.chiusi);
       if (w && msg.verificati && typeof msg.verificati === "object") esito.verificati = Object.fromEntries(Object.keys(w.campi).map((n) => [n, msg.verificati[n] === true]));

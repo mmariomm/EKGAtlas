@@ -32,6 +32,7 @@ jobs:
           - test/run.mjs
           - test/aree.mjs
           - test/tabellone.mjs
+          - test/tasti.mjs
           - test/ext-referti.mjs
           - test/ext-storico.mjs
           - test/ext-ordine.mjs

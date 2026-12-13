@@ -406,6 +406,9 @@
              background: #F4F8FB; border: 1px solid #E3E8EF; border-radius: 5px; padding: 1px 5px; }
     .acitem.on .actag { margin-left: 0; }
     .acempty { padding: 8px; font-size: 12px; color: var(--neutro); }
+    /* (3.98.6) una ricerca in attesa della pausa: lo dice l'elenco, piano — mai la casella */
+    .accerco, .cerco { padding: 4px 8px; font-size: 11.5px; color: var(--neutro); }
+    .cerco[hidden] { display: none; }
     .list { border: 1px solid #D9E2EC; border-radius: 10px; max-height: 320px; overflow: auto; margin-top: 6px; }
     .list label { display: flex; gap: 8px; padding: 9px 10px; font-size: 12px; cursor: pointer; align-items: baseline; border-bottom: 1px solid #EEF2F6; }
     .list label:hover { background: #F4F8FB; }

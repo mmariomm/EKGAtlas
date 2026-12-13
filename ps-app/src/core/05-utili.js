@@ -65,13 +65,22 @@
   // dopo un ordine il dialogo delle etichette si apre da solo SOLO se dalla
   // Conferma non ha toccato niente (toccatoDopo). Se no, un tocco su «Stampa».
   const TOCCO = "tocco.v1";
-  let toccoQui = 0, toccoScritto = 0;
+  let toccoQui = 0, toccoScritto = 0, toccoT = 0;
   const nellaStampa = (e) => (e.composedPath ? e.composedPath() : []).some((x) => x && x.id === "psassist-print");
+  // (3.98.6) un tasto non scrive nella memoria del browser: al più una scrittura al secondo, e l'ultima arriva
+  // sempre (un secondo dopo). Ogni scrittura è un «storage» in tutte le altre schede del gestionale.
+  const TOCCO_OGNI_MS = 1000;
+  function scriviTocco() {
+    toccoT = 0;
+    toccoScritto = Date.now();
+    try { localStorage.setItem(NS + TOCCO, String(toccoQui)); } catch { /* resta quello di questa scheda */ }
+  }
   function segnaTocco() {
     toccoQui = Date.now();
-    if (toccoQui - toccoScritto < 300) return;
-    toccoScritto = toccoQui;
-    try { localStorage.setItem(NS + TOCCO, String(toccoQui)); } catch { /* resta quello di questa scheda */ }
+    if (toccoT) return;
+    const fa = toccoQui - toccoScritto;
+    if (fa >= TOCCO_OGNI_MS) scriviTocco();
+    else toccoT = setTimeout(scriviTocco, TOCCO_OGNI_MS - fa);
   }
   function toccatoDopo(t) {
     if (!t) return false;
@@ -90,8 +99,8 @@
   function osservaScrittura() {
     if (scrittura.attivo) return;
     scrittura.attivo = true;
-    document.addEventListener("keydown", (e) => { if (e.isTrusted && !nellaStampa(e)) segnaTocco(); }, true);
-    document.addEventListener("pointerdown", (e) => { if (e.isTrusted && !nellaStampa(e)) segnaTocco(); }, true);
+    document.addEventListener("keydown", (e) => { if (e.isTrusted && !nellaStampa(e)) segnaTocco(); }, { capture: true, passive: true });
+    document.addEventListener("pointerdown", (e) => { if (e.isTrusted && !nellaStampa(e)) segnaTocco(); }, { capture: true, passive: true });
     document.addEventListener("keydown", (e) => {
       if (dalGestionale(e)) { scrittura.tasto = Date.now(); scrittura.toccato = true; }
       else if (e.isTrusted && nelPannello(e)) {
@@ -100,7 +109,7 @@
         if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { scrittura.pannello = 0; scrittura.campoPannello = false; }
         else if (eCampo(t)) { scrittura.pannello = Date.now(); scrittura.campoPannello = true; }
       }
-    }, true);
+    }, { capture: true, passive: true });
     // il cursore in un campo conta se ce l'ha messo lui (un campo col fuoco
     // automatico, appena caricata la pagina, non è qualcuno che scrive);
     // nel pannello, un tocco su un bottone («Conferma») vuol dire che ha smesso
@@ -110,10 +119,11 @@
         scrittura.campoPannello = eCampo(e.composedPath()[0]);
         if (!scrittura.campoPannello) scrittura.pannello = 0;
       }
-    }, true);
+    }, { capture: true, passive: true });
     const cambia = (e) => { if (dalGestionale(e) && eCampo(e.target)) scrittura.cambiato = true; };
-    document.addEventListener("input", cambia, true);
-    document.addEventListener("change", cambia, true);
+    // (3.98.6: tutti passivi, e a ogni tasto solo un numero e un sì: niente memoria del browser, niente pagina da guardare)
+    document.addEventListener("input", cambia, { capture: true, passive: true });
+    document.addEventListener("change", cambia, { capture: true, passive: true });
   }
   // Nel pannello: il cursore in un suo campo (messo lì da lui), o un tasto da
   // poco in un suo campo. Conta solo per quello che lo interromperebbe adesso
@@ -139,6 +149,116 @@
     }
     if (Date.now() - scrittura.tasto < TASTO_MS) return "un tasto premuto da poco";
     return "";
+  }
+
+  // ---- Il medico scrive in un campo NOSTRO (3.98.6) ----
+  // Dal PC vero: «a ogni tasto un ritardo, e il Bloc Maiusc si azzera; anche nella terapia, perché cerca».
+  // Le regole, per ogni campo: (1) un tasto non aspetta niente — nei gestori solo cose da poco; (2) il campo
+  // resta lo stesso nodo mentre si scrive: si rifà quello che gli sta intorno, mai lui (né il fuoco, né il
+  // cursore); (3) quello che ha scritto resta com'è — si normalizza solo la copia per cercare; (4) una ricerca
+  // parte mezzo secondo dopo l'ultimo tasto, un tasto nuovo la rimanda, e una risposta per un testo vecchio
+  // non si mostra; un'anteprima locale (la riga «Inserisci: …») si rifà al più una volta per fotogramma;
+  // (5) mentre cerca lo dice nell'elenco («Cerco…»), mai nel campo.
+  const CERCA_PAUSA_MS = 500;      // una ricerca: mezzo secondo dopo l'ultimo tasto
+  const DISEGNO_PAUSA_MS = 1500;   // un ridisegno da fuori (dati arrivati, il tempo che passa) aspetta la pausa
+  const TESTO_PAUSA_MS = 30e3;     // …in un testo lungo (una textarea) aspetta che l'abbia lasciato
+  // l'ultimo «input» in un nostro campo: quando, e quale (ascoltaBattute)
+  const battuta = { t: 0, el: null };
+  const TIPI_TESTO = /^(text|search|tel|email|url|password)$/i;   // (un numero — le copie — no: si cambia e si lascia)
+  const eTesto = (el) => !!el && (el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && TIPI_TESTO.test(el.type || "text")));
+  // Su una radice nostra (il pannello, la Tabella esami): quando si scrive, e quando si smette di scrivere
+  // (Invio, Esc, Tab, F2, una scorciatoia col Ctrl, un tocco: un gesto, non una lettera — quello che ne segue non
+  // aspetta. Il Maiusc e il Bloc Maiusc no: sono lettere che stanno arrivando).
+  function ascoltaBattute(root) {
+    root.addEventListener("input", (e) => {
+      const t = e.composedPath ? e.composedPath()[0] : e.target;
+      if (eTesto(t)) { battuta.t = performance.now(); battuta.el = t; }
+    }, { capture: true, passive: true });
+  }
+  // (3.99.0) i gesti si ascoltano sulla finestra, per primi: Esc e F2 del pannello (e il filtro dei Pazienti) li
+  // fermano lì, alla finestra, prima che arrivino alla radice — e il ridisegno che ne segue non deve aspettare
+  addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === "Escape" || e.key === "Tab" || /^F\d+$/.test(e.key) || ((e.ctrlKey || e.metaKey) && !e.altKey)) battuta.t = 0;
+  }, { capture: true, passive: true });
+  addEventListener("pointerdown", () => { battuta.t = 0; }, { capture: true, passive: true });
+  // Sta scrivendo in un campo di `root`, col cursore ancora lì? Quanto manca alla pausa (ms), o 0.
+  function staBattendo(root) {
+    const el = battuta.el;
+    if (!el || !battuta.t || !el.isConnected) return 0;
+    const r = el.getRootNode();
+    if ((root && r !== root) || r.activeElement !== el) return 0;
+    return Math.max(0, (el.tagName === "TEXTAREA" ? TESTO_PAUSA_MS : DISEGNO_PAUSA_MS) - (performance.now() - battuta.t));
+  }
+  // Una ricerca che aspetta la pausa. f() la (ri)arma; f.ora() la fa subito (Invio); f.annulla(). La funzione
+  // riceve `vale()`: falso appena un tasto (o un annullo) è arrivato dopo di lei — la sua risposta si butta.
+  function dopoPausa(fn, ms = CERCA_PAUSA_MS) {
+    let t = 0, gen = 0;
+    const via = () => { t = 0; const g = gen; return fn(() => g === gen); };
+    const f = () => { clearTimeout(t); gen++; t = setTimeout(via, ms); };
+    f.ora = () => { clearTimeout(t); gen++; return via(); };
+    f.annulla = () => { clearTimeout(t); t = 0; gen++; };
+    f.inAttesa = () => !!t;
+    return f;
+  }
+  // Un'anteprima tutta locale: al più una volta per fotogramma, fuori dal tasto. f.ora(): subito.
+  function perFotogramma(fn) {
+    let r = 0;
+    const f = () => { if (!r) r = requestAnimationFrame(() => { r = 0; fn(); }); };
+    f.ora = () => { if (r) cancelAnimationFrame(r); r = 0; fn(); };
+    return f;
+  }
+  // Una scrittura che può aspettare (la bozza, lo stato dell'interfaccia): l'ultima, dopo `ms` senza tasti.
+  function piuTardi(fn, ms = 400) {
+    let t = 0;
+    const f = () => { clearTimeout(t); t = setTimeout(() => { t = 0; fn(); }, ms); };
+    f.ora = () => { if (!t) return; clearTimeout(t); t = 0; fn(); };
+    f.annulla = () => { clearTimeout(t); t = 0; };
+    return f;
+  }
+  // ---- rifaiTenendo: il contenuto di `box` rifatto da `html`, ma il campo dove si sta scrivendo (`campo`,
+  // ritrovato per id) resta lo STESSO nodo, e con lui i suoi contenitori: niente si stacca sotto le dita — né il
+  // fuoco, né il cursore, né le maiuscole, né (sul telefono) la tastiera. Del campo non si tocca il valore né lo
+  // stile; gli altri attributi si aggiornano. Se nel nuovo html quel campo non c'è (o non è dove era), false: il
+  // contenuto è rifatto intero. Chi lega gli ascolti per elemento li lega una volta sola al campo tenuto.
+  // (Lo stesso testo nel pannello, src/core/05-utili.js, e nell'app del telefono, public/ponte/app.js.)
+  function rifaiTenendo(box, html, campo) {
+    const t = document.createElement("template");
+    t.innerHTML = html;
+    const nuovo = campo && campo.id && box.contains(campo) ? t.content.querySelector("#" + CSS.escape(campo.id)) : null;
+    const catena = (a, fine) => { const l = []; for (let x = a; x && x !== fine; x = x.parentNode) l.push(x); return l; };
+    const vecchi = nuovo ? catena(campo, box) : [], nuovi = nuovo ? catena(nuovo, t.content) : [];
+    if (!nuovo || vecchi.length !== nuovi.length || vecchi.some((x, i) => x.nodeName !== nuovi[i].nodeName) || (campo.type || "") !== (nuovo.type || "")) {
+      box.innerHTML = html;
+      return false;
+    }
+    let pv = box, pn = t.content;
+    for (let i = vecchi.length - 1; i >= 0; i--) {
+      const v = vecchi[i], n = nuovi[i], tieni = i === 0 ? ["value", "style"] : [];
+      for (const x of [...pv.childNodes]) if (x !== v) pv.removeChild(x);
+      while (pn.firstChild && pn.firstChild !== n) pv.insertBefore(pn.firstChild, v);
+      while (n.nextSibling) pv.appendChild(n.nextSibling);
+      for (const a of [...v.attributes]) if (!tieni.includes(a.name) && !n.hasAttribute(a.name)) v.removeAttribute(a.name);
+      for (const a of [...n.attributes]) if (!tieni.includes(a.name) && v.getAttribute(a.name) !== a.value) v.setAttribute(a.name, a.value);
+      pv = v; pn = n;
+    }
+    return true;
+  }
+  // ---- fine rifaiTenendo
+  // Un ascolto legato a un elemento una volta sola (il campo tenuto da rifaiTenendo li ha già).
+  const primaVolta = (el, k) => { if (!el) return false; const s = el._psaLegati || (el._psaLegati = new Set()); if (s.has(k)) return false; s.add(k); return true; };
+  // Il campo di testo col fuoco in `root`, e dove ha il cursore (per rimetterlo uguale dopo un ridisegno).
+  function cursoreDi(root) {
+    const a = root && root.activeElement;
+    if (!eTesto(a) || !a.id) return null;
+    try { return { id: a.id, a: a.selectionStart, b: a.selectionEnd, dir: a.selectionDirection || "none", su: a.scrollTop }; } catch { return { id: a.id, a: null }; }
+  }
+  // …e rimesso: il fuoco (se non è andato altrove) e lo stesso cursore.
+  function rimettiCursore(root, c, fuocoLibero = true) {
+    const el = c && root.getElementById ? root.getElementById(c.id) : null;
+    if (!eTesto(el)) return;
+    if (root.activeElement !== el) { if (!fuocoLibero) return; el.focus({ preventScroll: true }); }
+    if (c.a == null) return;
+    try { if (el.selectionStart !== c.a || el.selectionEnd !== c.b) el.setSelectionRange(c.a, c.b, c.dir); el.scrollTop = c.su; } catch { /* niente */ }
   }
 
   function param(url, name) {

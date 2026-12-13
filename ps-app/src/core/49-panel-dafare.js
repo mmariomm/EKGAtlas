@@ -546,7 +546,9 @@
       });
       // trascinare dalla maniglia ⋮⋮, col mouse o col dito
       pop.addEventListener("pointerdown", (ev) => { const g = ev.target.closest(".dfgrip"); if (g) this.dfTrascina(ev, g.closest(".dfi")); });
-      inp.addEventListener("input", () => { if (this._df) this._df.testo = inp.value; this.dfSuggerisci(inp); });
+      // (3.98.6) un tasto: il testo; «promemoria: …» sotto il campo al prossimo fotogramma
+      const suggerisci = perFotogramma(() => { if (inp.isConnected) this.dfSuggerisci(inp); });
+      inp.addEventListener("input", () => { if (this._df) this._df.testo = inp.value; suggerisci(); });
       inp.addEventListener("keydown", (ev) => {
         if (ev.key !== "Enter") return;
         ev.preventDefault();
@@ -615,7 +617,9 @@
     perLega(inp, box, ep) {
       if (!inp || !box) return;
       const rifai = () => this.perAggiorna(inp, box, typeof ep === "function" ? ep() : ep);
-      inp.addEventListener("input", rifai);
+      // (3.98.6) «per chi?» cerca fra i pazienti: al prossimo fotogramma, non nel tasto
+      const presto = perFotogramma(() => { if (inp.isConnected) rifai(); });
+      inp.addEventListener("input", presto);
       box.addEventListener("pointerdown", (ev) => { if (ev.target.closest("button")) ev.preventDefault(); });
       box.addEventListener("click", (ev) => {
         const b = ev.target.closest("button");

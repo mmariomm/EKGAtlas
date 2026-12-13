@@ -56,6 +56,60 @@
   const FINITE = new Set(["nuova associazione", "revocata", "scaduta"]);
 
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  // ---- Mentre il medico scrive (3.98.6) ----
+  // «A ogni tasto un ritardo, e il Bloc Maiusc si azzera»: su iOS un campo rifatto (o ripreso col fuoco) torna
+  // con la tastiera di partenza — Maiusc e Bloc Maiusc spenti — e la tastiera stessa scende e risale. Le regole,
+  // come sul PC (src/core/05-utili.js): niente di pesante nel tasto; il campo resta lo STESSO nodo, sempre (un
+  // ridisegno lo tiene: rifaiTenendo); quello che ha scritto non si tocca; quello che chiede al PC parte mezzo
+  // secondo dopo l'ultimo tasto e una risposta per un testo vecchio non si mostra; le anteprime locali una volta
+  // per fotogramma; «Cerco…» nell'elenco, mai nel campo.
+  const CERCA_PAUSA_MS = 500;
+  const TIPI_TESTO = /^(text|search|tel|email|url|number|password)$/i;
+  const eTesto = (el) => !!el && (el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && TIPI_TESTO.test(el.type || "text")));
+  function dopoPausa(fn, ms = CERCA_PAUSA_MS) {
+    let t = 0, gen = 0;
+    const via = () => { t = 0; const g = gen; return fn(() => g === gen); };
+    const f = () => { clearTimeout(t); gen++; t = setTimeout(via, ms); };
+    f.ora = () => { clearTimeout(t); gen++; return via(); };
+    f.annulla = () => { clearTimeout(t); t = 0; gen++; };
+    f.inAttesa = () => !!t;
+    return f;
+  }
+  function perFotogramma(fn) {
+    let r = 0;
+    const f = () => { if (!r) r = requestAnimationFrame(() => { r = 0; fn(); }); };
+    f.ora = () => { if (r) cancelAnimationFrame(r); r = 0; fn(); };
+    return f;
+  }
+  // ---- rifaiTenendo: il contenuto di `box` rifatto da `html`, ma il campo dove si sta scrivendo (`campo`,
+  // ritrovato per id) resta lo STESSO nodo, e con lui i suoi contenitori: niente si stacca sotto le dita — né il
+  // fuoco, né il cursore, né le maiuscole, né (sul telefono) la tastiera. Del campo non si tocca il valore né lo
+  // stile; gli altri attributi si aggiornano. Se nel nuovo html quel campo non c'è (o non è dove era), false: il
+  // contenuto è rifatto intero. Chi lega gli ascolti per elemento li lega una volta sola al campo tenuto.
+  // (Lo stesso testo nel pannello, src/core/05-utili.js, e nell'app del telefono, public/ponte/app.js.)
+  function rifaiTenendo(box, html, campo) {
+    const t = document.createElement("template");
+    t.innerHTML = html;
+    const nuovo = campo && campo.id && box.contains(campo) ? t.content.querySelector("#" + CSS.escape(campo.id)) : null;
+    const catena = (a, fine) => { const l = []; for (let x = a; x && x !== fine; x = x.parentNode) l.push(x); return l; };
+    const vecchi = nuovo ? catena(campo, box) : [], nuovi = nuovo ? catena(nuovo, t.content) : [];
+    if (!nuovo || vecchi.length !== nuovi.length || vecchi.some((x, i) => x.nodeName !== nuovi[i].nodeName) || (campo.type || "") !== (nuovo.type || "")) {
+      box.innerHTML = html;
+      return false;
+    }
+    let pv = box, pn = t.content;
+    for (let i = vecchi.length - 1; i >= 0; i--) {
+      const v = vecchi[i], n = nuovi[i], tieni = i === 0 ? ["value", "style"] : [];
+      for (const x of [...pv.childNodes]) if (x !== v) pv.removeChild(x);
+      while (pn.firstChild && pn.firstChild !== n) pv.insertBefore(pn.firstChild, v);
+      while (n.nextSibling) pv.appendChild(n.nextSibling);
+      for (const a of [...v.attributes]) if (!tieni.includes(a.name) && !n.hasAttribute(a.name)) v.removeAttribute(a.name);
+      for (const a of [...n.attributes]) if (!tieni.includes(a.name) && v.getAttribute(a.name) !== a.value) v.setAttribute(a.name, a.value);
+      pv = v; pn = n;
+    }
+    return true;
+  }
+  // ---- fine rifaiTenendo
   const hhmm = (ts) => { const d = new Date(ts); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
   // I tempi si scrivono in un modo solo: una durata «50′», «1h40»; un'ora «11:30» (con «domani» o «ieri» se non è oggi)
   const durata = (min) => (min >= 60 ? `${Math.floor(min / 60)}h${min % 60 ? String(min % 60).padStart(2, "0") : ""}` : `${min}′`);
@@ -260,7 +314,7 @@
     discoChiaveP = null;
     try {
       const chiavi = await cassaFai("readonly", (st) => st.getAllKeys());
-      for (const k of chiavi || []) if (typeof k === "string" && (k.startsWith("copia.") || k.startsWith("copia:") || k.startsWith("coda:"))) await cassaTogli(k);
+      for (const k of chiavi || []) if (typeof k === "string" && (k.startsWith("copia.") || k.startsWith("copia:") || k.startsWith("coda:") || k.startsWith("codaf:"))) await cassaTogli(k);
     } catch { /* la cassa non risponde: niente da togliere qui */ }
     S.fileIdx = {};
     S.azioni = [];   // (3.97.1: la coda era cifrata con la stessa chiave)
@@ -935,7 +989,7 @@
     appuntiAvvia();   // (i pin «Da rivedere»: la chiave d'accordo col PC, poi letti — una volta)
     if (S.vista.nome === "dispositivi") caricaDispositivi(true);   // (3.96.8: collegati con Dispositivi davanti — dopo «Dimentica» dell'attivo —: le sue postazioni e stampanti)
     // il codice dell'associazione si guarda solo adesso, accanto a quello sotto il QR del PC: poi non serve
-    carica().then(() => { if (nuova && S.fase === "pronta") avviso(`Associato · codice ${codice}`); azInvia(); });
+    carica().then(() => { if (nuova && S.fase === "pronta") avviso(`Associato · codice ${codice}`); azInvia(); gInvia(); });
   }
   // (3.87) La chiave nuova: un ECDH dentro questa sessione cifrata (il QR non ha queste chiavi pubbliche), e
   // da lì e da K la chiave che prende il posto di K, qui e sul PC. Un PC di prima non conosce `rinnova`:
@@ -1026,7 +1080,7 @@
       if (Number.isFinite(m.ora)) S.scarto = Math.round(m.ora - (mio.t0 + Date.now()) / 2);
       if (mio.rinnovo) { if (S.rinnovo) S.rinnovo.fatto(true); return; }   // (la sessione nuova, con la chiave nuova: si continua da dov'eri)
       // (senza aspettare qui: la risposta passa da questa stessa fila)
-      chiedi("ciao", {}, TEMPO, true).then((d) => {
+      chiedi("ciao", { ora: Date.now() }, TEMPO, true).then((d) => {   // (3.98.5 `ora`: il PC misura il nostro orologio — la coda: ponteCodaGate)
         const nuova = S.classifica;   // un QR appena inquadrato
         // il PC ha detto chi è: il nome e la versione (per il menu e Dispositivi); un QR nuovo che prenderebbe il
         // posto di un PC che c'è: prima si chiede (S.sostituisci)
@@ -1065,6 +1119,8 @@
   const errDa = (d) => Object.assign(new Error(d.errore || "Non riuscito sul PC"), { dalPc: true, dati: d.dati, incerto: !!d.incerto, dimesso: !!d.dimesso, scaduta: !!d.scaduto, smart: d.smart || null, occupato: !!d.occupato,
     impegnato: !!d.impegnato, senzaLink: !!d.senzaLink, area: areaTerDa(d.area), riprova: d.riprova === true,
     rifiutata: !!d.rifiutata, solaLettura: !!d.solaLettura,
+    // (3.98.5: «non adesso» — niente fatto, si rimanda — e la porta dei 10 minuti della coda: gNonAdesso)
+    nonAdesso: !!d.nonAdesso, sessione: !!d.sessione, pausa: !!d.pausa, senzaGestionale: !!d.senzaGestionale, codaFerma: !!d.codaFerma,
     ricarica: Array.isArray(d.cambiati) || Array.isArray(d.chiusi) ? [...(d.cambiati || []), ...(d.chiusi || [])] : null });
   // (la Terapia fermata dal gestionale su un'altra area: l'area del paziente `k` e i due nomi — dal PC, controllati)
   const areaTerDa = (x) => (x && typeof x === "object" && typeof x.k === "string" && x.k && x.k.length <= 44 && typeof x.da === "string" && x.da
@@ -1157,7 +1213,7 @@
   }
   // la presa nuova (o il PC tornato): le domande in sospeso, di nuovo — cifrate
   // di nuovo, con lo stesso numero
-  function rimanda() { for (const a of S.attese.values()) spedisci(a); setTimeout(azInvia, 0); }
+  function rimanda() { for (const a of S.attese.values()) spedisci(a); setTimeout(azInvia, 0); setTimeout(gInvia, 0); }
   function scaduta(id) {
     const a = S.attese.get(id);
     if (!a || a.scaduta) { if (a) S.attese.delete(id); return; }
@@ -1333,8 +1389,9 @@
     }).catch(() => {});
     return azFila;
   }
-  const azValida = (a) => !!a && typeof a === "object" && typeof a.id === "string" && /^[\w-]{8,40}$/.test(a.id) && AZ_TIPI.has(a.tipo)
-    && typeof a.ep === "string" && Number.isFinite(a.quando) && (a.tipo === "posto" ? typeof a.dove === "string" : typeof a.pid === "string");
+  const azValida = (a) => !!a && typeof a === "object" && typeof a.id === "string" && /^[\w-]{8,40}$/.test(a.id) && (AZ_TIPI.has(a.tipo) || a.tipo === "g")
+    && typeof a.ep === "string" && Number.isFinite(a.quando)
+    && (a.tipo === "g" ? typeof a.cmd === "string" && !!a.args && typeof a.args === "object" : a.tipo === "posto" ? typeof a.dove === "string" : typeof a.pid === "string");
   // all'apertura: le code di tutti i PC di questo telefono (quella di un PC che non c'è più, via)
   async function azCarica() {
     if (senzaCassa) return;
@@ -1350,13 +1407,15 @@
       let c = null;
       try { c = k && x && x.iv && x.ct ? JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: x.iv, additionalData: azTesto(id) }, k, x.ct))) : null; } catch { c = null; }
       if (!c || c.pc !== pc || !Array.isArray(c.l)) continue;
-      for (const a of c.l) if (azValida(a) && !S.azioni.some((b) => b.id === a.id)) S.azioni.push({ ...a, pc, stato: a.stato === "no" ? "no" : "attesa", dopo: 0 });
+      for (const a of c.l) if (azValida(a) && !S.azioni.some((b) => b.id === a.id)) S.azioni.push({ ...a, pc, stato: a.stato === "no" ? "no" : a.stato === "dubbio" && a.tipo === "g" ? "dubbio" : "attesa", dopo: 0, ora: 0 });
     }
     azScadute();
   }
   function azTogliPc(pc) {
     S.azioni = S.azioni.filter((a) => a.pc !== pc);
     azFila = azFila.then(() => cassaTogli(azK(pc))).catch(() => {});
+    // (3.98.5: e i PDF da stampare che aspettavano con lui)
+    azFila = azFila.then(async () => { for (const k of (await cassaFai("readonly", (st) => st.getAllKeys())) || []) if (typeof k === "string" && k.startsWith(`codaf:${pc}:`)) await cassaTogli(k); }).catch(() => {});
   }
   // (3.96.4) lo stesso PC associato di nuovo: un id nuovo, la sua coda con lui
   function azRinomina(da, a) {
@@ -1535,7 +1594,7 @@
     try {
       for (;;) {
         if (!S.coppia || S.coppia.id !== pc || !S.canale || S.fase !== "pronta" || !pronto()) break;
-        const a = S.azioni.find((x) => x.pc === pc && x.stato === "attesa");
+        const a = S.azioni.find((x) => x.pc === pc && x.stato === "attesa" && x.tipo !== "g");   // (le scritture nel gestionale: gInvia)
         if (!a) break;
         if (a.dopo > Date.now()) { azPoi(a.dopo - Date.now()); break; }
         if (!(Date.now() - a.quando < AZ_MS)) { azNo(a, "più vecchia di 12 ore: non mandata"); continue; }
@@ -1590,7 +1649,7 @@
   let tAzLista = 0;
   function azRileggi() { clearTimeout(tAzLista); tAzLista = setTimeout(() => { if (S.canale && S.fase === "pronta" && pronto()) aggiornaLista(true); }, 600); }
   // (la sessione aperta, la rete tornata, l'app davanti: lo dicono gli altri; qui, ogni 3 secondi, chi aspetta un'ora)
-  setInterval(() => { if (document.visibilityState === "visible" && S.azioni.some((a) => a.stato === "attesa")) azInvia(); }, 3e3);
+  setInterval(() => { if (document.visibilityState === "visible" && S.azioni.some((a) => a.stato === "attesa" && a.tipo !== "g")) azInvia(); }, 3e3);
   // ---- quello che si vede della coda
   // com'è una modifica, con le parole dell'app
   function azStato(a) {
@@ -1621,12 +1680,15 @@
   // la riga in testata, quando c'è qualcosa in coda: «3 in attesa di connessione», «Salvo…», «Salvato», «1 non applicata»
   function azChip() {
     const pc = S.coppia && S.coppia.id;
-    const mie = S.azioni.filter((a) => a.pc === pc && azAperta(a)), no = S.azioni.filter((a) => a.stato === "no").length;
+    const mie = S.azioni.filter((a) => a.pc === pc && azAperta(a) && a.tipo !== "g"), no = S.azioni.filter((a) => a.stato === "no" && a.tipo !== "g").length;
     const altre = new Map();
     for (const a of S.azioni) if (a.pc !== pc && azAperta(a)) altre.set(a.pc, (altre.get(a.pc) || 0) + 1);
-    const salvate = S.azioni.some((a) => a.pc === pc && a.stato === "salvata");
+    const salvate = S.azioni.some((a) => a.pc === pc && a.stato === "salvata" && a.tipo !== "g");
     const parti = [];
     let tono = "";
+    // (3.98.5) prima le scritture nel gestionale: «1 non inviata», «1 da controllare», «2 da inviare al gestionale»
+    const g = gChipParti(pc);
+    parti.push(...g.parti); tono = g.tono;
     if (no) { parti.push(no === 1 ? "1 non applicata" : `${no} non applicate`); tono = "err"; }
     if (mie.length) {
       const st = azStato(mie[0]), n = mie.length;
@@ -1638,21 +1700,247 @@
     for (const [x, n] of altre) parti.push(`${n} in attesa di «${azNomePc(x)}»`);
     if (altre.size) tono = tono || "warn";
     if (!parti.length && salvate) { parti.push("Salvato"); tono = "ok"; }
+    if (!parti.length && g.fatta) { parti.push("Inviata al gestionale"); tono = "ok"; }
     if (!parti.length) return "";
     return `<button type="button" class="azchip ${tono}" data-a="coda" aria-label="Modifiche dal telefono: ${esc(parti.join(", "))}. Tocca per vederle"><span class="azp"><i aria-hidden="true"></i><span>${esc(parti.join(" · "))}</span></span></button>`;
   }
   // la lista: che cosa, quando, per quale PC, com'è — «Annulla» su ognuna che non è ancora partita
   function foglioCoda() {
     if (!S.codaFoglio) return "";
-    const l = [...S.azioni].sort((a, b) => (a.stato === "no" ? 0 : 1) - (b.stato === "no" ? 0 : 1));
+    const l = S.azioni.filter((a) => a.tipo !== "g").sort((a, b) => (a.stato === "no" ? 0 : 1) - (b.stato === "no" ? 0 : 1));
+    const lg = S.azioni.filter((a) => a.tipo === "g");   // (3.98.5: le scritture nel gestionale, a parte e nel loro ordine)
     const riga = (a) => `<div class="azr ${esc(a.stato)}"><div class="azt"><b>${esc(azCosa(a))}</b><small>${esc(alle(a.quando))} · «${esc(azNomePc(a.pc))}»</small><span class="azst">${esc(azStato(a))}</span></div>${
       a.stato === "attesa" ? `<button type="button" class="azbtn" data-a="azannulla" data-id="${esc(a.id)}">Annulla</button>`
       : a.stato === "no" ? `<button type="button" class="azbtn" data-a="azok" data-id="${esc(a.id)}">OK</button>` : ""}</div>`;
     return `<div class="foglio" role="dialog" aria-modal="true" aria-label="Modifiche dal telefono"><button type="button" class="velo" data-a="codachiudi" aria-label="Chiudi"></button>
       <div class="pannello" data-k="coda"><div class="capo"><b>Modifiche dal telefono</b><button type="button" class="chiudi" data-a="codachiudi">Chiudi</button></div>
-      <div class="carta azl">${l.length ? l.map(riga).join("") : `<div class="vuoto">Niente in attesa: tutto salvato sul PC.</div>`}</div>
-      <p class="piede">Partono da sole appena il PC risponde, con l'app aperta. Ad app chiusa non parte niente: si riprende alla prossima apertura.</p></div></div>`;
+      ${lg.length ? `<div class="lbl">Da inviare al gestionale</div><div class="carta azl">${lg.map(gRiga).join("")}</div>
+      <p class="piede gpiede">Partono da sole solo se il PC torna entro 10 minuti dalla conferma, con l'app aperta; dopo, solo col tuo «Invia ora». Mai due volte. Ad app chiusa non parte niente.</p>` : ""}
+      ${l.length || !lg.length ? `${lg.length ? `<div class="lbl">Modifiche dal telefono</div>` : ""}<div class="carta azl">${l.length ? l.map(riga).join("") : `<div class="vuoto">Niente in attesa: tutto salvato sul PC.</div>`}</div>` : ""}
+      ${l.length || !lg.length ? `<p class="piede">Partono da sole appena il PC risponde, con l'app aperta. Ad app chiusa non parte niente: si riprende alla prossima apertura.</p>` : ""}</div></div>`;
   }
+  // ---- (3.98.5) le scritture nel gestionale e le stampe, confermate col PC irraggiungibile (decisione del medico)
+  // Un ordine, una terapia, la cartella, un'accettazione, una stampa confermati quando il PC non risponde non si
+  // perdono e non fermano niente: vanno nella stessa coda, cifrata, del loro PC (tipo «g»), col numero (`id` = rq)
+  // di quel tocco — lo stesso fino alla fine, e il PC non la fa mai due volte (ponte.scritte, i registri della
+  // terapia e dell'accettazione: ponte-sw.js). Partono DA SOLE solo se la sessione con quel PC torna entro 10 minuti
+  // dalla conferma, con l'app davanti; dopo restano ferme, «da inviare al gestionale», con «Invia ora» ed «Elimina».
+  // Il PC misura i 10 minuti col suo orologio (ponteCodaGate). Mai fuse, mai scavalcate: per paziente, nell'ordine
+  // della conferma; una finita in dubbio ferma la fila di quel paziente finché il medico non decide. Il PC la
+  // controlla prima di scrivere (il paziente c'è ancora, la terapia vista, il testo di prima…): se il mondo è
+  // cambiato, «Non inviata: <perché>». Quando il PC risponde, tutto va come prima (gOffline: solo senza PC).
+  const G_AUTO = 10 * 60e3;
+  const G_RIPROVA = [3e3, 10e3, 30e3, 60e3];
+  const G_FATTA = 4000;   // «Inviata», poi se ne va
+  const G_NOMI = { ordina: "Ordine", terapia: "Terapia", cartella: "Cartella", accetta: "Accetta in ambulatorio", ristampa: "Ristampa", anagrafica: "Etichetta anagrafica",
+    etichetta: "Etichetta", stampa: "Stampa PDF", stampaReferto: "Stampa referto", ordineQui: "Stampa sul PC" };
+  const G_STAMPE = new Set(["ristampa", "anagrafica", "etichetta", "stampa", "stampaReferto", "ordineQui"]);
+  const gOffline = () => !S.coppia || !S.canale || S.fase !== "pronta" || !pronto();
+  const gDi = (pc) => S.azioni.filter((a) => a.tipo === "g" && (!pc || a.pc === pc));
+  const gLinea = (a) => (a.ep ? "p:" + a.ep : "s:");   // la fila: il paziente (le stampe senza paziente, una fila sola)
+  const gAuto = (a, ora = Date.now()) => ora - a.quando < G_AUTO;
+  const gFerma = (a) => a.stato === "attesa" && (a.ferma || !gAuto(a));
+  // davanti nella sua fila: niente prima di lei, nella stessa fila, ancora da fare o in dubbio
+  const gTesta = (a) => { for (const b of S.azioni) { if (b === a) return true; if (b.tipo === "g" && b.pc === a.pc && gLinea(b) === gLinea(a) && ["attesa", "invio", "dubbio"].includes(b.stato)) return false; } return false; };
+  const gDove = (a) => (a.dove ? ` · ${a.dove}` : "");
+  // ---- i file (un PDF da stampare): a parte nella cassa, cifrati come la coda («codaf:<PC>:<id>»)
+  const gFileK = (pc, id) => `codaf:${pc}:${id}`;
+  async function gFileScrivi(pc, id, u) {
+    if (senzaCassa) throw new Error("senza cassa");
+    const k = await discoChiave(), iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: azTesto(gFileK(pc, id)) }, k, u);
+    await cassaScrivi(gFileK(pc, id), { iv, ct });
+  }
+  async function gFileLeggi(pc, id) {
+    const x = await cassaLeggi(gFileK(pc, id)).catch(() => null), k = await cassaLeggi(DISCO_K).catch(() => null);
+    try { return x && k ? new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: x.iv, additionalData: azTesto(gFileK(pc, id)) }, k, x.ct)) : null; } catch { return null; }
+  }
+  const gFileVia = (a) => { if (a && a.file) cassaTogli(gFileK(a.pc, a.id)); };
+  // in coda: `o` = { kind, cmd, args, tempo, ep, nome, cosa, dove?, id? (il numero del tocco, se c'era già), file? }
+  function gMetti(o) {
+    if (!S.coppia) return null;
+    if (S.azioni.filter((a) => a.pc === S.coppia.id && (azAperta(a) || a.stato === "dubbio")).length >= AZ_MAX) { avviso("Troppe cose in attesa per questo PC: aspetta che le mandi", "err"); return null; }
+    const a = { id: o.id || nuovoRq(), pc: S.coppia.id, tipo: "g", kind: o.kind, cmd: o.cmd, args: o.args || {}, tempo: o.tempo || TEMPO, ep: o.ep || "", nome: o.nome || "",
+      cosa: String(o.cosa || G_NOMI[o.kind] || "").slice(0, 200), dove: o.dove || "", quando: Date.now(), stato: "attesa", dopo: 0, prove: 0, ...(o.file ? { file: true, size: o.size || 0 } : {}) };
+    S.azioni.push(a);
+    azSalva(a.pc);
+    if (!S.canale && (S.fase === "chiusa" || S.fase === "pc") && S.coppia) riapri();
+    render();
+    gInvia();
+    return a;
+  }
+  // ---- l'invio: una alla volta, solo al PC in uso, con la sessione aperta e l'app davanti
+  let gGiro = false, tG = 0;
+  const gPoi = (ms) => { clearTimeout(tG); tG = setTimeout(gInvia, Math.max(300, ms)); };
+  // quella che può partire da sola adesso (o quella che il medico ha toccato: `a.ora`)
+  function gProssima(pc, ora = Date.now()) {
+    let attesa = 0;
+    for (const a of S.azioni) {
+      if (a.tipo !== "g" || a.pc !== pc || a.stato !== "attesa" || !gTesta(a)) continue;
+      if (!a.ora && gFerma(a)) continue;
+      if (a.dopo > ora) { attesa = attesa ? Math.min(attesa, a.dopo - ora) : a.dopo - ora; continue; }
+      return a;
+    }
+    if (attesa) gPoi(attesa);
+    return null;
+  }
+  async function gInvia() {
+    const pc = S.coppia && S.coppia.id;
+    if (gGiro || !pc || gOffline() || document.visibilityState !== "visible") return;
+    gGiro = true;
+    try {
+      for (;;) {
+        if (!S.coppia || S.coppia.id !== pc || gOffline()) break;
+        const a = gProssima(pc);
+        if (!a) break;
+        await gUna(a);
+      }
+    } finally { gGiro = false; }
+    render();
+  }
+  // il comando, com'era al tocco, con la sua porta: l'ora della conferma e dell'invio (orologio del telefono) e il tocco
+  async function gManda(a, coda) {
+    if (a.kind === "stampa") {
+      const u = await gFileLeggi(a.pc, a.id);
+      if (!u) throw Object.assign(new Error("il PDF non è più sul telefono: sceglilo di nuovo"), { perso: true });
+      const n = Math.max(1, Math.ceil(u.length / PEZZO));
+      let d = null;
+      for (let i = 0; i < n && !(d && d.fine); i++) {
+        const b = b64(u.subarray(i * PEZZO, (i + 1) * PEZZO));
+        d = await chiedi("stampa", { ...a.args, i, n, size: u.length, b, coda }, (i === n - 1 ? ATTESA_STAMPA : 40e3) + perRete(b.length), false, { rq: `${a.id}-${i}` });
+      }
+      return d;
+    }
+    // (un referto si stampa solo se il PC l'ha offerto in questa sessione: gli esiti, prima — una lettura)
+    if (a.kind === "stampaReferto") await chiedi("esiti", { ep: a.ep, copia: true }, 40e3, true).catch(() => {});
+    return chiedi(a.cmd, { ...a.args, coda }, a.tempo, false, { rq: a.id });
+  }
+  // «non adesso»: niente fatto e nessun dubbio (il gestionale chiuso o alla pagina d'accesso, il PC in pausa o
+  // occupato, l'area sbagliata, la sessione caduta prima di partire) — resta, dentro i suoi minuti
+  const gNonAdesso = (e) => !!e && !e.incerto && !e.tempo && (e.offline || e.nonInviata || e.chiusa
+    || (e.dalPc && (e.nonAdesso || e.pausa || e.occupato || e.sessione || e.senzaGestionale || e.riprova || e.codaFerma)));
+  async function gUna(a) {
+    const aMano = !!a.ora;
+    a.ora = 0; a.stato = "invio"; a.errore = ""; render();
+    let d = null, e = null;
+    try { d = await gManda(a, { nato: a.quando, ora: Date.now(), ...(aMano ? { manuale: true } : {}) }); } catch (x) { e = x || new Error("Non riuscito sul PC"); }
+    if (!S.azioni.includes(a)) return;
+    if (!e) return gFatta(a, d);
+    if (e.perso) return gNo(a, e.message);
+    if (e.codaFerma) { a.stato = "attesa"; a.ferma = true; a.errore = ""; azSalva(a.pc); render(); return; }
+    if (gNonAdesso(e)) {
+      a.stato = "attesa";
+      a.errore = e.dalPc ? String(e.message || "").slice(0, 140) : "";
+      if (e.area && a.ep) { a.area = { k: e.area.k, a: e.area.a || "" }; if (a.kind === "terapia") terAreaMetti(a.ep, e); } else delete a.area;
+      a.prove = (a.prove || 0) + 1;
+      a.dopo = Date.now() + G_RIPROVA[Math.min(G_RIPROVA.length - 1, a.prove - 1)];
+      azSalva(a.pc); render();
+      return;
+    }
+    if (e.tempo || e.incerto || e.inviata) {
+      // non si sa se è partita: la sua fila si ferma qui, finché il medico non decide
+      a.stato = "dubbio";
+      a.motivo = e.incerto && e.message ? e.message : nonSo(`«${a.cosa}»`, true, G_STAMPE.has(a.kind));
+      azSalva(a.pc); render();
+      if (a.kind === "ordina") aggiornaOrdini();
+      return;
+    }
+    gNo(a, e.message || "il PC non l'ha fatta");
+  }
+  function gNo(a, motivo) {
+    a.stato = "no"; a.motivo = String(motivo || "").replace(/^Non (confermata|salvato|accettato|inviata)[.:]\s*/i, "") || "il PC non l'ha fatta";
+    gFileVia(a); delete a.file;
+    azSalva(a.pc);
+    avviso(`Non inviata: ${a.motivo}`, "err");
+    render();
+  }
+  function gFatta(a, d) {
+    a.stato = "salvata"; a.errore = ""; a.fino = Date.now() + G_FATTA;
+    gFileVia(a); delete a.file;
+    azSalva(a.pc);
+    try { gDopo(a, d && typeof d === "object" ? d : {}); } catch { /* la scheda si rilegge da sé */ }
+    setTimeout(() => { const i = S.azioni.indexOf(a); if (i >= 0 && a.stato === "salvata") { S.azioni.splice(i, 1); render(); } }, G_FATTA);
+    render();
+  }
+  // quello che fa la risposta del PC, come se fosse partita subito
+  function gDopo(a, d) {
+    if (a.kind === "ordina" || a.kind === "ristampa" || a.kind === "anagrafica") {
+      for (const o of d.ordini || []) if (!S.ordini.has(o.id)) ordineVisto(o.titolo ? o : { ...o, stato: "avvio", tono: "run", titolo: "Parte", testo: "Il PC ha preso la richiesta…", fine: false, ts: Date.now() });
+      aggiornaOrdini();
+    } else if (a.kind === "terapia") { terapieDalPc(a.ep, d); if (!Array.isArray(d.righe)) caricaTerapie(a.ep, true); S.terArea.delete(a.ep); }
+    else if (a.kind === "cartella") {
+      cartellaDalPc(a.ep, d);
+      const b = S.cbozze.get(a.ep);
+      for (const [n, x] of Object.entries((a.args && a.args.campi) || {})) if (b && b.get(n) && b.get(n).testo === x.dopo) b.delete(n);
+      S.cstato.delete(a.ep);
+    } else if (a.kind === "accetta") aggiornaLista(true);
+    avviso(`Inviata: ${a.cosa}${d.gia ? " (era già fatta)" : ""}`, "ok");
+  }
+  // ---- i tocchi del medico
+  // «Invia ora» (ferma, o in dubbio: lo STESSO numero — il PC dice com'è andata e non la rifà)
+  function gOra(id) {
+    const a = S.azioni.find((x) => x.id === id && x.tipo === "g");
+    if (!a || !(a.stato === "attesa" || a.stato === "dubbio") || !gTesta(a) || gOffline() || S.coppia.id !== a.pc) return;
+    a.stato = "attesa"; a.ora = Date.now(); a.dopo = 0; a.motivo = "";
+    render();
+    gInvia();
+  }
+  function gElimina(id) {
+    const a = S.azioni.find((x) => x.id === id && x.tipo === "g");
+    if (!a || a.stato === "invio") return;
+    S.azioni.splice(S.azioni.indexOf(a), 1);
+    gFileVia(a);
+    if (a.kind === "accetta") for (const [k, x] of S.acc) if (x && x.rq === a.id) S.acc.delete(k);
+    if (a.kind === "cartella") S.cstato.delete(a.ep);
+    azSalva(a.pc);
+    if (!S.azioni.length) S.codaFoglio = false;
+    render();
+    gInvia();
+  }
+  // ---- quello che si vede
+  function gStato(a, ora = Date.now()) {
+    if (a.stato === "no") return `Non inviata: ${a.motivo}`;
+    if (a.stato === "salvata") return "Inviata";
+    if (a.stato === "invio") return G_STAMPE.has(a.kind) ? "Mando a stampare…" : "Invio al gestionale…";
+    if (a.stato === "dubbio") return a.motivo || "Da controllare sul PC prima di rifarla";
+    if (!S.coppia || a.pc !== S.coppia.id) return `In attesa di «${azNomePc(a.pc)}»`;
+    if (gFerma(a)) return "Ferma: tocca per inviare";
+    const min = Math.max(1, Math.ceil((a.quando + G_AUTO - ora) / 60e3));
+    if (!gTesta(a)) return `In fila dopo quella di prima · parte da sola entro ${min} min, se il PC torna`;
+    return `Parte da sola entro ${min} min, se il PC torna${a.errore ? ` · ${a.errore}` : ""}`;
+  }
+  const gTitolo = (a) => (a.stato === "no" ? "Non inviata" : a.stato === "salvata" ? "Inviata" : a.stato === "dubbio" ? "Da controllare" : a.stato === "invio" ? "Invio…"
+    : gFerma(a) ? "Da inviare al gestionale" : "In attesa di invio");
+  const gTono = (a) => (a.stato === "no" ? "err" : a.stato === "salvata" ? "ok" : a.stato === "dubbio" ? "warn" : a.stato === "invio" ? "run" : "attesa");
+  // i bottoni: «Invia ora» (con la stampante, per una stampa), «Elimina», «OK», «Chiedi al PC», «Passa il PC all'area …»
+  function gBottoni(a) {
+    const id = esc(a.id), b = [];
+    const puo = !gOffline() && S.coppia && S.coppia.id === a.pc && gTesta(a);
+    if (a.stato === "attesa" && gFerma(a)) b.push(`<button type="button" class="azbtn pri" data-a="gora" data-id="${id}"${puo ? "" : " disabled"}>${G_STAMPE.has(a.kind) ? `Stampa ora${gDove(a)}` : "Invia ora"}</button>`);
+    if (a.stato === "dubbio") b.push(`<button type="button" class="azbtn pri" data-a="gora" data-id="${id}"${puo ? "" : " disabled"}>Chiedi al PC</button>`);
+    if (a.stato === "attesa" && a.area && a.ep) b.push(`<button type="button" class="azbtn" data-a="tarea" data-ep="${esc(a.ep)}">Passa il PC all'area ${esc(a.area.a || "giusta")}</button>`);
+    if (a.stato === "attesa" || a.stato === "dubbio") b.push(`<button type="button" class="azbtn" data-a="gvia" data-id="${id}">Elimina</button>`);
+    if (a.stato === "no") b.push(`<button type="button" class="azbtn" data-a="azok" data-id="${id}">OK</button>`);
+    return b.join("");
+  }
+  // la carta sul paziente: «In attesa di invio · Ordine: 3 esami — dolore toracico», confermata alle…, il conto alla rovescia
+  const gCarta = (a) => `<div class="ord gq ${gTono(a)}" role="status"><span class="seg-o">${a.stato === "salvata" ? "✓" : a.stato === "no" || a.stato === "dubbio" ? "!" : ""}</span><span class="c"><b>${esc(gTitolo(a))} · ${esc(a.cosa)}</b><span>${
+    esc(`confermata ${alle(a.quando)}${gDove(a)}`)}</span><small>${esc(gStato(a))}</small></span><span class="gbtn">${gBottoni(a)}</span></div>`;
+  const gCarteDi = (ep) => (ep ? gDi(S.coppia && S.coppia.id).filter((a) => a.ep === ep).map(gCarta).join("") : "");
+  // la riga della lista
+  const gRiga = (a) => `<div class="azr g ${esc(a.stato)}${gFerma(a) ? " ferma" : ""}"><div class="azt"><b>${esc(a.cosa)}</b><small>${esc([a.nome, `confermata ${alle(a.quando)}`, `«${azNomePc(a.pc)}»`].filter(Boolean).join(" · "))}${esc(gDove(a))}</small><span class="azst">${esc(gStato(a))}</span></div><span class="gbtn">${gBottoni(a)}</span></div>`;
+  // le parti della testata: «2 da inviare al gestionale», «1 da controllare», «1 non inviata»
+  function gChipParti(pc) {
+    const l = gDi(pc), parti = [];
+    const attesa = l.filter((a) => a.stato === "attesa" || a.stato === "invio").length, dubbio = l.filter((a) => a.stato === "dubbio").length, no = l.filter((a) => a.stato === "no").length;
+    if (no) parti.push(no === 1 ? "1 non inviata" : `${no} non inviate`);
+    if (dubbio) parti.push(`${dubbio} da controllare`);
+    if (attesa) parti.push(l.some((a) => a.stato === "invio") ? "Invio al gestionale…" : `${attesa} da inviare al gestionale`);
+    return { parti, tono: no ? "err" : dubbio || attesa ? "warn" : "", fatta: l.some((a) => a.stato === "salvata") };
+  }
+  // il conto alla rovescia si muove da sé (una volta ogni 15 secondi, se c'è qualcosa da contare)
+  // (3.99.0: anche col medico in un campo — il ridisegno tiene il campo, o aspetta: render({ fuori }))
+  setInterval(() => { if (document.visibilityState === "visible" && S.azioni.some((a) => a.tipo === "g" && a.stato === "attesa")) { render({ fuori: true }); gInvia(); } }, 15e3);
   // ---- fine coda
 
   // ------------------------------------------------------------- i comandi
@@ -1841,6 +2129,15 @@
   async function salvaCartella(ep) {
     const l = cambiatiDi(ep);
     if (!l.length || S.occupato.has("csalva" + ep)) return;
+    // (3.98.5) un salvataggio di questa cartella già in coda: uno alla volta (il secondo partirebbe da un testo che il PC non ha)
+    if (gDi(S.coppia && S.coppia.id).some((a) => a.kind === "cartella" && a.ep === ep && ["attesa", "invio", "dubbio"].includes(a.stato))) { avviso("C'è già un salvataggio di questa cartella in attesa di invio", "warn"); return; }
+    if (gOffline()) {
+      const nomi = l.map(([n]) => (CARTELLA.find((c) => c[0] === n) || [n, n])[1]).join(", ");
+      const a = gMetti({ kind: "cartella", cmd: "cartellaSalva", ep, nome: (paziente(ep) || {}).nome || "", tempo: ATTESA_CARTELLA, cosa: `Cartella: ${nomi}`,
+        args: { ep, campi: Object.fromEntries(l.map(([n, x]) => [n, { prima: x.base, dopo: x.testo }])) } });
+      if (a) S.cstato.set(ep, { testo: "In attesa di invio: parte da sola se il PC torna entro 10 minuti" });
+      return render();
+    }
     S.cstato.delete(ep);
     S.occupato.add("csalva" + ep); render();
     // (com'è andata, subito o — persa la risposta — quando il PC risponde)
@@ -2031,21 +2328,34 @@
   // Da 3 lettere, quando il medico smette di scrivere; una alla volta, e alla fine l'ultima scritta.
   // (con un PC che sa inserire il farmaco scritto: solo il nome — via dose, unità, via e diluizione —, e solo col tocco su «Cerca anche…»)
   const nomeCercaTer = (f) => (S.terapiaLibero ? farmacoLibero(f.q, opzTer(S.terapie.get(f.ep))).nome : f.q).replace(/\s+/g, " ").trim();
-  let tCerca = 0;
-  const cercaPresto = () => { clearTimeout(tCerca); tCerca = setTimeout(cercaFarmaco, 700); };
+  // (3.98.6) mezzo secondo dopo l'ultimo tasto (dopoPausa: un tasto nuovo la rimanda); una risposta per un nome
+  // che non è più quello scritto non si mostra; e il foglio non si ridisegna: si rifà quello sotto la casella
+  const cercaPresto = dopoPausa(() => cercaFarmaco());
   async function cercaFarmaco() {
-    clearTimeout(tCerca);
+    cercaPresto.annulla();
     const f = S.tf, q = f ? nomeCercaTer(f) : "";
-    if (!f || f.passo !== "scegli" || q.length < 3 || q.toLowerCase() === f.qVoci.toLowerCase()) return;
+    if (!f || f.passo !== "scegli" || q.length < 3 || q.toLowerCase() === f.qVoci.toLowerCase()) return tSotto();
     if (f.cerca) { f.ancora = true; return; }
-    f.cerca = q; f.errVoci = ""; render();
-    try { const d = await chiedi("terapiaCerca", { ep: f.ep, q }, ATTESA_TERAPIE); f.voci = Array.isArray(d && d.voci) ? d.voci : []; f.qVoci = q; }
-    catch (e) { f.errVoci = e.offline ? "Senza collegamento col PC" : e.message; if (e.area) terAreaMetti(f.ep, e); }
+    f.cerca = q; f.errVoci = ""; tSotto();
+    let d = null, e = null;
+    try { d = await chiedi("terapiaCerca", { ep: f.ep, q }, ATTESA_TERAPIE); } catch (x) { e = x; }
     f.cerca = "";
     if (S.tf !== f) return;
-    render();
+    if (nomeCercaTer(f).toLowerCase() !== q.toLowerCase()) f.ancora = !S.terapiaLibero;   // (un nome vecchio: via; il nuovo si cerca)
+    else if (!e) { f.voci = Array.isArray(d && d.voci) ? d.voci : []; f.qVoci = q; }
+    else { f.errVoci = e.offline ? "Senza collegamento col PC" : e.message; if (e.area) terAreaMetti(f.ep, e); }
+    tSotto();
     if (f.ancora) { f.ancora = false; cercaFarmaco(); }
   }
+  // quello che sta sotto la casella del farmaco, rifatto sul posto (mai il foglio, mai la casella: la tastiera resta su)
+  function tSotto() {
+    const f = S.tf, el = document.getElementById("tsotto"), l = f && S.terapie.get(f.ep);
+    if (!f || !l || f.passo !== "scegli" || !el) return render();
+    if (S.terapiaLibero) { if (nomeCercaTer(f).toLowerCase() !== f.qVoci.toLowerCase()) Object.assign(f, { voci: null, qVoci: "", errVoci: "" }); }
+    else if (f.q.trim().length < 3) Object.assign(f, { voci: null, qVoci: "", errVoci: "" });   // (le voci di prima non sono di queste lettere)
+    el.innerHTML = sottoSceltaHtml(f, l);
+  }
+  const tAnteprima = perFotogramma(tSotto);
   // «Conferma per ROSSI M.»: una terapia, una volta. Il numero (rq) resta finché non si sa com'è andata:
   // rimandato (la rete, un tocco di nuovo) il PC risponde com'è andata e non la rifà.
   async function confermaFarmaco(ep) {
@@ -2055,6 +2365,13 @@
     if (!f.rq) f.rq = nuovoRq();
     const v = f.v, voce = { descr: farmacoTesto(v), codice: v.codice, qta: v.qta.trim(), um: v.um, via: v.via, dil: v.dil, continua: v.continua, bisogno: v.bisogno,
       ...(v.freq.trim() ? { freq: v.freq.trim() } : {}), ...(v.durata.trim() ? { durata: v.durata.trim() } : {}), ...(v.nuovo ? { nuovo: true } : {}) };
+    // (3.98.5) il PC non risponde: nella coda del suo PC, col numero di questo tocco
+    if (gOffline()) {
+      const a = gMetti({ kind: "terapia", cmd: "terapiaAggiungi", id: f.rq, ep, nome: p.nome, tempo: ATTESA_TERAPIA, cosa: `Terapia: ${voce.descr}${doseTer(v) ? ` · ${doseTer(v)}` : ""}`,
+        args: { ep, voce, visti: l.righe.map((r) => r.prog).filter(Boolean) } });
+      if (a) { S.tf = null; avviso("Terapia in attesa di invio: parte da sola se il PC torna entro 10 minuti"); }
+      return render();
+    }
     f.stato = "invio"; f.esito = null; render();
     const si = (d) => {
       terapieDalPc(ep, d);
@@ -2213,9 +2530,14 @@
   async function ordQui(id) {
     const k = "qui" + id;
     if (S.occupato.has(k)) return;
+    if (gOffline()) {   // (3.98.5: nella coda del suo PC)
+      const o = S.ordini.get(id) || {};
+      gMetti({ kind: "ordineQui", cmd: "ordineQui", ep: o.ep || "", nome: o.paziente || "", tempo: 30e3, cosa: "Stampa sul PC i fogli dell'ordine", dove: "sul PC", args: { ord: id } });
+      return;
+    }
     S.occupato.add(k); render();
     S.forse.delete(k); S.forseArma = null;
-    try { await chiedi("ordineQui", { id }, 30e3); }
+    try { await chiedi("ordineQui", { ord: id }, 30e3); }   // (3.98.5 `ord`: `id` è il numero del messaggio — con `{ id }` il comando non arrivava)
     catch (e) {
       if (e.tempo || e.incerto) S.forse.set(k, nonSo("la stampa", true, true));   // (resta sulla carta finché non si chiude o il PC non risponde)
       else errore(e);
@@ -2246,6 +2568,13 @@
     const k = "ris" + ep + "." + rid;
     if (S.occupato.has(k)) return;
     S.ristApri = null; S.forse.delete(k); S.forseArma = null;
+    if (gOffline()) {   // (3.98.5: nella coda del suo PC)
+      const quando = Date.now(), dest = staDi() ? doveDi(ep) : "qui";
+      gMetti({ kind: "ristampa", cmd: "ristampa", ep, nome: (paziente(ep) || {}).nome || "", tempo: 60e3, dove: dest === "stazione" ? `in ${staDi()}` : "sul PC",
+        cosa: `Ristampa ${quali === "etichette" ? "delle etichette" : quali === "foglio" ? "del foglio" : "di etichette e foglio"}`,
+        args: { ep, rid, oid: P.b64u(P.casuale(12)), nato: Math.round(quando + S.scarto), quali, ...(staDi() ? { dest, ...(dest === "stazione" ? staArg() : {}) } : {}) } });
+      return;
+    }
     S.occupato.add(k); render();
     const nuovi = (d) => {
       for (const o of (d && d.ordini) || []) {
@@ -2303,6 +2632,12 @@
     const n = x.n, dest = staDi() ? doveDi(ep) : "qui";
     if (!Number.isInteger(n) || n < 1 || n > ANAG_MAX || stampaNo(dest)) return;
     const oid = P.b64u(P.casuale(12)), id = "ana" + oid + "x", p = paziente(ep);
+    if (gOffline()) {   // (3.98.5: nella coda del suo PC)
+      const a = gMetti({ kind: "anagrafica", cmd: "anagrafica", ep, nome: (p && p.nome) || "", tempo: 60e3, dove: dest === "stazione" ? `in ${staDi()}` : "sul PC",
+        cosa: n === 1 ? "Etichetta anagrafica" : `Etichetta anagrafica ×${n}`, args: { ep, n, oid, nato: Math.round(Date.now() + S.scarto), ...(staDi() ? { dest, ...(dest === "stazione" ? staArg() : {}) } : {}) } });
+      if (a && S.anag === x) S.anag = null;
+      return render();
+    }
     S.occupato.add(k); x.errore = ""; render();
     // la carta del telefono finché il PC non dà la sua (che, arrivata, prende il posto di questa)
     const carta = (o) => ordineVisto({ id, ep, paziente: (p && p.nome) || "", n, ts: Date.now(), locale: true, fine: true, ...o });
@@ -2747,7 +3082,20 @@
   const ATTESA_STAMPA = 130e3;       // il PC aspetta la stampante fino a 110 secondi
   const b64 = (u) => { let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
   async function stampaPdf(file) {
-    if (!file || (S.stampa && !S.stampa.fine) || !S.canale) return;
+    if (!file || (S.stampa && !S.stampa.fine)) return;
+    // (3.98.5) il PC non risponde: il PDF, cifrato, nella coda del suo PC — parte da solo se il PC torna entro 10 minuti
+    if (gOffline()) {
+      if (!S.coppia) return;
+      if (file.size > PDF_MAX) { S.stampa = { tono: "err", titolo: "PDF troppo grande: oltre 15 MB", testo: "", fine: true, ts: Date.now() }; return render(); }
+      const u = new Uint8Array(await file.arrayBuffer());
+      if (String.fromCharCode(...u.subarray(0, 4)) !== "%PDF") { S.stampa = { tono: "err", titolo: "Non è un PDF", testo: "", fine: true, ts: Date.now() }; return render(); }
+      const dove = doveTel(), id = nuovoRq();
+      try { await gFileScrivi(S.coppia.id, id, u); } catch { S.stampa = { tono: "err", titolo: "PDF NON stampato", testo: "senza il PC non si può tenere qui: riprova col PC collegato", fine: true, ts: Date.now() }; return render(); }
+      gMetti({ kind: "stampa", cmd: "stampa", id, file: true, size: u.length, tempo: ATTESA_STAMPA, dove: dove === "stazione" ? `in ${staDi() || "Infermeria"}` : "sul PC",
+        cosa: `Stampa PDF: ${String(file.name || "documento").slice(0, 40)}`, args: { rid: P.b64u(P.casuale(12)), ...(dove === "stazione" ? { dest: "stazione", ...staArg() } : {}) } });
+      return;
+    }
+    if (!S.canale) return;
     // dove: la stampante del telefono (l'ultima scelta in «Stampa: PC · Infermeria»): il PC, o la stazione di stampa collegata
     const dove = doveTel(), sta = staDi() || "Infermeria";
     const fine = (tono, titolo, testo = "") => { S.stampa = { tono, titolo, testo, fine: true, ts: Date.now() }; render(); };
@@ -2783,7 +3131,14 @@
   // sola con «Stampa PDF»: una stampa alla volta. Il numero (`rid`) è della stampa:
   // rimandato dopo una presa caduta, il PC la fa una volta sola.
   async function stampaReferto(ep, ref) {
-    if (!ref || (S.stampa && !S.stampa.fine) || !S.canale) return;
+    if (!ref || (S.stampa && !S.stampa.fine)) return;
+    if (gOffline()) {   // (3.98.5: nella coda del suo PC)
+      const dove = doveTel(), r = ((S.esiti.get(ep) || (S.copie.get(ep) || {}).e || {}).referti || []).find((x) => x.id === ref);
+      gMetti({ kind: "stampaReferto", cmd: "stampaReferto", ep, nome: (paziente(ep) || {}).nome || "", tempo: ATTESA_STAMPA, dove: dove === "stazione" ? `in ${staDi() || "Infermeria"}` : "sul PC",
+        cosa: `Stampa referto${r && r.titolo ? `: ${String(r.titolo).slice(0, 40)}` : ""}`, args: { ep, ref, rid: P.b64u(P.casuale(12)), dest: dove, ...(dove === "stazione" ? staArg() : {}) } });
+      return;
+    }
+    if (!S.canale) return;
     const dove = doveTel(), sta = staDi() || "Infermeria";
     const fine = (tono, titolo, testo = "") => { S.stampa = { tono, titolo, testo, fine: true, ts: Date.now() }; render(); };
     S.stampa = { tono: "run", titolo: "Stampo il referto…", testo: "", fine: false, ts: Date.now() };
@@ -4328,6 +4683,14 @@
     // sull'orologio del PC). Toccata la carta, si riarma.
     const info = { ep, oid, quando, paziente: p.nome, n: s.esami.size, stato: "coda",
       sel: { q: s.q, mio: s.mio, esami: [...s.esami], pacchetto: s.pacchetto, pkgDa: [...s.pkgDa] } };
+    // (3.98.5) il PC non risponde: l'ordine va nella coda del suo PC (gMetti) — parte da solo se il PC torna entro 10 minuti
+    if (gOffline()) {
+      const a = gMetti({ kind: "ordina", cmd: "ordina", ep, nome: p.nome, tempo: 60e3, cosa: `Ordine: ${s.esami.size === 1 ? "1 esame" : `${s.esami.size} esami`} — ${s.q.trim()}`,
+        dove: staDi() ? (doveDi(ep) === "stazione" ? `stampa in ${staDi()}` : "stampa sul PC") : "",
+        args: { ep, oid, esami: [...s.esami], quesito: s.q.trim(), mio: s.mio, nato: Math.round(quando + S.scarto), ...(staDi() ? { dest: doveDi(ep), ...(doveDi(ep) === "stazione" ? staArg() : {}) } : {}) } });
+      if (a) { S.sel.delete(ep); avviso("Ordine in attesa di invio: parte da solo se il PC torna entro 10 minuti"); }
+      return render();
+    }
     if (!pronto()) { S.coda.set(oid, info); contaCoda(); }
     S.inviati.set(ep, oid); render();
     const scaduto = () => {
@@ -4377,7 +4740,7 @@
     if (tCoda) return;
     tCoda = setInterval(() => {
       if (![...S.coda.values()].some((c) => c.stato === "coda")) { clearInterval(tCoda); tCoda = 0; }
-      render();
+      render({ fuori: true });
     }, 1000);
   }
   // «Scaduta: non inviata», toccata: la scelta di prima torna, e il bottone chiede di nuovo conferma (un ordine nuovo)
@@ -4399,7 +4762,8 @@
     return `<div class="ord warn coda" role="status" data-a="riarma" data-oid="${esc(c.oid)}"><span class="seg-o">!</span><span class="c"><b>Scaduta: non inviata${esc(chi)}</b><span>${cosa} · tocca per riarmarlo</span></span>
       <button class="x" data-a="codaVia" data-oid="${esc(c.oid)}" aria-label="Chiudi">✕</button></div>`;
   }
-  const codaDi = (ep) => [...S.coda.values()].filter((c) => !ep || c.ep === ep).map((c) => codaHtml(c, !ep)).join("");
+  // (3.98.5: e, sul paziente, le sue scritture nel gestionale in coda — gCarteDi)
+  const codaDi = (ep) => [...S.coda.values()].filter((c) => !ep || c.ep === ep).map((c) => codaHtml(c, !ep)).join("") + gCarteDi(ep);
 
   // --------------------------------------------------------------- disegno
   let tAvviso = 0;
@@ -4447,7 +4811,7 @@
     const tit = p ? `<b>${p.omonimo ? '<span class="om">⚠ </span>' : ""}${esc(chi(p))}</b>${p.prec ? "<small>Episodio precedente</small>" : ""}`
       : suZip ? `<b>${suZip}</b>${S.vista.nome === "dispositivi" && S.coppia && S.pcs.length ? `<small>in uso: ${esc(nomePc(S.coppia))}</small>` : ""}`
       : suPaz ? "" : S.aggiornato && !S.daCopia ? `<small>${nomePc(S.coppia) !== "PC" ? `${esc(nomePc(S.coppia))} · aggiornato` : "Aggiornato"} alle ${hhmm(S.aggiornato)}</small>` : "";
-    const nome = suPaz ? `<button type="button" class="tit" data-a="indietro" aria-label="Torna ${S.vista.df ? "al Da fare" : `alla ${S.modo === "mappa" && S.mappa ? "mappa" : "lista"}`}">${tit}</button>` : `<div class="tit">${tit}</div>`;
+    const nome = suPaz ? `<button type="button" class="tit" data-a="indietro"${p ? ` title="${esc(chi(p))}"` : ""} aria-label="Torna ${S.vista.df ? "al Da fare" : `alla ${S.modo === "mappa" && S.mappa ? "mappa" : "lista"}`}">${tit}</button>` : `<div class="tit">${tit}</div>`;
     // (3.96.4: i PC di questo iPhone — quale usare, scollegarne uno — stanno in Dispositivi, non più qui)
     // (l'elenco si rilegge da solo a ogni ritorno; la sessione finisce da sola; la stampante è quella toccata
     // l'ultima volta in «Stampa: PC · Infermeria»: nel ⋯ resta quello che non c'è altrove)
@@ -4459,7 +4823,11 @@
     const pinMenu = p && S.appunti ? `<button data-a="pin">${em("📌")}${pinDi(p) ? "Da rivedere: modifica o togli" : "Segna da rivedere…"}</button>`
       : `<button data-a="rivedere">${em("📌")}Da rivedere${nPin() ? ` (${nPin()})` : ""}</button>`;
     const chip = azChip();   // (3.97.1: le modifiche dal telefono in coda — «3 in attesa di connessione», «Salvo…», «Salvato»)
-    return `<header class="top${chip ? " conaz" : ""}">${sx}${nome}${statoPc()}${dfBtn}<button class="ico" data-a="menu" aria-label="Altro" aria-expanded="${S.menu}">${ICO.altro}</button>${chip}
+    // (3.99.0) sul paziente il nome («COGNOME N. · età · posto») ha bisogno della riga: lo stato del PC con le sue
+    // parole («Senza rete», «Mi collego…») scende sulla riga sotto, accanto alla coda — il nome sta in due righe
+    const st = statoPc(), sotto = suPaz && !!st && !/\bstpc ok\b/.test(st);
+    const riga2 = sotto ? `<div class="top2">${st}${chip}</div>` : chip;
+    return `<header class="top${chip || sotto ? " conaz" : ""}">${sx}${nome}${sotto ? "" : st}${dfBtn}<button class="ico" data-a="menu" aria-label="Altro" aria-expanded="${S.menu}">${ICO.altro}</button>${riga2}
       ${S.menu ? `<div class="menu" role="menu">
         <button data-a="stampaPdf" ${stampaNo() ? "disabled" : ""}>${em("📄")}Stampa PDF${staDi() ? ` · ${esc(doveTel() === "stazione" ? staDi() : "PC · locale")}` : ""}${stampaNo() ? ` <small>${esc(stampaNo())}</small>` : ""}</button>
         <button data-a="etichetta">${em("🏷️")}Etichetta</button>
@@ -4800,6 +5168,12 @@
   async function accettaOra(id, c) {
     const x = S.acc.get(id) || { rq: "" };
     if (!x.rq) x.rq = nuovoRq();
+    // (3.98.5) il PC non risponde: nella coda del suo PC, col numero di questo tocco
+    if (gOffline()) {
+      const a = gMetti({ kind: "accetta", cmd: "accetta", id: x.rq, ep: c.args.ep || c.args.k || "", nome: c.nome, tempo: ATTESA_ACCETTA, cosa: `Accetta in ambulatorio: ${c.nome}`, args: c.args });
+      if (a) { x.stato = ""; x.esito = { tono: "warn", testo: "In attesa di invio" }; S.acc.set(id, x); }
+      return render();
+    }
     x.stato = "invio"; x.esito = null; S.acc.set(id, x); render();
     const si = (d) => {
       x.stato = ""; x.rq = ""; x.esito = { tono: "ok", testo: "In ambulatorio" };
@@ -4936,7 +5310,7 @@
       : !imp ? `<p class="etierr">Anteprima non disponibile: ricarica l'app</p>`
       : !imp.ok ? `<p class="etierr">${esc(imp.errore)}</p>`
       : `${PSEtichetta.svg(imp)}<small>${Math.round(PSEtichetta.mm(imp.w))}×${Math.round(PSEtichetta.mm(imp.h))} mm · ${imp.righe.length} ${imp.righe.length === 1 ? "riga" : "righe"} · così esce</small>`;
-    const pronta = !!(imp && imp.ok && e.dest && !e.stato && pronto());
+    const pronta = !!(imp && imp.ok && e.dest && !e.stato && (pronto() || !!S.coppia));   // (3.98.5: senza il PC, va nella coda)
     const x = e.esito;
     return `<main class="eti">${stampaHtml()}
       <label class="etilbl" for="etitesto">Testo · al massimo ${typeof PSEtichetta !== "undefined" ? PSEtichetta.MAX_RIGHE : 4} righe da ${typeof PSEtichetta !== "undefined" ? PSEtichetta.MAX_CAR : 32}</label>
@@ -4953,6 +5327,13 @@
     const e = S.eti, mis = etiMisura();
     if (!e || e.stato || !mis || typeof PSEtichetta === "undefined" || !PSEtichetta.impagina(e.testo, mis).ok) return;
     if (!e.rq) { e.rq = nuovoRq(); e.rid = P.b64u(P.casuale(9)); }
+    if (gOffline()) {   // (3.98.5: nella coda del suo PC, col numero di questo tocco)
+      const a = gMetti({ kind: "etichetta", cmd: "etichetta", id: e.rq, tempo: ATTESA_STAMPA, dove: e.dest === "stazione" ? `in ${staDi()}` : e.dest === "entrambi" ? `sul PC e in ${staDi()}` : "sul PC",
+        cosa: `Etichetta: ${String(e.testo).replace(/\s+/g, " ").trim().slice(0, 40)}${e.copie > 1 ? ` ×${e.copie}` : ""}`,
+        args: { testo: e.testo, copie: e.copie, dest: e.dest, ...(e.dest === "stazione" || e.dest === "entrambi" ? staArg() : {}), rid: e.rid, misura: mis, nato: Math.round(Date.now() + S.scarto) } });
+      if (a) { e.rq = ""; e.esito = { tono: "warn", titolo: "In attesa di invio", testo: "parte da sola se il PC torna entro 10 minuti" }; }
+      return render();
+    }
     e.stato = "invio"; e.esito = { tono: "run", titolo: e.dest === "stazione" ? `Stampo in ${staDi() || "Infermeria"}…` : "Stampo…", testo: "" };
     render();
     const si = (d) => { e.stato = ""; e.rq = ""; e.esito = d || { tono: "warn", titolo: "Mandata al PC", testo: "" }; };
@@ -5669,6 +6050,13 @@
       <div class="pannello" data-k="${f.passo}">${f.passo === "dose" && f.v ? doseHtml(p, f, l) : sceltaHtml(f, l)}</div></div>`;
   }
   function sceltaHtml(f, l) {
+    // (3.98.6) la casella, e sotto quello che si rifà da solo mentre si scrive (tAnteprima): la casella resta quella
+    return `<div class="capo"><b>Farmaco</b><button type="button" class="chiudi" data-a="tchiudi">Chiudi</button></div>
+      ${S.terapiaLibero ? `<input id="tq" type="search" enterkeyhint="done" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="es. furosemide 20 mg ev" aria-label="Scrivi il farmaco" value="${esc(f.q)}">`
+        : `<input id="tq" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Cerca un farmaco" aria-label="Cerca un farmaco" value="${esc(f.q)}">`}
+      <div id="tsotto">${sottoSceltaHtml(f, l)}</div>`;
+  }
+  function sottoSceltaHtml(f, l) {
     const q = f.q.replace(/\s+/g, " ").trim().toLowerCase();
     if (S.terapiaLibero) return sceltaLiberaHtml(f, l);
     const pref = l.pref.map((v, i) => ({ v, i })).filter(({ v }) => !q || v.descr.toLowerCase().includes(q)).slice(0, 30);
@@ -5679,13 +6067,11 @@
     const voci = [...new Set(f.voci || [])].map((t) => conta.get(t.toLowerCase()) > 1
       ? `<div class="voce no"><b>${esc(t)}</b><span>Più voci uguali nella tendina: si sceglie sul PC</span></div>`
       : voce(`data-a="tvoce" data-t="${esc(t)}"`, t, "")).join("");
-    const tendina = f.cerca ? `<div class="carica"><div class="giro"></div></div>`
+    const tendina = f.cerca || cercaPresto.inAttesa() ? `<div class="carica" role="status"><div class="giro"></div><span class="cerco">Cerco…</span></div>`
       : f.errVoci ? `<div class="vuoto stretto">${esc(f.errVoci)}${S.terArea.has(f.ep) ? terAreaHtml(f.ep) : ""}</div>`
       : f.voci && f.qVoci ? (voci ? `<div class="carta">${voci}</div>` : `<div class="vuoto stretto">Niente nella tendina per «${esc(f.qVoci)}».</div>`)
       : `<div class="vuoto stretto">Da 3 lettere cerco nella tendina della pagina Terapia sul PC.</div>`;
-    return `<div class="capo"><b>Farmaco</b><button type="button" class="chiudi" data-a="tchiudi">Chiudi</button></div>
-      <input id="tq" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Cerca un farmaco" aria-label="Cerca un farmaco" value="${esc(f.q)}">
-      ${pref.length ? `<div class="lbl">Preferiti</div><div class="carta">${pref.map(({ v, i }) => voce(`data-a="tpref" data-i="${i}"`, v.descr, doseTer(v) || "senza dose")).join("")}</div>` : ""}
+    return `${pref.length ? `<div class="lbl">Preferiti</div><div class="carta">${pref.map(({ v, i }) => voce(`data-a="tpref" data-i="${i}"`, v.descr, doseTer(v) || "senza dose")).join("")}</div>` : ""}
       ${q.length >= 3 || f.voci || f.cerca ? `<div class="lbl">Tendina del gestionale</div>${tendina}` : !pref.length ? tendina : ""}`;
   }
   // Con un PC che sa inserire il farmaco scritto (3.98.3): la prima riga è il farmaco com'è scritto, subito, senza
@@ -5702,14 +6088,12 @@
     const voci = [...new Set(f.voci || [])].map((t) => conta.get(t.toLowerCase()) > 1
       ? `<div class="voce no"><b>${esc(t)}</b><span>Più voci uguali nella tendina: si sceglie sul PC</span></div>`
       : voce(`data-a="tvoce" data-t="${esc(t)}"`, t, "")).join("");
-    const tendina = f.cerca ? `<div class="carica"><div class="giro"></div></div>`
+    const tendina = f.cerca ? `<div class="carica" role="status"><div class="giro"></div><span class="cerco">Cerco…</span></div>`
       : f.errVoci ? `<div class="vuoto stretto">${esc(f.errVoci)}${S.terArea.has(f.ep) ? terAreaHtml(f.ep) : ""}</div>`
       : f.voci && f.qVoci ? (voci ? `<div class="carta">${voci}</div>` : `<div class="vuoto stretto">Niente nella tendina per «${esc(f.qVoci)}».</div>`) : "";
     const cerca = nome.length >= 3 && nome.length <= 60 && !f.cerca && nome.toLowerCase() !== f.qVoci.toLowerCase()
       ? `<button type="button" class="tcerca" data-a="tcerca">Cerca anche nella tendina del gestionale: «${esc(nome)}»</button>` : "";
-    return `<div class="capo"><b>Farmaco</b><button type="button" class="chiudi" data-a="tchiudi">Chiudi</button></div>
-      <input id="tq" type="search" enterkeyhint="done" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="es. furosemide 20 mg ev" aria-label="Scrivi il farmaco" value="${esc(f.q)}">
-      ${ins || (pref.length ? "" : `<div class="vuoto stretto">Scrivi il farmaco come va nella terapia: lo inserisco così, senza la tendina.</div>`)}
+    return `${ins || (pref.length ? "" : `<div class="vuoto stretto">Scrivi il farmaco come va nella terapia: lo inserisco così, senza la tendina.</div>`)}
       ${pref.length ? `<div class="lbl">Preferiti</div><div class="carta">${pref.map(({ v, i }) => voce(`data-a="tpref" data-i="${i}"`, v.descr, doseTer(v) || "senza dose")).join("")}</div>` : ""}
       ${tendina ? `<div class="lbl">Tendina del gestionale</div>${tendina}` : ""}${cerca}`;
   }
@@ -5762,9 +6146,12 @@
   let disegnata = "";   // l'ultima schermata senza sessione messa in pagina (render)
   // le azioni che senza il PC non vanno
   // (l'ordine no: senza collegamento va in coda)
-  const SERVE_PC = new Set(["pin", "pinsalva", "valori", "pdf", "aggiornaLista", "stampaPdf", "stampaRef", "ordQui", "csalva", "cricarica", "crileggi", "registrazioni", "zipLista", "zipScarica", "zipVia",
-    "trileggi", "tconferma", "tarea", "triageLeggi", "accetta", "areaApri", "etistampa", "vedi", "immriprova", "immdavanti", "immrifai", "immricopia", "esitiRiprova", "cartellaRiprova"]);
-  function render() {
+  // (3.98.5: le scritture nel gestionale e le stampe — «Salva», «Conferma», «Accetta», le stampe — no: senza il PC vanno nella coda)
+  const SERVE_PC = new Set(["pin", "pinsalva", "valori", "pdf", "aggiornaLista", "cricarica", "crileggi", "registrazioni", "zipLista", "zipScarica", "zipVia",
+    "trileggi", "tarea", "triageLeggi", "areaApri", "vedi", "immriprova", "immdavanti", "immrifai", "immricopia", "esitiRiprova", "cartellaRiprova"]);
+  // `fuori`: un ridisegno a tempo (i conti alla rovescia della coda, i promemoria) — col medico in un campo si fa solo
+  // se il campo resta (rifaiTenendo lo tiene); se no aspetta (3.99.0)
+  function render(opz = {}) {
     if (premuto || trascino || dimAnima) { rinviato = true; return; }
     azApplica();   // (3.97.1: la coda sopra i dati del PC — il posto sulla mappa, «Da fare»)
     if (S.vista.nome !== "dispositivi") S.dimAperta = "";   // (3.96.8: una riga aperta in Dispositivi non resta aperta altrove)
@@ -5782,9 +6169,13 @@
     // identica — con bottoni nuovi al posto di quelli sotto il dito. (Lì niente si ritocca fuori da qui.)
     const senza = !vedeDati() && S.vista.nome !== "dispositivi";
     if (senza && tutto === disegnata) return;
+    if (opz.fuori && eTesto(att) && !tutto.includes(`id="${att.id}"`)) return;
     disegnata = senza ? tutto : "";
     disegno = true;   // (un campo tolto dal ridisegno non è un campo lasciato)
-    try { $app.innerHTML = tutto; }
+    // (3.98.6) il campo dove scrive resta lo stesso nodo: si rifà tutto il resto (rifaiTenendo). Così la tastiera
+    // non scende, e il Maiusc e il Bloc Maiusc restano come li aveva messi — su iOS un campo nuovo li azzera.
+    let tenuto = false;
+    try { tenuto = eTesto(att) && rifaiTenendo($app, tutto, att); if (!tenuto) $app.innerHTML = tutto; }
     finally { disegno = false; }
     immMetti($app);   // («Vedi»: l'immagine già aperta torna nella sua cornice)
     for (const t of $app.querySelectorAll(".cc textarea")) alza(t);
@@ -5808,11 +6199,19 @@
       }
     }
     salvaCopiaPresto();   // (dati freschi del PC: su disco, un poco dopo)
-    if (fuoco) {
+    if (fuoco && !tenuto) {
       const el = document.getElementById(fuoco.id);
       if (el) { el.focus({ preventScroll: true }); try { el.setSelectionRange(fuoco.a, fuoco.b); } catch { /* non un campo di testo */ } }
     }
   }
+  // (3.98.6) i ritocchi mentre si scrive: al più uno per fotogramma, fuori dal tasto
+  const renderPresto = perFotogramma(() => render());
+  const ctaPresto = perFotogramma(() => ritoccaCta());
+  const riepPresto = perFotogramma(() => ritoccaRiep());
+  const perPresto = perFotogramma(() => { const pb = document.getElementById("perbox"); if (pb) pb.innerHTML = perBoxHtml(S.vista.ep); });
+  const daAlzare = new Set();
+  const alzaFotogramma = perFotogramma(() => { for (const t of daAlzare) if (t.isConnected) alza(t); daAlzare.clear(); ritoccaCta(); });
+  const alzaPresto = (t) => { daAlzare.add(t); alzaFotogramma(); };
   // Il pizzico dentro la mappa (non su tutta la pagina): due dita cambiano `zoom`
   // (da 1 a 3) e la mappa resta ferma sotto le dita.
   {
@@ -6046,6 +6445,8 @@
     else if (a === "codachiudi") { S.codaFoglio = false; render(); }
     else if (a === "azannulla") azAnnulla(b.dataset.id);
     else if (a === "azok") azChiudi(b.dataset.id);
+    else if (a === "gora") gOra(b.dataset.id);
+    else if (a === "gvia") gElimina(b.dataset.id);
     else if (a === "dfchiudi") { S.dfFoglio = false; render(); }
     else if (a === "perscegli" || a === "perno") { perDest(S.vista.ep); if (a === "perno") S.perTel.no = true; else S.perTel.scelto = b.dataset.ep || null; render(); fuocoSu("promin"); }
     else if (a === "precapri") { S.precAperti = !S.precAperti; render(); }
@@ -6148,7 +6549,7 @@
       s.q = t.value; s.mio = true; s.oid = "";   // scritto a mano: è il quesito del medico
       if (s.pacchetto && t.value.trim().toLowerCase() !== s.pacchetto.toLowerCase()) { s.pacchetto = ""; s.pkgDa = new Set(); }
       S.arma = null;
-      ritoccaCta();
+      ctaPresto();   // (3.98.6: il bottone al prossimo fotogramma)
     } else if (t.id.startsWith("cc-") && !t.readOnly) {
       // una bozza ricorda da che testo è partita: è quello che il PC deve avere ancora, per salvarla
       const nome = t.id.slice(3), c = S.cartelle.get(ep), x = c && c.campi.find((y) => y.nome === nome);
@@ -6158,21 +6559,18 @@
       b.set(nome, { base: b.has(nome) ? b.get(nome).base : x.v, testo: t.value });
       const st = S.cstato.get(ep);
       if (st && !st.ricarica) S.cstato.delete(ep);
-      alza(t);
-      ritoccaCta();
-    } else if (t.id === "eocerca") { S.eoQ = t.value; render(); }
-    else if (t.id === "etitesto" && S.eti) { S.eti.testo = t.value; S.eti.rq = ""; S.eti.esito = null; render(); }
+      alzaPresto(t);   // (3.98.6: la misura del campo e il bottone Salva al prossimo fotogramma, non nel tasto)
+    } else if (t.id === "eocerca") { S.eoQ = t.value; renderPresto(); }   // (3.98.6: un ridisegno per fotogramma, la casella tenuta)
+    else if (t.id === "etitesto" && S.eti) { S.eti.testo = t.value; S.eti.rq = ""; S.eti.esito = null; renderPresto(); }
     else if (t.id === "eticopie" && S.eti) { const n = Math.trunc(Number(t.value)); if (n >= 1 && n <= 10) { S.eti.copie = n; S.eti.rq = ""; } }
     else if (t.id === "tq" && S.tf) {
+      // (3.98.6) un tasto: il testo, e basta. Sotto la casella la riga «Inserisci» e i preferiti al prossimo
+      // fotogramma (tAnteprima); la tendina del gestionale, senza la riga «Inserisci», mezzo secondo dopo l'ultimo
+      // tasto (cercaPresto). Il foglio non si ridisegna: la tastiera, il Maiusc e il Bloc Maiusc restano come sono.
+      // (scrivere col PC che sa inserire il farmaco scritto non chiede niente al PC: la riga «Inserisci» è di qui)
       S.tf.q = t.value;
-      if (S.terapiaLibero) {
-        // (scrivere non chiede niente al PC: la riga «Inserisci» è di qui; le voci cercate valgono per il loro nome)
-        if (nomeCercaTer(S.tf).toLowerCase() !== S.tf.qVoci.toLowerCase()) Object.assign(S.tf, { voci: null, qVoci: "", errVoci: "" });
-        render();
-      } else {
-        if (t.value.trim().length < 3) Object.assign(S.tf, { voci: null, qVoci: "", errVoci: "" });   // (le voci di prima non sono di queste lettere)
-        render(); cercaPresto();
-      }
+      if (!S.terapiaLibero) cercaPresto();
+      tAnteprima();
     }
     else if (S.tf && S.tf.v && /^t(qta|freq|dur|um|via|dil|cont|bis|descr)$/.test(t.id)) {
       // la dose: si scrive nel foglio, e si rifà solo il riepilogo (un ridisegno chiuderebbe la tastiera)
@@ -6182,9 +6580,9 @@
       else if (t.tagName === "SELECT") v[k] = (l && t.value !== "" && l.opz[k][Number(t.value)]) || null;
       else v[k] = t.value;
       if (S.tf.esito && S.tf.esito.tono === "err") S.tf.esito = null;
-      ritoccaRiep();
+      if (t.tagName === "SELECT" || t.type === "checkbox") riepPresto.ora(); else riepPresto();   // (una scelta: subito; le lettere: al fotogramma)
     }
-    else if (t.id === "promin") { S.promTesto = t.value; const pb = document.getElementById("perbox"); if (pb) pb.innerHTML = perBoxHtml(S.vista.ep); }
+    else if (t.id === "promin") { S.promTesto = t.value; perPresto(); }
   });
   $app.addEventListener("keydown", (e) => {
     if (e.key !== "Enter") return;
@@ -6226,7 +6624,7 @@
     return false;
   }
   setInterval(() => {
-    if (!scadenze() && S.fase === "pronta" && !document.activeElement?.id) render();   // i tempi dei promemoria
+    if (!scadenze() && S.fase === "pronta") render({ fuori: true });   // i tempi dei promemoria (il campo dove si scrive resta: render)
   }, 30e3);
   // «Vedi» in attesa: i secondi, e lo stato (lavora / il PC non risponde / connessione persa), ogni secondo
   setInterval(() => { if (document.visibilityState === "visible" && S.imm) immBatti(); if (document.visibilityState === "visible") triBatti(); }, 1000);

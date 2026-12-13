@@ -217,6 +217,11 @@
       }));
       return fine({ ok: nomi.every((n) => verificati[n]), verificati, letta });
     }
+    // (3.98.5) già così: ogni campo ha già, sul PC, il testo nuovo — un salvataggio rimandato (la coda del telefono)
+    // dopo che era riuscito, o lo stesso testo scritto anche qui. Niente scritto, niente cliccato: «già così»
+    if (nomi.every((n) => { const ta = f.querySelector(`textarea[name="${n}"]`); return !!ta && normTesto(ta.value) === normTesto(c.campi[n].dopo); })) {
+      return fine({ ok: true, gia: true, letta: rilette() });
+    }
     const btn = f.querySelector('input[type="submit"][name="Update"]');
     if (!btn) return fine({ ok: false, testo: "nella pagina non c'è «Conferma»" });
     const chiusi = [], cambiati = [];

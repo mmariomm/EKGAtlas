@@ -22,7 +22,7 @@ const S = { occupato: new Set(), forse: new Map(), forseArma: null, ristApri: nu
 const stub = {
   render: () => {}, avviso: (x) => avvisi.push(x), errore: () => {}, setTimeout: () => 0, hhmm: () => "12:00", stampaNo: () => "", staDi: () => "", doveDi: () => "qui",
   staArg: () => ({}), doveHtml: () => "", nuovoRq: () => "rq", CODA_MAX: 1e5, P: { b64u: () => "x", casuale: () => 0 },
-  window: { scrollTo: () => {} }, ordineVisto: () => {}, Date: { now: () => t },
+  window: { scrollTo: () => {} }, ordineVisto: () => {}, Date: { now: () => t }, gOffline: () => false, gMetti: () => null, paziente: () => null,   // (3.98.5: il PC c'è)
   chiedi: (cmd, args, tempo, auto, o) => { chiamate.push(cmd); tardiFn = o && o.tardi; return esito === "tempo" ? Promise.reject(Object.assign(new Error("x"), { tempo: true })) : Promise.resolve({}); },
 };
 const nomi = Object.keys(stub);

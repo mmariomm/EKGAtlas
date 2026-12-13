@@ -625,7 +625,8 @@ console.log("\nil JPEG al telefono, per la strada dei PDF; troppo grande no");
     check(fatto.style.transform === "translate(-10px, -20px) scale(2)", "…con lo zoom di adesso");
   }
   const APPr = readFileSync(join(qui, "..", "..", "..", "public/ponte/app.js"), "utf8");
-  check(/try \{ \$app\.innerHTML = tutto; \}\n {4}finally \{ disegno = false; \}\n {4}immMetti\(\$app\);/.test(APPr), "render rimette l'immagine subito dopo il ridisegno");
+  // (3.98.6: il ridisegno tiene il campo dove si scrive — rifaiTenendo — e se no rifà tutto; subito dopo, l'immagine)
+  check(/try \{ tenuto = eTesto\(att\) && rifaiTenendo\(\$app, tutto, att\); if \(!tenuto\) \$app\.innerHTML = tutto; \}\n {4}finally \{ disegno = false; \}\n {4}immMetti\(\$app\);/.test(APPr), "render rimette l'immagine subito dopo il ridisegno");
   // la pagina del telefono: la CSP del Worker lascia data: alle immagini (blob: no) — e il telefono usa data:
   {
     const WL = readFileSync(join(qui, "..", "..", "..", "worker/ponte-logica.js"), "utf8");

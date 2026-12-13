@@ -194,7 +194,7 @@
       if (!e) return;
       const testo = e.testo, n = (e.nAnt = (e.nAnt || 0) + 1);
       ask({ t: "etichettaAnteprima", testo }).then((r) => {
-        if (this._eti !== e || e.nAnt !== n) return;
+        if (this._eti !== e || e.nAnt !== n || e.testo !== testo) return;   // (per un testo che non c'è più: via)
         e.ant = r && (r.ok || r.errore) ? r : { ok: false, errore: "PS Assist non risponde: ricarica la pagina" };
         const d = (r && r.dove) || {};
         if (!e.dest || (e.dest !== "stazione" && !d.qui) || (e.dest !== "qui" && !d.stazione)) e.dest = this.etiDestIniziale(d);
@@ -243,7 +243,7 @@
       if (t) {
         t.addEventListener("input", () => {
           e.testo = t.value; e.sel = [t.selectionStart, t.selectionEnd]; e.rid = ""; e.esito = null;
-          clearTimeout(this._etiT); this._etiT = setTimeout(() => this.etiAnteprima(), 120);
+          clearTimeout(this._etiT); this._etiT = setTimeout(() => this.etiAnteprima(), CERCA_PAUSA_MS);   // (la chiede al PC: dopo la pausa)
         });
         t.addEventListener("focus", () => { e.fuoco = true; });
         // (un ridisegno toglie il campo e lo rimette, col cursore: lì il fuoco non si è perso)
@@ -330,7 +330,9 @@
         if (this._icdStato !== "assente") this.icdCarica();
         return `<div class="hint">${this._icdStato === "assente" ? ICD_MANCA : "Carico il catalogo ICD-10…"}</div>`;
       }
-      const r = icdCerca(this._icd, q, tue);
+      // (3.98.6) la ricerca si fa dopo la pausa, una volta per testo: le frecce e i ridisegni rifanno solo l'elenco
+      const c = this._icdCache;
+      const r = c && c.q === q && c.cat === this._icd ? c.r : (this._icdCache = { q, cat: this._icd, r: icdCerca(this._icd, q, tue) }).r;
       this._icdRighe = r.righe.map(({ k }) => ({ c: this._icd.voci[k].c, t: this._icd.voci[k].t }));
       if (!r.totale) return `<div class="hint">${ICD_NESSUNA}</div>`;
       const I = this._icd;
@@ -375,6 +377,7 @@
       }
       if (ok || scritto) {
         if (ok) diagCopiata(x.c, x.t);
+        this._icdCache = null;   // («Le tue» sono cambiate)
         b?.closest(".icdr")?.classList.add("fatto");   // «✓ copiato» sulla riga, finché il pannello si riduce
         if (b && avviso) b.title = avviso;
         // riaperto, la casella è vuota e mostra «Le tue»: pronta per un'altra diagnosi
@@ -387,8 +390,18 @@
       if (!q) return;
       q.addEventListener("focus", () => { this._icdFocus = true; if (!this._icd && this._icdStato !== "assente") this.icdCarica(); });
       q.addEventListener("blur", () => { if (!this._staccando) this._icdFocus = false; });
-      q.addEventListener("input", () => { this._icdQ = q.value; this._icdSel = 0; this.icdAggiorna(); });
+      // (3.98.6) un tasto: il testo e «Cerco…» sopra l'elenco; la ricerca nel catalogo (migliaia di voci) mezzo
+      // secondo dopo l'ultimo tasto, e una per testo. A casella vuota «Le tue» subito (sono poche).
+      const cerca = (q._cerca = dopoPausa((vale) => { if (vale() && q.isConnected) this.icdAggiorna(); }));
+      q.addEventListener("input", () => {
+        this._icdQ = q.value; this._icdSel = 0;
+        if (!diagParole(q.value).length) { cerca.annulla(); this.icdAggiorna(); return; }
+        this.acCerco(this.root.querySelector("#icdris"));
+        cerca();
+      });
       q.addEventListener("keydown", (e) => {
+        // (Invio o una freccia prima della pausa: la ricerca adesso, sul testo scritto — mai la voce di un testo vecchio)
+        if ((e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Enter") && cerca.inAttesa()) cerca.ora();
         const n = (this._icdRighe || []).length;
         if (e.key === "ArrowDown" || e.key === "ArrowUp") {
           if (!n) return;
@@ -401,6 +414,7 @@
         } else if (e.key === "Escape") {
           // piena: Esc la svuota; vuota: Esc fa quello che fa sul pannello (lo riduce alla pill)
           e.preventDefault(); e.stopPropagation();
+          cerca.annulla();
           if (!q.value) { this.riduci(); return; }
           q.value = this._icdQ = ""; this._icdSel = 0; this.icdAggiorna();
         }
@@ -412,6 +426,7 @@
           const tue = { ...(store.get(DIAG_TUE, {}) || {}) };
           delete tue[v.getAttribute("data-icdvia")];
           store.set(DIAG_TUE, tue);
+          this._icdCache = null;
           this.icdAggiorna();
         } else if (t) this.icdCopia(Number(t.getAttribute("data-icdtesto")), true);
         else if (c) this.icdCopia(Number(c.getAttribute("data-icdi")), false);
@@ -731,15 +746,24 @@
       const el = id && /^ter/.test(id) && this.root.getElementById ? this.root.getElementById(id) : null;
       if (el) { el.focus({ preventScroll: true }); if (sel) { try { el.setSelectionRange(sel[0], sel[1]); } catch { /* niente */ } } }
     }
-    viewTerapia() {
-      const t = this.ter || (this.ter = { voci: [], q: "" });
-      const pref = terapiaPreferiti(), q = normTer(t.q).toUpperCase();
-      const scelte = new Set(t.voci.map(chiaveTer));
-      const dose = (p) => [p.qta && `${p.qta}${p.um ? " " + p.um.t : ""}`, !p.qta && p.um && p.um.t, p.via && p.via.t, p.dil && p.dil.t,
+    terDose(p) {
+      return [p.qta && `${p.qta}${p.um ? " " + p.um.t : ""}`, !p.qta && p.um && p.um.t, p.via && p.via.t, p.dil && p.dil.t,
         p.freq && `freq. ${p.freq}`, p.durata && `durata ${p.durata}`, p.continua && "continua", p.bisogno && "al bisogno"].filter(Boolean).join(" · ");
+    }
+    // i preferiti che tornano col testo scritto, e «＋ inserito così»: rifatti da soli mentre si scrive (3.98.6: la
+    // casella resta quella — terRisultati, una volta per fotogramma; il testo scritto non si tocca, si confronta in maiuscolo)
+    terRisHtml() {
+      const t = this.ter, pref = terapiaPreferiti(), q = normTer(t.q).toUpperCase(), dose = (p) => this.terDose(p);
+      const scelte = new Set(t.voci.map(chiaveTer));
       const lista = (q ? pref.filter((p) => normTer(p.descr).toUpperCase().includes(q)) : pref).slice(0, 30);
       const righe = lista.map((p) => { const k = chiaveTer(p); return `<button class="ricrisv${scelte.has(k) ? " on" : ""}" data-terpref="${esc(k)}" aria-pressed="${scelte.has(k)}" title="${esc(p.descr)} — ${esc(dose(p) || "senza dose")}"><b>${esc(p.descr)}</b> ${esc(dose(p))}</button>`; }).join("");
       const nuovo = q.length >= 3 && !lista.some((p) => normTer(p.descr).toUpperCase() === q);
+      return `${righe || `<span class="ricnota">${pref.length ? `Nessun preferito con «${esc(t.q)}».` : "Ancora nessuno: si imparano da soli da quello che confermi nella pagina Terapia del gestionale."}</span>`}
+            ${nuovo ? `<button class="ricrisv" id="ternuovo" title="Lo scrivo così nella riga nuova della pagina Terapia, senza la tendina: la dose la scrivi tu">＋ «${esc(farmacoTesto({ descr: t.q, nuovo: true }))}»: inserito così, senza la tendina</button>` : ""}`;
+    }
+    viewTerapia() {
+      const t = this.ter || (this.ter = { voci: [], q: "" });
+      const dose = (p) => this.terDose(p);
       const voci = t.voci.map((v, i) => `
         <div class="ricv"><span class="ricvd" title="${esc(v.descr)}">${i + 1}. ${esc(v.descr)} <i>${esc(v.nuovo ? "scritto a mano, senza la tendina: la dose la scrivi tu" : dose(v))}</i></span>
           <button class="ricx" data-tervia="${i}" title="Togli" aria-label="Togli ${esc(v.descr)}">✕</button></div>`).join("");
@@ -749,8 +773,7 @@
           ${link ? "" : `<div class="ricstato warn">Il pulsante «Terapia» del gestionale non c'è in questa pagina: la terapia si scrive a mano.</div>`}
           <div class="lbl">Preferiti</div>
           <div class="riccerca"><input id="terq" type="search" autocomplete="off" spellcheck="false" value="${esc(t.q)}" placeholder="Cerca un farmaco…" aria-label="Cerca fra i preferiti, o un farmaco nuovo"></div>
-          <div class="ricris">${righe || `<span class="ricnota">${pref.length ? `Nessun preferito con «${esc(t.q)}».` : "Ancora nessuno: si imparano da soli da quello che confermi nella pagina Terapia del gestionale."}</span>`}
-            ${nuovo ? `<button class="ricrisv" id="ternuovo" title="Lo scrivo così nella riga nuova della pagina Terapia, senza la tendina: la dose la scrivi tu">＋ «${esc(farmacoTesto({ descr: t.q, nuovo: true }))}»: inserito così, senza la tendina</button>` : ""}</div>
+          <div class="ricris" id="terris">${this.terRisHtml()}</div>
           <div class="lbl">Da preparare${t.voci.length ? ` (${t.voci.length})` : ""}</div>
           <div class="ricvoci">${voci || `<span class="ricnota">Scegli un preferito, o cerca un farmaco.</span>`}</div>
           <button class="btn primary" id="terprepara" style="margin-top:10px"${link && t.voci.length && !this.giroQui() ? "" : " disabled"}>Prepara nel gestionale</button>
@@ -761,18 +784,23 @@
     legaTerapia($) {
       const t = this.ter;
       if (!t) return;
-      $("#terq")?.addEventListener("input", (e) => { t.q = e.target.value; this.terRidisegna(); });
-      $("#ternuovo")?.addEventListener("click", () => {
-        const d = normTer(t.q).slice(0, 200);
-        if (d.length >= 3 && t.voci.length < 10) t.voci.push({ descr: farmacoTesto({ descr: d, nuovo: true }), nuovo: true });   // (scritto a mano: così com'è, in maiuscolo)
-        t.q = ""; this.terRidisegna();
+      // (3.98.6) un tasto: il testo, e l'elenco sotto rifatto al prossimo fotogramma — mai il pannello, mai la casella
+      const ris = (this._terRis || (this._terRis = perFotogramma(() => { const el = this.root.querySelector("#terris"); if (el && this.ter) el.innerHTML = this.terRisHtml(); })));
+      $("#terq")?.addEventListener("input", (e) => { t.q = e.target.value; ris(); });
+      // (i tocchi sull'elenco: ascoltati dal suo contenitore, che resta mentre l'elenco si rifà)
+      $("#terris")?.addEventListener("click", (e) => {
+        const nuovo = e.target.closest?.("#ternuovo"), b = e.target.closest?.("[data-terpref]");
+        if (nuovo) {
+          const d = normTer(t.q).slice(0, 200);
+          if (d.length >= 3 && t.voci.length < 10) t.voci.push({ descr: farmacoTesto({ descr: d, nuovo: true }), nuovo: true });   // (scritto a mano: così com'è, in maiuscolo)
+          t.q = ""; this.terRidisegna();
+        } else if (b) {
+          const k = b.getAttribute("data-terpref"), p = terapiaPreferiti().find((x) => chiaveTer(x) === k);
+          if (t.voci.some((v) => chiaveTer(v) === k)) t.voci = t.voci.filter((v) => chiaveTer(v) !== k);
+          else if (p && t.voci.length < 10) { const { n, ts, ...v } = p; t.voci.push(v); }
+          this.terRidisegna();
+        }
       });
-      this.root.querySelectorAll("[data-terpref]").forEach((b) => b.addEventListener("click", () => {
-        const k = b.getAttribute("data-terpref"), p = terapiaPreferiti().find((x) => chiaveTer(x) === k);
-        if (t.voci.some((v) => chiaveTer(v) === k)) t.voci = t.voci.filter((v) => chiaveTer(v) !== k);
-        else if (p && t.voci.length < 10) { const { n, ts, ...v } = p; t.voci.push(v); }
-        this.terRidisegna();
-      }));
       this.root.querySelectorAll("[data-tervia]").forEach((b) => b.addEventListener("click", () => { t.voci.splice(Number(b.getAttribute("data-tervia")), 1); this.terRidisegna(); }));
       $("#terprepara")?.addEventListener("click", () => this.terPrepara());
       $("#tercopia")?.addEventListener("click", (e) => this.copiaResoconto("terapia", e.currentTarget));
