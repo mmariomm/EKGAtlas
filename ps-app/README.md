@@ -42,7 +42,12 @@ passaggio in più che qui non serve).
    Fuori da /sa4pso/ è solo la pill (niente letto né scritto della pagina); le schede di sottofondo e i PDF restano senza.
    Si **trascina** dall'intestazione e si **ridimensiona** dall'angolo in basso a sinistra
    (posizione e misura restano memorizzate; doppio click sull'intestazione o sull'angolo per
-   tornare a com'era).
+   tornare a com'era). La pill — con la striscia, i suoi bottoni e le righe dei fogli sotto — e la
+   finestra stanno **sempre tutte dentro la pagina che si vede**, contro la sua larghezza vera (senza la
+   barra di scorrimento), a 8 px dal bordo: a ogni disegno e a ogni cambio di misura o di zoom si riparte
+   dalla posizione voluta e la si sposta il meno possibile; quella salvata (da una finestra più larga, o
+   trascinata) non cambia, e tornati su una finestra larga è di nuovo lì. Il testo lungo della striscia
+   va a capo o finisce coi puntini. (3.97.1: a zoom 150% una pill salvata a destra finiva oltre il bordo.)
 
 **Perché "si aggiorna" a ogni pagina?** Il gestionale è un'app anni 2000: OGNI click ricarica
 l'intera pagina — nessuna estensione può impedirlo. Il pannello però **si ricostruisce identico**:
@@ -1188,6 +1193,27 @@ non c'è niente; spegnerlo la toglie subito anche dalle altre schede.
   paziente, `autoCarica`): il riquadro non chiede niente. **Carica** — solo da un clic — è il
   ↻ Rileggi degli Esiti: `caricaValori` e poi `caricaReferti`, con i loro limiti; quello che non
   si è lasciato leggere lo dice una riga nella barra («1 referto non letto»).
+- **All'apertura, da sé, la lettura di ↻ Rileggi — quando serve, e solo allora** (3.97.1). Aprire la
+  pagina è il gesto del medico (regola 15): con la Tabella accesa, i valori salvati si vedono subito e,
+  **una volta per caricamento della pagina**, la stessa lettura di ↻ Rileggi (`caricaValori`, poi i
+  referti non salvati: nessuna richiesta in più) parte se di questo episodio non si è mai letto niente,
+  se la pagina mostra un risultato o un referto che la copia salvata non ha (il laboratorio nella
+  pagina e nessun valore nella copia di questa scheda; un risultato chiesto dopo l'ora della copia; la
+  firma del laboratorio cambiata), o per la regola del laboratorio a metà (`serveLab`) — uguale col
+  pannello aperto, ridotto alla pill o chiuso. Prima decideva solo `serveLab`, che guarda l'ultima
+  lettura riuscita di **tutto il PC** (`autoCarica.v1`: anche il telefono, il ⟳, un'altra scheda, o una
+  lettura che non aveva trovato niente) e mai se la copia che la Tabella mostra ha davvero i valori:
+  «Nessun valore di laboratorio · letti alle 08:59» e niente finché il medico non toccava ↻ Rileggi.
+  Nessun orologio; mai ripetuta dalle ricariche al fuoco del gestionale (un segno per scheda in
+  `sessionStorage`, `tabEsami.auto.<episodio>`: una lettura interrotta da una ricarica si riprova una
+  volta sola, dopo 2 minuti); dopo due fallimenti, solo ↻. La barra dice cosa succede: **«Leggo…»**
+  mentre legge, **«Non ancora letti»** se non si è mai letto, **«Nessun valore di laboratorio · letti
+  alle HH:MM»** se letti senza niente (l'ora è solo quella di una lettura del laboratorio: mai quella di
+  una scheda clinica nata da un referto archiviato), il perché e **«↻ Riprova»** se non è riuscita;
+  **↻ Rileggi** legge sempre. Il Registro ha una riga per pagina, senza il paziente: «Tabella esami:
+  lettura all'apertura — sì: la pagina ha del laboratorio che la copia di questa scheda non ha ·
+  pannello ridotto alla pill · copia vuota · ultima lettura riuscita 08:59 · laboratorio nella pagina sì ·
+  portale sì» (o «— no: …» col perché).
 - **Apri** c'è solo su un referto già salvato da questo PC (la stessa memoria degli Esiti) e apre
   quella copia nel visore; nessuna richiesta per sapere se c'è. Le immagini (la «lastra») il
   pannello del PC non le tiene: lì nessun comando.

@@ -77,6 +77,7 @@
       const letto = await this.leggiValori(opts);
       if (letto) {
         this._labLetto = Date.now();
+        this._autoEsito = null;   // (riuscita: l'errore della lettura da sé, nella barra della Tabella, non vale più)
         if (firma != null && this.epDiQuesta() === ep) labLetto(ep, firma);
       }
       return letto;
@@ -377,10 +378,11 @@
     // prepara, parte, si conferma o stampa (di qualunque paziente): aspetta e
     // riprende da sé. Si ferma se il medico lascia il paziente.
     // (`referti: false`: solo i valori — il ⟳ del tabellone, che rilegge dietro chi è stato aperto: lo stato e il laboratorio, niente PDF)
-    async autoCarica({ referti = true } = {}) {
+    // (`apertura`: la chiamata dell'avvio della pagina — con la Tabella esami accesa decide anche lei, una volta per pagina: tabellaApertura)
+    async autoCarica({ referti = true, apertura = false } = {}) {
       const ep = this.epDiQuesta();
       if (!hasExt() || !ep || this._auto || this._salva || this._refreshAll || this._sotto) return;
-      if (this.ordineInCorso()) return this.autoDopoOrdine();
+      if (this.ordineInCorso()) return this.autoDopoOrdine({ referti, apertura });
       await Promise.all([this.refreshRefCache().catch(() => {}), this.caricaStorico().catch(() => {})]);
       if (this.epDiQuesta() !== ep || this._auto || this._salva || this._refreshAll || this._sotto) return;
       const tutti = store.get(AUTO_CARICA, {}) || {};
@@ -392,31 +394,42 @@
       const cambiato = labInPagina && firma !== prima.lab;
       // (la regola sola — serveLab: mai letto, la firma cambiata, a metà da più di 30 minuti; una riprova sola)
       const leggiLab = serveLab(ep, firma, labInPagina, aMeta, ora);
+      const perServe = !prima.lab ? "mai letti" : cambiato ? "la pagina è cambiata" : "a metà, letti più di 30 minuti fa";
+      // …e con la Tabella esami accesa, all'apertura: anche quando la copia che la Tabella mostra non ha quello che la
+      // pagina mostra (letturaApertura, 54) — una volta per pagina, detto nel Registro, mai ripetuta dalle ricariche
+      const tab = apertura ? this.aperturaTabella({ ep, firma, labInPagina, serve: leggiLab, perServe, prima }) : null;
+      const leggiVal = tab ? tab.leggi : leggiLab;
       const daSalvare = !referti ? [] : this.refertiMostrati().filter((e) => !(this.refCache || {})[e.id] && riprovaDaSolo(ep, e.id));
-      if (!leggiLab && !daSalvare.length) return;
+      if (!leggiVal && !daSalvare.length) return;
       for (const k of Object.keys(tutti)) if (ora - (tutti[k]?.ts || 0) > 24 * 3600e3) delete tutti[k];
       // la firma del laboratorio si scrive solo a lettura riuscita (qui sotto):
       // una lettura fallita non deve sembrare fatta
-      tutti[ep] = { ...prima, ts: ora, ...(leggiLab ? { parz: ora } : {}) };
+      tutti[ep] = { ...prima, ts: ora, ...(leggiVal ? { parz: ora } : {}) };
       store.set(AUTO_CARICA, tutti);
-      const au = this._auto = { ep, nLab: leggiLab ? (this.conPortale() ? 1 : this.esiti.filter((e) => e.kind === "valori" && !e.storico).length) : 0,
-        nRef: daSalvare.length, labFatto: !leggiLab, stop: false };
+      const au = this._auto = { ep, nLab: leggiVal ? (this.conPortale() ? 1 : this.esiti.filter((e) => e.kind === "valori" && !e.storico).length) : 0,
+        nRef: daSalvare.length, labFatto: !leggiVal, stop: false };
       const ferma = () => au.stop || this.epDiQuesta() !== ep;
       // un ordine partito intanto: chi è già in volo finisce, il resto aspetta
       const aspetta = async () => { while (this.ordineInCorso() && !ferma()) await sleep(2000); };
       const via = () => { au.stop = true; };
       window.addEventListener("pagehide", via, { once: true });
-      this.log(`${now()}  apertura: carico da solo ${[leggiLab ? `i valori (${!prima.lab ? "mai letti" : cambiato ? "la pagina è cambiata" : "a metà, letti più di 30 minuti fa"})` : "", daSalvare.length ? `${daSalvare.length} referti` : ""].filter(Boolean).join(" e ")}`);
+      this.log(`${now()}  apertura: carico da solo ${[leggiVal ? `i valori (${tab && tab.codice !== "serve" ? tab.motivo.replace(/^sì: /, "") : perServe})` : "", daSalvare.length ? `${daSalvare.length} referti` : ""].filter(Boolean).join(" e ")}`);
+      if (leggiVal) this._autoEsito = null;
       this.render();
       let letto = false;
       try {
-        if (leggiLab) {
+        if (leggiVal) {
           await aspetta();
           if (!ferma()) letto = await this.caricaValori({ ferma, aspetta }).catch(() => false);
           if (letto) {
             labLetto(ep, firma);
             togliFallito(ep, "lab");
-          } else if (!ferma()) segnaFallito(ep, "lab", { firma });   // (una pagina cambiata: si riconta da uno — segnaFallito)
+          } else if (!ferma()) {
+            segnaFallito(ep, "lab", { firma });   // (una pagina cambiata: si riconta da uno — segnaFallito)
+            // (la Tabella lo dice nella barra, col perché e «↻ Riprova»)
+            this._autoEsito = this.notaPortale ? `Valori non letti: ${this.notaPortale}` : "Valori non letti";
+          }
+          if (tab && !ferma()) this.aperturaFine(ep, firma, letto);
         }
         au.labFatto = true;
         if (!ferma() && referti) await this.caricaReferti({ ferma, aspetta, auto: true });
@@ -425,21 +438,24 @@
         if (this._auto === au) this._auto = null;
         this.render();
       }
-      return { lab: leggiLab, letto };
+      return { lab: leggiVal, letto };
     }
     fermaAuto() { if (this._auto) this._auto.stop = true; }
+    // (la Tabella esami, 54: la decisione all'apertura e il suo segno — qui solo il ponte verso le sue funzioni)
+    aperturaTabella(x) { return tabellaApertura(this, x); }
+    aperturaFine(ep, firma, letto) { tabellaAperturaFine(ep, firma, letto); }
     // Un ordine al lavoro, di qualunque paziente: il motore che gira (o un giro
     // da riprendere), una scheda d'ordine viva, una conferma in sospeso, i fogli
     // che passano alla stampa.
     // (un motore che manda, qui o altrove; non un ordine in coda o le etichette che aspettano)
     ordineInCorso() { return this.giroQui() || motoreOvunque() || !!tabStore.get("confirm.v1", null) || wizardOpen; }
     // …finito l'ordine, il caricamento riparte da sé
-    autoDopoOrdine() {
+    autoDopoOrdine(opts = {}) {
       if (this._autoAttende) return;
       this._autoAttende = setInterval(() => {
         if (this.ordineInCorso()) return;
         clearInterval(this._autoAttende); this._autoAttende = null;
-        this.autoCarica().catch(() => {});
+        this.autoCarica(opts).catch(() => {});
       }, 3000);
     }
 
