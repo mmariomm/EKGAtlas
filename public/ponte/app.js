@@ -123,6 +123,7 @@
     terapie: new Map(),  // ep → le terapie lette sul PC: { ep, letto, righe: [{ prog, descr, qta, um, via, dil, … }], opz: { um, via, dil }, pref }
     tf: null,            // «＋ Farmaco», il foglio: { ep, passo: "scegli" | "dose", q, voci, qVoci, cerca, errVoci, v, altro, rq, stato, esito }
     acc: new Map(),      // «Accetta in ambulatorio»: chiave della riga del Triage (o episodio) → { rq, stato, esito }
+    tri: { stato: "", inizio: 0, fine: 0, perche: "", tRiprova: 0, riprovato: false, vecchio: false },   // il Triage letto dal PC a richiesta (triageLeggi)
     areaTel: new Map(),  // «Passa il PC all'area …»: episodio (la chiave della smart) → { rq, stato, esito }
     accArma: null,       // …dopo il primo tocco: { id, ts }
     // (3.87) la chiave rinnovata che aspetta il primo saluto, le chiavi d'entrata per la stanza, un QR nuovo che
@@ -367,7 +368,7 @@
     for (const c of S.controllo.values()) clearTimeout(c.t);
     S.controllo.clear();
     S.esitiTs.clear();
-    S.pazienti = null; S.triage = null; S.mappa = null; S.mappaSel = ""; S.zoom = 1; S.eo = null; S.eoVecchio = false; S.eoSheet = false; S.eoQ = ""; if (S.eoAnnulla) clearTimeout(S.eoAnnulla.t); S.eoAnnulla = null; S.aggiornato = 0; S.erroreLista = ""; S.catalogo = null; S.esiti.clear(); S.ristampe.clear(); S.ordini.clear(); S.nascosti.clear();
+    S.pazienti = null; S.triage = null; clearTimeout(S.tri.tRiprova); S.tri = { stato: "", inizio: 0, fine: 0, perche: "", tRiprova: 0, riprovato: false, vecchio: false }; S.mappa = null; S.mappaSel = ""; S.zoom = 1; S.eo = null; S.eoVecchio = false; S.eoSheet = false; S.eoQ = ""; if (S.eoAnnulla) clearTimeout(S.eoAnnulla.t); S.eoAnnulla = null; S.aggiornato = 0; S.erroreLista = ""; S.catalogo = null; S.esiti.clear(); S.ristampe.clear(); S.ordini.clear(); S.nascosti.clear();
     S.legge.clear(); S.nonLetti.clear();
     S.sel.clear(); S.bloccati.clear(); S.aperti.clear(); S.occupato.clear(); S.inviati.clear(); S.promTesto = ""; S.arma = null; S.forse.clear(); S.forseArma = null;
     S.dfFoglio = false; S.precAperti = false; S.riprendi = null; S.anag = null;
@@ -1059,6 +1060,7 @@
     if (d.evento === "immagine") immEvento(d);
   }
   const errDa = (d) => Object.assign(new Error(d.errore || "Non riuscito sul PC"), { dalPc: true, dati: d.dati, incerto: !!d.incerto, dimesso: !!d.dimesso, scaduta: !!d.scaduto, smart: d.smart || null, occupato: !!d.occupato,
+    impegnato: !!d.impegnato, senzaLink: !!d.senzaLink,
     rifiutata: !!d.rifiutata, solaLettura: !!d.solaLettura,
     ricarica: Array.isArray(d.cambiati) || Array.isArray(d.chiusi) ? [...(d.cambiati || []), ...(d.chiusi || [])] : null });
   // Un comando al PC. `auto`: lo manda l'app da sé (non il medico), e non
@@ -1689,6 +1691,7 @@
       if ((S.azFatta || 0) >= t0) azRileggi();   // (3.97.1: chiesto prima che il PC salvasse una modifica della coda: di nuovo)
     } catch (e) { if (!(e && e.chiusa)) S.erroreLista = e.message; }
     S.occupato.delete("lista"); render();
+    triageApertura();   // (l'app aperta sulla scheda Triage: come entrarci)
     // (chiusa per i 3 minuti: il PC ha risposto — se il paziente c'è ancora e non si è già andati altrove, ci si riapre;
     // con la copia a schermo si è ancora lì: lo stesso, si richiede da sé)
     if (S.riprendi && S.pazienti && !S.daCopia) {
@@ -2192,7 +2195,7 @@
   // Tornati sull'app: l'elenco e, sulla pagina di un paziente, i suoi esiti
   // (un referto arrivato intanto). Li chiede l'app da sé: non tengono aperta la sessione.
   function rileggi() {
-    aggiornaLista(true, true);
+    aggiornaLista(true, true).then(triageApertura);
     if (S.vista.nome === "paziente") caricaEsiti(S.vista.ep, true);
     if (S.vista.nome === "paziente" && S.scheda === "cartella" && !S.occupato.has("csalva" + S.vista.ep)) caricaCartella(S.vista.ep, true);
     // (la Terapia solo se già letta: senza, il PC aprirebbe la sua pagina senza un tocco — «Tocca per leggere la terapia»)
@@ -4346,21 +4349,99 @@
     const t = S.triage, ora = Date.now() + (S.scarto || 0);
     if (!t) return "";
     const quando = t.ts > 0 ? hhmm(t.ts - (S.scarto || 0)) : "";
-    if (!(t.ts > 0) || !triageFresco()) {
-      const agg = S.occupato.has("lista");
-      return `<div class="vuoto">${t.ts > 0 ? `Elenco del triage non aggiornato (letto alle ${quando})` : "Il PC non ha ancora letto il triage"}${
-        t.rilegge ? `<br>Il PC sta rileggendo la lista: un momento…` : t.senzaLink ? `<br>Sul PC apri una volta la lista smart (tutto il PS): da lì il triage arriva da solo.` : ""}</div><button class="grande" data-a="aggiornaLista" ${agg ? "disabled" : ""}>${agg ? "Aggiorno…" : "Aggiorna"}</button>`;
-    }
-    if (!Array.isArray(t.righe) || !t.righe.length) return `<div class="vuoto">Nessuno al triage · letto alle ${quando}</div>`;
+    const legge = S.tri.stato === "leggo", stato = triStatoHtml();
+    const agg = (quiet) => `<button class="grande${quiet ? " quiet triagg" : ""}" data-a="triageLeggi" ${legge ? "disabled" : ""}>${legge ? "Aggiorno…" : "Aggiorna"}</button>`;
     const prio = (r) => { const i = TRIAGE_ORDINE.indexOf(r.triage); return i < 0 ? TRIAGE_ORDINE.length : i; };
     const att = (r) => (r.arrivo > 0 ? Math.max(0, Math.round((ora - r.arrivo) / 60e3)) : null);
     const testo = (m) => (m == null ? "" : durata(m));
-    const righe = [...t.righe].sort((a, b) => prio(a) - prio(b) || (att(b) ?? -1) - (att(a) ?? -1)).map((r) =>
-      `<div class="paz trg t-${TRIAGE[r.triage] || "nessuno"}${r.k && S.accArma && S.accArma.id === r.k ? " armata" : ""}"${triTitolo(r.triage)}><span class="tr"></span><span class="cor"><span class="r1">${triParola(r.triage)}<span class="nome">${esc(r.nome || r.breve)}</span>${
+    // (`acc`: con «Accetta»; le righe di una copia vecchia no — non sono attuali)
+    const righeHtml = (acc) => [...t.righe].sort((a, b) => prio(a) - prio(b) || (att(b) ?? -1) - (att(a) ?? -1)).map((r) =>
+      `<div class="paz trg t-${TRIAGE[r.triage] || "nessuno"}${acc && r.k && S.accArma && S.accArma.id === r.k ? " armata" : ""}"${triTitolo(r.triage)}><span class="tr"></span><span class="cor"><span class="r1">${triParola(r.triage)}<span class="nome">${esc(r.nome || r.breve)}</span>${
         Number.isInteger(r.eta) ? `<span class="eta">${r.eta} anni</span>` : ""}${att(r) != null ? `<span class="att">${testo(att(r))}</span>` : ""}${
-        r.area ? `<span class="ar">${esc(r.area)}</span>` : ""}</span>${r.k ? accEsito(r.k) : ""}</span>${r.k ? accBtn(r.k, r.breve || r.nome, "Accetta") : ""}</div>`).join("");
-    return `<div class="lbl">Triage <span class="ora">· alle ${hhmm(t.ts - (S.scarto || 0))}</span></div><div class="carta">${righe}</div>`;
+        r.area ? `<span class="ar">${esc(r.area)}</span>` : ""}</span>${acc && r.k ? accEsito(r.k) : ""}</span>${acc && r.k ? accBtn(r.k, r.breve || r.nome, "Accetta") : ""}</div>`).join("");
+    if (!(t.ts > 0) || !triageFresco()) {
+      // senza rete (o con la copia del telefono): le righe salvate, con la loro ora — da guardare, non da accettare
+      if (t.ts > 0 && Array.isArray(t.righe) && t.righe.length && (S.daCopia || !pronto())) {
+        return `${stato}<div class="lbl">Triage <span class="ora">· copia delle ${quando}</span></div><div class="carta vecchia">${righeHtml(false)}</div>${agg(true)}`;
+      }
+      if (legge || S.tri.stato === "senzaLink") return `${stato}${agg(false)}`;
+      return `${stato}<div class="vuoto">${t.ts > 0 ? `Elenco del triage non aggiornato (letto alle ${quando})` : "Il PC non ha ancora letto il triage"}${
+        t.rilegge ? `<br>Il PC sta rileggendo la lista: un momento…` : t.senzaLink ? `<br>${esc(TRI_SENZA_LINK)}.` : ""}</div>${agg(false)}`;
+    }
+    if (!Array.isArray(t.righe) || !t.righe.length) return `${stato}<div class="vuoto">Nessuno al triage · aggiornato alle ${quando}</div>${agg(true)}`;
+    return `${stato}<div class="lbl">Triage <span class="ora">· aggiornato alle ${quando}</span></div><div class="carta">${righeHtml(true)}</div>${agg(true)}`;
   }
+  // ---- il triage letto dal PC (triageLeggi)
+  // «Aggiorna» nella scheda Triage, e il medico che ci entra con l'elenco più vecchio di 5 minuti (o senza):
+  // il PC apre dietro la lista del triage — la scheda «Triage» della lista smart, col suo link — la legge e
+  // la chiude. Mai a tempo e mai da un'altra scheda: il tocco, o l'entrata nella scheda (una volta per
+  // entrata: il tocco su «Triage», l'app aperta o tornata davanti con la scheda Triage). Il PC impegnato (un
+  // ordine, un passaggio d'area, il medico che scrive): «riprovo tra poco», UNA volta; poi si aspetta il
+  // prossimo tocco. Un doppio tocco è una lettura sola (TRI_CALMA). È una lettura: niente coda del telefono;
+  // senza rete si vede la copia, con la sua ora.
+  const ATTESA_TRIAGE = 50e3;      // il PC: 10 + 34 secondi, e la rete
+  const TRI_VECCHIO = 5 * 60e3;    // entrando nella scheda: si rilegge un elenco più vecchio di così (o nessuno)
+  const TRI_CALMA = 2500;          // un secondo tocco entro questo dall'ultimo partito non rilegge
+  const TRI_RIPROVA = 8e3;         // il PC impegnato: si riprova una volta, dopo questo
+  const TRI_SENZA_LINK = "Sul PC apri una volta la lista del triage: poi da qui si aggiorna da sola quando lo chiedi";
+  const triVecchio = () => { const t = S.triage; return !(t && t.ts > 0) || Date.now() + (S.scarto || 0) - t.ts > TRI_VECCHIO; };
+  const triQui = () => S.vista.nome === "lista" && modoVivo() === "triage" && document.visibilityState === "visible";
+  // entrati nella scheda Triage (da un'altra, o con l'app aperta lì): una lettura, se l'elenco è vecchio
+  function triageEntra() {
+    if (!S.triage || !triQui() || !pronto() || S.tri.stato === "leggo" || S.tri.vecchio || !triVecchio()) return;
+    triageLeggi("entra");
+  }
+  // l'app aperta (o tornata davanti) sulla scheda Triage: come entrarci — se il PC non sta già rileggendo la smart
+  const triageApertura = () => { if (!(S.triage && S.triage.rilegge)) triageEntra(); };
+  async function triageLeggi(come = "tocco") {
+    const x = S.tri;
+    if (x.stato === "leggo") return;
+    if (come === "tocco" && Date.now() - (x.inizio || 0) < TRI_CALMA) return;
+    if (come !== "riprova") { clearTimeout(x.tRiprova); x.tRiprova = 0; x.riprovato = false; }
+    // un PC di prima non conosce il comando: la rilettura della smart, com'era
+    if (x.vecchio) { if (come !== "riprova") aggiornaLista(come !== "tocco", true); return; }
+    x.stato = "leggo"; x.inizio = Date.now(); x.perche = "";
+    render();
+    try {
+      const t = await chiedi("triageLeggi", {}, ATTESA_TRIAGE, come !== "tocco");
+      if (t && Array.isArray(t.righe)) S.triage = t;
+      x.stato = "";
+    } catch (e) {
+      if (e && e.dati && Array.isArray(e.dati.righe)) S.triage = e.dati;   // (l'elenco di prima, con la sua ora)
+      // (un PC di prima, o una build di sola lettura di prima che non lo conosce)
+      if (/sconosciuto/i.test(String(e && e.message)) || (e && e.solaLettura)) { x.vecchio = true; x.stato = ""; if (come !== "riprova") aggiornaLista(come !== "tocco", true); }
+      else if (e && (e.offline || e.chiusa)) x.stato = "";   // (senza rete: la copia, con la sua ora; si rilegge al prossimo tocco)
+      else if (e && e.senzaLink) { x.stato = "senzaLink"; x.perche = TRI_SENZA_LINK; }
+      else if (e && e.impegnato && !x.riprovato) {
+        x.stato = "riprovo"; x.perche = e.message; x.riprovato = true;
+        x.tRiprova = setTimeout(() => {
+          x.tRiprova = 0;
+          if (S.tri !== x || x.stato !== "riprovo") return;
+          // (uscito dalla scheda, app dietro, niente PC: non si riprova — il prossimo tocco)
+          if (triQui() && pronto()) triageLeggi("riprova");
+          else { x.stato = ""; render(); }
+        }, TRI_RIPROVA);
+      } else { x.stato = "errore"; x.perche = (e && e.message) || "Triage non letto"; }
+    }
+    x.fine = Date.now();
+    render();
+  }
+  // in testa alla scheda: che cosa sta facendo il PC, o perché non c'è
+  function triStatoHtml(ora = Date.now()) {
+    const x = S.tri;
+    if (x.stato === "leggo") {
+      return `<div class="immattesa triatt" role="status" aria-live="polite"><div class="immbarra" aria-hidden="true"><i></i></div>
+        <p class="immpassoat"><b>Il PC sta aprendo il triage…</b></p><p class="immsecbox"><span id="trisec">${Math.max(0, Math.round((ora - x.inizio) / 1000))} s</span></p></div>`;
+    }
+    const perche = String(x.perche || "").replace(/^Il PC sta facendo altro:\s*/, "");
+    if (x.stato === "riprovo") return `<div class="tristato warn" role="status"><b>Il PC sta facendo altro: riprovo tra poco</b>${perche ? `<small>${esc(perche)}</small>` : ""}</div>`;
+    if (x.stato === "senzaLink") return `<div class="tristato" role="status"><b>${esc(TRI_SENZA_LINK)}</b></div>`;
+    if (x.stato === "errore") return `<div class="tristato err" role="alert"><b>${esc(x.perche)}</b><button type="button" class="btnmini pri" data-a="triageLeggi">Riprova</button></div>`;
+    return "";
+  }
+  // ogni secondo, mentre il PC legge: i secondi
+  const triBatti = () => { const el = S.tri.stato === "leggo" && document.getElementById("trisec"); if (el) el.textContent = `${Math.max(0, Math.round((Date.now() - S.tri.inizio) / 1000))} s`; };
+  // ---- fine triage letto dal PC
   // «Accetta in ambulatorio», su una riga del Triage (con la chiave del PC: un PC più vecchio non la dà, e
   // niente bottone) o su un paziente che il PC sa ancora al triage. Due tocchi col nome, come l'ordine;
   // poi il PC — una scheda di sottofondo, la lista del triage del gestionale, la freccia della sua riga,
@@ -5269,7 +5350,7 @@
   // le azioni che senza il PC non vanno
   // (l'ordine no: senza collegamento va in coda)
   const SERVE_PC = new Set(["pin", "pinsalva", "valori", "pdf", "aggiornaLista", "stampaPdf", "stampaRef", "ordQui", "csalva", "cricarica", "crileggi", "registrazioni", "zipLista", "zipScarica", "zipVia",
-    "trileggi", "tconferma", "accetta", "areaApri", "etistampa", "vedi", "immriprova", "immdavanti", "immrifai", "immricopia", "esitiRiprova", "cartellaRiprova"]);
+    "trileggi", "tconferma", "triageLeggi", "accetta", "areaApri", "etistampa", "vedi", "immriprova", "immdavanti", "immrifai", "immricopia", "esitiRiprova", "cartellaRiprova"]);
   function render() {
     if (premuto || trascino || dimAnima) { rinviato = true; return; }
     azApplica();   // (3.97.1: la coda sopra i dati del PC — il posto sulla mappa, «Da fare»)
@@ -5555,15 +5636,18 @@
     else if (a === "accetta") accetta(b.dataset.id);
     else if (a === "areaApri") areaApri(b.dataset.ep);
     else if (a === "modo") {
+      const prima = modoVivo();
       S.modo = b.dataset.m === "mappa" ? "mappa" : b.dataset.m === "triage" && S.triage ? "triage" : "lista";
       try { localStorage.setItem(MODO, S.modo); } catch { /* solo in memoria */ }
       render();
-      // aperta la scheda con l'elenco vecchio (o mai letto): una rilettura, da sé, una volta per apertura
-      if (S.modo === "triage" && !triageFresco() && !S.occupato.has("lista")) aggiornaLista(true, true);
+      // entrati nella scheda Triage (da un'altra): l'elenco più vecchio di 5 minuti (o nessuno) il PC lo rilegge, una volta
+      if (modoVivo() === "triage" && prima !== "triage") triageEntra();
+      else if (modoVivo() !== "triage") { clearTimeout(S.tri.tRiprova); S.tri.tRiprova = 0; if (S.tri.stato === "riprovo") S.tri.stato = ""; }
     }
     else if (a === "mappasel") { S.mappaSel = b.dataset.k; render(); }
     else if (a === "indietro") { S.vista = S.vista.df ? { nome: "dafare", ep: "" } : { nome: "lista", ep: "" }; S.arma = null; S.eti = null; S.riprendi = null; render(); if (S.canale) aggiornaLista(); }
     else if (a === "aggiornaLista") aggiornaLista(false, true);
+    else if (a === "triageLeggi") triageLeggi("tocco");
     else if (a === "dimentica") { if (armaVia("*")) scollegaAttivo(); }   // «Scollega il PC» (due tocchi)
     else if (a === "sostituisci") sostituisci(true);
     else if (a === "tieni") sostituisci(false);
@@ -5717,7 +5801,7 @@
     if (!scadenze() && S.fase === "pronta" && !document.activeElement?.id) render();   // i tempi dei promemoria
   }, 30e3);
   // «Vedi» in attesa: i secondi, e lo stato (lavora / il PC non risponde / connessione persa), ogni secondo
-  setInterval(() => { if (document.visibilityState === "visible" && S.imm) immBatti(); }, 1000);
+  setInterval(() => { if (document.visibilityState === "visible" && S.imm) immBatti(); if (document.visibilityState === "visible") triBatti(); }, 1000);
   // Il telefono in mano conta: un tocco, con l'app davanti, è il medico che legge — un referto, i valori, la
   // mappa — come un comando, al più uno al minuto (`tocco`: il PC sposta il suo orologio dei 3 minuti come per
   // ogni comando, e non fa altro). Uno scorrere comincia sempre da un dito che tocca; lo «scroll» da solo no:

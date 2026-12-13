@@ -783,7 +783,8 @@ const bgComandi = (msg, _sender, reply) => {
         const vuota = { url: "about:blank", active: false };
         const t = await chrome.tabs.create({ ...vuota, openerTabId: da.id, index: da.index + 1, windowId: da.windowId })
           .catch(() => chrome.tabs.create(vuota));
-        await sottoSet(t.id, { opener: da.id, cosa: "smart", ts: Date.now(), esito: "attesa" });
+        // (`solo: "triage"`: il telefono ha chiesto solo la scheda «Triage» — triageSottoQui; il resto della smart no)
+        await sottoSet(t.id, { opener: da.id, cosa: "smart", ts: Date.now(), esito: "attesa", ...(msg.solo === "triage" ? { solo: "triage" } : {}) });
         return { ok: true, t };
       });
       if (!r.ok) return reply(r);
@@ -795,7 +796,7 @@ const bgComandi = (msg, _sender, reply) => {
     return true;
   }
   if (msg.t === "smartChi") {
-    sottoGet(_sender.tab && _sender.tab.id).then((s) => reply(inCorso(s) && s.cosa === "smart" ? { ok: true } : { ok: false }))
+    sottoGet(_sender.tab && _sender.tab.id).then((s) => reply(inCorso(s) && s.cosa === "smart" ? { ok: true, ...(s.solo === "triage" ? { solo: "triage" } : {}) } : { ok: false }))
       .catch(() => reply({ ok: false }));
     return true;
   }
