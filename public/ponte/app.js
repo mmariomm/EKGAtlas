@@ -135,6 +135,9 @@
     // «Trascina a sinistra…» di questa apertura
     dimAperta: "", dimVia: new Set(), dimHint: false,
     dis: null,           // (3.96.9) «Disinstalla»: il foglio aperto — la conferma, i passi, com'è andata (disinstallaRiga)
+    // (3.97.1) la coda delle modifiche proprie (il posto sulla mappa, «Da fare»): di tutti i PC, su disco cifrata (azSalva);
+    // la mappa del PC senza la coda sopra (mappaPc) e quella disegnata (mappaVista); la lista aperta; «Dimentica» con la coda
+    azioni: [], mappaPc: null, mappaVista: null, azMemo: "", codaFoglio: false, azArmaDim: null,
   };
   const MODO = "psassist.ponte.modo";
   // (un «dafare» ricordato da prima: Da fare non è più una scelta della testa — si torna alla Lista)
@@ -197,7 +200,9 @@
     for (const [ep, c] of St.copie) if (qui.has(ep) && !esiti.some((x) => x[0] === ep)) esiti.push([ep, { e: senzaFile(c.e), ts: c.ts }]);
     const vista = St.vista && St.vista.nome === "paziente" && qui.has(St.vista.ep) ? { nome: "paziente", ep: St.vista.ep } : { nome: "lista", ep: "" };
     const az = St.azzerato && St.azzerato.get(pc);   // (il contatore di «Dimentica i dati…» del PC: cambiato, la copia va — classificaCiao)
-    return { v: 1, pc, ts: St.aggiornato, pazienti: St.pazienti, triage: St.triage || null, mappa: St.mappa || null, esiti, vista, scheda: St.scheda || "",
+    // (3.97.1: la mappa del PC, senza i posti della coda sopra — la coda sta a parte, e si rimette all'apertura)
+    const mappa = (St.mappaVista && St.mappa === St.mappaVista && St.mappaPc !== undefined ? St.mappaPc : St.mappa) || null;
+    return { v: 1, pc, ts: St.aggiornato, pazienti: St.pazienti, triage: St.triage || null, mappa, esiti, vista, scheda: St.scheda || "",
       ...(Number.isSafeInteger(az) ? { az } : {}) };
   }
   const copiaValida = (c, pc, ora) => !!c && c.v === 1 && !!pc && c.pc === pc && Number.isFinite(c.ts) && c.ts <= ora + DISCO_AVANTI && ora - c.ts < DISCO_MS && Array.isArray(c.pazienti);
@@ -216,7 +221,7 @@
   // I dati freschi del PC: la copia non c'è più (quello della copia che il PC non ha rimandato — la mappa — va via, mai fuso)
   function copiaSostituita(St) {
     if (!St.daCopia) return;
-    if (St.mappa && St.mappa === St.copiaMappa) St.mappa = null;
+    if (St.mappa && (St.mappa === St.copiaMappa || (St.mappaVista && St.mappa === St.mappaVista && St.mappaPc === St.copiaMappa))) { St.mappa = null; St.mappaPc = null; }
     St.daCopia = 0; St.copiaMappa = null;
   }
   // Su disco: nella cassa (IndexedDB, «copia:<id del PC>»), cifrata con una chiave AES-GCM NON ESTRAIBILE che sta
@@ -251,9 +256,10 @@
     discoChiaveP = null;
     try {
       const chiavi = await cassaFai("readonly", (st) => st.getAllKeys());
-      for (const k of chiavi || []) if (typeof k === "string" && (k.startsWith("copia.") || k.startsWith("copia:"))) await cassaTogli(k);
+      for (const k of chiavi || []) if (typeof k === "string" && (k.startsWith("copia.") || k.startsWith("copia:") || k.startsWith("coda:"))) await cassaTogli(k);
     } catch { /* la cassa non risponde: niente da togliere qui */ }
     S.fileIdx = {};
+    S.azioni = [];   // (3.97.1: la coda era cifrata con la stessa chiave)
   }
   // ---- i file che il medico ha aperto (3.95, decisione del medico): il PDF di un referto aperto con «PDF», la
   // radiografia vista con «Vedi» — i byte come sono arrivati dal PC, MAI scaricati da sé per riempire la copia. Una
@@ -591,7 +597,7 @@
     S.pcs = [x.nuovo, ...S.pcs.filter((p) => p.id !== x.nuovo.id && !x.tolti.includes(p))];
     S.attivo = x.nuovo.id;
     // (la chiave e la copia della riga di prima escono solo quando quella del nuovo è nella cassa: P2-5)
-    conferma(x.nuovo).then(() => { for (const p of x.tolti) { cassaTogli(p.id); discoTogli(p.id); DISP.delete(p.id); } }, () => {});
+    conferma(x.nuovo).then(() => { for (const p of x.tolti) { cassaTogli(p.id); discoTogli(p.id); DISP.delete(p.id); if (x.rifai) azRinomina(p.id, x.nuovo.id); else azTogliPc(p.id); } }, () => {});
     dopoCiao(true);
   }
   // Il sesto PC: non entra. «Dispositivi» (per scollegarne uno) o di nuovo il PC di prima.
@@ -606,7 +612,8 @@
   // al PC nuovo. Quelle di cui non si sa (`scaduta`, il PC non ha risposto in tempo) non tengono fermo il cambio.
   const CAMBIO_NO = "Finisce l'invio in corso, poi puoi cambiare PC";
   function scritturaInVolo() {
-    for (const a of S.attese.values()) if (a.msg && a.msg.rq && !a.scaduta) return true;
+    // (3.97.1: una modifica della coda — il posto, «Da fare» — no: è del suo PC, e rimandata non si fa due volte)
+    for (const a of S.attese.values()) if (a.msg && a.msg.rq && !a.scaduta && !a.propria) return true;
     for (const o of S.coda.values()) if (o.stato === "coda") return true;
     return false;
   }
@@ -665,12 +672,12 @@
   function dimentica(fase) {
     // via l'associazione ATTIVA; se ne restano altre, si passa alla prima
     if (S.coppia) {
-      cassaTogli(S.coppia.id); discoTogli(S.coppia.id);
+      cassaTogli(S.coppia.id); discoTogli(S.coppia.id); azTogliPc(S.coppia.id);
       const resto = S.pcs.filter((p) => p.id !== S.coppia.id);
       if (resto.length) { S.pcs = resto; S.attivo = resto[0].id; salvaPcs(); return attivaPc(resto[0].id); }
     }
-    for (const p of S.pcs) cassaTogli(p.id);
-    discoTogliTutte();   // (nessun PC: nessuna copia)
+    for (const p of S.pcs) { cassaTogli(p.id); azTogliPc(p.id); }
+    discoTogliTutte();   // (nessun PC: nessuna copia, nessuna coda)
     S.pcs = []; S.attivo = ""; S.pcsGrezze = [];
     try { localStorage.removeItem(PCS); localStorage.removeItem(CHIAVE); } catch { /* niente */ }
     dimTuttoVia();   // (3.96.8: nessun PC, niente di Dispositivi — gli altri PC nascosti, la riga «Trascina…» contata)
@@ -924,7 +931,7 @@
     appuntiAvvia();   // (i pin «Da rivedere»: la chiave d'accordo col PC, poi letti — una volta)
     if (S.vista.nome === "dispositivi") caricaDispositivi(true);   // (3.96.8: collegati con Dispositivi davanti — dopo «Dimentica» dell'attivo —: le sue postazioni e stampanti)
     // il codice dell'associazione si guarda solo adesso, accanto a quello sotto il QR del PC: poi non serve
-    carica().then(() => { if (nuova && S.fase === "pronta") avviso(`Associato · codice ${codice}`); });
+    carica().then(() => { if (nuova && S.fase === "pronta") avviso(`Associato · codice ${codice}`); azInvia(); });
   }
   // (3.87) La chiave nuova: un ECDH dentro questa sessione cifrata (il QR non ha queste chiavi pubbliche), e
   // da lì e da K la chiave che prende il posto di K, qui e sul PC. Un PC di prima non conosce `rinnova`:
@@ -1052,6 +1059,7 @@
     if (d.evento === "immagine") immEvento(d);
   }
   const errDa = (d) => Object.assign(new Error(d.errore || "Non riuscito sul PC"), { dalPc: true, dati: d.dati, incerto: !!d.incerto, dimesso: !!d.dimesso, scaduta: !!d.scaduto, smart: d.smart || null, occupato: !!d.occupato,
+    rifiutata: !!d.rifiutata, solaLettura: !!d.solaLettura,
     ricarica: Array.isArray(d.cambiati) || Array.isArray(d.chiusi) ? [...(d.cambiati || []), ...(d.chiusi || [])] : null });
   // Un comando al PC. `auto`: lo manda l'app da sé (non il medico), e non
   // tiene aperta la sessione — né qui né sul PC. `tempo`: quanto può volerci,
@@ -1117,7 +1125,7 @@
       if (!auto) S.ultimo = Date.now();
       const id = ++S.id;
       const a = { msg: { id, cmd, ...args, ...(auto ? { auto: true } : {}), ...(o.rq ? { rq: o.rq } : {}) }, si, no, tardi: o.tardi || null, grosso: o.grosso || 0,
-        inviata: false, scaduta: false, scade: o.scade || 0, partita: o.partita || null };
+        inviata: false, scaduta: false, scade: o.scade || 0, partita: o.partita || null, propria: !!o.propria };
       a.t = setTimeout(() => scaduta(id), tempo);
       if (a.scade) setTimeout(() => {
         if (a.inviata || S.attese.get(id) !== a) return;
@@ -1141,7 +1149,7 @@
   }
   // la presa nuova (o il PC tornato): le domande in sospeso, di nuovo — cifrate
   // di nuovo, con lo stesso numero
-  function rimanda() { for (const a of S.attese.values()) spedisci(a); }
+  function rimanda() { for (const a of S.attese.values()) spedisci(a); setTimeout(azInvia, 0); }
   function scaduta(id) {
     const a = S.attese.get(id);
     if (!a || a.scaduta) { if (a) S.attese.delete(id); return; }
@@ -1276,6 +1284,369 @@
     if (S.ws && S.ws.readyState === 1 && S.pari) saluta(); else collega();
   }
 
+  // --------------------------------- la coda delle modifiche proprie (3.97.1, richiesta del medico)
+  // «Se trascino i pazienti e internet non va, l'app non mi lascia trascinare gli altri e non mostra il cambio finché la
+  // connessione non torna.» Le modifiche ai dati di PS Assist sul PC — il posto di un paziente sulla mappa, le voci di
+  // «Da fare» (nuova, spuntata, cancellata) — non aspettano il PC: si vedono subito, e vanno in coda. Ognuna è del PC
+  // per cui il medico l'ha fatta (`pc`) e va solo a lui; ha il suo numero (`id`: il PC lo ricorda, rimandata non si fa
+  // due volte — ponteAzione in ponte-sw.js) e quello che il telefono aveva visto (`base`: il PC la fa solo se è ancora
+  // così; se no «Non applicata: <perché>», e qui si torna a quello che ha il PC — 75-ponte.js). Più spostamenti dello
+  // stesso paziente sono uno (l'ultimo; tornato dov'era, nessuno); l'ordine resta quello del medico. Su disco come la
+  // copia (la cassa, cifrata con la sua chiave non estraibile: «coda:<id del PC>»), mai in localStorage: regge l'app
+  // chiusa, uccisa, ricaricata. Parte da sola quando la sessione col SUO PC è aperta e l'app è davanti (o alla
+  // prossima apertura): ad app chiusa iOS non fa partire niente. Ordini, stampe, cartella, terapia, accettazione — le
+  // scritture nel gestionale — NON passano di qui: restano come sono. Funzioni: test/nodo/telefono-coda.mjs.
+  const AZ_MS = 12 * 3600e3;                   // più vecchia di così non si manda più: «Non applicata: …»
+  const AZ_MAX = 300;                          // per PC (oltre, la più vecchia ancora in attesa non entra: lo si dice)
+  const AZ_SALVATO = 2500;                     // «Salvato», poi se ne va
+  const AZ_RIPROVA = [3e3, 10e3, 30e3, 60e3];  // il PC ha detto «non adesso» (il gestionale chiuso, in pausa…), o non ha risposto
+  const AZ_FRESCA = 10e3;                      // mandata entro 10 secondi dal tocco: è il medico (tiene aperta la sessione)
+  const AZ_TIPI = new Set(["posto", "dfAggiungi", "dfSpunta", "dfTogli"]);
+  const azK = (pc) => "coda:" + pc;
+  const azId = () => "a" + P.b64u(P.casuale(12));
+  const azPid = () => "t" + P.b64u(P.casuale(9));
+  const azChiave = (a) => (a.tipo === "posto" ? "p:" + a.ep : "d:" + a.ep + ":" + a.pid);
+  const azAperta = (a) => a.stato === "attesa" || a.stato === "invio";
+  const azAperteDi = (pc) => S.azioni.filter((a) => a.pc === pc && azAperta(a));
+  const azPerse = (n) => (n === 1 ? "1 modifica non salvata andrà persa" : `${n} modifiche non salvate andranno perse`);
+  const azNomePc = (pc) => { const p = S.pcs.find((x) => x.id === pc); return p ? nomePc(p) : "un PC"; };
+  const azTesto = (s) => new TextEncoder().encode(s);
+  // ---- su disco: per PC, cifrata come la copia (discoChiave); senza IndexedDB, solo in memoria
+  let azFila = Promise.resolve();
+  function azSalva(pc) {
+    if (!pc) return azFila;
+    const l = S.azioni.filter((a) => a.pc === pc && a.stato !== "salvata").map((a) => ({ ...a, stato: a.stato === "invio" ? "attesa" : a.stato }));
+    azFila = azFila.then(async () => {
+      if (senzaCassa) return;
+      if (!l.length) { await cassaTogli(azK(pc)); return; }
+      const k = await discoChiave(), iv = crypto.getRandomValues(new Uint8Array(12));
+      const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: azTesto(azK(pc)) }, k, azTesto(JSON.stringify({ v: 1, pc, l })));
+      await cassaScrivi(azK(pc), { iv, ct });
+    }).catch(() => {});
+    return azFila;
+  }
+  const azValida = (a) => !!a && typeof a === "object" && typeof a.id === "string" && /^[\w-]{8,40}$/.test(a.id) && AZ_TIPI.has(a.tipo)
+    && typeof a.ep === "string" && Number.isFinite(a.quando) && (a.tipo === "posto" ? typeof a.dove === "string" : typeof a.pid === "string");
+  // all'apertura: le code di tutti i PC di questo telefono (quella di un PC che non c'è più, via)
+  async function azCarica() {
+    if (senzaCassa) return;
+    let chiavi = [];
+    try { chiavi = await cassaFai("readonly", (st) => st.getAllKeys()); } catch { return; }
+    const k = await cassaLeggi(DISCO_K).catch(() => null);
+    const pcs = new Set(S.pcs.map((p) => p.id));
+    for (const id of chiavi || []) {
+      if (typeof id !== "string" || !id.startsWith("coda:")) continue;
+      const pc = id.slice(5);
+      if (!pcs.has(pc)) { await cassaTogli(id); continue; }
+      const x = await cassaLeggi(id).catch(() => null);
+      let c = null;
+      try { c = k && x && x.iv && x.ct ? JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: x.iv, additionalData: azTesto(id) }, k, x.ct))) : null; } catch { c = null; }
+      if (!c || c.pc !== pc || !Array.isArray(c.l)) continue;
+      for (const a of c.l) if (azValida(a) && !S.azioni.some((b) => b.id === a.id)) S.azioni.push({ ...a, pc, stato: a.stato === "no" ? "no" : "attesa", dopo: 0 });
+    }
+    azScadute();
+  }
+  function azTogliPc(pc) {
+    S.azioni = S.azioni.filter((a) => a.pc !== pc);
+    azFila = azFila.then(() => cassaTogli(azK(pc))).catch(() => {});
+  }
+  // (3.96.4) lo stesso PC associato di nuovo: un id nuovo, la sua coda con lui
+  function azRinomina(da, a) {
+    if (!da || !a || da === a || !S.azioni.some((x) => x.pc === da)) return;
+    for (const x of S.azioni) if (x.pc === da) x.pc = a;
+    azFila = azFila.then(() => cassaTogli(azK(da))).catch(() => {});
+    azSalva(a);
+  }
+  function azScadute(ora = Date.now()) {
+    const pcs = new Set();
+    for (const a of S.azioni) if (a.stato === "attesa" && !(ora - a.quando < AZ_MS)) { a.stato = "no"; a.motivo = "più vecchia di 12 ore: non mandata"; azDisfa(a); pcs.add(a.pc); }
+    for (const pc of pcs) azSalva(pc);
+  }
+  // ---- quello che si vede: i dati del PC (o della copia) con sopra le modifiche in coda del PC in uso
+  // La mappa: quella del PC resta in S.mappaPc; S.mappa è lei con i posti in coda (rifatta da capo: un «Annulla» o un
+  // rifiuto non lascia niente). Chi assegna S.mappa (il PC, la copia) le dà una mappa nuova: si riconosce da qui.
+  // (`ospite`: chi è al Triage, sulla mappa per chiave)
+  function azSposta(M, ep, dove) {
+    const [, tipo, id, k] = /^(letto|area):(.+?)@(\w+)$/.exec(dove) || [];
+    const ospite = !(S.pazienti || []).some((p) => p && p.ep === ep) && /^tr[0-9a-z]{1,10}$/.test(ep);
+    for (const m of M.mappe) { m.posti = (m.posti || []).filter((x) => x.ep !== ep); m.ospiti = (m.ospiti || []).filter((x) => x.ep !== ep); }
+    const m = tipo && M.mappe.find((x) => x.k === k);
+    if (!m) return;
+    if (tipo === "letto") { const via = (x) => !(x.tipo === "letto" && String(x.id) === id); m.posti = m.posti.filter(via); m.ospiti = m.ospiti.filter(via); }
+    (ospite ? m.ospiti : m.posti).push({ ep, tipo, id });
+  }
+  function azApplica() {
+    const pc = S.coppia && S.coppia.id;
+    // (anche quelle appena salvate: un elenco chiesto prima che il PC le facesse, e arrivato dopo, non le disfa — azRileggi)
+    const l = pc ? S.azioni.filter((a) => a.pc === pc && (azAperta(a) || a.stato === "salvata")) : [];
+    if (S.mappa !== S.mappaVista) S.mappaPc = S.mappa;   // (nuova: dal PC, o dalla copia)
+    const posti = l.filter((a) => a.tipo === "posto"), chiave = posti.map((a) => a.ep + ">" + a.dove).join("|");
+    if (!S.mappaPc || !posti.length) S.mappa = S.mappaPc;
+    else if (S.mappa !== S.mappaVista || S.azMemo !== chiave) {
+      const M = JSON.parse(JSON.stringify(S.mappaPc));
+      for (const a of posti) azSposta(M, a.ep, a.dove);
+      S.mappa = M;
+    }
+    S.mappaVista = S.mappa; S.azMemo = chiave;
+    if (Array.isArray(S.pazienti)) for (const a of l) azRiga(a);
+  }
+  // una modifica sulla riga del paziente (idempotente: rifatta a ogni disegno sui dati del PC che arrivano)
+  function azRiga(a) {
+    const p = (S.pazienti || []).find((x) => x && x.ep === a.ep);
+    if (!p) return;
+    if (a.tipo === "posto") { p.posto = a.postoNome || ""; return; }
+    if (!Array.isArray(p.df)) return;   // (un PC di prima, senza la lista: si vedrà dalla sua risposta)
+    const i = p.df.findIndex((x) => x && x.id === a.pid);
+    if (a.tipo === "dfAggiungi" && i < 0) p.df = [...p.df, { id: a.pid, testo: a.testo, t: null, fatto: null }];
+    else if (a.tipo === "dfSpunta" && i >= 0) { const v = a.si ? a.fatto : null; if (p.df[i].fatto !== v) p.df = p.df.map((x, j) => (j === i ? { ...x, fatto: v } : x)); }
+    else if (a.tipo === "dfTogli" && i >= 0) p.df = p.df.filter((x, j) => j !== i);
+  }
+  // …e il contrario, quando una modifica non si fa (annullata, rifiutata): la riga torna com'era
+  function azDisfa(a) {
+    const p = (S.pazienti || []).find((x) => x && x.ep === a.ep);
+    if (!p) return;
+    if (a.tipo === "posto") { if (typeof a.basePosto === "string") p.posto = a.basePosto; return; }
+    if (!Array.isArray(p.df)) return;
+    const i = p.df.findIndex((x) => x && x.id === a.pid);
+    if (a.tipo === "dfAggiungi" && i >= 0) p.df = p.df.filter((x, j) => j !== i);
+    else if (a.tipo === "dfSpunta" && i >= 0) p.df = p.df.map((x, j) => (j === i ? { ...x, fatto: a.baseFatto ?? null } : x));
+    else if (a.tipo === "dfTogli" && i < 0 && a.voce) { const l = [...p.df]; l.splice(Math.min(l.length, Math.max(0, a.i | 0)), 0, a.voce); p.df = l; }
+  }
+  // ---- in coda: fondere, mettere, togliere
+  function azMetti(n) {
+    azApplica();
+    const stesse = S.azioni.filter((a) => a.pc === n.pc && a.stato === "attesa" && azChiave(a) === azChiave(n));
+    const u = stesse[stesse.length - 1];
+    let entra = true;
+    if (u && n.tipo === "posto") {
+      // lo stesso paziente spostato di nuovo prima di partire: una sola, l'ultima — tornato dov'era, nessuna
+      entra = false;
+      if (n.dove === u.base.dove) azVia(u);
+      else Object.assign(u, { dove: n.dove, postoNome: n.postoNome, quando: n.quando, base: { ...u.base, occ: n.base.occ }, errore: "", dopo: 0 });
+    } else if (u && n.tipo === "dfSpunta" && u.tipo === "dfSpunta") {
+      entra = false;
+      if (n.si === (u.baseFatto != null)) azVia(u);
+      else Object.assign(u, { si: n.si, fatto: n.fatto, quando: n.quando });
+    } else if (n.tipo === "dfTogli" && stesse.some((a) => a.tipo === "dfAggiungi")) {
+      // una voce nuova cancellata prima di partire: il PC non la vede mai
+      entra = false;
+      for (const a of [...stesse].reverse()) azVia(a);
+    } else if (u && n.tipo === "dfTogli" && u.tipo === "dfSpunta") {
+      Object.assign(n, { baseFatto: u.baseFatto, voce: { ...n.voce, fatto: u.baseFatto ?? null } });
+      S.azioni.splice(S.azioni.indexOf(u), 1, n);
+      entra = false;
+    }
+    if (entra) {
+      if (azAperteDi(n.pc).length >= AZ_MAX) { avviso("Troppe modifiche in attesa: aspetta che il PC le salvi", "err"); return null; }
+      S.azioni.push(n);
+    }
+    azSalva(n.pc);
+    // (la sessione chiusa per i 3 minuti, la copia a schermo: ci si riprova a collegare — senza aspettare niente qui)
+    if (!S.canale && (S.fase === "chiusa" || S.fase === "pc") && S.coppia && S.coppia.id === n.pc) riapri();
+    render();
+    azInvia();
+    return n;
+  }
+  function azVia(a) {
+    const i = S.azioni.indexOf(a);
+    if (i < 0) return;
+    S.azioni.splice(i, 1);
+    azDisfa(a);
+  }
+  // «Annulla» nella lista: solo una che non è ancora partita (una che sta andando la decide il PC)
+  function azAnnulla(id) {
+    const a = S.azioni.find((x) => x.id === id);
+    if (!a || a.stato !== "attesa") return;
+    azVia(a);
+    azSalva(a.pc);
+    if (!S.azioni.length) S.codaFoglio = false;
+    render();
+  }
+  function azChiudi(id) {
+    const a = S.azioni.find((x) => x.id === id);
+    if (!a || a.stato !== "no") return;
+    S.azioni.splice(S.azioni.indexOf(a), 1);
+    azSalva(a.pc);
+    if (!S.azioni.length) S.codaFoglio = false;
+    render();
+  }
+  // ---- le modifiche del medico
+  const azDove = (M, ep) => {
+    for (const m of (M && M.mappe) || []) for (const x of [...(m.posti || []), ...(m.ospiti || [])]) if (x.ep === ep) return `${x.tipo}:${x.id}@${m.k}`;
+    return "tray";
+  };
+  const azNomeDove = (M, dove) => {
+    const [, tipo, id, k] = /^(letto|area):(.+?)@(\w+)$/.exec(dove) || [];
+    const m = ((M && M.mappe) || []).find((x) => x.k === k), o = m && (tipo === "letto" ? m.letti || [] : m.aree || []).find((x) => String(x.id) === id);
+    return o && o.nome ? String(o.nome) : "";
+  };
+  const azChi = (ep) => { const p = paziente(ep) || ((S.triage && S.triage.righe) || []).find((r) => r && r.k === ep); return p ? cognome(p) : "Il paziente"; };
+  // il posto sulla mappa (il gesto della mappa): `dove` «letto:id@mappa», «area:id@mappa» o «tray»
+  function azPosto(ep, dove) {
+    if (!S.coppia || !S.mappa) return null;
+    azApplica();
+    const M = S.mappa, prima = azDove(M, ep);
+    if (prima === dove) return null;
+    const [, tipo, id, k] = /^(letto|area):(.+?)@(\w+)$/.exec(dove) || [];
+    const m = tipo === "letto" ? M.mappe.find((x) => x.k === k) : null;
+    const occ = m ? [...(m.posti || []), ...(m.ospiti || [])].find((x) => x.ep !== ep && x.tipo === "letto" && String(x.id) === id) : null;
+    const p = paziente(ep);
+    return azMetti({ id: azId(), pc: S.coppia.id, tipo: "posto", ep, dove, quando: Date.now(), stato: "attesa", nome: azChi(ep),
+      postoNome: azNomeDove(M, dove), base: { dove: prima, occ: occ ? occ.ep : "" }, ...(p ? { basePosto: String(p.posto || "") } : {}) });
+  }
+  // «Da fare»: una voce nuova (il numero lo dà il telefono: il PC la salva con quello), spuntata, cancellata
+  function azDf(tipo, ep, { pid = "", testo = "", si = true } = {}) {
+    if (!S.coppia) return null;
+    azApplica();
+    const p = paziente(ep), l = p && Array.isArray(p.df) ? p.df : null, i = l ? l.findIndex((x) => x && x.id === pid) : -1, x = i >= 0 ? l[i] : null;
+    const n = { id: azId(), pc: S.coppia.id, tipo, ep, pid: pid || azPid(), quando: Date.now(), stato: "attesa", nome: p ? cognome(p) : "Il paziente", base: {} };
+    if (tipo === "dfAggiungi") n.testo = String(testo).replace(/\s+/g, " ").trim().slice(0, 500);
+    else {
+      if (!x) return null;
+      n.testo = String(x.testo || "");
+      if (tipo === "dfSpunta") Object.assign(n, { si, fatto: si ? Date.now() + S.scarto : null, baseFatto: x.fatto ?? null });
+      else Object.assign(n, { voce: { ...x }, i, baseFatto: x.fatto ?? null });
+    }
+    return azMetti(n);
+  }
+  // ---- l'invio: una alla volta, in ordine, solo al PC in uso e solo con la sessione aperta
+  let azGiro = false, tAz = 0;
+  const azArgomenti = (a) => {
+    const base = a.tipo === "posto" ? { dove: a.base.dove, occ: a.base.occ || "" } : a.tipo === "dfSpunta" ? { fatto: a.baseFatto != null } : a.tipo === "dfTogli" ? { testo: a.testo } : {};
+    return { aid: a.id, tipo: a.tipo, ep: a.ep, base, ...(Date.now() - a.quando > AZ_FRESCA ? { coda: true } : {}),
+      ...(a.tipo === "posto" ? { dove: a.dove } : { pid: a.pid }), ...(a.tipo === "dfAggiungi" ? { testo: a.testo } : {}), ...(a.tipo === "dfSpunta" ? { si: a.si } : {}) };
+  };
+  // (un PC di prima, che non conosce `azione`: il comando di sempre, col numero della modifica — una volta per sessione)
+  const azVecchio = (a) => (a.tipo === "posto" ? ["posto", { ep: a.ep, dove: a.dove }] : a.tipo === "dfAggiungi" ? ["dfAggiungi", { ep: a.ep, testo: a.testo }]
+    : a.tipo === "dfSpunta" ? ["dfSpunta", { ep: a.ep, pid: a.pid, si: a.si }] : ["dfTogli", { ep: a.ep, pid: a.pid }]);
+  function azPoi(ms) { clearTimeout(tAz); tAz = setTimeout(azInvia, Math.max(200, ms)); }
+  async function azInvia() {
+    const pc = S.coppia && S.coppia.id;
+    if (azGiro || !pc || !S.canale || S.fase !== "pronta" || !pronto()) return;
+    azGiro = true;
+    try {
+      for (;;) {
+        if (!S.coppia || S.coppia.id !== pc || !S.canale || S.fase !== "pronta" || !pronto()) break;
+        const a = S.azioni.find((x) => x.pc === pc && x.stato === "attesa");
+        if (!a) break;
+        if (a.dopo > Date.now()) { azPoi(a.dopo - Date.now()); break; }
+        if (!(Date.now() - a.quando < AZ_MS)) { azNo(a, "più vecchia di 12 ore: non mandata"); continue; }
+        a.stato = "invio"; render();
+        const vecchio = !!(S.coppia && S.coppia.azVecchio);
+        const [cmd, args] = vecchio ? azVecchio(a) : ["azione", azArgomenti(a)];
+        let d = null, e = null;
+        try { d = await chiedi(cmd, args, TEMPO, Date.now() - a.quando > AZ_FRESCA, { rq: a.id, propria: true }); } catch (x) { e = x || new Error("Non riuscito sul PC"); }
+        if (!S.azioni.includes(a)) continue;
+        if (!e) { azFatta(a, d, vecchio); continue; }
+        if (!vecchio && e.dalPc && /sconosciuto/i.test(e.message)) { if (S.coppia && S.coppia.id === pc) S.coppia.azVecchio = true; a.stato = "attesa"; continue; }
+        if (e.rifiutata || e.solaLettura || (vecchio && e.dalPc && !e.incerto && !e.occupato && !/gestionale|pausa|non risponde|ricarica|sessione/i.test(e.message))) {
+          // (i perché del PC cominciano piccoli, dopo «Non applicata: »; quelli di un PC di prima no)
+          azNo(a, vecchio ? String(e.message || "").replace(/^[A-Z](?=[a-zà-ù])/, (c) => c.toLowerCase()) || "il PC non l'ha fatta" : String(e.message || "il PC non l'ha fatta"));
+          continue;
+        }
+        // non adesso (il PC non risponde, il gestionale chiuso, la sessione caduta): resta, e si riprova
+        a.stato = "attesa";
+        a.errore = e.dalPc ? String(e.message || "").slice(0, 80) : e.tempo ? "il PC non risponde" : "";
+        a.prove = (a.prove || 0) + 1;
+        a.dopo = Date.now() + AZ_RIPROVA[Math.min(AZ_RIPROVA.length - 1, a.prove - 1)];
+        render();
+      }
+    } finally { azGiro = false; }
+    render();
+  }
+  function azFatta(a, d, vecchio) {
+    a.stato = "salvata"; a.errore = ""; a.fino = Date.now() + AZ_SALVATO; S.azFatta = Date.now();
+    const dati = d && typeof d === "object" ? d : {};
+    const m = vecchio && a.tipo === "posto" ? dati : dati.mappa, riga = vecchio && a.tipo !== "posto" ? dati : dati.riga;
+    if (m && Array.isArray(m.mappe) && m.mappe.length) S.mappa = m;
+    if (riga && riga.ep === a.ep) aggiornaRiga(riga);
+    if (dati.doppia || (!m && !riga)) azRileggi();
+    if (a.tipo === "posto" && !(m && Array.isArray(m.mappe))) azRileggi();
+    azSalva(a.pc);
+    setTimeout(() => { const i = S.azioni.indexOf(a); if (i >= 0 && a.stato === "salvata") { S.azioni.splice(i, 1); render(); } }, AZ_SALVATO);
+    render();
+  }
+  function azNo(a, motivo) {
+    a.stato = "no"; a.motivo = motivo || "il PC non l'ha fatta"; a.errore = "";
+    azDisfa(a);
+    // quelle dopo, sullo stesso paziente o la stessa voce, partivano da questa: ripartono da com'era prima
+    for (const b of S.azioni) {
+      if (b === a || b.pc !== a.pc || b.stato !== "attesa" || azChiave(b) !== azChiave(a)) continue;
+      if (a.tipo === "posto") Object.assign(b.base, { dove: a.base.dove });
+      else if (a.tipo === "dfAggiungi") { b.stato = "no"; b.motivo = a.motivo; azDisfa(b); }
+    }
+    azSalva(a.pc);
+    avviso(`Non applicata: ${a.motivo}`, "err");
+    azRileggi();
+  }
+  let tAzLista = 0;
+  function azRileggi() { clearTimeout(tAzLista); tAzLista = setTimeout(() => { if (S.canale && S.fase === "pronta" && pronto()) aggiornaLista(true); }, 600); }
+  // (la sessione aperta, la rete tornata, l'app davanti: lo dicono gli altri; qui, ogni 3 secondi, chi aspetta un'ora)
+  setInterval(() => { if (document.visibilityState === "visible" && S.azioni.some((a) => a.stato === "attesa")) azInvia(); }, 3e3);
+  // ---- quello che si vede della coda
+  // com'è una modifica, con le parole dell'app
+  function azStato(a) {
+    if (a.stato === "no") return `Non applicata: ${a.motivo}`;
+    if (a.stato === "salvata") return "Salvato";
+    if (a.stato === "invio") return "Salvo…";
+    if (!S.coppia || a.pc !== S.coppia.id) return `In attesa di «${azNomePc(a.pc)}»`;
+    if (!inLinea()) return "In attesa di connessione";
+    if (S.fase === "pronta" && pronto()) return a.errore ? `In attesa: ${a.errore}` : "Salvo…";
+    if (S.pari === false || S.fase === "pc") return "Il PC non risponde";
+    return "In attesa di connessione";
+  }
+  const azCosa = (a) => (a.tipo === "posto" ? `${a.nome} → ${a.postoNome || (/^tr/.test(a.ep) ? "Sala attesa" : "senza posto")}`
+    : a.tipo === "dfAggiungi" ? `Da fare · ${a.nome}: «${a.testo}»`
+    : a.tipo === "dfSpunta" ? `${a.si ? "Fatto" : "Di nuovo da fare"} · ${a.nome}: «${a.testo}»` : `Cancellato · ${a.nome}: «${a.testo}»`);
+  // il segno sulla cosa cambiata: «attesa» (non ancora salvata sul PC) o «salvato» (per un attimo)
+  function azSegno(ep, pid = "") {
+    const pc = S.coppia && S.coppia.id;
+    let s = "";
+    for (const a of S.azioni) {
+      if (a.pc !== pc || a.ep !== ep || (pid ? a.pid !== pid : a.tipo !== "posto")) continue;
+      if (azAperta(a)) return "attesa";
+      if (a.stato === "salvata") s = "salvato";
+    }
+    return s;
+  }
+  const azSegnoHtml = (s) => (s === "attesa" ? `<i class="azs attesa" role="img" aria-label="non ancora salvato sul PC"></i>` : s === "salvato" ? `<i class="azs salvato" role="img" aria-label="salvato sul PC"></i>` : "");
+  // la riga in testata, quando c'è qualcosa in coda: «3 in attesa di connessione», «Salvo…», «Salvato», «1 non applicata»
+  function azChip() {
+    const pc = S.coppia && S.coppia.id;
+    const mie = S.azioni.filter((a) => a.pc === pc && azAperta(a)), no = S.azioni.filter((a) => a.stato === "no").length;
+    const altre = new Map();
+    for (const a of S.azioni) if (a.pc !== pc && azAperta(a)) altre.set(a.pc, (altre.get(a.pc) || 0) + 1);
+    const salvate = S.azioni.some((a) => a.pc === pc && a.stato === "salvata");
+    const parti = [];
+    let tono = "";
+    if (no) { parti.push(no === 1 ? "1 non applicata" : `${no} non applicate`); tono = "err"; }
+    if (mie.length) {
+      const st = azStato(mie[0]), n = mie.length;
+      parti.push(mie.some((a) => a.stato === "invio") || st === "Salvo…" ? (n > 1 ? `Salvo… · ${n}` : "Salvo…")
+        : st === "In attesa di connessione" ? `${n} in attesa di connessione` : st === "Il PC non risponde" ? `${n} in attesa · il PC non risponde`
+        : `${n} in attesa · ${st.replace(/^In attesa: /, "")}`);
+      tono = tono || (mie.some((a) => a.stato === "invio") || st === "Salvo…" ? "run" : "warn");
+    }
+    for (const [x, n] of altre) parti.push(`${n} in attesa di «${azNomePc(x)}»`);
+    if (altre.size) tono = tono || "warn";
+    if (!parti.length && salvate) { parti.push("Salvato"); tono = "ok"; }
+    if (!parti.length) return "";
+    return `<button type="button" class="azchip ${tono}" data-a="coda" aria-label="Modifiche dal telefono: ${esc(parti.join(", "))}. Tocca per vederle"><i aria-hidden="true"></i><span>${esc(parti.join(" · "))}</span></button>`;
+  }
+  // la lista: che cosa, quando, per quale PC, com'è — «Annulla» su ognuna che non è ancora partita
+  function foglioCoda() {
+    if (!S.codaFoglio) return "";
+    const l = [...S.azioni].sort((a, b) => (a.stato === "no" ? 0 : 1) - (b.stato === "no" ? 0 : 1));
+    const riga = (a) => `<div class="azr ${esc(a.stato)}"><div class="azt"><b>${esc(azCosa(a))}</b><small>${esc(alle(a.quando))} · «${esc(azNomePc(a.pc))}»</small><span class="azst">${esc(azStato(a))}</span></div>${
+      a.stato === "attesa" ? `<button type="button" class="azbtn" data-a="azannulla" data-id="${esc(a.id)}">Annulla</button>`
+      : a.stato === "no" ? `<button type="button" class="azbtn" data-a="azok" data-id="${esc(a.id)}">OK</button>` : ""}</div>`;
+    return `<div class="foglio" role="dialog" aria-modal="true" aria-label="Modifiche dal telefono"><button type="button" class="velo" data-a="codachiudi" aria-label="Chiudi"></button>
+      <div class="pannello" data-k="coda"><div class="capo"><b>Modifiche dal telefono</b><button type="button" class="chiudi" data-a="codachiudi">Chiudi</button></div>
+      <div class="carta azl">${l.length ? l.map(riga).join("") : `<div class="vuoto">Niente in attesa: tutto salvato sul PC.</div>`}</div>
+      <p class="piede">Partono da sole appena il PC risponde, con l'app aperta. Ad app chiusa non parte niente: si riprende alla prossima apertura.</p></div></div>`;
+  }
+  // ---- fine coda
+
   // ------------------------------------------------------------- i comandi
   function errore(e) {
     if (e.offline) return;   // senza rete lo dice già la testata; si rilegge al ritorno
@@ -1310,10 +1681,12 @@
     (e) => { if (/sconosciuto/i.test(String(e && e.message))) S.terapiaSi = false; }));
   async function carica() {
     S.occupato.add("lista"); render();
+    const t0 = Date.now();
     try {
       const [pazienti, catalogo, ordini, triage] = await Promise.all([chiedi("pazienti", {}, TEMPO, true), chiedi("richieste", {}, TEMPO, true), chiedi("ordini", {}, TEMPO, true), chiediTriage(true, true), chiediMappa(), chiediTerapia()]);
       S.pazienti = pazienti; S.triage = triage; S.catalogo = catalogo; S.aggiornato = Date.now(); S.erroreLista = ""; copiaSostituita(S); potaCopie();
       for (const o of ordini || []) if (!S.ordini.has(o.id) || !S.ordini.get(o.id).fine || S.ordini.get(o.id).locale) ordineVisto(o);
+      if ((S.azFatta || 0) >= t0) azRileggi();   // (3.97.1: chiesto prima che il PC salvasse una modifica della coda: di nuovo)
     } catch (e) { if (!(e && e.chiusa)) S.erroreLista = e.message; }
     S.occupato.delete("lista"); render();
     // (chiusa per i 3 minuti: il PC ha risposto — se il paziente c'è ancora e non si è già andati altrove, ci si riapre;
@@ -1329,7 +1702,11 @@
   async function aggiornaLista(auto = false, rileggi = false) {
     if (!S.catalogo) return carica();
     S.occupato.add("lista"); render();
-    try { [S.pazienti, S.triage] = await Promise.all([chiedi("pazienti", {}, TEMPO, auto), chiediTriage(auto, rileggi), chiediMappa(auto), chiediTerapia()]); S.aggiornato = Date.now(); S.erroreLista = ""; copiaSostituita(S); potaCopie(); }
+    const t0 = Date.now();
+    try {
+      [S.pazienti, S.triage] = await Promise.all([chiedi("pazienti", {}, TEMPO, auto), chiediTriage(auto, rileggi), chiediMappa(auto), chiediTerapia()]); S.aggiornato = Date.now(); S.erroreLista = ""; copiaSostituita(S); potaCopie();
+      if ((S.azFatta || 0) >= t0) azRileggi();   // (3.97.1: chiesto prima che il PC salvasse una modifica della coda: di nuovo)
+    }
     catch (e) { if (S.pazienti) { if (!auto) errore(e); if (S.daCopia && !e.chiusa) S.erroreLista = e.message; } else S.erroreLista = e.message; }
     S.occupato.delete("lista"); render();
   }
@@ -2492,7 +2869,7 @@
     if (el && el !== document.body && $app.contains(el) && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return true;
     for (const x of S.sel.values()) if ((x && x.esami && x.esami.size) || (x && x.mio && String(x.q || "").trim())) return true;
     for (const m of S.cbozze.values()) for (const y of (m && m.values()) || []) if (y && y.testo !== y.base) return true;
-    return !!(S.tf || S.anag || S.eti || S.stazione || S.rinomina || S.dis || S.eoSheet || S.dfFoglio || S.imm || S.arma || S.accArma || S.zipArma || S.viaArma
+    return !!(S.tf || S.anag || S.eti || S.stazione || S.rinomina || S.dis || S.eoSheet || S.dfFoglio || S.codaFoglio || S.imm || S.arma || S.accArma || S.zipArma || S.viaArma
       || S.forseArma || String(S.promTesto || "").trim() || scan || S.menu || S.vista.nome === "dispositivi");
   }
   function accendi() {
@@ -3106,6 +3483,13 @@
     const p = S.pcs.find((x) => x.id === id && !x.provvisoria);
     if (!p || S.scollegaVia.has(id)) return null;
     if (scritturaInVolo()) { dimChiudi(); avviso(DIM_NO, "warn"); return null; }
+    // (3.97.1) modifiche dal telefono ancora per lui: lo si dice prima, e «Dimentica» va toccato di nuovo (entro 6 secondi)
+    const nAz = azAperteDi(id).length, arm = S.azArmaDim;
+    if (nAz && !(arm && arm.id === id && Date.now() - arm.ts < 6000 && Date.now() - arm.ts > 800)) {
+      if (!(arm && arm.id === id && Date.now() - arm.ts <= 800)) { S.azArmaDim = { id, ts: Date.now() }; avviso(`${azPerse(nAz)}: tocca di nuovo «Dimentica» per dimenticare «${nomePc(p)}»`, "warn", false, null, 6000); }
+      return null;
+    }
+    S.azArmaDim = null;
     const attivo = !!S.coppia && S.coppia.id === id, vista = S.vista.nome === "dispositivi" ? { nome: "dispositivi", ep: "" } : null;
     S.scollegaVia.add(id);
     dimVa("pc:" + id);
@@ -3151,6 +3535,7 @@
     if (S.attivo === id) S.attivo = "";
     if (S.attivoPrima === id) S.attivoPrima = "";
     cassaTogli(id); discoTogli(id);   // la chiave; la copia su disco e i file aperti
+    azTogliPc(id);   // (3.97.1: e le sue modifiche in coda — chi lo dimentica è stato avvisato prima: azPerse)
     DISP.delete(id); S.azzerato.delete(id);
     if (giroPc && giroPc.da === id) giroPc = null;
     delete doveMem[id];
@@ -3318,6 +3703,7 @@
       passo("Dati di PS Assist cancellati", q.dati)}${passo("Tolta da Chrome", q.chrome === undefined ? undefined : q.chrome === "ora")}</ul>`;
     const corpo = x.fase === "conferma"
       ? `<p class="disdom">Disinstallo PS Assist da «${chi}»?</p><p class="stdesc">${disPromessa(x)} Non si può annullare.</p>${
+        x.tipo === "pc" && azAperteDi(x.id).length ? `<p class="stdesc warn" role="alert">${esc(azPerse(azAperteDi(x.id).length))}.</p>` : ""}${
         inVolo ? `<p class="stdesc warn" role="status">${esc(DIS_NO)}</p>` : ""}<button type="button" class="grande rosso" data-a="disok"${inVolo ? " disabled" : ""}>Disinstalla da «${chi}»</button><button type="button" class="grande quiet" data-a="dischiudi">Annulla</button>`
       : lavora ? `<p class="disdom">Disinstallo da «${chi}»…</p>${passi}<p class="stdesc">Resta qui finché ${x.tipo === "sta" ? "la stazione" : "il PC"} non ha finito.</p>`
       : x.fase === "esito" ? `<div class="stok" role="status">Disinstallata</div><p class="disesito" role="status">${esc(x.testo)}</p>${passi}<button type="button" class="grande" data-a="dischiudi">Fatto</button>`
@@ -3539,26 +3925,21 @@
   window.addEventListener("pagehide", chiudiScan);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") chiudiScan(); });
   // «+ nota»: con un'ora dentro («11:30 tropo», «tra 2h ECG») è un promemoria, se no una cosa da fare (lo decide il PC)
-  async function aggiungiProm(ep) {
+  // (3.97.1) Subito nella lista, e in coda per il PC (azDf): il campo resta libero per la prossima, con la rete o senza
+  function aggiungiProm(ep) {
     const testo = S.promTesto.trim();
     if (!testo) return;
     // «… per <un altro paziente>» (perChi): va nel Da fare di quello, e il foglio lo dice
     const dest = perDest(ep) || ep, altro = dest !== ep ? paziente(dest) : null;
-    S.occupato.add("prom" + ep); render();
-    const salvato = (riga) => { aggiornaRiga(riga); if (S.promTesto.trim() === testo) { S.promTesto = ""; S.perTel = null; } };
-    try { salvato(await scrivi("dfAggiungi", { ep: dest, testo }, TEMPO, salvato, altro ? `Da fare salvato sul PC per ${altro.breve || altro.nome}` : "Da fare salvato sul PC")); }
-    catch (e) { if (e.inviata) avviso(nonSo("il salvataggio del Da fare"), "err", true); else errore(e); }
-    S.occupato.delete("prom" + ep); render();
+    if (!azDf("dfAggiungi", dest, { testo })) return;
+    S.promTesto = ""; S.perTel = null;
+    if (altro) avviso(`Da fare per ${altro.breve || altro.nome}`);
+    render();
     fuocoSu("promin");
   }
-  // la spunta (o, di nuovo, la riapre) e il cestino: sempre il PC, e la riga si rifà dalla sua risposta
-  async function dfComando(ep, pid, cmd, args = {}) {
-    const k = "df" + pid;
-    if (S.occupato.has(k)) return;
-    S.occupato.add(k); render();
-    try { aggiornaRiga(await scrivi(cmd, { ep, pid, ...args }, TEMPO, aggiornaRiga)); }
-    catch (e) { if (e.dati) aggiornaRiga(e.dati); if (e.inviata) avviso(nonSo("il salvataggio"), "err", true); else errore(e); }
-    S.occupato.delete(k); render();
+  // la spunta (o, di nuovo, la riapre) e il cestino: subito qui, e in coda per il PC (che la rifà dalla sua risposta)
+  function dfComando(ep, pid, cmd, args = {}) {
+    azDf(cmd, ep, { pid, si: args.si !== false });
   }
 
   // ------------------------------------------------- la scelta degli esami
@@ -3725,7 +4106,7 @@
     return { k: "no", t: "PC non raggiungibile", perche: S.pari ? "Il PC è sul ponte ma non risponde" : "PC non raggiungibile" };
   }
   const statoPc = () => {
-    const x = statoIcona(), dati = S.daCopia ? `<small>dati delle ${hhmm(S.daCopia)}</small>` : "";
+    const x = statoIcona(), dati = S.daCopia ? `<small>aggiornato alle ${hhmm(S.daCopia)}</small>` : "";
     if (x.k === "ok") return `<span class="statopc stpc ok" role="status" aria-label="Collegato al PC"><i></i>${dati}</span>`;
     if (x.k === "gira") return `<span class="statopc stpc gira" role="status"><i></i>${x.t}${dati}</span>`;
     return `<button type="button" class="statopc stpc no" data-a="statopc" aria-label="${esc(x.t)}: tocca per riprovare"><i></i>${esc(x.t)}${dati}</button>`;
@@ -3753,7 +4134,8 @@
     // (nel ⋯: sulla pagina del paziente il suo 📌 — metterlo, o cambiarne la nota; altrove l'elenco dei segnati)
     const pinMenu = p && S.appunti ? `<button data-a="pin">${em("📌")}${pinDi(p) ? "Da rivedere: modifica o togli" : "Segna da rivedere…"}</button>`
       : `<button data-a="rivedere">${em("📌")}Da rivedere${nPin() ? ` (${nPin()})` : ""}</button>`;
-    return `<header class="top">${sx}${nome}${statoPc()}${dfBtn}<button class="ico" data-a="menu" aria-label="Altro" aria-expanded="${S.menu}">${ICO.altro}</button>
+    const chip = azChip();   // (3.97.1: le modifiche dal telefono in coda — «3 in attesa di connessione», «Salvo…», «Salvato»)
+    return `<header class="top${chip ? " conaz" : ""}">${sx}${nome}${statoPc()}${dfBtn}<button class="ico" data-a="menu" aria-label="Altro" aria-expanded="${S.menu}">${ICO.altro}</button>${chip}
       ${S.menu ? `<div class="menu" role="menu">
         <button data-a="stampaPdf" ${stampaNo() ? "disabled" : ""}>${em("📄")}Stampa PDF${staDi() ? ` · ${esc(doveTel() === "stazione" ? staDi() : "PC · locale")}` : ""}${stampaNo() ? ` <small>${esc(stampaNo())}</small>` : ""}</button>
         <button data-a="etichetta">${em("🏷️")}Etichetta</button>
@@ -3762,9 +4144,9 @@
         ${pinMenu}
         <button data-a="registrazioni"><span class="em rec" aria-hidden="true">●</span> Registrazioni</button>
         <button class="via${S.viaArma && S.viaArma.id === "copia" ? " arma" : ""}" data-a="copiavia">${em("🗑️")}${
-          S.viaArma && S.viaArma.id === "copia" ? "Cancello i dati salvati? Tocca di nuovo" : "Cancella i dati salvati"}</button>
+          S.viaArma && S.viaArma.id === "copia" ? `Cancello i dati salvati?${S.azioni.some(azAperta) ? ` ${azPerse(S.azioni.filter(azAperta).length)}.` : ""} Tocca di nuovo` : "Cancella i dati salvati"}</button>
         <button class="via${S.viaArma && S.viaArma.id === "*" ? " arma" : ""}" data-a="dimentica">${em("🗑️")}${
-          S.viaArma && S.viaArma.id === "*" ? "Scollego? Tocca di nuovo: servirà un QR nuovo" : `Scollega ${S.pcs.length >= 2 ? "questo PC" : "il PC"}`}</button>
+          S.viaArma && S.viaArma.id === "*" ? `Scollego? ${S.coppia && azAperteDi(S.coppia.id).length ? `${azPerse(azAperteDi(S.coppia.id).length)}. ` : ""}Tocca di nuovo: servirà un QR nuovo` : `Scollega ${S.pcs.length >= 2 ? "questo PC" : "il PC"}`}</button>
       </div>` : ""}</header>`;
   }
   // (le schermate senza sessione: «Dispositivi» apre la stessa lista — il registro e le sonde, una volta, al tocco)
@@ -3886,7 +4268,7 @@
   function rigaPaz(p) {
     return `<button class="paz t-${TRIAGE[p.triage] || "nessuno"}${p.spento ? " spento" : ""}" data-a="paz" data-ep="${esc(p.ep)}"${triTitolo(p.triage)}>
       <span class="tr"></span><span class="cor"><span class="r1">${triParola(p.triage)}<span class="nome">${p.omonimo ? '<span class="om">⚠ </span>' : ""}${esc(p.nome || p.breve)}</span>${Number.isInteger(p.eta) ? `<span class="eta">${p.eta} anni</span>` : ""}${
-        p.posto ? `<span class="posto">${esc(p.posto)}</span>` : ""}${statoPaz(p.stato)}${promPill(p)}</span>${p.nota ? `<span class="nota">${esc(p.nota)}</span>` : ""}</span></button>`;
+        p.posto || azSegno(p.ep) ? `<span class="posto">${esc(p.posto || "senza posto")}${azSegnoHtml(azSegno(p.ep))}</span>` : ""}${statoPaz(p.stato)}${promPill(p)}</span>${p.nota ? `<span class="nota">${esc(p.nota)}</span>` : ""}</span></button>`;
   }
   // Un ordine, con le parole del PC: il titolo è com'è andata — Confermata,
   // Da controllare, Non partita —, l'ora una volta. In una barra: quello che
@@ -4188,18 +4570,20 @@
       return cuore || s.segno ? `<span class="mk">${cuore}${s.segno ? `<i class="segno ${esc(s.segno)}"></i>` : ""}</span>` : "";
     };
     const html = [];
+    // (3.97.1) il posto in coda, non ancora salvato sul PC: un segno sul nome (e «salvato», per un attimo)
+    const azCl = (ep) => { const x = azSegno(ep); return x ? " az" + x : ""; };
     for (const a of aree) {
       const l = dove.get("area|" + a.id) || [];
       html.push(`<div class="area" ${geo(a, Math.max(parolaLunga(a.nome), 8))}${bers("area", a)} aria-label="${esc(a.nome)}"><h4>${esc(a.nome)}${l.length ? ` · ${l.length}` : ""}</h4>${l.map((p) =>
-        `<button class="pa t-${TRIAGE[p.triage] || "nessuno"}${p.spento ? " spento" : ""}" data-a="${p.ospite ? "ospite" : "paz"}" data-ep="${esc(p.ep)}" title="${esc(chi(p))}"><span class="ln">${esc(cognome(p))}</span>${segni(p)}</button>`).join("")}</div>`);
+        `<button class="pa t-${TRIAGE[p.triage] || "nessuno"}${p.spento ? " spento" : ""}${azCl(p.ep)}" data-a="${p.ospite ? "ospite" : "paz"}" data-ep="${esc(p.ep)}" title="${esc(chi(p))}"><span class="ln">${esc(cognome(p))}</span>${segni(p)}${azSegnoHtml(azSegno(p.ep))}</button>`).join("")}</div>`);
     }
     for (const l of letti) {
       const p = dove.get("letto|" + l.id);
       if (!p) { html.push(`<div class="letto vuoto" ${geo(l, parolaLunga(l.nome))}${bers("letto", l)}><span class="ln">${esc(l.nome)}</span></div>`); continue; }
       const nome = cognome(p);
-      html.push(`<button class="letto occ${l.forma === "barella" ? " alto" : ""} t-${TRIAGE[p.triage] || "nessuno"}${p.spento ? " spento" : ""}" ${geo(l, parolaLunga(nome))}${bers("letto", l)} data-a="${p.ospite ? "ospite" : "paz"}" data-ep="${esc(p.ep)}" title="${esc(chi(p))}">${
+      html.push(`<button class="letto occ${l.forma === "barella" ? " alto" : ""} t-${TRIAGE[p.triage] || "nessuno"}${p.spento ? " spento" : ""}${azCl(p.ep)}" ${geo(l, parolaLunga(nome))}${bers("letto", l)} data-a="${p.ospite ? "ospite" : "paz"}" data-ep="${esc(p.ep)}" title="${esc(chi(p))}">${
         l.w >= 5 && l.h >= 4 ? `<span class="lb">${esc(l.nome)}</span>` : ""}<span class="ln">${p.omonimo ? "⚠ " : ""}${esc(nome)}</span><span class="r2">${
-        Number.isInteger(p.eta) ? `<span class="le">${p.eta}</span>` : ""}${segni(p)}</span></button>`);
+        Number.isInteger(p.eta) ? `<span class="le">${p.eta}</span>` : ""}${segni(p)}${azSegnoHtml(azSegno(p.ep))}</span></button>`);
     }
     return `<div class="mappa" id="mappa"><div class="piano" data-mp="${cols},${rows}">${html.join("")}</div></div>`;
   }
@@ -4665,9 +5049,9 @@
     return l.filter((x) => !x.fatto || Date.now() + S.scarto - x.fatto <= FATTO_MS);
   }
   function rigaDf(x, ep) {
-    const id = esc(x.id), e = esc(ep), occ = S.occupato.has("df" + x.id) ? " disabled" : "";
+    const id = esc(x.id), e = esc(ep), occ = "";   // (3.97.1: mai fermo — la spunta e il cestino vanno nella coda)
     return `<div class="promr dfr${x.fatto ? " fatta" : ""}"><button type="button" class="dfck" role="checkbox" aria-checked="${x.fatto ? "true" : "false"}" data-a="dfck" data-ep="${e}" data-pid="${id}" aria-label="${esc(x.testo)}"${occ}></button>${
-      x.t != null ? `<span class="quando ${x.fatto ? "" : banda(x.t)}">${esc(oraProm(x.t))}</span>` : ""}<span class="cosa">${esc(x.testo)}</span>${
+      x.t != null ? `<span class="quando ${x.fatto ? "" : banda(x.t)}">${esc(oraProm(x.t))}</span>` : ""}<span class="cosa">${esc(x.testo)}${azSegnoHtml(azSegno(ep, x.id))}</span>${
       x.fatto ? `<button type="button" class="dfx" data-a="dftogli" data-ep="${e}" data-pid="${id}" aria-label="Cancella ${esc(x.testo)}"${occ}>${CESTINO}</button>` : ""}</div>`;
   }
   // La riga sotto il nome: la voce aperta più vicina (prima i promemoria, per ora) e quante altre — «○ 11:30 ecg di controllo · +2»;
@@ -4884,10 +5268,11 @@
   let disegnata = "";   // l'ultima schermata senza sessione messa in pagina (render)
   // le azioni che senza il PC non vanno
   // (l'ordine no: senza collegamento va in coda)
-  const SERVE_PC = new Set(["pin", "pinsalva", "valori", "pdf", "aggiornaLista", "stampaPdf", "stampaRef", "ordQui", "dfck", "dftogli", "csalva", "cricarica", "crileggi", "registrazioni", "zipLista", "zipScarica", "zipVia",
+  const SERVE_PC = new Set(["pin", "pinsalva", "valori", "pdf", "aggiornaLista", "stampaPdf", "stampaRef", "ordQui", "csalva", "cricarica", "crileggi", "registrazioni", "zipLista", "zipScarica", "zipVia",
     "trileggi", "tconferma", "accetta", "areaApri", "etistampa", "vedi", "immriprova", "immdavanti", "immrifai", "immricopia", "esitiRiprova", "cartellaRiprova"]);
   function render() {
     if (premuto || trascino || dimAnima) { rinviato = true; return; }
+    azApplica();   // (3.97.1: la coda sopra i dati del PC — il posto sulla mappa, «Da fare»)
     if (S.vista.nome !== "dispositivi") S.dimAperta = "";   // (3.96.8: una riga aperta in Dispositivi non resta aperta altrove)
     // «Vedi»: un foglio che non si vede più (altro paziente, altra scheda, l'elenco) è chiuso — l'immagine va
     if (S.imm && !(S.vista.nome === "paziente" && S.vista.ep === S.imm.ep && S.scheda === "esiti")) immChiudi(false);
@@ -4897,7 +5282,7 @@
     const mp = $app.querySelector(".mappa"), scorri = mp ? { x: mp.scrollLeft, y: mp.scrollTop } : null;
     const fg = $app.querySelector(".foglio .pannello"), fgy = fg ? { k: fg.dataset.k, y: fg.scrollTop } : null;   // (un foglio aperto resta dov'era)
     const corpo = vedeDati() ? (S.vista.nome === "paziente" ? vistaPaziente() : S.vista.nome === "registrazioni" ? vistaRegistrazioni() : S.vista.nome === "dispositivi" ? vistaDispositivi() : S.vista.nome === "etichetta" && S.eti ? vistaEtichetta() : S.vista.nome === "rivedere" ? vistaRivedere() : S.vista.nome === "dafare" ? vistaDafare() : vistaLista()) : S.vista.nome === "dispositivi" ? vistaDispositivi() : schermata();
-    const tutto = testata() + corpo + foglioStazione() + foglioDisinstalla() + (S.avviso ? `<div class="avviso ${esc(S.avviso.tono)}${S.avviso.alto ? " alto" : ""}" role="alert"><span>${esc(S.avviso.testo)}</span>${S.avviso.azione ? `<button type="button" data-a="avvisoAz">${esc(S.avviso.azione.testo)}</button>` : ""}</div>` : "");
+    const tutto = testata() + corpo + foglioStazione() + foglioDisinstalla() + foglioCoda() + (S.avviso ? `<div class="avviso ${esc(S.avviso.tono)}${S.avviso.alto ? " alto" : ""}" role="alert"><span>${esc(S.avviso.testo)}</span>${S.avviso.azione ? `<button type="button" data-a="avvisoAz">${esc(S.avviso.azione.testo)}</button>` : ""}</div>` : "");
     // Le schermate senza sessione («Mi collego al PC…», «PC non raggiungibile»…) uguali a prima non si ridisegnano:
     // il PC che non c'è fa rifare la presa ogni 4–60 secondi (presenza, GIRO_MS), e ogni volta la schermata tornava
     // identica — con bottoni nuovi al posto di quelli sotto il dito. (Lì niente si ritocca fuori da qui.)
@@ -4997,10 +5382,11 @@
     $app.addEventListener("touchcancel", () => { g = null; }, { passive: true });
   }
   // Mappa modificabile: un nome tenuto premuto (mezzo secondo) si porta su un letto o un'area; lasciato fuori dalla
-  // mappa torna fra «Senza posto». Lo fa il PC, con lo stesso gesto della sua mappa; il telefono ridisegna dalla sua risposta.
+  // mappa torna fra «Senza posto». Lo fa il PC, con lo stesso gesto della sua mappa. (3.97.1) Si vede subito e va
+  // nella coda (azPosto): il prossimo si trascina subito, con la rete o senza; il segno sul nome finché il PC non l'ha.
   {
     let g = null;   // { ep, nome, x, y, timer, attivo, fant, su }
-    const puo = () => S.modo === "mappa" && S.mappa && S.mappa.modifica && !S.occupato.has("posto");
+    const puo = () => S.modo === "mappa" && S.mappa && S.mappa.modifica;
     const fine = () => { if (!g) return; clearTimeout(g.timer); if (g.fant) g.fant.remove(); if (g.su) g.su.classList.remove("bers"); g = null;
       trascino = false; if (rinviato && !premuto) { rinviato = false; render(); } };
     const sotto = (x, y) => { const el = document.elementFromPoint(x, y); return { b: el && el.closest("[data-lid]"), mappa: !!(el && el.closest(".mappa")) }; };
@@ -5015,15 +5401,12 @@
       const m = ((S.mappa && S.mappa.mappe) || []).find((x) => x.k === k), o = m && (tipo === "letto" ? m.letti || [] : m.aree || []).find((x) => String(x.id) === id);
       return o && o.nome ? o.nome : "";
     };
-    async function metti(ep, dove, annulla = false) {
-      const prima = annulla ? "" : postoDi(ep);
-      let fatto = false;
-      S.occupato.add("posto"); render();
-      try { const d = await chiedi("posto", { ep, dove }, TEMPO); if (d && Array.isArray(d.mappe) && d.mappe.length) S.mappa = d; fatto = true; }
-      catch (e) { errore(e); }
-      S.occupato.delete("posto"); render(); aggiornaLista(true);
-      // 5 secondi per tornare com'era: «ROSSI in OBI 2 · Annulla»
-      if (fatto && !annulla && prima !== dove) avviso(`${nomeDi(ep)} ${dove === "tray" ? "tolto dalla mappa" : `in ${nomeDove(dove)}`}`.trim(), "", false, { testo: "Annulla", fai: () => metti(ep, prima, true) });
+    function metti(ep, dove, annulla = false) {
+      azApplica();
+      const prima = postoDi(ep);
+      if (prima === dove || !azPosto(ep, dove)) return;
+      // 5 secondi per tornare com'era: «ROSSI in OBI 2 · Annulla» (in coda anche lui: tornato dov'era prima di partire, niente al PC)
+      if (!annulla) avviso(`${nomeDi(ep)} ${dove === "tray" ? "tolto dalla mappa" : `in ${nomeDove(dove)}`}`.trim(), "", false, { testo: "Annulla", fai: () => metti(ep, prima, true) });
     }
     $app.addEventListener("touchstart", (e) => {
       if (!puo() || e.touches.length !== 1) return;
@@ -5160,6 +5543,11 @@
     // (dal «Da fare»: il paziente, e il suo «‹» torna al Da fare)
     else if (a === "paz") { const df = S.vista.nome === "dafare"; apriPaziente(b.dataset.ep); if (df && S.vista.nome === "paziente") { S.vista.df = true; render(); } }
     else if (a === "dfapri") { S.dfFoglio = true; render(); }
+    // (3.97.1) la coda delle modifiche dal telefono: la lista, «Annulla» su una che non è partita, «OK» su una non applicata
+    else if (a === "coda") { S.codaFoglio = true; render(); }
+    else if (a === "codachiudi") { S.codaFoglio = false; render(); }
+    else if (a === "azannulla") azAnnulla(b.dataset.id);
+    else if (a === "azok") azChiudi(b.dataset.id);
     else if (a === "dfchiudi") { S.dfFoglio = false; render(); }
     else if (a === "perscegli" || a === "perno") { perDest(S.vista.ep); if (a === "perno") S.perTel.no = true; else S.perTel.scelto = b.dataset.ep || null; render(); fuocoSu("promin"); }
     else if (a === "precapri") { S.precAperti = !S.precAperti; render(); }
@@ -5360,6 +5748,7 @@
     if (sta) setTimeout(() => offertaStazione(sta), 0);
     const { v, attivo } = await leggiPcs();
     S.pcs = v; S.attivo = attivo;
+    await azCarica().catch(() => {});   // (3.97.1: le modifiche dal telefono rimaste in coda, di ogni PC)
     if (link && link.qrScade <= Date.now()) { S.scaduta = link.qrScade; S.perche = "scaduta"; S.fase = "finita"; render(); return; }
     // (3.87) un QR che vale troppo a lungo non è di un PC di PS Assist: niente, e le associazioni restano
     if (link && link.falso) { S.perche = "falso"; S.fase = "finita"; S.testoFine = ""; render(); return; }

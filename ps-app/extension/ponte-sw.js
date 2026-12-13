@@ -856,7 +856,7 @@ async function ponteSessioneRiprendi() {
 // Una scrittura del telefono (rq): «sta andando» (r = null), poi la sua risposta. Poche e fresche: il
 // telefono rimanda una scrittura senza risposta al più per 10 minuti, e storage.session è piccola (1 MB su Chrome 109).
 const PONTE_RQ_INCERTO = { ok: false, incerto: true, errore: "Il PC si è riavviato mentre lo faceva: non si sa se è fatto, guarda sul PC" };
-const PONTE_RQ_PROPRI = new Set(["terapiaAggiungi", "accetta", "areaApri"]);   // (tengono già le loro, coi passi: ponte.terapia.rq, ponte.accetta.rq, ponte.area.rq)
+const PONTE_RQ_PROPRI = new Set(["terapiaAggiungi", "accetta", "areaApri", "azione"]);   // (tengono già le loro, coi passi: ponte.terapia.rq, ponte.accetta.rq, ponte.area.rq; `azione` la sua, ponte.azioni — e rifatta è la stessa: ponteAzione)
 const PONTE_RQ_TIENI = { n: 20, ms: 15 * 60e3, byte: 8000 };
 // Una risposta tenuta senza i suoi dati (troppo grande, o i nomi via): riuscita, non è più un «fatto»
 // che il telefono possa mostrare — è «guarda sul PC», come un dubbio; non riuscita, l'errore.
@@ -1328,6 +1328,77 @@ async function ponteOccupato() {
   if (typeof motorePronto !== "undefined") await motorePronto;   // (bg.js: il motore di una scheda, riletto al risveglio)
   return typeof motoreAlLavoro === "function" && motoreAlLavoro(await ordLeggi().catch(() => []));
 }
+// (3.97.1) La coda del telefono (richiesta del medico): quello che il medico cambia dal telefono nei dati di PS Assist
+// — il posto di un paziente sulla mappa, le voci di «Da fare» — si fa anche senza rete, e arriva qui quando la
+// sessione torna: anche ore dopo, in un'altra sessione, dopo un riavvio del service worker o di Chrome. Ognuna col suo
+// numero (`aid`): fatta o rifiutata una volta, poi a ogni rimando la stessa risposta (storage.local, `ponte.azioni`:
+// numeri, esiti e perché — mai un nome, mai un dato del paziente; al più PONTE_AZ_TIENI). Quello che il telefono
+// aveva visto (`base`) lo controlla la scheda (ponteAzione in 75-ponte.js): «rifiutata» col perché, se non è più vero.
+// Una risposta che non è né fatta né rifiutata (il gestionale chiuso, il PC in pausa, la scheda che tarda) non si
+// ricorda: il telefono la rimanda più tardi, col suo numero — e rifarla è sicuro (già così: «gia», niente due volte).
+const PONTE_AZ = "ponte.azioni";
+const PONTE_AZ_TIENI = { n: 500, ms: 48 * 3600e3 };
+const PONTE_AZ_TIPI = new Set(["posto", "dfAggiungi", "dfSpunta", "dfTogli"]);
+const PONTE_AZ_DOVE = /^(tray|(letto|area):[\w.-]{1,40}@\w{1,8})$/;
+const ponteAzCorso = new Map();   // aid → la risposta che sta arrivando (lo stesso numero due volte insieme: una sola)
+let ponteFilaAz = Promise.resolve();
+function ponteAzArgomenti(d) {
+  const aid = typeof d.aid === "string" && /^[\w-]{8,40}$/.test(d.aid) ? d.aid : "";
+  const tipo = PONTE_AZ_TIPI.has(d.tipo) ? d.tipo : "";
+  const ep = typeof d.ep === "string" && /^[\w.-]{1,40}$/.test(d.ep) ? d.ep : "";
+  if (!aid || !tipo || !ep) return null;
+  const b = d.base && typeof d.base === "object" && !Array.isArray(d.base) ? d.base : {};
+  const a = { aid, tipo, ep, base: {}, ...(d.coda === true ? { coda: true } : {}) };
+  if (tipo === "posto") {
+    if (!PONTE_AZ_DOVE.test(String(d.dove || ""))) return null;
+    a.dove = d.dove;
+    if (PONTE_AZ_DOVE.test(String(b.dove || ""))) a.base.dove = b.dove;
+    if (typeof b.occ === "string" && /^[\w.-]{0,40}$/.test(b.occ)) a.base.occ = b.occ;
+    return a;
+  }
+  if (typeof d.pid !== "string" || !/^[\w-]{1,40}$/.test(d.pid)) return null;
+  a.pid = d.pid;
+  if (tipo === "dfAggiungi") { a.testo = ponteTesto(d.testo, 500); if (!a.testo.trim()) return null; }
+  if (tipo === "dfSpunta") { a.si = d.si !== false; if (typeof b.fatto === "boolean") a.base.fatto = b.fatto; }
+  if (tipo === "dfTogli" && typeof b.testo === "string") a.base.testo = ponteTesto(b.testo, 500);
+  return a;
+}
+const ponteAzLeggi = async () => {
+  const x = (await chrome.storage.local.get(PONTE_AZ).catch(() => ({})))[PONTE_AZ];
+  return x && typeof x === "object" && !Array.isArray(x) ? x : {};
+};
+function ponteAzSegna(aid, r) {
+  const p = ponteFilaAz.then(async () => {
+    const t = await ponteAzLeggi(), ora = ponteOra();
+    t[aid] = { ts: ora, r };
+    for (const k of Object.keys(t)) if (!(ora - (Number(t[k] && t[k].ts) || 0) < PONTE_AZ_TIENI.ms)) delete t[k];
+    const tutte = Object.keys(t);
+    if (tutte.length > PONTE_AZ_TIENI.n) for (const k of tutte.sort((x, y) => t[x].ts - t[y].ts).slice(0, tutte.length - PONTE_AZ_TIENI.n)) delete t[k];
+    await chrome.storage.local.set({ [PONTE_AZ]: t });
+  });
+  ponteFilaAz = p.catch(() => {});
+  return p;
+}
+async function ponteAzione(d) {
+  const a = ponteAzArgomenti(d);
+  if (!a) return { ok: false, rifiutata: true, errore: "modifica non valida" };
+  const prima = (await ponteAzLeggi())[a.aid];
+  if (prima && prima.r && typeof prima.r === "object") return { ...prima.r, ...(prima.r.ok ? { dati: { ...(prima.r.dati || {}), doppia: true } } : {}) };
+  if (ponteAzCorso.has(a.aid)) return ponteAzCorso.get(a.aid);
+  const p = (async () => {
+    const r = await ponteSuScheda("azione", a);
+    if (r && r.registro) { ponteNota(r.registro); delete r.registro; await ponteScriviStato(); }
+    // (si ricorda solo com'è finita: fatta, o rifiutata col perché — i dati della risposta no)
+    if (r && (r.ok || r.rifiutata)) {
+      const corta = r.ok ? { ok: true, dati: { esito: r.dati && r.dati.esito === "gia" ? "gia" : "fatta" } } : { ok: false, rifiutata: true, errore: corto(r.errore, 200) };
+      await ponteAzSegna(a.aid, corta).catch(() => {});
+    }
+    return r;
+  })();
+  ponteAzCorso.set(a.aid, p);
+  p.finally(() => ponteAzCorso.delete(a.aid)).catch(() => {});
+  return p;
+}
 async function ponteRisposta(s, d) {
   try {
     // La build mini: solo lettura e ristampa. Qualunque altro comando (le
@@ -1348,6 +1419,8 @@ async function ponteRisposta(s, d) {
     // il medico tocca o scorre il telefono (al più uno al minuto): conta come un comando — l'orologio dei 3
     // minuti si è già spostato qui sopra (ponteComando) — e basta
     if (d.cmd === "tocco") return { ok: true };
+    // (3.97.1) una modifica della coda del telefono (il posto sulla mappa, le voci di «Da fare»): una volta sola per numero
+    if (d.cmd === "azione") return await ponteAzione(d);
     if (d.cmd === "ordini") return { ok: true, dati: await ponteOrdiniTel() };
     if (d.cmd === "dispositivo") return { ok: true, dati: { ...(await ponteDispositivo()), stampanti: await ponteStampanti() } };
     // i pin «Da rivedere» (appunti-sw.js): la chiave degli appunti, e «📌» su un paziente

@@ -1681,9 +1681,28 @@ che non può leggere niente: cifrato da un capo all'altro, nessun dato su nessun
   Triage (come sul PC; un tocco non lo apre, si trascina). Un tocco apre il paziente; chi non ha posto resta sotto, «Senza
   posto». Il comando `mappa` manda solo la geometria e chi sta dove (episodi; chi è al Triage, per chiave: il
   nome il telefono lo ha dalla riga di `triage`): niente nomi, niente nuove letture del gestionale. **Si modifica**: un nome tenuto premuto (mezzo secondo) si trascina su un letto
-  o su un'area, o fuori dalla mappa per tornare fra «Senza posto»; lo fa il PC (`posto`, lo stesso gesto del
-  trascinamento sulla sua mappa: un posto per paziente, un letto uno solo, le aree molti) e il telefono
-  ridisegna dalla sua risposta. Un PC che non lo conosce: mappa in sola lettura, o niente scelta, senza errori.
+  o su un'area, o fuori dalla mappa per tornare fra «Senza posto»; lo fa il PC (lo stesso gesto del
+  trascinamento sulla sua mappa: un posto per paziente, un letto uno solo, le aree molti). Si vede subito e il
+  prossimo si trascina subito, con la rete o senza: va nella coda qui sotto. Un PC che non lo conosce: mappa in
+  sola lettura, o niente scelta, senza errori.
+- **Senza rete, le modifiche aspettano** (3.97.1, richiesta del medico): il posto sulla mappa e «Da fare» (una voce
+  nuova, spuntata, cancellata) non aspettano il PC. Si vedono subito, col segno di un orologio piccolo sul nome o sulla
+  voce, e vanno in coda; in testata una riga sola — «3 in attesa di connessione», «Il PC non risponde», «Salvo…»,
+  «Salvato» — e un tocco apre la lista (che cosa, quando, per quale PC, «Annulla» su ognuna). Ognuna è **del PC per cui
+  l'hai fatta** e va solo a lui: con un altro PC in uso dice «in attesa di «Box 3»», e il cambio di PC (anche da sé)
+  non la perde né la sposta; «Dimentica», «Disinstalla», «Scollega il PC» e «Cancella i dati salvati» lo dicono prima
+  («3 modifiche non salvate andranno perse»). Più spostamenti dello stesso paziente sono uno (l'ultimo); tornato
+  dov'era prima di partire, niente. Parte da sola quando la sessione col suo PC è aperta, **con l'app aperta** (o
+  alla prossima apertura): ad app chiusa iOS non fa partire niente. Sul PC (comando `azione`, nella sessione cifrata
+  di sempre) ognuna ha il suo numero: fatta o rifiutata **una volta**, rimandata ha la stessa risposta, anche in
+  un'altra sessione o dopo un riavvio (`ponte.azioni` in storage.local: numeri ed esiti, mai un nome); e si fa solo
+  se quello che il telefono aveva visto è ancora vero — se no «**Non applicata:** spostato sul PC nel frattempo: ora
+  è in OBI», «…Letto 4 è stato occupato sul PC nel frattempo», «…la voce non c'è più sul PC», «…non è più
+  nell'elenco del PC»: resta in testata finché non tocchi «OK», e a schermo si torna a quello che ha il PC. La coda
+  sta nella cassa del telefono come la copia su disco (cifrata con la sua chiave non estraibile; mai in
+  localStorage), al più 12 ore. **Le scritture nel gestionale e le stampe non passano di qui**: un ordine, la
+  cartella, la terapia, l'accettazione restano come prima (e mentre una di loro aspetta, il resto dell'app va).
+  Prova: `test/nodo/telefono-coda.mjs`.
 - **Ordinare dal telefono**: accanto a ogni esame, come sul PC, «✓ 11:40» se è già tornato e «40′» se è
   in attesa (un doppione si vede prima di sceglierlo); la conferma porta nome intero, età e posto (due righe: «Ordino 2 esami · tocca di nuovo» e, sotto,
   «ROSSI MARIO · 77 anni · OBI 2»; due pazienti con lo stesso nome: «⚠ ROSSI MARIO · …9001 · …», col segno dell'elenco); un doppio tocco non conferma; se la rete perde
