@@ -69,7 +69,7 @@
 
   // ================================================================ CONFIG
   const APP = "PS Assist";
-  const VERSION = "3.99.0";
+  const VERSION = "3.99.1";
   const NS = "psassist:"; // storage namespace
   // La build «mini» (PS Assist · Lettura e stampa): sola lettura. La bandiera
   // la mette sola-lettura.js, caricato prima di content.js (vedi manifest). Qui
@@ -729,7 +729,9 @@
     [/^mcv|vol\.? glob/i, "MCV"], [/^mchc/i, "MCHC"], [/^mch\b|cont\.? media/i, "MCH"], [/^rdw/i, "RDW"],
     [/^(granulociti\s+)?eosinofil/i, "Eos"], [/^(granulociti\s+)?basofil/i, "Bas"], [/^granulociti|neutrofil/i, "Neu"], [/^linfocit/i, "Lin"], [/^monocit/i, "Mon"],
     [/^eosinofil/i, "Eos"], [/^basofil/i, "Bas"], [/altre popolazioni/i, "Altre"],
-    [/^creatinin/i, "Cr"], [/^azotemia|^urea/i, "Az"], [/^sodio|^na\b/i, "Na"], [/^potassio|^k\b/i, "K"],
+    // (la creatinina del POC si scrive «POCT CREATININA»: è creatinina, e sta nella riga della creatinina —
+    // se nello stesso prelievo dice un altro numero di quella del laboratorio, le righe restano due)
+    [/^(?:poct\s+)?creatinin/i, "Cr"], [/^azotemia|^urea/i, "Az"], [/^sodio|^na\b/i, "Na"], [/^potassio|^k\b/i, "K"],
     [/^cloro|^cl\b/i, "Cl"], [/calcio ioniz/i, "Ca++"], [/^calcio/i, "Ca"], [/^magnesio/i, "Mg"],
     [/^glucosio|glicemia/i, "Glu"], [/proteina c reattiva|^pcr\b/i, "PCR"], [/procalcitonin/i, "PCT"],
     [/troponina/i, "Trop"], [/d.?dimero/i, "DD"], [/^inr/i, "INR"], [/^pt\b|protrombin/i, "PT"],
@@ -862,10 +864,14 @@
     const per = new Map();
     for (const r of rows || []) {
       const nome = String(r.nome || "").trim();
-      if (!nome) continue;
+      // (una seconda misura dello stesso analita nello stesso prelievo ha già la sua etichetta: etichettaRiga)
+      if (!nome || r.etichetta) continue;
       const k = chiaveAmbigua(r);
       const set = per.get(k) || new Set();
-      set.add(nome + (eEga(r.esame) ? "|ega" : ""));
+      // Due nomi che sono LO STESSO analita («Leucociti» della finestra Risultati, «WBC» del portale) non
+      // sono un'ambiguità: hanno la stessa identità (chiaveAnalita) e stanno già in una riga sola. Prima si
+      // contavano i nomi: bastava leggere una seconda fonte per far scrivere per esteso mezza tabella.
+      set.add(chiaveAnalita(nome, r.esame, umRiga(r)));
       per.set(k, set);
     }
     const out = new Set();
@@ -888,7 +894,7 @@
     const out = [];
     for (const r of righe || []) {
       const sg = sigla(r.nome);
-      if (!FORMULA.has(sg)) { out.push(r); continue; }
+      if (!FORMULA.has(sg) || r.etichetta) { out.push(r); continue; }
       const stelo = valKey(String(r.nome).replace(/[%#]/g, " "));   // «Granulociti %» → «granulociti»
       const c = coppie.get(stelo) || {};
       const lato = ePct(r) ? "pct" : "abs";
@@ -936,6 +942,7 @@
     };
     const out = [];
     for (const r of righe || []) {
+      if (r.etichetta) { out.push({ k: null, r }); continue; }   // (una seconda misura: mai fusa)
       const k = chiaveAmbigua(r) + (ePct(r) ? "|%" : "") + (eEga(r.esame) ? "|ega" : "");
       const gemella = out.find((x) => x.k === k && stessa(x.r, r));
       if (!gemella) { out.push({ k, r }); continue; }
@@ -973,29 +980,40 @@
   const SEGNI = ["*", "†", "‡", "§"];
   // `simboli` è condiviso da tutta la tabella (esame → segno): così «*» vuol
   // dire lo stesso esame in ogni riga, e la legenda lo spiega una volta sola.
+  // (3.98.7) Si confrontano solo i valori della STESSA fonte: il portale e la finestra Risultati chiamano lo stesso
+  // esame in due modi («EMOCROMO», «EMOCROMOCITOMETRICO URGENTE»), e da quando le due fonti stanno nella stessa
+  // riga ogni valore del portale prendeva un «*» che non diceva niente. Il portale col portale, la finestra con la
+  // finestra.
   function provenienze(r, simboli = new Map()) {
-    const conta = new Map();
+    const fonte = (v) => (v.fonte || ("range" in v || "um" in v || "parziale" in v ? "ris" : "portale"));
+    const conti = new Map();   // fonte → esame → { n, ultimo }
     (r.valori || []).forEach((v, i) => {
       if (!v || !v.v) return;
       const e = String(v.esame || r.esame || "").trim();
       if (!e) return;
+      const conta = conti.get(fonte(v)) || new Map();
       const c = conta.get(e) || { n: 0, ultimo: -1 };
       c.n++; c.ultimo = i;                       // date: dal più vecchio al più recente
       conta.set(e, c);
+      conti.set(fonte(v), conta);
     });
-    const nulla = { solita: "", segno: () => "", legenda: [] };
-    if (conta.size < 2) return nulla;
-    const ord = [...conta.entries()].sort((a, b) => (b[1].n - a[1].n) || (b[1].ultimo - a[1].ultimo));
-    const solita = ord[0][0];
-    const marchi = new Map();
-    ord.slice(1).forEach(([e]) => {
-      if (!simboli.has(e)) simboli.set(e, SEGNI[simboli.size] || "•");
-      marchi.set(e, simboli.get(e));
-    });
+    const marchi = new Map(), legenda = [];
+    let solita = "";
+    for (const [f, conta] of conti) {
+      if (conta.size < 2) continue;
+      const ord = [...conta.entries()].sort((a, b) => (b[1].n - a[1].n) || (b[1].ultimo - a[1].ultimo));
+      solita = solita || ord[0][0];
+      ord.slice(1).forEach(([e]) => {
+        if (!simboli.has(e)) simboli.set(e, SEGNI[simboli.size] || "•");
+        marchi.set(f + "|" + e, simboli.get(e));
+        legenda.push({ segno: simboli.get(e), esame: e, solita: ord[0][0] });
+      });
+    }
+    if (!marchi.size) return { solita: "", segno: () => "", legenda: [] };
     return {
       solita,
-      segno: (v) => marchi.get(String((v && v.esame) || r.esame || "").trim()) || "",
-      legenda: [...marchi.entries()].map(([esame, segno]) => ({ segno, esame, solita })),
+      segno: (v) => (v ? marchi.get(fonte(v) + "|" + String(v.esame || r.esame || "").trim()) || "" : ""),
+      legenda,
     };
   }
 
@@ -1007,6 +1025,41 @@
     }
     return out;
   };
+
+  // ---- L'IDENTITÀ DI UN ANALITA, una per tutto il programma (3.98.7)
+  // Il medico: «manca la troponina… e se clicco Visualizza esami cambia tutti gli esami». Le due fonti — il
+  // portale e la finestra Risultati — scrivono lo stesso analita con nomi diversi («WBC», «Leucociti»,
+  // «S-Creatinina», «P- POCT CREATININA»): per nome erano due righe, e la regola delle sigle ambigue le
+  // scriveva per esteso tutte e due. L'identità è la SIGLA curata (con il campione che la cambia: U·Hb,
+  // l'emogas a parte, la percentuale della formula a parte); un nome che l'elenco non conosce resta sé stesso
+  // (valKey: «S-100» resta intero) e finisce in «Altri», mai perso. La usano la fusione (fondiStorico) e la
+  // presentazione (presentaLab, etichettaRiga): lo stesso analita ha lo stesso nome, lo stesso gruppo e la
+  // stessa unità prima e dopo ogni lettura.
+  const umRiga = (r) => String(((r && r.valori) || []).find((v) => v && v.um)?.um || "").trim();
+  function chiaveAnalita(nome, esame, um = "") {
+    const n = String(nome || "").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+    if (!n) return "";
+    const ega = eEga(esame) ? "|ega" : "";
+    if (!siglaCurata(n)) return "n:" + valKey(n) + ega;
+    const sg = sigla(n);
+    const pct = FORMULA.has(sg) && (/%/.test(n) || String(um || "").trim() === "%");
+    return "s:" + sg + (pct ? "|%" : "") + ega;
+  }
+  // (3.98.7) Il secondo valore, quando le due fonti non coincidono: «portale 12.2↑» — sempre in vista, mai solo
+  // in un tooltip, finché una registrazione vera non dice quale delle due vale (la finestra è «parziale»).
+  const frecciaDi = (s) => (s ? (s < 0 ? "↓" : "↑") : "");
+  const testoAltro = (a) => (a && a.v ? `${a.fonte === "portale" || !a.fonte ? "portale" : a.fonte} ${a.v}${frecciaDi(a.stato)}` : "");
+  // Il nome che si legge in tabella: la sigla; un nome fuori elenco per esteso (sottolineato a puntini);
+  // una seconda misura dello stesso analita nello stesso prelievo con la SUA etichetta («GB · 2ª misura»,
+  // «Hb · tHb»), mai due righe anonime. `ambS`: le sigle ambigue rimaste (sigleAmbigue) — dopo la fusione
+  // per identità non ne resta quasi nessuna.
+  const rigaGrezza = (r, ambS) => !r.etichetta && (!siglaCurata(r.nome) || !!(ambS && ambS.has(chiaveAmbigua(r))));
+  function etichettaRiga(r, ambS) {
+    if (r.etichetta) return r.etichetta;
+    const nome = String(r.nome || "").replace(/\s+/g, " ").trim();
+    if (!rigaGrezza(r, ambS)) return sigla(nome);
+    return nome + (eEga(r.esame) && ambS && ambS.has(chiaveAmbigua(r)) ? " (EGA)" : "");
+  }
 
   // ---- comparing draws -----------------------------------------------------
   // The identity of an analyte across draws: the same name however the
@@ -1593,7 +1646,8 @@
     if ((Array.isArray(exams) ? exams.length : 0) < 2) return pacchetto;
     // cK+, cNa+, ctHb, cGlu, cLac, Hctc… sono i nomi dell'emogasanalizzatore:
     // in un pacchetto con l'emocromo e l'EGA, quei valori sono dell'EGA
-    if (/^c(?:K|Na|Ca|Cl|Glu|Lac|tHb|HCO3|tCO2|tO2|Base|Crea|Urea)(?![a-z])|^Hctc\b|^[as]BE\b/.test(String(nome || "").trim())) {
+    // (anche «tHb», l'emoglobina totale dell'emogasanalizzatore: «t» come in ctHb — mai l'«Emoglobina» dell'emocromo)
+    if (/^c(?:K|Na|Ca|Cl|Glu|Lac|tHb|HCO3|tCO2|tO2|Base|Crea|Urea)(?![a-z])|^tHb\b|^Hctc\b|^[as]BE\b/.test(String(nome || "").trim())) {
       const ega = tutti.filter((x) => eEga(x));
       if (ega.length === 1) return ega[0];
     }
@@ -1602,10 +1656,17 @@
       const miei = re ? tutti.filter((x) => re.test(x)) : [];
       if (miei.length === 1) return miei[0];
     }
+    // Non si sa di quale esame del pacchetto è: il pacchetto intero. Ma un analita che l'emogasanalizzatore
+    // non fa (PTTr, RATIO, la creatinina del POC, la troponina…) non diventa «dell'emogas» solo perché nel
+    // pacchetto c'è anche l'EGA: prima finiva nella sezione Emogas (il medico: «PTTr e RATIO fra i gas»).
+    const ega = tutti.filter((x) => eEga(x));
+    if (ega.length && ega.length < tutti.length && !ORDINE_EGA.includes(sg)) return tutti.filter((x) => !eEga(x)).join("; ");
     return pacchetto;
   }
 
-  function prelievoComeTabella(meta, rows, cf, scartate = []) {
+  // (`letto`: quando la finestra è stata letta — ogni valore lo porta, `ts`, e `fonte: "ris"`: fra due letture
+  // della stessa finestra vince la più recente, e fra la finestra e il portale vince la finestra — fondiStorico)
+  function prelievoComeTabella(meta, rows, cf, scartate = [], letto = 0) {
     // La colonna vuole giorno E ora completi: «10/07 22:23» come lo scrive
     // la lista Esiti non dice l'anno, e sia il confronto con «oggi» sia
     // l'ordine fra le colonne si fanno sulla data intera. L'istante della
@@ -1617,6 +1678,7 @@
     const ora = m ? (m[2] || "") : t ? `${pad(t.getUTCHours())}:${pad(t.getUTCMinutes())}` : "";
     const label = [data, ora].filter(Boolean).join(" ");
     if (!rows || !rows.length) return null;
+    const ts = Number(letto) || Date.now();
     // Senza data il prelievo NON sparisce: diventa una colonna «?». Un valore
     // che il medico vede, con l'ora dichiarata ignota, vale infinitamente più
     // di un valore buttato via in silenzio. L'accesso fa da identità, così due
@@ -1630,6 +1692,8 @@
       label: label || "?",
       chiave: ignota ? "?#" + (id || Math.random().toString(36).slice(2)) : label + "#1",
       titolo: String(meta?.label || "").replace(/\s+/g, " ").trim(),
+      // il numero della richiesta (la riga del diario): l'anteprima sulle icone ritrova i suoi valori anche dalla copia salvata
+      ...(meta?.rid ? { rid: String(meta.rid) } : {}),
     }];
     const righe = rows.filter((r) => r.nome && String(r.valore).trim()).map((r, i) => ({
       nome: String(r.nome).replace(/\s+/g, " ").trim(),
@@ -1639,14 +1703,19 @@
         v: String(r.valore).trim(), stato: outOfRange(r.valore, r.range),
         um: String(r.um || "").trim(), range: String(r.range || "").trim(),
         parziale: /parz/i.test(r.stato || ""),
+        fonte: "ris", ts,
       }],
     }));
     if (!righe.length) return null;
     return { paziente: { idMPI: "", cognome: "", nome: nomeInPagina() },
+             // l'episodio per cui la finestra è stata letta (`epRis`: non `ep`, che è l'episodio da cui il medico
+             // ha aperto il portale — scegliScheda e «identità confermata dal paziente da cui l'hai aperta»): due
+             // letture dello stesso episodio sono dello stesso paziente, e si sommano (unisciStorico)
+             ...(meta?.ep ? { epRis: String(meta.ep) } : {}),
              // le righe che il lettore ha rifiutato viaggiano con la tabella:
              // in Esiti si devono vedere, non solo nella finestra di origine
              cf: cf || "", periodo: "", date, righe,
-             scartate: (scartate || []).filter((x) => x && x.nome).slice(0, 40), letto: Date.now() };
+             scartate: (scartate || []).filter((x) => x && x.nome).slice(0, 40), letto: ts };
   }
 
   // ------------------------------------------------------- STORICO (portale clinico)
@@ -1695,11 +1764,13 @@
       const label = m[1] + (m[2] ? " " + m[2] : "");
       const n = (visti.get(label) || 0) + 1;
       visti.set(label, n);
-      date.push({ data: m[1], ora: m[2] || "", label, chiave: label + "#" + n });
+      // («#p»: una colonna del PORTALE — mai la stessa chiave di una finestra Risultati allo stesso minuto, che è
+      // «#1»: le due fonti si tengono separate nella scheda e si incontrano solo nella presentazione, presentaLab)
+      date.push({ data: m[1], ora: m[2] || "", label, chiave: label + "#p" + n });
     }
     if (!date.some(Boolean)) return null;
 
-    const righe = [], scartate = [];
+    const righe = [], scartate = [], letto = Date.now();
     const nCol = dx.rows[0] ? dx.rows[0].cells.length : 0;
     for (let i = 1; i < sx.rows.length; i++) {
       const tdE = sx.rows[i].querySelector("td.exam");
@@ -1727,7 +1798,7 @@
         // the page already knows what is out of range: SUP above, INF below
         const stato = !v || !d.classList.contains("out-of-range") ? 0
           : d.classList.contains("SUP") ? 1 : d.classList.contains("INF") ? -1 : 0;
-        valori.push({ v, stato });
+        valori.push({ v, stato, fonte: "portale", ts: letto });
       }
       if (valori.some((x) => x.v)) righe.push({ nome, esame, codice, mnem, pos: i, valori });
     }
@@ -1755,7 +1826,7 @@
     return normalizzaStorico({
       paziente: { idMPI: campo("idMPI"), cognome: campo("Cognome"), nome: campo("Nome") },
       cf: cfImpronta(doc),
-      periodo, date: date.filter(Boolean), righe, scartate, letto: Date.now(),
+      periodo, date: date.filter(Boolean), righe, scartate, letto,
     });
   }
 
@@ -1807,6 +1878,20 @@
 
   function unisciStorico(vecchio, nuovo) {
     if (!vecchio || !nuovo) return nuovo || vecchio || null;
+    // Lo stesso EPISODIO (la finestra Risultati letta dalla pagina di questo episodio, il portale aperto col
+    // clic da questa pagina), nomi compatibili, nessun codice fiscale che contraddice: è lo stesso paziente, e
+    // le due letture si SOMMANO. Prima una scheda senza codice fiscale (la chiave «nome:») veniva sostituita a
+    // ogni scrittura — la finestra Risultati portava via il portale, il portale la finestra (e la troponina).
+    const epDi = (x) => String(x.ep || x.epRis || "");
+    const stessoEp = !!(epDi(vecchio) && epDi(nuovo) && epDi(vecchio) === epDi(nuovo));
+    const cfContro = !!(vecchio.cf && nuovo.cf && vecchio.cf !== nuovo.cf);
+    if (stessoEp && !cfContro && nomiCompatibili(chiavePaziente(vecchio.paziente), nuovo.paziente)) return fondiStorico(vecchio, nuovo);
+    // Lo stesso codice fiscale (la chiave della scheda): il nome scritto in un altro modo («ROSSI MARIO» del
+    // gestionale, «ROSSI» + «MARIO ANNA» del portale) non fa un altro paziente — la stessa regola con cui la
+    // scheda si attribuisce (scegliScheda: codice fiscale e nomi compatibili). Un nome che non ha niente in
+    // comune, sì: lì il codice contraddice il nome, e si riparte come prima.
+    if (vecchio.cf && nuovo.cf && vecchio.cf === nuovo.cf && !stessoPaziente(vecchio.paziente, nuovo.paziente)
+      && nomiCompatibili(chiavePaziente(vecchio.paziente), nuovo.paziente) && chiavePaziente(vecchio.paziente) && chiavePaziente(nuovo.paziente)) return fondiStorico(vecchio, nuovo);
     // Un altro paziente: si ricomincia. Il nome NON basta a dire «è lo
     // stesso»: sul portale si passa da un omonimo all'altro senza ricaricare
     // la pagina, e due persone con lo stesso nome finirebbero in un unico
@@ -1824,66 +1909,76 @@
   // scheda del browser sono tutti della pagina aperta.
   function fondiStorico(vecchio, nuovo) {
     if (!vecchio || !nuovo) return nuovo || vecchio || null;
-    const date = [...vecchio.date];
-    // Due prelievi allo stesso minuto (POC e laboratorio centrale: una
-    // mattina qualunque) NON sono lo stesso prelievo: se l'accesso è un
-    // altro, la colonna è un'altra e prende il primo numero libero. Senza
-    // accesso (la tabella del portale) vale la chiave com'è.
-    const rinomina = new Map();
-    for (const d of nuovo.date) {
-      const k = chiaveCol(d);
-      const gia = date.find((x) => chiaveCol(x) === k);
-      if (!gia) { date.push(d); continue; }
-      if (!d.id || !gia.id || d.id === gia.id) continue;
-      const stesso = date.find((x) => x.id && x.id === d.id);
-      if (stesso) { rinomina.set(k, chiaveCol(stesso)); continue; }
+    // LE COLONNE. Una colonna è un prelievo: una finestra Risultati (l'accesso, `id`: una RICHIESTA) o una
+    // colonna del portale (senza `id`, «#p»). Due richieste allo stesso minuto (POC e laboratorio centrale:
+    // una mattina qualunque) NON sono lo stesso prelievo: l'accesso è un altro, la colonna è un'altra e prende
+    // il primo numero libero. Il portale e la finestra della stessa richiesta restano DUE colonne qui, nella
+    // scheda: si incontrano in presentaLab, che sa quale fonte vale (la finestra) e tiene l'altra nel tooltip.
+    // (una scheda salvata prima: una colonna senza accesso è del portale, «#1» diventa «#p1»)
+    const norm = (d) => (!d.id && !d.ignota && /#\d+$/.test(chiaveCol(d)) ? { ...d, chiave: chiaveCol(d).replace(/#(\d+)$/, "#p$1") } : d);
+    const date = [];
+    const metti = (d0) => {
+      const d = norm(d0), k = chiaveCol(d);
+      const gia = d.id ? date.find((x) => x.id && x.id === d.id) : date.find((x) => !x.id && chiaveCol(x) === k);
+      if (gia) {
+        if (!gia.rid && d.rid) gia.rid = d.rid;
+        if (!gia.titolo && d.titolo) gia.titolo = d.titolo;
+        return chiaveCol(gia);
+      }
+      if (!date.some((x) => chiaveCol(x) === k)) { date.push({ ...d }); return k; }
       let n = 2;
       while (date.some((x) => chiaveCol(x) === d.label + "#" + n)) n++;
-      const nuova = { ...d, chiave: d.label + "#" + n };
-      date.push(nuova); rinomina.set(k, nuova.chiave);
-    }
+      date.push({ ...d, chiave: d.label + "#" + n });
+      return d.label + "#" + n;
+    };
+    const colV = vecchio.date.map(metti), colN = nuovo.date.map(metti);
     date.sort((a, b) => ordData(a.label) - ordData(b.label));   // stable: same minute keeps its order
     const perEsame = new Map();
-    const versa = (dati, mappa) => {
-      const colDi = (d) => (mappa && mappa.get(chiaveCol(d))) || chiaveCol(d);
+    const versa = (dati, cols) => {
       const qui = new Map();   // chiave → { nome, celle }, dentro QUESTA tabella
       for (const r of dati.righe) {
-        // HB is both blood haemoglobin and the urine dipstick: the analyte
-        // alone is not an identity, the ordered exam is part of it
-        // La chiave di una riga è l'ANALITA, la stessa identità che il
-        // programma usa già per dire «è lo stesso esame» fra due prelievi.
-        // Così l'emoglobina letta dalla finestra Risultati del gestionale e
-        // quella della tabella del portale finiscono nella stessa riga,
-        // invece di diventarne due. Quando l'analita non c'è (il nome ricade
-        // sulla prestazione) solo la posizione distingue le righe.
+        // L'identità di una riga è l'ANALITA (chiaveAnalita): la sigla curata, col campione che la cambia
+        // (U·Hb), l'emogas a parte, la percentuale della formula a parte; un nome fuori elenco resta sé
+        // stesso. Così «Leucociti» della finestra Risultati e «WBC» del portale sono una riga sola, e il
+        // nome che si legge non cambia con la fonte. L'emogas fa riga a sé (eEga), valore per valore: una
+        // tabella salvata prima di questa regola può avere nella stessa riga valori dell'emocromo e
+        // dell'emogas — qui si separano. Quando l'analita non c'è (il nome ricade sulla prestazione) solo
+        // la posizione distingue le righe.
         const anonima = !r.mnem && r.nome === r.esame;
-        const base = valKey(r.nome) + (anonima ? "|#" + (r.pos ?? 0) : "");
-        // L'emogas fa riga a sé (vedi eEga). Si decide valore per valore: una
-        // tabella salvata prima di questa regola può avere nella stessa riga
-        // valori dell'emocromo e dell'emogas — qui si separano.
         const gruppi = new Map();   // chiave → indici dei valori
         r.valori.forEach((v, i) => {
           if (!(v && v.v && dati.date[i])) return;
-          const kv = base + (eEga(v.esame || r.esame) ? "|ega" : "");
+          const es = v.esame || r.esame;
+          const kv = anonima ? "n:" + valKey(r.nome) + "|#" + (r.pos ?? 0) + (eEga(es) ? "|ega" : "") : chiaveAnalita(r.nome, es, v.um);
           if (!gruppi.has(kv)) gruppi.set(kv, []);
           gruppi.get(kv).push(i);
         });
-        if (!gruppi.size) gruppi.set(base + (eEga(r.esame) ? "|ega" : ""), []);
+        if (!gruppi.size) gruppi.set(anonima ? "n:" + valKey(r.nome) + "|#" + (r.pos ?? 0) : chiaveAnalita(r.nome, r.esame), []);
         for (const [k0, idx] of gruppi) {
-          let k = k0;
-          // due righe della stessa tabella con la stessa chiave (S-Sodio e
-          // P-Sodio, o lo stesso nome due volte nello stesso prelievo) si
-          // fondono solo se non si contraddicono: un valore non ne copre mai
-          // un altro
-          const gia = qui.get(k);
-          if (gia && idx.some((i) => gia.celle.has(colDi(dati.date[i])) && gia.celle.get(colDi(dati.date[i])) !== r.valori[i].v)) {
-            k += gia.nome !== r.nome ? "|" + r.nome : "|#" + (r.pos ?? 0);
+          // Lo stesso analita due volte nello stesso prelievo della STESSA fonte (l'Hb dell'emocromo e la
+          // tHb dell'emogasanalizzatore finita nello stesso esame, una misura ripetuta, S-Sodio e P-Sodio):
+          // se i valori coincidono (anche «131» e «131.0») è una riga sola; se no MAI fusi e MAI persi — la
+          // seconda è una riga sua, con l'etichetta che la pagina permette: il suo nome se è un altro
+          // («Hb · tHb»), se no l'ordine («GB · 2ª misura»).
+          let k = k0, etichetta = "";
+          const urta = (kk) => { const g = qui.get(kk); return !!g && idx.some((i) => g.celle.has(cols[i]) && !stessoValore(g.celle.get(cols[i]), r.valori[i].v)); };
+          if (urta(k)) {
+            const primo = qui.get(k0).nome;
+            const base = siglaCurata(r.nome) ? sigla(r.nome) : String(r.nome).replace(/\s+/g, " ").trim();
+            const crudo = (x) => String(x || "").replace(/\s+/g, " ").trim();
+            if (crudo(primo).toLowerCase() !== crudo(r.nome).toLowerCase()) { k = k0 + "|" + crudo(r.nome).toLowerCase(); etichetta = `${base} · ${crudo(r.nome)}`; }
+            let n = 2;
+            while (urta(k)) { k = k0 + "|#" + n; etichetta = `${base} · ${n}ª misura`; n++; }
           }
           const mio = qui.get(k) || { nome: r.nome, celle: new Map() };
-          idx.forEach((i) => mio.celle.set(colDi(dati.date[i]), r.valori[i].v));
+          idx.forEach((i) => mio.celle.set(cols[i], r.valori[i].v));
           qui.set(k, mio);
           const primo = idx.length ? r.valori[idx[0]] : null;
-          const cur = perEsame.get(k) || { nome: r.nome, esame: (primo && primo.esame) || r.esame, codice: r.codice, mnem: r.mnem, pos: r.pos, per: new Map() };
+          const cur = perEsame.get(k) || { nome: r.nome, esame: (primo && primo.esame) || r.esame, codice: r.codice, mnem: r.mnem, pos: r.pos,
+            etichetta, per: new Map() };
+          // il nome che la riga porta (nel passaggio del mouse; la sigla è la stessa): quello della finestra
+          // Risultati quando c'è — la fonte che vale, e la stessa identità di «nuovo» (novita)
+          if (primo && fonteCella(primo) === "ris" && cur.nomeFonte !== "ris") { cur.nome = r.nome; cur.nomeFonte = "ris"; if (primo.esame || r.esame) cur.esame = primo.esame || r.esame; }
           // La provenienza viaggia CON il valore. Due prelievi possono aver
           // fatto lo stesso esame con macchine diverse (POC e laboratorio):
           // stessa riga, ma si deve poter dire quale cella viene da dove.
@@ -1891,14 +1986,17 @@
           // tabella già fusa non deve riscrivere ogni cella con l'esame della
           // riga, o la provenienza (POC vs laboratorio) sparisce alla seconda
           // passata.
-          idx.forEach((i) => { const v = r.valori[i]; cur.per.set(colDi(dati.date[i]), v.esame ? v : r.esame ? { ...v, esame: r.esame } : v); });
+          // Due letture della stessa colonna: niente si perde (un analita che una lettura non ha resta quello
+          // dell'altra); dove tutt'e due hanno un valore vince la più recente della stessa fonte, e la finestra
+          // Risultati sul portale (scegliCella).
+          idx.forEach((i) => { const v = r.valori[i]; cur.per.set(cols[i], scegliCella(cur.per.get(cols[i]), v.esame ? v : r.esame ? { ...v, esame: r.esame } : v)); });
           perEsame.set(k, cur);
         }
       }
     };
-    versa(vecchio); versa(nuovo, rinomina);
-    const righe = [...perEsame.values()].map((e) => ({
-      nome: e.nome, esame: e.esame, codice: e.codice, mnem: e.mnem, pos: e.pos,
+    versa(vecchio, colV); versa(nuovo, colN);
+    const righe = [...perEsame.entries()].map(([k, e]) => ({
+      nome: e.nome, esame: e.esame, codice: e.codice, mnem: e.mnem, pos: e.pos, chiave: k, ...(e.etichetta ? { etichetta: e.etichetta } : {}),
       valori: date.map((d) => e.per.get(chiaveCol(d)) || { v: "", stato: 0 }),
     }));
     // i referti già letti per questo paziente non si perdono in una fusione
@@ -1912,7 +2010,7 @@
     const strutturata = (p) => !!(p && (p.cognome || p.idMPI));
     const paziente = strutturata(vecchio.paziente) && !strutturata(nuovo.paziente) ? vecchio.paziente : nuovo.paziente;
     return { paziente, cf: nuovo.cf || vecchio.cf || "",
-             ep: nuovo.ep || vecchio.ep || "", nomeSa4: nuovo.nomeSa4 || vecchio.nomeSa4 || "",
+             ep: nuovo.ep || vecchio.ep || "", ...(nuovo.epRis || vecchio.epRis ? { epRis: nuovo.epRis || vecchio.epRis } : {}), nomeSa4: nuovo.nomeSa4 || vecchio.nomeSa4 || "",
       periodo: nuovo.periodo || vecchio.periodo || "", date, righe, referti,
              // le stesse righe rifiutate arrivano da tutt'e due i lati quando
              // una tabella viene rifusa: una volta sola
@@ -1927,6 +2025,74 @@
   // scheda salvata prima che l'emogas avesse righe sue si divide.
   function normalizzaStorico(st) {
     return st ? fondiStorico(st, { ...st, righe: [], date: [], referti: [], scartate: [] }) : null;
+  }
+  // «131» e «131.0» sono lo stesso numero; «<0.01» e «< 0.01» lo stesso testo
+  const stessoValore = (a, b) => {
+    const x = String(a ?? "").replace(/\s+/g, "").replace(",", "."), y = String(b ?? "").replace(/\s+/g, "").replace(",", ".");
+    return x === y || (/^-?\d+(?:\.\d+)?$/.test(x) && /^-?\d+(?:\.\d+)?$/.test(y) && Number(x) === Number(y));
+  };
+  // Da dove viene un valore: «ris» (la finestra Risultati del gestionale) o «portale». Una scheda salvata prima
+  // non lo scriveva: un valore della finestra porta sempre unità, range e «parziale» (prelievoComeTabella), uno
+  // del portale no.
+  const fonteCella = (v) => (v && (v.fonte || ("range" in v || "um" in v || "parziale" in v ? "ris" : "portale"))) || "";
+  // Due valori per la stessa cella (lo stesso analita, la stessa colonna). Della stessa fonte vince la lettura
+  // più recente (`ts`; a parità, quella arrivata dopo). Fra le due fonti vince la finestra Risultati — è quello
+  // che il medico stesso vede nel gestionale — e il valore del portale, se è un altro, resta accanto (`altro`):
+  // la tabella li mostra tutt'e due, nella stessa cella: «12.4» e sotto «portale 12.2» (non si sa ancora quale
+  // vale: la finestra è «parziale»). Mai due righe anonime, mai un valore nascosto.
+  function scegliCella(a, b) {
+    if (!a || !a.v) return b || a;
+    if (!b || !b.v) return a;
+    const fa = fonteCella(a), fb = fonteCella(b);
+    if (fa === fb) return (Number(b.ts) || 0) >= (Number(a.ts) || 0) ? b : a;
+    const ris = fa === "ris" ? a : b, po = ris === a ? b : a;
+    const { altro: _via, ...base } = ris;
+    if (stessoValore(ris.v, po.v)) {
+      // lo stesso numero: una cella sola; il fuori range del portale vale se la finestra non dava il range
+      return !base.stato && !base.range && po.stato ? { ...base, stato: po.stato } : base;
+    }
+    return { ...base, altro: { fonte: "portale", v: po.v, stato: po.stato || 0 } };
+  }
+
+  // LA PRESENTAZIONE (3.98.7): la scheda tiene le fonti separate (le colonne del portale e quelle delle finestre
+  // Risultati); qui diventano UNA tabella, la stessa per la Tabella esami, gli Esiti, il telefono e il tabellone.
+  //  · una colonna del portale allo stesso minuto di una (o più) finestre Risultati è lo stesso prelievo visto
+  //    dal portale: i suoi valori entrano nella colonna della finestra — ognuno in quella che ha lo stesso
+  //    analita; se non ce l'ha nessuna, in quella che ne ha di più in comune —, e la colonna del portale sparisce;
+  //    dove la finestra ha un valore, vale la finestra (scegliCella: se diverso, il portale resta sotto, in vista), dove
+  //    non ce l'ha resta quello del portale: niente si perde.
+  //  · le colonne del portale senza una finestra (i giorni prima, i prelievi già refertati) restano: la storia.
+  //  · una colonna di finestra tutta «parziale» lo dice UNA volta, in testa (`parziale`), non su ogni valore.
+  function presentaLab(st) {
+    if (!st || !Array.isArray(st.date) || !Array.isArray(st.righe)) return st;
+    const conValore = (r, i) => !!(r.valori[i] && r.valori[i].v);
+    const finestre = st.date.map((d, i) => ({ d, i })).filter((x) => x.d.id && !x.d.ignota);
+    const assorbite = new Map();   // indice della colonna del portale → le finestre dello stesso minuto
+    st.date.forEach((d, i) => {
+      if (d.id || d.ignota) return;
+      const cand = finestre.filter((x) => x.d.label === d.label);
+      if (cand.length) assorbite.set(i, cand);
+    });
+    let righe = st.righe.map((r) => ({ ...r, valori: [...r.valori] }));
+    for (const [p, cand] of assorbite) {
+      // quanti analiti la colonna del portale ha in comune con ciascuna finestra
+      const comuni = cand.map((c) => righe.reduce((n, r) => n + (conValore(r, p) && conValore(r, c.i) ? 1 : 0), 0));
+      const meglio = cand[comuni.indexOf(Math.max(...comuni))];
+      for (const r of righe) {
+        if (!conValore(r, p)) continue;
+        const dove = cand.find((c) => conValore(r, c.i) && stessoValore(r.valori[c.i].v, r.valori[p].v)) || cand.find((c) => conValore(r, c.i)) || meglio;
+        r.valori[dove.i] = scegliCella(r.valori[dove.i], r.valori[p]);
+      }
+    }
+    const resta = st.date.map((d, i) => i).filter((i) => !assorbite.has(i));
+    const date = resta.map((i) => {
+      const d = st.date[i];
+      if (!d.id) return d;
+      const ris = righe.map((r) => r.valori[i]).filter((v) => v && v.v && fonteCella(v) === "ris");
+      return ris.length && ris.every((v) => v.parziale) ? { ...d, parziale: true } : d;
+    });
+    righe = righe.map((r) => ({ ...r, valori: resta.map((i) => r.valori[i] || { v: "", stato: 0 }) })).filter((r) => r.valori.some((v) => v && v.v));
+    return { ...st, date, righe };
   }
   const chiaveCol = (d) => (d && (d.chiave || d.label)) || "";
   const ordData = (label) => {
@@ -2251,7 +2417,9 @@
     for (const r of righeTabella(st.righe)) {
       let i = r.valori.length - 1;
       while (i >= 0 && !(r.valori[i] && r.valori[i].v)) i--;
-      if (i < 0 || !r.valori[i].stato) continue;
+      // (fuori norma se lo è uno dei due valori, quando le due fonti non coincidono — 3.98.7)
+      const alt = r.valori[i] && r.valori[i].altro;
+      if (i < 0 || !(r.valori[i].stato || (alt && alt.stato))) continue;
       const s = siglaCurata(r.nome) ? sigla(r.nome) : String(r.nome).replace(/\s+/g, " ").trim().split(" ")[0];
       const nuda = s.replace(/^[A-Z]·/, "");
       let prima = null;
@@ -2261,7 +2429,7 @@
         if (k >= 0) prima = { v: r.valori[k].v, quando: quando(st.date[k]) };
       }
       const pos = PRIMA_DI_TUTTI.indexOf(nuda);
-      out.push({ sigla: s, v: r.valori[i].v, stato: r.valori[i].stato, prima, ord: pos < 0 ? 99 : pos, nome: r.nome, col: i });
+      out.push({ sigla: s, v: r.valori[i].v, stato: r.valori[i].stato, ...(alt && alt.v ? { altro: { v: alt.v, stato: alt.stato || 0 } } : {}), prima, ord: pos < 0 ? 99 : pos, nome: r.nome, col: i });
     }
     return out.sort((a, b) => a.ord - b.ord);
   }
@@ -5122,7 +5290,8 @@
     const cf = cfImpronta(doc);
     // (la data e il nome del prelievo come li dava la pagina: il passo dell'arrivo li porta, una rilettura li ritrova)
     const meta = { id: j.a, url: j.url, label: "", exams: [], when: "", ts: 0, rid: "", ...(j.meta && typeof j.meta === "object" ? j.meta : m?.meta || {}), id: j.a, url: j.url };
-    const t = prelievoComeTabella(meta, rows, cf, scartate);
+    // (l'episodio: le letture dello stesso episodio si sommano nella scheda — unisciStorico, 3.98.7)
+    const t = prelievoComeTabella({ ...meta, ep: j.ep }, rows, cf, scartate);
     const chiave = t ? chiaveArchivio(t) : "";
     if (chiave && chiave !== "nome:") { segnaChiave(j.ep, chiave); await mettiInScheda(chiave, t).catch(() => {}); }
     segRisLetto(j.ep, j.a, rows, j.url, meta);
@@ -8151,6 +8320,13 @@
     .ctv .fr { display: inline-block; width: 15px; margin-left: 1px; text-align: left; font-style: normal; white-space: nowrap; }
     .ctv .pct { font-size: 10.5px; font-weight: 400; }
     .ctv .ap .pz::after { content: "p"; }
+    /* (3.98.7) il gestionale e il portale non coincidono: il secondo valore, sotto, nella stessa cella — più
+       leggero ma leggibile, con la sua freccia e il suo rosso */
+    .sttab td.due { height: auto !important; line-height: 15px !important; padding-top: 2px; padding-bottom: 2px; vertical-align: top; }
+    .sttab .alt2 { display: block; font-size: 11px; font-weight: 400; font-style: normal; color: #4A5B6B; white-space: nowrap; }
+    .sttab .alt2.fuori { color: var(--err); font-weight: 600; }
+    /* un prelievo tutto parziale: una volta, in testa alla colonna */
+    .sttab.ctv thead th small.pzc, .sttab th .pzc { color: #8A5A00; font-style: italic; font-weight: 600; }
     /* il fumetto della legenda, sul valore segnato (legaSpiega) */
     .ctspiega { position: absolute; z-index: 30; max-width: 320px; padding: 5px 9px; border-radius: 6px; background: #16232E; color: #fff;
                 font-size: 12px; line-height: 1.4; pointer-events: none; box-shadow: 0 4px 14px rgba(22,35,46,.18); }
@@ -12302,7 +12478,7 @@
       const da = p.arrivo || Date.now() - 24 * 3600e3, dd = new Date(da);
       const lim = Date.UTC(dd.getFullYear(), dd.getMonth(), dd.getDate(), dd.getHours(), dd.getMinutes());
       let lab = [];
-      const st = dati && dati.righe && dati.righe.length ? normalizzaStorico(dati) : null;
+      const st = dati && dati.righe && dati.righe.length ? presentaLab(normalizzaStorico(dati)) : null;
       if (st) {
         const tieni = st.date.map((d, i) => [d, i]).filter(([d]) => !d.ignota && ordData(d.label) >= lim).map(([, i]) => i);
         if (tieni.length) lab = fuoriRangeUltimi({ ...st, date: tieni.map((i) => st.date[i]), righe: st.righe.map((r) => ({ ...r, valori: tieni.map((i) => r.valori[i]) })) });
@@ -13961,17 +14137,42 @@
     // quando è di questo paziente — il portale, e i prelievi letti altrove.
     // Una tabella sola: per gruppo, una colonna a prelievo, il più recente a
     // sinistra. Non c'è più una riga per richiesta da aprire.
+    // (3.98.7) Una sola strada per tutti i lettori — la Tabella esami, gli Esiti, l'anteprima sulle icone: la
+    // scheda e le letture di questa scheda si SOMMANO (niente si perde: fondiStorico), poi presentaLab fa UNA
+    // tabella — le finestre Risultati valgono sul portale, lo stesso analita ha lo stesso nome qualunque fonte.
     datiEsiti() {
       let dati = normalizzaStorico(this.storico || null);
       for (const e of this.esiti) {
         if (e.kind !== "valori") continue;
         const v = tabStore.get(this.risKey(e.id), null);
-        const t = v && v.rows ? prelievoComeTabella(risMeta(e), v.rows, v.cf || "", v.scartate) : null;
+        const t = v && v.rows ? prelievoComeTabella(risMeta(e), v.rows, v.cf || "", v.scartate, v.ts) : null;
         // la scheda in archivio ha già questi prelievi: la fusione non cambia
         // niente. Se l'archivio manca (o non ha risposto) restano in tabella.
-        if (t) dati = fondiStorico(t, dati);
+        if (t) dati = fondiStorico(dati, t);
       }
+      dati = presentaLab(dati);
       return dati && dati.righe && dati.righe.length ? dati : null;
+    }
+    // Le richieste di laboratorio della pagina con i risultati (la finestra «Visualizza Risultati») che la copia
+    // non copre: la finestra mai letta (né qui né in un'altra scheda: la scheda clinica ha la sua colonna), o
+    // la lettura non riuscita. La Tabella lo dice in cima al laboratorio — mai una tabella che sembra completa.
+    // `incomplete`: anche quelle lette a metà (qualche valore «parziale»): le rilegge ↻ Rileggi.
+    finestreMancanti({ incomplete = false } = {}) {
+      const inScheda = new Map();   // accesso → la sua colonna nella scheda: { parziale }
+      const st = this.storico;
+      if (st && Array.isArray(st.date)) st.date.forEach((d, i) => {
+        if (!d || !d.id) return;
+        const celle = (st.righe || []).map((r) => r.valori && r.valori[i]).filter((v) => v && v.v);
+        if (celle.length) inScheda.set(String(d.id), { parziale: celle.some((v) => v.parziale) });
+      });
+      return this.esiti.filter((e) => {
+        if (e.kind !== "valori" || e.storico) return false;
+        if (this.rottiTab.has(e.id)) return true;
+        const v = tabStore.get(this.risKey(e.id), null);
+        const qui = v && v.rows && v.rows.length ? { parziale: v.rows.some((r) => /parz/i.test(r.stato || "")) } : null;
+        const c = qui || inScheda.get(String(e.id));
+        return !c || (incomplete && c.parziale);
+      });
     }
 
     // Gli Esiti sotto gli occhi del medico (la finestra aperta): da qui in poi
@@ -14070,7 +14271,7 @@
       const titLeggi = sotto ? "Leggo lo storico del portale in una scheda di sottofondo: si chiude da sola."
         : salva ? "Salvo i referti non ancora salvati, due alla volta, e ne leggo il testo"
         : !puoiLeggere ? "Riprende i referti non ancora salvati (anche quelli che da soli non sono riusciti) e ne legge il testo"
-        : primaLettura ? `Legge i valori${conPortale ? ": lo storico del portale — tutti i prelievi, refertati e no — in una scheda di sottofondo, e le finestre Risultati del gestionale se serve" : " dal gestionale, un prelievo alla volta"}${
+        : primaLettura ? `Legge i valori${conPortale ? ": le finestre Risultati del gestionale che mancano (una richiesta ciascuna) e lo storico del portale — tutti i prelievi, refertati e no — in una scheda di sottofondo" : " dal gestionale, un prelievo alla volta"}${
           daLeggere && !conPortale ? ` (${daLeggere} ${daLeggere === 1 ? "prelievo ancora da leggere" : "prelievi ancora da leggere"})` : ""}`
         : "Rilegge i prelievi ancora aperti, uno alla volta, poi riprende i referti non ancora salvati";
       // in attesa, dal diario della pagina: ciò che è stato chiesto e non è ancora refertato
@@ -14216,7 +14417,7 @@
       const fuori = fuoriRangeUltimi(st);
       const nRefNuovi = referti.filter(nuovoRef).length;
       const nNuovi = nNov + nRefNuovi;
-      const chip = (x) => `<span class="wuv"><b>${esc(x.sigla)}</b> <span class="wuval">${esc(x.v)}${x.stato < 0 ? "↓" : "↑"}</span>${
+      const chip = (x) => `<span class="wuv"><b>${esc(x.sigla)}</b> <span class="wuval">${esc(x.v)}${frecciaDi(x.stato)}${x.altro ? ` / ${esc(x.altro.v)}${frecciaDi(x.altro.stato)}` : ""}</span>${
         x.prima ? `<span class="wuprima"> (${esc(x.prima.v)}${x.prima.quando ? ` alle ${esc(x.prima.quando)}` : ""})</span>` : ""}</span>`;
       const MAXV = 6;
       // In cima a destra, da solo, ↻ Rileggi: i valori, poi i referti non ancora
@@ -14250,7 +14451,7 @@
       const col = st.date.map((d, i) => ({ ...d, i })).reverse();   // il più recente a sinistra
       const righe = righeTabella(st.righe);   // niente doppioni, e «Neu 4.0 (56%)»: una riga, non due
       const ambS = sigleAmbigue(righe);
-      const inatteso = (r) => !siglaCurata(r.nome) || ambS.has(chiaveAmbigua(r));
+      const inatteso = (r) => rigaGrezza(r, ambS);
       const simboli = new Map();   // esame → segno, uno per tutta la tabella
       const gruppi = raggruppaStorico(righe)
         .map((g) => ({ ...g, righe: g.righe.filter((r) => !this.soloAlterati || r.valori.some((v) => v.v && v.stato)) }))
@@ -14260,8 +14461,9 @@
         const p = provenienze(r, simboli);
         const um = unitaChiara((r.valori.find((v) => v && v.um) || {}).um || "", r.nome);
         const celle = cols.map((c) => {
-          const v = r.valori[c.i] || { v: "", stato: 0 };
-          if (!v.v) return `<td class="vuoto">·</td>`;
+          const v0 = r.valori[c.i] || { v: "", stato: 0 };
+          if (!v0.v) return `<td class="vuoto">·</td>`;
+          const v = c.parziale && v0.parziale ? { ...v0, parziale: false } : v0;   // (tutta la colonna parziale: lo dice la testa)
           const sg = p.segno(v);
           const daChi = String(v.esame || r.esame || "").trim();
           // la novità (analita nuovo, valore cambiato dall'ultima lettura)
@@ -14278,11 +14480,10 @@
             tip ? ` title="${esc(tip)}${v.parziale ? " · parziale" : ""}"` : v.parziale ? ` title="parziale"` : ""
           }><span class="val">${esc(v.v)}${v.stato ? (v.stato < 0 ? "↓" : "↑") : ""}${
             sg ? `<i class="prov" title="${esc(daChi ? "fatto con " + daChi + (p.solita ? " — gli altri con " + p.solita : "") : "")}">${esc(sg)}</i>` : ""
-          }</span>${v.pct ? `<span class="pct"> (${esc(v.pct)}%)</span>` : ""}</td>`;
+          }</span>${v.pct ? `<span class="pct"> (${esc(v.pct)}%)</span>` : ""}${
+            v.altro ? `<span class="alt2${v.altro.stato ? " fuori" : ""}">${esc(testoAltro(v.altro))}</span>` : ""}</td>`;
         }).join("");
-        const etichetta = inatteso(r)
-          ? String(r.nome).replace(/\s+/g, " ").trim() + (eEga(r.esame) && ambS.has(chiaveAmbigua(r)) ? " (EGA)" : "")
-          : sigla(r.nome);
+        const etichetta = etichettaRiga(r, ambS);
         return `<tr><th class="stn${inatteso(r) ? " grezza" : ""}" title="${esc(r.nome)}${
           r.esame && r.esame !== r.nome ? " — " + esc(r.esame) : ""}${r.mnem ? " · " + esc(r.mnem) : ""}">${
           esc(etichetta)}${um ? `<span class="stum"> (${esc(um)})</span>` : ""}</th>${celle}</tr>`;
@@ -14297,8 +14498,8 @@
         const diOggi = c.data === oggi;
         return {
           cima: c.ignota ? "?" : diOggi ? c.ora || "oggi" : c.data.slice(0, 5),
-          sotto: c.ignota ? "ora ignota" : diOggi ? "" : c.ora,
-          tip: [c.ignota ? "Il gestionale non dà data e ora per questo prelievo" : c.label, c.titolo].filter(Boolean).join(" · "),
+          sotto: c.ignota ? "ora ignota" : diOggi ? (c.parziale ? "parziale" : "") : c.ora,
+          tip: [c.ignota ? "Il gestionale non dà data e ora per questo prelievo" : c.label, c.titolo, c.parziale ? "parziale: il laboratorio non ha ancora finito questo prelievo" : ""].filter(Boolean).join(" · "),
           cls: i === 0 && !c.ignota ? "ultima" : "",
         };
       });
@@ -14335,13 +14536,14 @@
     // La legenda dei segni + la nota sui valori parziali: sotto la tabella,
     // scritta, non solo in un tooltip che su un portatile non si vede.
     piedeStorico(st, legenda) {
-      const parz = st.righe.some((r) => r.valori.some((v) => v.parziale));
+      const parz = st.righe.some((r) => r.valori.some((v) => v.parziale)) || (st.date || []).some((d) => d && d.parziale);
       // una riga sola; l'elenco intero degli esami nel passaggio del mouse
       const pezzi = legenda.map((l) => {
         const tutti = String(l.esame).split(/,\s*/).filter(Boolean);
         return `<span title="${esc("fatto con " + l.esame)}"><b>${esc(l.segno)}</b> con ${esc(tutti[0] || l.esame)}${tutti.length > 1 ? ` +${tutti.length - 1}` : ""}</span>`;
       });
       if (parz) pezzi.push(`<span title="Il laboratorio non ha finito"><i>corsivo</i>: parziale</span>`);
+      if (st.righe.some((r) => r.valori.some((v) => v && v.v && v.altro))) pezzi.push(`<span title="Il primo valore è della finestra Risultati del gestionale, il secondo del portale">Due valori: il gestionale e il portale non coincidono</span>`);
       return pezzi.length ? `<div class="hint stleg">${pezzi.join(" · ")}</div>` : "";
     }
 
@@ -14390,7 +14592,22 @@
         return null;
       }
       const pieno = await ask({ t: "getStorico", chiave: scelta.chiave });
-      return pieno && pieno.ok ? pieno.dati : null;
+      let dati = pieno && pieno.ok ? pieno.dati : null;
+      // (3.98.7) Le altre schede dello STESSO episodio — una finestra Risultati letta prima che il codice fiscale
+      // fosse noto finiva in una scheda «per nome», il portale in quella col codice: due schede, e se ne mostrava
+      // una sola (la troponina c'era, ma nell'altra). Lo stesso episodio, nomi compatibili, nessun codice fiscale
+      // che contraddice: si sommano qui, per mostrarle (fondiStorico: niente si perde).
+      if (dati && this.episodeId) {
+        for (const x of indice) {
+          const xe = String(x.ep || x.epRis || "");
+          if (x.chiave === scelta.chiave || !xe || xe !== String(this.episodeId)) continue;
+          if ((x.cf && scelta.cf && x.cf !== scelta.cf) || (mio && x.cf && x.cf !== mio) || !nomiCompatibili(titolo, x.paziente)) continue;
+          const altra = await ask({ t: "getStorico", chiave: x.chiave });
+          // (l'ora della copia resta quella delle letture, non quella di questa somma)
+          if (altra && altra.ok && altra.dati) dati = { ...fondiStorico(dati, altra.dati), letto: Math.max(Number(dati.letto) || 0, Number(altra.dati.letto) || 0) };
+        }
+      }
+      return dati;
     }
 
     // E anche il testo di un referto letto: la scheda di un paziente è tutto
@@ -14421,9 +14638,13 @@
     // Ogni prelievo letto entra anche nella scheda clinica del paziente, così
     // quello che il pannello sa di lui sta in un posto solo: la tabella del
     // portale e le finestre Risultati del gestionale, parziali comprese.
-    async archiviaPrelievo(e, rows, cf, scartate) {
+    async archiviaPrelievo(e, rows, cf, scartate, letto = 0) {
       if (!hasExt() || !rows || !rows.length) return;
-      const t = prelievoComeTabella(risMeta(e), rows, cf, scartate);
+      // (l'episodio: la finestra è della pagina di questo episodio — le letture dello stesso episodio si sommano,
+      // unisciStorico; e il codice fiscale che l'episodio ha già, se la finestra non lo scrive: la stessa scheda
+      // del portale, non una seconda «per nome» che nessuno avrebbe più mostrato)
+      // (…o, senza, quello della scheda clinica che il pannello già mostra per questo paziente: schedaMia l'ha attribuita)
+      const t = prelievoComeTabella({ ...risMeta(e), ep: this.episodeId || "" }, rows, cf || this.cfNoto() || (this.storico && this.storico.cf) || "", scartate, letto);
       if (!t) return;
       const chiave = chiaveArchivio(t);
       if (!chiave || chiave === "nome:") return;
@@ -14460,9 +14681,10 @@
     //    laboratorio (v.stato): nessuna soglia nostra.
     tabellaCompatta(st, nov = null, segni = {}) {
       const col = st.date.map((d, i) => ({ ...d, i })).reverse();   // il più recente a sinistra
+      let conParz = false, conAltro = false;   // (per la legenda: ci sono valori parziali, o valori diversi dal portale?)
       const tutte = righeTabella(st.righe);
       const ambS = sigleAmbigue(tutte);
-      const inatteso = (r) => !siglaCurata(r.nome) || ambS.has(chiaveAmbigua(r));
+      const inatteso = (r) => rigaGrezza(r, ambS);
       const simboli = new Map();
       const alterata = (r) => r.valori.some((v) => v && v.v && v.stato);
       const gruppi = raggruppaStorico(tutte)
@@ -14482,8 +14704,10 @@
       const testa = col.map((c, k) => {
         const t = tipo(k), diOggi = c.data === oggi;
         const quando = c.ignota ? "?" : diOggi ? c.ora || "oggi" : t !== "u" || !c.ora ? c.data.slice(0, 5) : `${c.data.slice(0, 5)} ${c.ora}`;
-        const tip = [k === 0 ? "ultimo prelievo" : "", c.ignota ? "Il gestionale non dà data e ora per questo prelievo" : c.label, c.titolo].filter(Boolean).join(" · ");
-        return `<th class="c${t}" title="${esc(tip)}">${esc(quando)}${k === 0 && diOggi && !c.ignota ? `<small>ultimo</small>` : ""}</th>`;
+        const tip = [k === 0 ? "ultimo prelievo" : "", c.ignota ? "Il gestionale non dà data e ora per questo prelievo" : c.label, c.titolo,
+          c.parziale ? "parziale: il laboratorio non ha ancora finito questo prelievo" : ""].filter(Boolean).join(" · ");
+        // (un prelievo tutto parziale lo dice qui, una volta — non una «p» su ogni valore)
+        return `<th class="c${t}" title="${esc(tip)}">${esc(quando)}${c.parziale ? `<small class="pzc">parziale</small>` : k === 0 && diOggi && !c.ignota ? `<small>ultimo</small>` : ""}</th>`;
       }).join("");
       const colg = `<colgroup><col class="ccn">${col.map((c, k) => `<col class="cc${tipo(k)}">`).join("")}</colgroup>`;
 
@@ -14492,8 +14716,12 @@
         const um = unita(unitaChiara((r.valori.find((v) => v && v.um) || {}).um || "", r.nome));
         const celle = col.map((c, k) => {
           const t = tipo(k);
-          const v = r.valori[c.i] || { v: "", stato: 0 };
-          if (!v.v) return `<td class="c${t}"></td>`;
+          const v0 = r.valori[c.i] || { v: "", stato: 0 };
+          if (!v0.v) return `<td class="c${t}"></td>`;
+          // (parziale lo dice la testa della colonna, se lo è tutta; il valore solo se è parziale lui e gli altri no)
+          const v = c.parziale && v0.parziale ? { ...v0, parziale: false } : v0;
+          if (v.parziale) conParz = true;
+          if (v.altro) conAltro = true;
           const sg = p.segno(v);
           const daChi = String(v.esame || r.esame || "").trim();
           const n = nov && nov.get(chiaveCol(c))?.get(valKey(r.nome));
@@ -14504,7 +14732,10 @@
           // cosa vuol dire il segno — «parziale: …», «fatto con …» —, poi unità e range. Le altre celle
           // tengono il title di sempre (unità, range, novità).
           const prov = sg && daChi ? `${sg} fatto con ${daChi}${p.solita ? " — gli altri con " + p.solita : ""}` : "";
-          const spiega = v.parziale || prov ? [v.parziale ? "parziale: il laboratorio non ha ancora finito" : "", prov,
+          // il portale dice un altro valore: tutt'e due in vista, nella cella — prima la finestra Risultati, sotto il
+          // portale, più leggero ma leggibile, con la sua freccia e il suo rosso (nessuno dei due nascosto)
+          const altro = v.altro ? testoAltro(v.altro) : "";
+          const spiega = v.parziale || prov || altro ? [v.parziale ? "parziale: il laboratorio non ha ancora finito" : "", altro, prov,
             [v.um, v.range].filter(Boolean).join(" · "), v.pct ? v.pct + "%" : "",
             n === "nuovo" ? "nuovo dall'ultima lettura" : n === "cambiato" ? "aggiornato dall'ultima lettura" : ""].filter(Boolean).join("\n") : "";
           const tip = spiega ? "" : [v.um, v.range, v.pct ? v.pct + "%" : "",
@@ -14515,13 +14746,11 @@
           // attaccati al numero, nell'angolo della freccia (le cifre restano in colonna): «p» parziale, il segno di provenienza
           // (la «p» la scrive lo stile: il testo della cella resta il valore, anche copiato)
           const apici = `${v.parziale ? `<b class="pz" aria-label="parziale"></b>` : ""}${sg ? `<b class="prov" aria-label="${esc(prov)}">${esc(sg)}</b>` : ""}`;
-          return `<td class="c${t}${v.stato ? " fuori" : ""}${v.parziale ? " parz" : ""}${n === "nuovo" ? " nuovo" : n === "cambiato" ? " agg" : ""}${segno}" data-cella="${esc(cella)}"${
+          return `<td class="c${t}${v.stato ? " fuori" : ""}${altro ? " due" : ""}${v.parziale ? " parz" : ""}${n === "nuovo" ? " nuovo" : n === "cambiato" ? " agg" : ""}${segno}" data-cella="${esc(cella)}"${
             spiega ? ` data-spiega="${esc(spiega)}"` : tip ? ` title="${esc(tip)}"` : ""}><span class="val">${esc(v.v)}${k === 0 && v.pct ? `<span class="pct"> ${esc(v.pct)}%</span>` : ""}<i class="fr">${freccia}${
-            apici ? `<sup class="ap">${apici}</sup>` : ""}</i></span></td>`;
+            apici ? `<sup class="ap">${apici}</sup>` : ""}</i></span>${altro ? `<span class="alt2${v.altro.stato ? " fuori" : ""}">${esc(altro)}</span>` : ""}</td>`;
         }).join("");
-        const nome = inatteso(r)
-          ? String(r.nome).replace(/\s+/g, " ").trim() + (eEga(r.esame) && ambS.has(chiaveAmbigua(r)) ? " (EGA)" : "")
-          : sigla(r.nome);
+        const nome = etichettaRiga(r, ambS);
         return `<tr><th class="ctn${inatteso(r) ? " grezza" : ""}" title="${esc(r.nome)}${r.esame && r.esame !== r.nome ? " — " + esc(r.esame) : ""}${
           r.mnem ? " · " + esc(r.mnem) : ""}${um ? " (" + esc(um) + ")" : ""}"><span class="ctnm">${esc(nome)}</span>${um ? `<span class="ctum">${esc(um)}</span>` : ""}</th>${celle}</tr>`;
       };
@@ -14538,7 +14767,7 @@
       return {
         html: `<div class="sttab ctv" style="--ctw:${largo}px;--ctn:${largo - numeri}px">${blocchi}</div>`,
         legenda: [...simboli].map(([esame, segno]) => ({ segno, esame })),
-        nRighe, nCol: n, nTot: tutte.length, nAlt: tutte.filter(alterata).length,
+        nRighe, nCol: n, nTot: tutte.length, nAlt: tutte.filter(alterata).length, conParz, conAltro,
       };
     }
 
@@ -14569,20 +14798,23 @@
           const d = Number(a) - Number(b), cifre = Math.max(dec(a), dec(b));
           if (Math.abs(d) >= Math.pow(10, -cifre) / 2) delta = (d > 0 ? "+" : "−") + Math.abs(d).toFixed(cifre);
         }
-        per.set(nuda, { sigla: s, nuda, nome: r.nome, v: v.v, stato: v.stato, ega, i, pos: x ? Math.min(x.pos, pos) : pos, delta,
+        // (le due fonti che non coincidono: tutt'e due, e fuori norma se lo è una delle due — il secondo valore non
+        // è un risultato in più: la tendenza, «prima», resta quella dei valori della finestra)
+        const alt = v.altro && v.altro.v ? { v: v.altro.v, stato: v.altro.stato || 0 } : null;
+        per.set(nuda, { sigla: s, nuda, nome: r.nome, v: v.v, stato: v.stato, ...(alt ? { altro: alt } : {}), ega, i, pos: x ? Math.min(x.pos, pos) : pos, delta,
           um: unitaChiara(v.um || "", r.nome), range: v.range || "", prima: prima ? prima.v : "", d: st.date[i], dp: k >= 0 ? st.date[k] : null });
       });
       const ord = (x) => { const j = ORDINE.indexOf(x.nuda); return j < 0 ? 100 + x.pos : j; };
-      return [...per.values()].filter((x) => x.stato).sort((a, b) => ord(a) - ord(b));
+      return [...per.values()].filter((x) => x.stato || (x.altro && x.altro.stato)).sort((a, b) => ord(a) - ord(b));
     }
     barraCompatta(st, t, { nuovi = "", rileggi = "", extra = "" } = {}) {
       const quando = (d) => (!d ? "" : d.ignota ? "ora ignota" : d.label || `${d.data || ""} ${d.ora || ""}`.trim());
       // (passandoci sopra, subito: il valore, quando, il range, quello di prima; «EGA» dice cosa vuol dire)
       const chips = this.chipCompatti(st).map((x) => `<span class="ctc" data-spiega="${esc([
-        `${x.sigla} ${x.v}${x.um ? " " + x.um : ""}${x.d ? " — " + quando(x.d) : ""}`,
+        `${x.sigla} ${x.v}${x.um ? " " + x.um : ""}${x.d ? " — " + quando(x.d) : ""}`, x.altro ? `portale ${x.altro.v}${frecciaDi(x.altro.stato)}: il gestionale e il portale non coincidono` : "",
         x.ega ? "EGA: dall'emogasanalisi, non dal laboratorio" : "",
-        x.range ? "range " + x.range : "", x.prima ? `prima ${x.prima}${x.dp ? " — " + quando(x.dp) : ""}` : ""].filter(Boolean).join("\n"))}" data-testo="${esc(`${x.sigla} ${x.v}`)}"><b>${esc(x.sigla)}</b>${
-        x.ega ? `<sup aria-label="dall'emogasanalisi">EGA</sup>` : ""} <span class="ctcv">${esc(x.v)}${x.stato < 0 ? "↓" : "↑"}</span>${x.delta ? `<span class="ctcd">${esc(x.delta)}</span>` : ""}</span>`);
+        x.range ? "range " + x.range : "", x.prima ? `prima ${x.prima}${x.dp ? " — " + quando(x.dp) : ""}` : ""].filter(Boolean).join("\n"))}" data-testo="${esc(`${x.sigla} ${x.v}${x.altro ? " / " + x.altro.v : ""}`)}"><b>${esc(x.sigla)}</b>${
+        x.ega ? `<sup aria-label="dall'emogasanalisi">EGA</sup>` : ""} <span class="ctcv">${esc(x.v)}${frecciaDi(x.stato)}${x.altro ? ` / ${esc(x.altro.v)}${frecciaDi(x.altro.stato)}` : ""}</span>${x.delta ? `<span class="ctcd">${esc(x.delta)}</span>` : ""}</span>`);
       const conti = `${t.nTot} ${t.nTot === 1 ? "esame" : "esami"} · ${t.nCol} ${t.nCol === 1 ? "prelievo" : "prelievi"}`;
       const filtro = `<button type="button" class="ctf${this.soloAlterati ? " on" : ""}" id="storfiltro" aria-pressed="${this.soloAlterati ? "true" : "false"}" title="${esc(
         `${conti} (tocca un valore per segnarlo: giallo, poi arancio, poi via)${this.soloAlterati ? ` — ne mostro ${t.nAlt}, quelli con almeno un valore fuori range: un tocco, tutti` : " — un tocco: solo quelli con almeno un valore fuori range"}`)}">solo alterati${
@@ -15542,11 +15774,14 @@
       return !!(s && s.esito === "letto");
     }
 
-    // «⭳ Carica i valori». Lo storico del portale ha TUTTI i valori del
-    // laboratorio, refertati e no: basta quello, una pagina sola. Le finestre
-    // Risultati — una richiesta per prelievo — si leggono solo se il portale
-    // non si può leggere: senza estensione, senza link, o se non ha risposto.
-    // Dice se i valori sono arrivati (lo storico, o almeno un prelievo).
+    // «⭳ Carica i valori» e ↻ Rileggi. (3.98.7) La FINESTRA RISULTATI di una richiesta è la fonte dei suoi
+    // valori: è quello che il medico stesso vede nel gestionale. Prima, col portale, le finestre si leggevano
+    // solo se il portale non rispondeva — e il portale non aveva la troponina che la finestra mostrava: la
+    // tabella sembrava completa e non lo era. Adesso si leggono sempre le finestre che la copia non ha per
+    // intero (mai lette, lette a metà, la lettura non riuscita: finestreMancanti), una piccola GET ciascuna,
+    // dal link della pagina, coi cancelli di sempre (cancelloMotore, la pausa fra l'una e l'altra), anche
+    // quando il portale ha già dato i valori; poi il portale (con l'estensione e il link) dà la storia.
+    // Dice se i valori sono arrivati (una finestra, o lo storico).
     // (riuscita: la firma del laboratorio di quando è partita — labLetto —, e l'ora della lettura)
     async caricaValori(opts = {}) {
       const ep = this.epDiQuesta(), firma = hasExt() && ep && this.pageType === "patient" ? firmaLab(document, location.href) : null;
@@ -15558,18 +15793,21 @@
       }
       return letto;
     }
-    async leggiValori(opts) {
-      // Senza il portale, un laboratorio tutto refertato non ha più finestre Risultati: non c'è niente da
-      // leggere, ed è una lettura riuscita (la firma si scrive). Prima reloadTuttiValori, senza prelievi
-      // aperti, non rispondeva niente: «non letto», la firma mai scritta, e ogni ritorno sul paziente — anche
-      // dal telefono — rileggeva un laboratorio finito e immutato (dopo 2 e 10 minuti, e da capo).
-      if (!this.conPortale()) return this.esiti.some((e) => e.kind === "valori" && !e.storico) ? !!(await this.reloadTuttiValori(opts)) : true;
-      const letto = await this.storicoInSottofondo();
-      if (!letto && !(opts.ferma && opts.ferma())) {
-        this.log(`${now()}  leggo i prelievi dalle finestre Risultati, uno alla volta`);
-        return !!(await this.reloadTuttiValori(opts));
+    async leggiValori(opts = {}) {
+      const finestre = this.finestreMancanti({ incomplete: true });
+      let lette = false;
+      if (finestre.length) {
+        this.log(`${now()}  leggo ${finestre.length === 1 ? "la finestra Risultati" : `${finestre.length} finestre Risultati`} che la copia non ha per intero, una alla volta`);
+        lette = !!(await this.reloadTuttiValori({ ...opts, soli: finestre }));
       }
-      return !!letto;
+      // Senza il portale, un laboratorio tutto refertato (o tutto già letto) non ha finestre da leggere: è una
+      // lettura riuscita (la firma si scrive). Prima reloadTuttiValori, senza prelievi aperti, non rispondeva
+      // niente: «non letto», la firma mai scritta, e ogni ritorno sul paziente — anche dal telefono — rileggeva
+      // un laboratorio finito e immutato (dopo 2 e 10 minuti, e da capo).
+      if (!this.conPortale()) return finestre.length ? lette : true;
+      if (opts.ferma && opts.ferma()) return lette;
+      const storico = await this.storicoInSottofondo();
+      return lette || !!storico;
     }
     conPortale() { return this.pageType !== "vista" && hasExt() && !!this.nomePaziente() && !!this.linkStorico(); }
 
@@ -15882,7 +16120,7 @@
       // una lettura fallita non deve sembrare fatta
       tutti[ep] = { ...prima, ts: ora, ...(leggiVal ? { parz: ora } : {}) };
       store.set(AUTO_CARICA, tutti);
-      const au = this._auto = { ep, nLab: leggiVal ? (this.conPortale() ? 1 : this.esiti.filter((e) => e.kind === "valori" && !e.storico).length) : 0,
+      const au = this._auto = { ep, nLab: leggiVal ? (this.conPortale() ? 1 : 0) + this.finestreMancanti({ incomplete: true }).length : 0,
         nRef: daSalvare.length, labFatto: !leggiVal, stop: false };
       const ferma = () => au.stop || this.epDiQuesta() !== ep;
       // un ordine partito intanto: chi è già in volo finisce, il resto aspetta
@@ -17178,9 +17416,10 @@
     // rehearsal of a future automatic refresh — same read, same honesty (an
     // empty or dead page never replaces values already held). Reported draws
     // (storico) are skipped: their page no longer answers.
-    async reloadTuttiValori({ ferma, aspetta } = {}) {
+    // (`soli`: solo queste finestre — quelle che la copia non ha per intero, finestreMancanti)
+    async reloadTuttiValori({ ferma, aspetta, soli = null } = {}) {
       if (this._refreshAll) return;
-      const targets = this.esiti.filter((e) => e.kind === "valori" && !e.storico);
+      const targets = soli ? soli.filter((e) => e && e.kind === "valori" && !e.storico) : this.esiti.filter((e) => e.kind === "valori" && !e.storico);
       if (!targets.length) return;
       this._refreshAll = { done: 0, total: targets.length };
       this.refBusy = this.refBusy || {};
@@ -17235,22 +17474,31 @@
       const { rows, scartate } = parseRisultati(doc);
       const cf = cfImpronta(doc);
       // una finestra che non risponde più non cancella quello che sapevamo
-      if (!rows.length && (tabStore.get(key, null) || {}).rows?.length) {
+      const prima = (tabStore.get(key, null) || {}).rows || [];
+      if (!rows.length && prima.length) {
         this.log(`${now()}  la finestra Risultati non risponde più: tengo i valori già letti`);
         return null;
       }
-      tabStore.set(key, { ts: Date.now(), rows, scartate, cf, meta: risMeta(e) });
+      // …e una che risponde con MENO righe non toglie quelle che non ha più: un analita letto resta, col suo
+      // ultimo valore (niente si perde — 3.98.7). Le righe della finestra di adesso, poi quelle che mancano.
+      const conta = new Map();
+      for (const r of rows) { const k = valKey(r.nome); conta.set(k, (conta.get(k) || 0) + 1); }
+      const tenute = prima.filter((r) => { const k = valKey(r.nome), n = conta.get(k) || 0; if (n > 0) { conta.set(k, n - 1); return false; } return true; });
+      if (tenute.length) this.log(`${now()}  la finestra Risultati ha ${tenute.length} ${tenute.length === 1 ? "riga" : "righe"} in meno di prima: le tengo (${tenute.map((r) => r.nome).join(", ")})`);
+      const ts = Date.now();
+      const tutte = tenute.length ? [...rows, ...tenute] : rows;
+      tabStore.set(key, { ts, rows: tutte, scartate, cf, meta: risMeta(e) });
       segRisLetto(this.episodeId, e.id, rows, e.url, risMeta(e));   // (il segno di «letta» per tutti: Aggiorna da solo non la rilegge, 27)
       // in scheda PRIMA di rileggerla, o la riga «Storico» negli Esiti
       // comparirebbe solo alla prossima visita. Un archivio che fallisce non
       // è un prelievo non letto: i valori sono già qui sopra.
-      await this.archiviaPrelievo(e, rows, cf, scartate).catch((err) => this.log(`${now()}  prelievo non archiviato (${err?.message || err})`));
-      if (baseline) this.segnaVisto(e.id, rows);   // prima lettura: è il riferimento
+      await this.archiviaPrelievo(e, tutte, cf, scartate, ts).catch((err) => this.log(`${now()}  prelievo non archiviato (${err?.message || err})`));
+      if (baseline) this.segnaVisto(e.id, tutte);   // prima lettura: è il riferimento
       // coi valori arriva il codice fiscale: adesso la scheda clinica del
       // portale si può attribuire (o escludere) con certezza — e il prelievo
       // appena letto è già dentro
       this.caricaStorico();
-      return rows;
+      return tutte;
     }
 
     // Aprire un paziente NON legge niente. I valori si leggono quando li
@@ -18488,7 +18736,8 @@
 
   // ---- la riga dei fuori norma, nella barra
   // Una voce: sigla, valore e freccia — «K 3.2↓» (niente «prima»: sta nel corpo).
-  const voceFuori = (x) => `${x.sigla} ${x.v}${x.stato < 0 ? "↓" : "↑"}`;
+  // (3.98.7: quando il gestionale e il portale non coincidono, tutt'e due — «GB 12.4↑ / 12.2↑»)
+  const voceFuori = (x) => `${x.sigla} ${x.v}${x.stato ? (x.stato < 0 ? "↓" : "↑") : ""}${x.altro && x.altro.v ? ` / ${x.altro.v}${x.altro.stato ? (x.altro.stato < 0 ? "↓" : "↑") : ""}` : ""}`;
   // Quanto è fuori, in proporzione all'intervallo (lo stesso modo di leggerlo di outOfRange): 0 se non si sa.
   function distanzaFuori(v, range) {
     const num = (s) => { const m = /-?\d+(?:[.,]\d+)?/.exec(String(s)); return m ? parseFloat(m[0].replace(",", ".")) : NaN; };
@@ -18550,12 +18799,14 @@
   //              una riprova sola);
   //   · mai    — di questo episodio non si è mai letto niente (né firma né ora) e la copia è vuota;
   //   · manca  — la pagina ha del laboratorio (finestre Risultati, referti del LIS) e la copia nessun valore;
-  //   · nuovo  — la pagina ha un risultato di laboratorio chiesto DOPO l'ora della copia (`nuoviDopo`).
+  //   · nuovo  — la pagina ha un risultato di laboratorio chiesto DOPO l'ora della copia (`nuoviDopo`);
+  //   · finestre — (3.98.7) la pagina ha richieste coi risultati (la finestra «Visualizza Risultati») che la
+  //              copia non ha mai letto (`mancanti`): la finestra è la fonte, anche se il portale ha già dato.
   // Mai: due volte per la stessa pagina dalla stessa scheda (`segno`, in sessionStorage: le ricariche al fuoco
   // del gestionale non la ripetono — una lettura «corre» interrotta da una ricarica si riprova una volta sola,
   // dopo 2 minuti; una «fatta» non si ripete per «mai», «manca» o «nuovo»); dopo due fallimenti (`riprova`
   // falso: solo ↻); senza niente da leggere (né laboratorio nella pagina né portale). → { leggi, codice }
-  function letturaApertura({ serve = false, labInPagina = false, conPortale = false, lettoMai = false, copiaValori = false, nuoviDopo = 0,
+  function letturaApertura({ serve = false, labInPagina = false, conPortale = false, lettoMai = false, copiaValori = false, nuoviDopo = 0, mancanti = 0,
     riprova = true, segno = null, firma = "", ora = Date.now(), riprovaMs = 2 * 60e3 } = {}) {
     const stesso = !!segno && segno.firma === firma;
     if (stesso && segno.stato === "corre" && ((Number(segno.n) || 0) >= 2 || ora - (Number(segno.ts) || 0) < riprovaMs)) return { leggi: false, codice: "corre" };
@@ -18566,6 +18817,7 @@
     if (lettoMai && !copiaValori) return { leggi: true, codice: "mai" };
     if (labInPagina && !copiaValori) return { leggi: true, codice: "manca" };
     if (labInPagina && nuoviDopo > 0) return { leggi: true, codice: "nuovo" };
+    if (labInPagina && mancanti > 0) return { leggi: true, codice: "finestre" };
     return { leggi: false, codice: copiaValori ? "niente" : "vuota" };
   }
   // …e le sue parole, per la riga del Registro (mai un dato del paziente)
@@ -18575,7 +18827,8 @@
     riprova: "no: da sé non è riuscita due volte (resta ↻ Rileggi)",
     fatta: "no: già letta da questa scheda per questa pagina (una ricarica: niente di cambiato)",
     mai: "sì: mai letti per questo episodio", manca: "sì: la pagina ha del laboratorio che la copia di questa scheda non ha",
-    nuovo: "sì: la pagina ha un risultato chiesto dopo la copia", niente: "no: niente di nuovo (la copia ha i valori, la pagina non è cambiata)",
+    nuovo: "sì: la pagina ha un risultato chiesto dopo la copia",
+    finestre: "sì: la pagina ha richieste coi risultati la cui finestra Risultati la copia non ha mai letto", niente: "no: niente di nuovo (la copia ha i valori, la pagina non è cambiata)",
     vuota: "no: niente di nuovo (letti, nessun valore; la pagina non è cambiata)",
   };
 
@@ -18870,7 +19123,7 @@
   function tabellaAperturaStato(panel, x) {
     return [`pannello ${TABELLONE ? "tabellone" : panel.collapsed ? "ridotto alla pill" : "aperto"}`, `copia ${x.copiaValori ? "con valori" : "vuota"}`,
       x.letto ? `ultima lettura riuscita ${hhmm(x.letto)}` : "mai letti", `laboratorio nella pagina ${x.labInPagina ? "sì" : "no"}`,
-      x.nuoviDopo ? `${x.nuoviDopo} chiesti dopo la copia` : "", `portale ${x.conPortale ? "sì" : "no"}`].filter(Boolean).join(" · ");
+      x.nuoviDopo ? `${x.nuoviDopo} chiesti dopo la copia` : "", x.mancanti ? `${x.mancanti} ${x.mancanti === 1 ? "finestra Risultati mai letta" : "finestre Risultati mai lette"}` : "", `portale ${x.conPortale ? "sì" : "no"}`].filter(Boolean).join(" · ");
   }
   // L'ora della copia di laboratorio che la Tabella mostra: la scheda clinica se porta valori (o viene dal
   // portale), i prelievi letti in questa scheda. (Una scheda nata da un referto archiviato non è una lettura.)
@@ -18895,10 +19148,12 @@
     const nuoviDopo = !muro ? 0 : (panel.esiti || []).filter((e) => !e.storico && (e.kind === "valori" || refertoTipo(e) === "lab") && (Number(e.ts) || 0) > muro).length;
     const prima = x.prima || {};
     const segno = tabStore.get(TAB_AUTO + x.ep, null);
+    // (le finestre MAI lette: una letta a metà la rilegge la regola di sempre, serveLab, dopo 30 minuti — non ogni apertura)
+    const mancanti = panel.finestreMancanti().filter((e) => !panel.rottiTab.has(e.id)).length;
     const d = letturaApertura({ serve: !!x.serve, labInPagina: !!x.labInPagina, conPortale: panel.conPortale(), lettoMai: !prima.letto && !prima.lab,
-      copiaValori, nuoviDopo, riprova: riprovaDaSolo(x.ep, "lab", x.firma, ora), segno, firma: x.firma, ora, riprovaMs: RIPROVA_MS });
+      copiaValori, nuoviDopo, mancanti, riprova: riprovaDaSolo(x.ep, "lab", x.firma, ora), segno, firma: x.firma, ora, riprovaMs: RIPROVA_MS });
     const motivo = d.codice === "serve" ? `sì: ${x.perServe || "la regola di sempre"}` : APERTURA_PAROLE[d.codice] || d.codice;
-    tabellaAperturaDice(panel, `${motivo} · ${tabellaAperturaStato(panel, { copiaValori, letto: Number(prima.letto) || 0, labInPagina: x.labInPagina, nuoviDopo, conPortale: panel.conPortale() })}`);
+    tabellaAperturaDice(panel, `${motivo} · ${tabellaAperturaStato(panel, { copiaValori, letto: Number(prima.letto) || 0, labInPagina: x.labInPagina, nuoviDopo, mancanti, conPortale: panel.conPortale() })}`);
     if (d.leggi) {
       const n = segno && segno.firma === x.firma && segno.stato === "corre" ? (Number(segno.n) || 0) + 1 : 1;
       tabStore.set(TAB_AUTO + x.ep, { firma: x.firma, ts: ora, stato: "corre", n });
@@ -18981,7 +19236,10 @@
     const vuoto = !st && !referti.length && !attLab.length && !attAltre.length;
     // (l'errore della lettura da sé all'apertura, col perché: «Valori non letti: …» e «↻ Riprova»)
     const autoEsito = !legge && typeof panel._autoEsito === "string" ? panel._autoEsito : "";
-    return { st, tab, chips, nNov, nov, attLab, attAltre, referti, visti, nRefNuovi, lettiAlle, legge, occupato, inArrivo, vuoto, autoEsito, mai: !st && !lettiAlle,
+    // (3.98.7) le richieste coi risultati che la copia non copre (la finestra mai letta, o non riuscita): la
+    // tabella non si presenta come completa — «Mancano i risultati di 1 richiesta: ⭳ Leggi»
+    const mancano = panel.finestreMancanti();
+    return { st, tab, chips, nNov, nov, attLab, attAltre, referti, visti, nRefNuovi, lettiAlle, legge, occupato, inArrivo, vuoto, autoEsito, mancano, mai: !st && !lettiAlle,
       conti: { fuori: chips.length, nuoviValori: nNov, referti: referti.length, nuoviReferti: nRefNuovi, inCorso: attLab.length + attAltre.length } };
   }
 
@@ -19015,11 +19273,22 @@
     const titolo = m.mai ? "Legge i valori del laboratorio e i referti di questo paziente — come «⭳ Carica i valori» negli Esiti del pannello"
       : "Rilegge i valori del laboratorio e i referti non ancora salvati — come ↻ Rileggi negli Esiti del pannello";
     const bottone = `<button type="button" class="tbcar" id="tbcar"${busy ? " disabled" : ""} title="${esc(titolo)}">${esc(cmd)}</button>`;
-    if (errore) return tog + fuori + ref + `<span class="tbko" role="status">${esc(esito)}${pdf ? ":" : " —"}</span>` + bottone
+    // (3.98.7) la barra ridotta dice anche lei che la tabella non è completa: «mancano i risultati di 1 richiesta ⭳ Leggi»
+    const manca = m.mancano.length && m.st ? tabellaMancaHtml(m, busy, true) : "";
+    if (errore) return tog + fuori + manca + ref + `<span class="tbko" role="status">${esc(esito)}${pdf ? ":" : " —"}</span>` + bottone
       + (m.lettiAlle ? `<span class="tbletti">ultima lettura riuscita alle ${hhmm(m.lettiAlle)}</span>` : "");
     const vecchia = m.lettiAlle && Date.now() - m.lettiAlle > 3600e3;
     const letti = m.lettiAlle ? `<span class="tbletti${vecchia ? " vecchia" : ""}" title="${vecchia ? "Letti più di un'ora fa" : "Quando il pannello ha letto questi valori"}">letti alle ${hhmm(m.lettiAlle)}</span>` : "";
-    return tog + fuori + ref + bottone + letti;
+    return tog + fuori + manca + ref + bottone + letti;
+  }
+  // «Mancano i risultati di 1 richiesta: ⭳ Leggi» — nella barra (`breve`) e in cima al laboratorio. Il passaggio del
+  // mouse dice quali (l'ora e gli esami della richiesta) e perché (mai letta, o la lettura non è riuscita).
+  function tabellaMancaHtml(m, busy, breve = false) {
+    const n = m.mancano.length;
+    const quali = m.mancano.map((e) => `${e.when || "senza ora"} · ${(e.exams || []).join(", ") || shortLabel(e.label || "")}`).join("\n");
+    const testo = `${breve ? "mancano" : "Mancano"} i risultati di ${n} ${n === 1 ? "richiesta" : "richieste"}`;
+    const bottone = `<button type="button" class="tbleggi" data-tbmanca="1"${busy ? " disabled" : ""} title="${esc("Legge la finestra Risultati di " + (n === 1 ? "questa richiesta" : "queste richieste") + ", una alla volta")}">⭳ Leggi</button>`;
+    return `<span class="${breve ? "tbmancab" : "tbmanca"}" role="status" title="${esc(`La tabella non ha ancora i valori di:\n${quali}`)}">${esc(testo)}${breve ? "" : ":"} ${bottone}</span>`;
   }
   // L'intestazione del corpo: le schede Esami | Richieste | Farmaci, il suggerimento (le prime volte al passaggio) e
   // il comando che dice in che modo si è: «📌 Tieni aperta» (fa quello che fa il clic sul bottone) o «Riduci».
@@ -19044,11 +19313,18 @@
     const ultimo = m.st && m.st.date.length ? m.st.date[m.st.date.length - 1] : null;
     const meta = m.tab ? `${m.tab.nTot} ${m.tab.nTot === 1 ? "esame" : "esami"} · ${m.tab.nCol} ${m.tab.nCol === 1 ? "prelievo" : "prelievi"}${
       ultimo && !ultimo.ignota ? ` · ultimo ${esc(ultimo.ora || ultimo.data || "")}` : ""}` : "";
+    const busy = (TB && TB.carica) || m.occupato;
+    const manca = m.mancano.length ? `<div class="tbmancar">${tabellaMancaHtml(m, busy)}</div>` : "";
+    // la legenda dei due segni, solo se ci sono: «parziale» e il valore diverso del portale
+    const leg = m.tab ? [m.tab.conParz ? `<span><i class="pzl">p</i> parziale: il laboratorio non ha ancora finito</span>` : "",
+      m.tab.conAltro ? `<span title="Il primo valore è della finestra Risultati del gestionale, il secondo del portale">Due valori: il gestionale e il portale non coincidono</span>` : ""].filter(Boolean).join(" · ") : "";
     const lab = `<section class="tbsez" aria-label="Laboratorio">
         <div class="tbh">Laboratorio${meta ? ` <span class="m">${meta}</span>` : ""}</div>
+        ${manca}
         ${m.attLab.length ? `<div class="tbatts">${m.attLab.map(rigaAtt).join("")}</div>` : ""}
         ${m.tab ? (m.tab.nRighe ? m.tab.html : `<div class="tbvuoto">Tutti nel range.</div>`)
           : `<div class="tbvuoto">${m.legge ? "Leggo…" : m.mai ? "Valori non ancora letti." : `Nessun valore di laboratorio${m.lettiAlle ? ` · letti alle ${hhmm(m.lettiAlle)}` : " letto."}`}</div>`}
+        ${leg ? `<div class="tbleg">${leg}</div>` : ""}
       </section>`;
     // ---- i referti: una riga ciascuno, la conclusione su due righe
     const espansi = (TB && TB.espansi) || new Set();
@@ -19711,6 +19987,7 @@
       // «+N»: apre il corpo (i valori ci sono tutti)
       if (t.closest("#tbpiu")) { if (!tabellaFissa() && !TB.sovra) tabellaApriSovra(panel, { come: "piu" }); return; }
       if (t.closest("#tbcar")) return tabellaCarica(panel);
+      if (t.closest("[data-tbmanca]")) return tabellaLeggiMancanti(panel);
       // le schede: Esami | Richieste | Farmaci (l'altezza non cambia). Aprire «Farmaci» è il tocco sulla scheda
       // Terapia del telefono: si legge (la prima volta; poi da sé, senza errori) — non col foglio «＋ Farmaco» aperto
       const tab = t.closest("[data-tbtab]");
@@ -19906,6 +20183,25 @@
     }
   }
 
+  // «⭳ Leggi» della riga «Mancano i risultati di N richieste»: le sole finestre che la copia non copre, una
+  // alla volta, coi lettori e i cancelli di sempre (reloadTuttiValori → leggiPrelievo). Solo da un clic.
+  async function tabellaLeggiMancanti(panel) {
+    const m = tabellaModello(panel);
+    if (!TB || TB.carica || m.occupato || !m.mancano.length) return;
+    TB.carica = true; TB.cresci = true; TB.esito = ""; TB.esitoPdf = false;
+    panel.log(`${now()}  Tabella esami: «⭳ Leggi» — ${m.mancano.length === 1 ? "la finestra Risultati che manca" : `le ${m.mancano.length} finestre Risultati che mancano`}`);
+    tabellaDisegna(panel);
+    try {
+      await panel.reloadTuttiValori({ soli: m.mancano }).catch(() => {});
+    } finally {
+      if (TB) {
+        TB.carica = false;
+        if (panel.finestreMancanti().length) TB.esito = "Valori non letti";
+      }
+      panel.render();
+    }
+  }
+
   // «Apri»: la copia salvata su questo PC, nel visore (o, se il visore non
   // c'è, il PDF in una scheda) — come un tocco su un referto salvato negli
   // Esiti, ma senza mai la strada del gestionale: se la copia non c'è, niente.
@@ -20001,6 +20297,19 @@
     .tbatt b { color: var(--att); white-space: nowrap; }
     .tbatt small { color: var(--neutro); font-size: 11px; }
     .tbvuoto { font-size: 12px; color: var(--neutro); padding: 2px 0 8px; }
+    /* (3.98.7) la tabella non è completa: in cima al laboratorio e nella barra */
+    .tbmancar { margin: 0 0 8px; }
+    .tbmanca { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600; color: #8A5A00;
+               border-left: 2px solid var(--att); padding: 2px 0 2px 8px; }
+    .tbmancab { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: #8A5A00; }
+    .tbleggi { height: 24px; padding: 0 9px; border: 1px solid #D9B66A; border-radius: 6px; background: #FFF8E8; color: #6B4500;
+               font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+    .tbleggi:hover { border-color: #8A5A00; }
+    .tbleggi:disabled { opacity: .55; cursor: default; }
+    .tbleggi:focus-visible { outline: 2px solid var(--azione); outline-offset: 2px; }
+    .tbleg { font-size: 11px; color: var(--neutro); margin: -4px 0 6px; }
+    .tbleg i { font-style: normal; font-weight: 700; margin-right: 3px; }
+    .tbleg i.pzl { font-style: italic; }
     .tbin .sttab.ctv { overflow-x: visible; }
     .tbin .ctv .ctb { margin-bottom: 10px; }
     .tbrefs { display: flex; flex-direction: column; }
@@ -20232,10 +20541,27 @@
     }
     return meglio;
   }
+  // (3.98.7) …e se questa scheda non l'ha letta (un'altra scheda, il telefono, «Aggiorna da solo», una pagina
+  // ricaricata dopo che il referto ha tolto la finestra): la COPIA SALVATA, dove ogni prelievo sa di che richiesta
+  // è — la colonna con lo stesso accesso (la finestra della riga) o, per un referto di laboratorio, lo stesso numero
+  // di richiesta. Mai per nome e ora. `st`: la tabella del pannello (datiEsiti). → { rows, ts } come icoValori, o null.
+  function icoDaCopia(st, d) {
+    if (!st || !Array.isArray(st.date)) return null;
+    const i = st.date.findIndex((c) => c && ((d.accesso && String(c.id || "") === String(d.accesso)) || (d.via !== "risultati" && d.rid && String(c.rid || "") === String(d.rid))));
+    if (i < 0) return null;
+    const rows = (st.righe || []).filter((r) => r.valori[i] && r.valori[i].v).map((r) => {
+      const v = r.valori[i];
+      return { nome: r.etichetta || r.nome, valore: v.v, um: v.um || "", range: v.range || "", stato: v.parziale || st.date[i].parziale ? "parziale" : "",
+        // (il gestionale e il portale non coincidono: tutt'e due, in vista — 3.98.7)
+        ...(v.altro && v.altro.v ? { altro: { v: v.altro.v, stato: v.altro.stato || 0 } } : {}) };
+    });
+    const ts = Math.max(0, ...(st.righe || []).map((r) => Number(r.valori[i] && r.valori[i].ts) || 0));
+    return rows.length ? { rows, ts, copia: true } : null;
+  }
   // le righe da mostrare: nome, valore, unità, intervallo; fuori norma come la Tabella (outOfRange: -1, 0, +1)
   const icoRighe = (rows) => (rows || []).filter((r) => r && r.nome && String(r.valore ?? "").trim()).map((r) => ({
     nome: String(r.nome).replace(/\s+/g, " ").trim(), v: String(r.valore).trim(), um: String(r.um || "").trim(), range: String(r.range || "").trim(),
-    stato: outOfRange(r.valore, r.range), parz: /parz/i.test(r.stato || "") }));
+    stato: outOfRange(r.valore, r.range), parz: /parz/i.test(r.stato || ""), ...(r.altro ? { altro: r.altro } : {}) }));
   // Quante colonne: tutte le righe in vista senza scorrere. `largo`, `alto`: lo spazio per il riquadro.
   // Prima la scrittura normale, poi un passo più piccola; se nemmeno così, scorre (l'ultima risorsa).
   // (una colonna non va oltre ICO_MAX_RIGHE righe se di lato c'è posto per un'altra: un riquadro largo si legge meglio di una striscia)
@@ -20430,7 +20756,7 @@
   // Che cosa si mostra, dalla memoria e basta: nessuna lettura.
   function icoModello(panel, d) {
     if (d.tipo === "lab") {
-      const v = icoValori(tabStore, panel.episodeId, d);
+      const v = icoValori(tabStore, panel.episodeId, d) || (typeof panel.datiEsiti === "function" ? icoDaCopia(panel.datiEsiti(), d) : null);
       if (v) return { vista: "lab", righe: icoRighe(v.rows), letto: v.ts || 0, scartate: (v.scartate || []).length };
       if (d.via === "risultati") {
         const busy = panel.refBusy?.[d.accesso] === true || !!(panel._refreshAll);
@@ -20545,8 +20871,9 @@
     const n = m.righe.length;
     const { colonne: c, posto } = icoPostoLab({ icona: x.rect, n, vw: innerWidth, vh: innerHeight });
     const per = Math.max(1, c.righe);
-    const riga = (r) => `<div class="r${r.stato ? " fuori" : ""}${r.parz ? " parz" : ""}" title="${esc(`${r.nome} ${r.v}${r.um ? " " + r.um : ""}${r.range ? ` · intervallo ${r.range}` : ""}${r.parz ? " · parziale" : ""}`)}">`
-      + `<span class="n">${esc(r.nome)}</span><span class="v">${esc(r.v)}${r.stato ? `<b>${r.stato < 0 ? "↓" : "↑"}</b>` : ""}</span><span class="u">${esc(r.um)}</span><span class="g">${esc(r.range)}</span></div>`;
+    const riga = (r) => `<div class="r${r.stato ? " fuori" : ""}${r.parz ? " parz" : ""}${r.altro ? " due" : ""}" title="${esc(`${r.nome} ${r.v}${r.um ? " " + r.um : ""}${r.range ? ` · intervallo ${r.range}` : ""}${r.parz ? " · parziale" : ""}`)}">`
+      + `<span class="n">${esc(r.nome)}</span><span class="v">${esc(r.v)}${r.stato ? `<b>${r.stato < 0 ? "↓" : "↑"}</b>` : ""}${
+        r.altro ? `<small class="alt2${r.altro.stato ? " fuori" : ""}">portale ${esc(r.altro.v)}${r.altro.stato ? (r.altro.stato < 0 ? "↓" : "↑") : ""}</small>` : ""}</span><span class="u">${esc(r.um)}</span><span class="g">${esc(r.range)}</span></div>`;
     const colonne = [];
     for (let i = 0; i < n; i += per) colonne.push(`<div class="col">${m.righe.slice(i, i + per).map(riga).join("")}</div>`);
     const fuori = m.righe.filter((r) => r.stato).length;
@@ -20686,6 +21013,9 @@
     .n { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: #16232E; }
     .v { text-align: right; font-weight: 600; color: var(--testo); }
     .v b { font-weight: 700; margin-left: 1px; }
+    .r.due { height: auto; line-height: 16px; padding: 2px 0; }
+    .v .alt2 { display: block; font-size: 11px; font-weight: 400; font-style: normal; color: #4A5B6B; white-space: nowrap; }
+    .v .alt2.fuori { color: var(--err); font-weight: 600; }
     .u { color: var(--neutro); font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
     .g { color: #7F8D9A; font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
     .r.fuori .v, .r.fuori .n { color: var(--err); font-weight: 700; }
@@ -23230,16 +23560,17 @@
     const col = st.date.map((d, i) => ({ ...d, i })).reverse();
     const righe = righeTabella(st.righe);
     const ambS = sigleAmbigue(righe);
-    const inatteso = (r) => !siglaCurata(r.nome) || ambS.has(chiaveAmbigua(r));
     const d0 = new Date();
     const oggi = `${String(d0.getDate()).padStart(2, "0")}/${String(d0.getMonth() + 1).padStart(2, "0")}/${d0.getFullYear()}`;
     return {
       colonne: col.map((c) => ({ cima: c.ignota ? "?" : c.data === oggi ? c.ora || "oggi" : c.data.slice(0, 5), sotto: c.ignota ? "ora ignota" : c.data === oggi ? "" : c.ora || "",
-        parziale: righe.some((r) => r.valori[c.i] && r.valori[c.i].v && r.valori[c.i].parziale) })),
+        parziale: !!c.parziale || righe.some((r) => r.valori[c.i] && r.valori[c.i].v && r.valori[c.i].parziale) })),
       gruppi: raggruppaStorico(righe).map((g) => ({ nome: g.nome, righe: g.righe.map((r) => ({
-        nome: inatteso(r) ? String(r.nome).replace(/\s+/g, " ").trim() : sigla(r.nome),
+        nome: etichettaRiga(r, ambS),
         um: unitaChiara((r.valori.find((v) => v && v.um) || {}).um || "", r.nome),
-        valori: col.map((c) => { const v = r.valori[c.i]; return v && v.v ? [v.v, v.stato || 0, v.parziale ? 1 : 0, v.pct || ""] : null; }),
+        // (5°: il gestionale e il portale non coincidono — [valore del portale, fuori range]: il telefono lo mostra
+        // sotto, nella stessa cella, 3.98.7)
+        valori: col.map((c) => { const v = r.valori[c.i]; return v && v.v ? [v.v, v.stato || 0, v.parziale ? 1 : 0, v.pct || "", ...(v.altro && v.altro.v ? [[v.altro.v, v.altro.stato || 0]] : [])] : null; }),
       })) })),
     };
   }
@@ -23279,7 +23610,7 @@
     const x = scelta ? await ask({ t: "getStorico", chiave: scelta.chiave }) : null;
     const st = x && x.ok ? x.dati : null;
     if (!st) return null;
-    const dati = st.righe && st.righe.length ? normalizzaStorico(st) : null;
+    const dati = st.righe && st.righe.length ? presentaLab(normalizzaStorico(st)) : null;
     const tabella = dati && dati.righe.length ? ponteTabella(dati) : null;
     const salvati = (st.referti || []).filter((y) => y && y.id && y.ep === p.ep && y.mostrato && typeof y.testo === "string" && Number(y.letto) > 0 && !fallito(p.ep, y.id)?.altro).slice(0, 40);
     if (!tabella && !salvati.length) return null;
@@ -23348,7 +23679,7 @@
         if (Number(x.letto) > 0) testiOra.set(x.id, Number(x.letto)); else testiOra.delete(x.id);   // (quando è stato letto: il telefono lo dice)
       }
     }
-    const dati = st && st.righe && st.righe.length ? normalizzaStorico(st) : null;
+    const dati = st && st.righe && st.righe.length ? presentaLab(normalizzaStorico(st)) : null;
     const tabella = dati && dati.righe.length ? ponteTabella(dati) : null;
     let resta = 400000;   // il telefono riceve un messaggio solo, mai oltre 1 MB
     // Il PDF si offre al telefono solo se c'è la copia salvata per questo
