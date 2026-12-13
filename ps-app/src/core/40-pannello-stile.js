@@ -1471,7 +1471,8 @@
       /* l'icona vuota (compare passandoci sopra) sale accanto al ▾: chi non ha altro resta su una riga */
       .pzcoda .pzchi > .dfslot:has(.dfic.vuota) { grid-row: 1; grid-column: post; justify-self: end; }
       .pzcoda .pztr, .pzcoda .pzmetti, .pzcoda .pzx { grid-row: 1 / 3; }
-      .pzcoda .pzchi > .esl { grid-row: 3; margin-top: 0; }
+      /* la riga di «Aggiorna da solo» no: la colonna stretta accanto alla mappa resta compatta (i segni Lab · ECG · RX bastano; la riga c'è in Lista e sul telefono) */
+      .pzcoda .pzchi > .esl { display: none; }
       .pzrow .stvisto, .pzrow .stqui { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     }
     .pzvuoto { padding: 14px 24px; font-size: 13px; color: var(--neutro); }
