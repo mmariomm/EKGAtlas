@@ -329,6 +329,7 @@
         return null;
       }
       tabStore.set(key, { ts: Date.now(), rows, scartate, cf, meta: risMeta(e) });
+      segRisLetto(this.episodeId, e.id, rows, e.url, risMeta(e));   // (il segno di «letta» per tutti: Aggiorna da solo non la rilegge, 27)
       // in scheda PRIMA di rileggerla, o la riga «Storico» negli Esiti
       // comparirebbe solo alla prossima visita. Un archivio che fallisce non
       // è un prelievo non letto: i valori sono già qui sopra.

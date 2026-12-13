@@ -336,6 +336,7 @@
     store.del(STAMPE_FRESCHE);  // i fogli letti dopo un ordine (nomi di esami): col turno
     dimenticaAnagrafiche();     // le allergie lette: testo clinico, se ne vanno col turno
     store.set(PRESIDIO, null);
+    store.del(SEG_MEDICI);      // i nomi dei medici dell'ultima lista (la scelta a mano di «chi sei»): col turno
     // I posti nella stanza NO: sono solo numeri di episodio, e chi viene
     // riaperto dopo una sessione scaduta deve ritrovare il suo letto.
     try { if (typeof chrome !== "undefined" && chrome.runtime?.id) chrome.runtime.sendMessage({ t: "clearRef" }, () => void chrome.runtime.lastError); } catch { /* not the extension build */ }

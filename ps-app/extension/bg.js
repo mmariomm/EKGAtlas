@@ -1098,6 +1098,8 @@ const bgComandi = (msg, _sender, reply) => {
       if (typeof ponteDimentica === "function") await ponteDimentica().catch(() => {});
       // e il diario delle icone degli esami (diario-icone.js) col suo sale: impronte, ma di questo turno
       if (self.DiarioIcone?.sw?.dimentica) await self.DiarioIcone.sw.dimentica().catch(() => {});
+      // e «Aggiorna da solo» (segue-sw.js): i suoi pazienti con quello che aspettano, la coda, il registro (l'interruttore resta)
+      await chrome.storage.session.remove(["segue.stato", "segue.registro"]).catch(() => {});
       // e gli zip salvati (anonimizzati, ma di questo turno), e del registro degli
       // errori le voci che portano un paziente — un episodio, una richiesta, un
       // referto, il testo di una pagina (la ricetta del SISS, la Terapia, di chi
@@ -2843,6 +2845,10 @@ catch (e) { console.error("PS Assist: il ponte verso l'iPhone non parte", e); tr
 // «Vedi» sul telefono (immagine-sw.js): il visualizzatore aperto col link della pagina, l'immagine copiata, la finestra chiusa.
 try { importScripts("immagine-sw.js"); }
 catch (e) { console.error("PS Assist: «Vedi» non parte", e); try { segnaErrore("avvio", { modulo: "immagine-sw.js", perche: String(e && e.message || e).slice(0, 200) }); } catch { /* niente */ } }
+// «Aggiorna da solo · i miei pazienti» (segue-sw.js): le letture da sé degli esami dei suoi pazienti, una al
+// minuto al più, dalle schede del gestionale (regola 15). Dopo il ponte: ne guarda le schede dietro e la pausa.
+try { importScripts("segue-sw.js"); }
+catch (e) { console.error("PS Assist: «Aggiorna da solo» non parte", e); try { segnaErrore("avvio", { modulo: "segue-sw.js", perche: String(e && e.message || e).slice(0, 200) }); } catch { /* niente */ } }
 // I pin «Da rivedere» (appunti-sw.js): cifrati sul ripetitore del ponte, con la chiave che dà l'iPhone.
 try { importScripts("appunti-sw.js"); }
 catch (e) { console.error("PS Assist: i pin «Da rivedere» non partono", e); try { segnaErrore("avvio", { modulo: "appunti-sw.js", perche: String(e && e.message || e).slice(0, 200) }); } catch { /* niente */ } }

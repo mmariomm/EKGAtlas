@@ -258,8 +258,10 @@
   // La pagina del paziente letta adesso. Un risultato che c'è adesso e prima
   // no porta l'ora in cui è stato visto: è «nuovo» finché il medico non guarda
   // gli Esiti. La prima lettura di un paziente è il riferimento: niente nuovi.
-  function leggiStatoPagina(ep, doc = document) {
-    const righe = richiestePagina(doc), all = allergiePagina(doc), att = attenzionePagina(doc), vit = vitaliPagina(doc);
+  // (`url`: l'indirizzo di una pagina letta con fetchDoc — il telefono, una lettura da sé; e lo stato degli
+  // esami raccolto per «Aggiorna da solo», 27: ogni lettura della pagina, da chiunque, è la stessa lettura)
+  function leggiStatoPagina(ep, doc = document, url = location.href) {
+    const righe = richiestePagina(doc, url), all = allergiePagina(doc), att = attenzionePagina(doc), vit = vitaliPagina(doc);
     return scriviStato(ep, (s) => {
       const ora = Date.now(), primaVolta = !s.letto;
       const prima = new Map((s.righe || []).map((r) => [r.k, r]));
@@ -268,6 +270,7 @@
         return { ...r, quando: r.fatto ? (p && p.fatto ? p.quando || 0 : primaVolta ? 0 : ora) : 0 };
       });
       s.letto = ora;
+      try { s.seg = segRaccogliPagina(s, righe, doc, ora); } catch { /* lo stato di sempre resta */ }
       if (all || att) s.anag = { allergie: all, attenzione: att, ts: ora };
       if (vit) s.vit = vit;   // una pagina senza righe dei parametri non cancella le ultime lette
       return s;
