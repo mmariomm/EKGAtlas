@@ -1528,7 +1528,8 @@ const GUARDA = "guarda le sue richieste: se c'è, Ristampa; se no, apri il carre
 // prima, il nome vero tra parentesi. I fogli tengono il nome vero; `reale`: le parole senza (le registrazioni, registra.js).
 function ordPubblico(rec, l = [], reale = false) {
   const p = ordPubblicoOra(rec, l);
-  if (reale) return p;
+  // (archivio.js non c'è — un service worker che non l'ha caricato —: le parole di sempre, col nome vero)
+  if (reale || typeof PsaArchivio === "undefined") return p;
   const coppie = stCoppieFogli(rec.fogli);
   if (!coppie.length) return p;
   const t = (x, n) => (x ? corto(PsaArchivio.stNeiTesti(x, coppie), n) : x);
@@ -1675,6 +1676,7 @@ function ordPubblicoOra(rec, l = []) {
 //   stMem.qui: gli alias delle stampanti di questo PC · stMem.sta: { [id]: { alias, etichetta } }
 let stMem = { qui: null, sta: {} };
 function stMemDa(o) {
+  if (typeof PsaArchivio === "undefined") return;
   const sta = {};
   for (const c of PsaArchivio.staNomi(PsaArchivio.stazioni(o))) sta[c.id] = { alias: c.stAlias || null, etichetta: c.etichetta };
   stMem = { qui: (o && o[PsaArchivio.CHIAVE.stampaAlias]) || null, sta };
@@ -1690,7 +1692,7 @@ function stCoppieFogli(fogli) {
   return out;
 }
 // un testo (il perché di un foglio) con i nomi delle stampanti come li ha dati il medico (ponte-sw.js, ponteStampaParole)
-const stVedi = (testo, fogli) => PsaArchivio.stNeiTesti(testo, stCoppieFogli(fogli));
+const stVedi = (testo, fogli) => (typeof PsaArchivio === "undefined" ? String(testo || "") : PsaArchivio.stNeiTesti(testo, stCoppieFogli(fogli)));
 // Il nome della stazione negli ordini (`destNome`, e la `stampante` dei suoi fogli): quello di adesso — rinominata
 // intanto, gli ordini lo dicono col nome nuovo (la striscia, il telefono, «Stampa qui», la Ristampa). Per numero:
 // una stazione che non c'è più tiene il nome che aveva.
