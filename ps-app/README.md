@@ -1668,7 +1668,15 @@ nella scheda davanti, il PC in pausa (un altro utente) o la pagina d'accesso: al
 altro: riprovo tra poco», una riprova dopo 8 secondi, poi il perché e «Riprova». Un doppio tocco è una
 lettura sola. È una lettura: non passa dalla coda del telefono; senza rete si vede la copia, «copia delle
 HH:MM», senza «Accetta». Una lista filtrata o arrivata a metà non si tiene (resta quella di prima, con
-la sua ora). Prova: `test/nodo/triage-telefono.mjs`.
+la sua ora). **La linguetta del triage si riconosce dal link, mai dal nome**: è l'`a.shiny-button` (o
+`-selected`) della smart col link `PAZIENTI_FILTRO=TRIAGE` (esatto, e nient'altro che `MVPG` e
+`PAZIENTI_FILTRO`: i link con `s_PAZINCARICO`, gli ordinamenti e «Chiudi» non sono linguette) — nella smart
+vera non si chiama «Triage» (fino alla 3.98.4 la si cercava per nome, e né questa lettura né la rilettura
+della smart la trovavano). Arrivati, si è sulla linguetta del triage se quella scelta (`shiny-button-selected`)
+ha quel link; intera se il conto «(N)» dell'etichetta torna con le righe, o — senza conto — se il documento è
+finito e c'è la tabella dell'elenco (`table.AFCFormTABLE`). Ogni lettura lascia una riga nel registro del
+ponte, senza pazienti: linguetta trovata dal link, scelta, righe, conto nell'etichetta (sì/non torna/assente).
+Prove: `test/nodo/triage-telefono.mjs`, `test/nodo/triage-linguetta.mjs`.
 
 **Un tocco sul telefono è un clic sul PC.** Aprendo sul telefono un paziente che il PC in questo
 turno non ha ancora aperto (dodici ore: dalla lista dell'area, o di un altro turno), il PC apre la
