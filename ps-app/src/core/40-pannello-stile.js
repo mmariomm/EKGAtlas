@@ -1149,10 +1149,11 @@
     .ctv .fr { display: inline-block; width: 15px; margin-left: 1px; text-align: left; font-style: normal; white-space: nowrap; }
     .ctv .pct { font-size: 10.5px; font-weight: 400; }
     .ctv .ap .pz::after { content: "p"; }
-    /* (3.98.7) il portale dice un altro valore per la stessa cella: un segno discreto, il valore nel tooltip */
-    .ctv .ap .alt, .sttab .alt { font-style: normal; font-weight: 600; color: #7F8D9A; }
-    .ctv .ap .alt::after, .sttab i.alt::after { content: "≠"; }
-    .sttab i.alt { font-size: 10px; vertical-align: super; margin-left: 1px; cursor: help; }
+    /* (3.98.7) il gestionale e il portale non coincidono: il secondo valore, sotto, nella stessa cella — più
+       leggero ma leggibile, con la sua freccia e il suo rosso */
+    .sttab td.due { height: auto !important; line-height: 15px !important; padding-top: 2px; padding-bottom: 2px; vertical-align: top; }
+    .sttab .alt2 { display: block; font-size: 11px; font-weight: 400; font-style: normal; color: #4A5B6B; white-space: nowrap; }
+    .sttab .alt2.fuori { color: var(--err); font-weight: 600; }
     /* un prelievo tutto parziale: una volta, in testa alla colonna */
     .sttab.ctv thead th small.pzc, .sttab th .pzc { color: #8A5A00; font-style: italic; font-weight: 600; }
     /* il fumetto della legenda, sul valore segnato (legaSpiega) */

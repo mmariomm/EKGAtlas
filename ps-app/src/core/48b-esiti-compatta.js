@@ -80,8 +80,9 @@
           // cosa vuol dire il segno — «parziale: …», «fatto con …» —, poi unità e range. Le altre celle
           // tengono il title di sempre (unità, range, novità).
           const prov = sg && daChi ? `${sg} fatto con ${daChi}${p.solita ? " — gli altri con " + p.solita : ""}` : "";
-          // il portale dice un altro valore: la finestra Risultati vale, quello del portale si legge qui
-          const altro = v.altro ? `portale: ${v.altro.v}` : "";
+          // il portale dice un altro valore: tutt'e due in vista, nella cella — prima la finestra Risultati, sotto il
+          // portale, più leggero ma leggibile, con la sua freccia e il suo rosso (nessuno dei due nascosto)
+          const altro = v.altro ? testoAltro(v.altro) : "";
           const spiega = v.parziale || prov || altro ? [v.parziale ? "parziale: il laboratorio non ha ancora finito" : "", altro, prov,
             [v.um, v.range].filter(Boolean).join(" · "), v.pct ? v.pct + "%" : "",
             n === "nuovo" ? "nuovo dall'ultima lettura" : n === "cambiato" ? "aggiornato dall'ultima lettura" : ""].filter(Boolean).join("\n") : "";
@@ -92,10 +93,10 @@
           const freccia = v.stato ? (v.stato < 0 ? "↓" : "↑") : "";
           // attaccati al numero, nell'angolo della freccia (le cifre restano in colonna): «p» parziale, il segno di provenienza
           // (la «p» la scrive lo stile: il testo della cella resta il valore, anche copiato)
-          const apici = `${v.parziale ? `<b class="pz" aria-label="parziale"></b>` : ""}${altro ? `<b class="alt" aria-label="${esc(altro)}"></b>` : ""}${sg ? `<b class="prov" aria-label="${esc(prov)}">${esc(sg)}</b>` : ""}`;
-          return `<td class="c${t}${v.stato ? " fuori" : ""}${v.parziale ? " parz" : ""}${n === "nuovo" ? " nuovo" : n === "cambiato" ? " agg" : ""}${segno}" data-cella="${esc(cella)}"${
+          const apici = `${v.parziale ? `<b class="pz" aria-label="parziale"></b>` : ""}${sg ? `<b class="prov" aria-label="${esc(prov)}">${esc(sg)}</b>` : ""}`;
+          return `<td class="c${t}${v.stato ? " fuori" : ""}${altro ? " due" : ""}${v.parziale ? " parz" : ""}${n === "nuovo" ? " nuovo" : n === "cambiato" ? " agg" : ""}${segno}" data-cella="${esc(cella)}"${
             spiega ? ` data-spiega="${esc(spiega)}"` : tip ? ` title="${esc(tip)}"` : ""}><span class="val">${esc(v.v)}${k === 0 && v.pct ? `<span class="pct"> ${esc(v.pct)}%</span>` : ""}<i class="fr">${freccia}${
-            apici ? `<sup class="ap">${apici}</sup>` : ""}</i></span></td>`;
+            apici ? `<sup class="ap">${apici}</sup>` : ""}</i></span>${altro ? `<span class="alt2${v.altro.stato ? " fuori" : ""}">${esc(altro)}</span>` : ""}</td>`;
         }).join("");
         const nome = etichettaRiga(r, ambS);
         return `<tr><th class="ctn${inatteso(r) ? " grezza" : ""}" title="${esc(r.nome)}${r.esame && r.esame !== r.nome ? " — " + esc(r.esame) : ""}${
@@ -145,20 +146,23 @@
           const d = Number(a) - Number(b), cifre = Math.max(dec(a), dec(b));
           if (Math.abs(d) >= Math.pow(10, -cifre) / 2) delta = (d > 0 ? "+" : "−") + Math.abs(d).toFixed(cifre);
         }
-        per.set(nuda, { sigla: s, nuda, nome: r.nome, v: v.v, stato: v.stato, ega, i, pos: x ? Math.min(x.pos, pos) : pos, delta,
+        // (le due fonti che non coincidono: tutt'e due, e fuori norma se lo è una delle due — il secondo valore non
+        // è un risultato in più: la tendenza, «prima», resta quella dei valori della finestra)
+        const alt = v.altro && v.altro.v ? { v: v.altro.v, stato: v.altro.stato || 0 } : null;
+        per.set(nuda, { sigla: s, nuda, nome: r.nome, v: v.v, stato: v.stato, ...(alt ? { altro: alt } : {}), ega, i, pos: x ? Math.min(x.pos, pos) : pos, delta,
           um: unitaChiara(v.um || "", r.nome), range: v.range || "", prima: prima ? prima.v : "", d: st.date[i], dp: k >= 0 ? st.date[k] : null });
       });
       const ord = (x) => { const j = ORDINE.indexOf(x.nuda); return j < 0 ? 100 + x.pos : j; };
-      return [...per.values()].filter((x) => x.stato).sort((a, b) => ord(a) - ord(b));
+      return [...per.values()].filter((x) => x.stato || (x.altro && x.altro.stato)).sort((a, b) => ord(a) - ord(b));
     }
     barraCompatta(st, t, { nuovi = "", rileggi = "", extra = "" } = {}) {
       const quando = (d) => (!d ? "" : d.ignota ? "ora ignota" : d.label || `${d.data || ""} ${d.ora || ""}`.trim());
       // (passandoci sopra, subito: il valore, quando, il range, quello di prima; «EGA» dice cosa vuol dire)
       const chips = this.chipCompatti(st).map((x) => `<span class="ctc" data-spiega="${esc([
-        `${x.sigla} ${x.v}${x.um ? " " + x.um : ""}${x.d ? " — " + quando(x.d) : ""}`,
+        `${x.sigla} ${x.v}${x.um ? " " + x.um : ""}${x.d ? " — " + quando(x.d) : ""}`, x.altro ? `portale ${x.altro.v}${frecciaDi(x.altro.stato)}: il gestionale e il portale non coincidono` : "",
         x.ega ? "EGA: dall'emogasanalisi, non dal laboratorio" : "",
-        x.range ? "range " + x.range : "", x.prima ? `prima ${x.prima}${x.dp ? " — " + quando(x.dp) : ""}` : ""].filter(Boolean).join("\n"))}" data-testo="${esc(`${x.sigla} ${x.v}`)}"><b>${esc(x.sigla)}</b>${
-        x.ega ? `<sup aria-label="dall'emogasanalisi">EGA</sup>` : ""} <span class="ctcv">${esc(x.v)}${x.stato < 0 ? "↓" : "↑"}</span>${x.delta ? `<span class="ctcd">${esc(x.delta)}</span>` : ""}</span>`);
+        x.range ? "range " + x.range : "", x.prima ? `prima ${x.prima}${x.dp ? " — " + quando(x.dp) : ""}` : ""].filter(Boolean).join("\n"))}" data-testo="${esc(`${x.sigla} ${x.v}${x.altro ? " / " + x.altro.v : ""}`)}"><b>${esc(x.sigla)}</b>${
+        x.ega ? `<sup aria-label="dall'emogasanalisi">EGA</sup>` : ""} <span class="ctcv">${esc(x.v)}${frecciaDi(x.stato)}${x.altro ? ` / ${esc(x.altro.v)}${frecciaDi(x.altro.stato)}` : ""}</span>${x.delta ? `<span class="ctcd">${esc(x.delta)}</span>` : ""}</span>`);
       const conti = `${t.nTot} ${t.nTot === 1 ? "esame" : "esami"} · ${t.nCol} ${t.nCol === 1 ? "prelievo" : "prelievi"}`;
       const filtro = `<button type="button" class="ctf${this.soloAlterati ? " on" : ""}" id="storfiltro" aria-pressed="${this.soloAlterati ? "true" : "false"}" title="${esc(
         `${conti} (tocca un valore per segnarlo: giallo, poi arancio, poi via)${this.soloAlterati ? ` — ne mostro ${t.nAlt}, quelli con almeno un valore fuori range: un tocco, tutti` : " — un tocco: solo quelli con almeno un valore fuori range"}`)}">solo alterati${

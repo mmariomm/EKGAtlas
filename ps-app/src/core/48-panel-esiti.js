@@ -581,7 +581,7 @@
       const fuori = fuoriRangeUltimi(st);
       const nRefNuovi = referti.filter(nuovoRef).length;
       const nNuovi = nNov + nRefNuovi;
-      const chip = (x) => `<span class="wuv"><b>${esc(x.sigla)}</b> <span class="wuval">${esc(x.v)}${x.stato < 0 ? "↓" : "↑"}</span>${
+      const chip = (x) => `<span class="wuv"><b>${esc(x.sigla)}</b> <span class="wuval">${esc(x.v)}${frecciaDi(x.stato)}${x.altro ? ` / ${esc(x.altro.v)}${frecciaDi(x.altro.stato)}` : ""}</span>${
         x.prima ? `<span class="wuprima"> (${esc(x.prima.v)}${x.prima.quando ? ` alle ${esc(x.prima.quando)}` : ""})</span>` : ""}</span>`;
       const MAXV = 6;
       // In cima a destra, da solo, ↻ Rileggi: i valori, poi i referti non ancora
@@ -633,7 +633,7 @@
           // la novità (analita nuovo, valore cambiato dall'ultima lettura)
           // viaggia su un canale suo: lo sfondo, mai il colore del testo
           const n = nov && nov.get(chiaveCol(c))?.get(valKey(r.nome));
-          const tip = [v.altro ? `portale: ${v.altro.v}` : "", v.um, v.range, sg && daChi ? "fatto con " + daChi : "",
+          const tip = [v.um, v.range, sg && daChi ? "fatto con " + daChi : "",
                        n === "nuovo" ? "nuovo dall'ultima lettura" : n === "cambiato" ? "aggiornato dall'ultima lettura" : ""].filter(Boolean).join(" · ");
           // il segno del medico (un tocco giallo, due arancio) vive sulla
           // cella: «colonna|analita», la stessa identità con cui la tabella
@@ -642,9 +642,10 @@
           const segno = segni[cella] === 2 ? " marca2" : segni[cella] === 1 ? " marca1" : "";
           return `<td class="${v.stato ? "fuori" : ""}${v.parziale ? " parz" : ""}${n === "nuovo" ? " nuovo" : n === "cambiato" ? " agg" : ""}${segno}" data-cella="${esc(cella)}"${
             tip ? ` title="${esc(tip)}${v.parziale ? " · parziale" : ""}"` : v.parziale ? ` title="parziale"` : ""
-          }><span class="val">${esc(v.v)}${v.stato ? (v.stato < 0 ? "↓" : "↑") : ""}${v.altro ? `<i class="alt" aria-label="${esc(`portale: ${v.altro.v}`)}"></i>` : ""}${
+          }><span class="val">${esc(v.v)}${v.stato ? (v.stato < 0 ? "↓" : "↑") : ""}${
             sg ? `<i class="prov" title="${esc(daChi ? "fatto con " + daChi + (p.solita ? " — gli altri con " + p.solita : "") : "")}">${esc(sg)}</i>` : ""
-          }</span>${v.pct ? `<span class="pct"> (${esc(v.pct)}%)</span>` : ""}</td>`;
+          }</span>${v.pct ? `<span class="pct"> (${esc(v.pct)}%)</span>` : ""}${
+            v.altro ? `<span class="alt2${v.altro.stato ? " fuori" : ""}">${esc(testoAltro(v.altro))}</span>` : ""}</td>`;
         }).join("");
         const etichetta = etichettaRiga(r, ambS);
         return `<tr><th class="stn${inatteso(r) ? " grezza" : ""}" title="${esc(r.nome)}${
@@ -706,7 +707,7 @@
         return `<span title="${esc("fatto con " + l.esame)}"><b>${esc(l.segno)}</b> con ${esc(tutti[0] || l.esame)}${tutti.length > 1 ? ` +${tutti.length - 1}` : ""}</span>`;
       });
       if (parz) pezzi.push(`<span title="Il laboratorio non ha finito"><i>corsivo</i>: parziale</span>`);
-      if (st.righe.some((r) => r.valori.some((v) => v && v.v && v.altro))) pezzi.push(`<span title="Vale la finestra Risultati del gestionale; il valore del portale è nel passaggio del mouse"><b>≠</b> il portale dice un altro valore</span>`);
+      if (st.righe.some((r) => r.valori.some((v) => v && v.v && v.altro))) pezzi.push(`<span title="Il primo valore è della finestra Risultati del gestionale, il secondo del portale">Due valori: il gestionale e il portale non coincidono</span>`);
       return pezzi.length ? `<div class="hint stleg">${pezzi.join(" · ")}</div>` : "";
     }
 

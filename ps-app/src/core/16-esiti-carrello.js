@@ -70,7 +70,9 @@
     for (const r of righeTabella(st.righe)) {
       let i = r.valori.length - 1;
       while (i >= 0 && !(r.valori[i] && r.valori[i].v)) i--;
-      if (i < 0 || !r.valori[i].stato) continue;
+      // (fuori norma se lo è uno dei due valori, quando le due fonti non coincidono — 3.98.7)
+      const alt = r.valori[i] && r.valori[i].altro;
+      if (i < 0 || !(r.valori[i].stato || (alt && alt.stato))) continue;
       const s = siglaCurata(r.nome) ? sigla(r.nome) : String(r.nome).replace(/\s+/g, " ").trim().split(" ")[0];
       const nuda = s.replace(/^[A-Z]·/, "");
       let prima = null;
@@ -80,7 +82,7 @@
         if (k >= 0) prima = { v: r.valori[k].v, quando: quando(st.date[k]) };
       }
       const pos = PRIMA_DI_TUTTI.indexOf(nuda);
-      out.push({ sigla: s, v: r.valori[i].v, stato: r.valori[i].stato, prima, ord: pos < 0 ? 99 : pos, nome: r.nome, col: i });
+      out.push({ sigla: s, v: r.valori[i].v, stato: r.valori[i].stato, ...(alt && alt.v ? { altro: { v: alt.v, stato: alt.stato || 0 } } : {}), prima, ord: pos < 0 ? 99 : pos, nome: r.nome, col: i });
     }
     return out.sort((a, b) => a.ord - b.ord);
   }

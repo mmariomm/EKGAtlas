@@ -1588,8 +1588,11 @@ esami». Tre cause, tre regole (codice: `14-storico-risultati.js` — `fondiStor
   nome corto, lo stesso gruppo e la stessa unità prima e dopo ogni lettura. Un nome fuori elenco resta
   per esteso in «Altri». La provenienza (*, †) si confronta solo dentro la stessa fonte.
 - **Due fonti, lo stesso prelievo.** Una colonna del portale allo stesso minuto di una finestra entra
-  nella colonna della finestra: valori uguali (101 e 101.0) una riga; diversi, il valore della finestra
-  col segno **≠** e nel passaggio del mouse «portale: 12.2».
+  nella colonna della finestra: valori uguali (101 e 101.0) un valore solo; diversi, **tutt'e due in
+  vista** nella stessa cella — la finestra, e sotto «portale 12.2» più leggero, con la sua freccia e il suo
+  rosso (quale vale non si sa ancora: la finestra è «parziale»). Nella barra ridotta «GB 12.4↑ / 12.2↑»
+  (fuori norma se lo è uno dei due); la nota sotto la tabella: «Due valori: il gestionale e il portale non
+  coincidono». Il valore del portale non è un risultato in più: né «nuovo», né la tendenza.
 - **Due risultati nella stessa fonte** (l'Hb dell'emocromo e la tHb, una misura ripetuta, S-Sodio e
   P-Sodio): mai fusi, mai persi — «Ht» e «Ht · Hct», «GB» e «GB · 2ª misura». La finestra Risultati dà
   solo nome, valore, unità, range, stato e ora: si distinguono per nome, se no per ordine.

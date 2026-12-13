@@ -8,7 +8,8 @@
  *  (a) dopo le letture la troponina c'è, uno stile solo, niente doppioni anonimi; una lettura del solo
  *      portale dopo non toglie niente (la scheda: mettiInScheda/unisciStorico, anche senza codice fiscale);
  *  (b) lo stesso analita nello stesso prelievo dalle due fonti: uguali → una riga; diversi → il valore della
- *      finestra, e un segno il cui tooltip dice «portale: 12.2»;
+ *      finestra E quello del portale, tutt'e due in vista nella cella («12.4», sotto «portale 12.2»), anche nella
+ *      barra ridotta («GB 12.4↑ / 12.2↑»), nell'anteprima e sul telefono; il secondo valore non è «nuovo»;
  *  (c) due risultati dello stesso analita nella STESSA fonte: mai fusi, mai persi, ognuno con la sua etichetta;
  *  (d) due richieste allo stesso minuto: due prelievi (due colonne), e il conto in testa li segue;
  *  (e) «parziale»: un prelievo tutto parziale lo dice una volta in testa; un valore parziale fra i definitivi sì;
@@ -69,6 +70,8 @@ const ICONE = taglia(fr("55-icone-anteprima.js"), "  function icoDaCopia(", "  /
 const T54 = fr("54-tabella-esami.js");
 const APERTURA = taglia(T54, "  function letturaApertura(", "  // «Apri» solo su un documento");
 const MANCA = taglia(T54, "  function tabellaMancaHtml(", "  // L'intestazione del corpo:");
+const VOCE = taglia(T54, "  const voceFuori = ", "  // Quanto è fuori");
+const TEL = taglia(fr("75-ponte.js"), "  function ponteTabella(", "  // Gli studi che il telefono può guardare");
 
 export function carica(w, { nome = "ROSSI MARIO" } = {}) {
   const stub = {
@@ -81,7 +84,7 @@ export function carica(w, { nome = "ROSSI MARIO" } = {}) {
     "righeTabella", "raggruppaStorico", "sigleAmbigue", "etichettaRiga", "rigaGrezza", "chiaveAnalita", "risMeta", "sigla", "siglaCurata", "valKey", "esameDiRiga",
     "fuoriRangeUltimi", "scegliScheda", "nomiCompatibili", "esc", "unitaChiara", "provenienze", "chiaveAmbigua", "eEga", "outOfRange", "scegliCella"];
   // (le letture del gestionale: la finestra inventata, letta come la leggerebbe parseRisultati — una GET contata)
-  const corpo = `${SORGENTE}\nfetchDoc = leggiFinestra; parseRisultati = (doc) => ({ rows: doc.rows.map((r) => ({ ...r })), scartate: [] });\n${ICONE}\n${APERTURA}\nconst TB = null;\n${MANCA}\nconst Pannello = class {\n${METODI}\n};\nreturn { Pannello, icoDaCopia, letturaApertura, tabellaMancaHtml, ${nomi.join(", ")} };`;
+  const corpo = `${SORGENTE}\nfetchDoc = leggiFinestra; parseRisultati = (doc) => ({ rows: doc.rows.map((r) => ({ ...r })), scartate: [] });\n${ICONE}\n${APERTURA}\nconst TB = null;\n${MANCA}\n${VOCE}\n${TEL}\nconst Pannello = class {\n${METODI}\n};\nreturn { Pannello, icoDaCopia, letturaApertura, tabellaMancaHtml, voceFuori, ponteTabella, ${nomi.join(", ")} };`;
   // Quello che i frammenti usano e qui non serve (il resto del programma) è un nulla che non fa niente: un
   // `with` su un Proxy che risponde per ogni nome che il frammento non dichiara e che non è di JavaScript.
   const nulla = new Proxy(function () { return nulla; }, { get: (t, k) => (k === Symbol.toPrimitive ? () => "" : k === "then" ? undefined : nulla) });
@@ -116,6 +119,8 @@ export function portale({ cf = "imp-CF", conIeri = true } = {}) {
     ...["Sodio", "Potassio"].map((n) => portaleRiga(n, "ELETTROLITI", v(n === "Sodio" ? "139" : "4.1"))),
     portaleRiga("PCR Proteina C reattiva", "PCR", v("2.1")),
   ];
+  // (il portale dice da sé cosa è fuori range: i GB di oggi, 12.2, sopra)
+  righe[0].valori[righe[0].valori.length - 1].stato = 1;
   return { paziente: { idMPI: "77", cognome: "ROSSI", nome: "MARIO" }, cf, ep: "EP1", periodo: "Tabella esami periodo …", date, righe, scartate: [], letto: 1000 };
 }
 // la finestra Risultati della stessa richiesta: TUTTO, coi nomi lunghi e l'unità, «parziale» su ogni riga; alcuni valori
@@ -190,7 +195,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     check(gb.length === 1, `GB una riga sola (${gb.length})`);
     const oggi = s2.date.length - 1;
     const cGB = gb[0].valori[oggi];
-    check(cGB.v === "12.4" && cGB.altro && cGB.altro.v === "12.2", `GB: vale la finestra (12.4), il portale nel tooltip («portale: ${cGB.altro && cGB.altro.v}»)`);
+    check(cGB.v === "12.4" && cGB.altro && cGB.altro.v === "12.2", `GB: prima la finestra (12.4), e il portale accanto (${cGB.altro && cGB.altro.v})`);
     const hb = tutteLeRighe(api, s2).filter((r) => api.etichettaRiga(r) === "Hb" && !api.eEga(r.esame));
     check(hb.length === 1 && hb[0].valori[oggi].v === "101" && !hb[0].valori[oggi].altro, "Hb 101 e 101.0: lo stesso numero, una riga, nessun segno");
     const egaHb = tutteLeRighe(api, s2).filter((r) => api.sigla(r.nome) === "Hb" && api.eEga(r.esame));
@@ -211,7 +216,19 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     check(s2.date[oggi].parziale === true, "la colonna di oggi è tutta parziale: lo dice una volta, in testa");
     const html = p.tabellaCompatta(s2);
     check(/<small class="pzc">parziale<\/small>/.test(html.html) && !/class="pz"/.test(html.html), "in testa «parziale», nessuna «p» sui valori");
-    check(/portale: 12\.2/.test(html.html) && /class="alt"/.test(html.html), "il segno ≠ sul GB, col tooltip «portale: 12.2»");
+    const cellaGB = (/<td class="cu[^"]*\bdue\b[^"]*"[^>]*>([\s\S]*?)<\/td>/.exec(html.html) || [])[1] || "";
+    const testoGB = cellaGB.replace(/<[^>]+>/g, "");
+    check(/^12\.4↑/.test(testoGB) && /portale 12\.2↑/.test(testoGB), `i due valori in vista nella cella, senza passarci sopra: «${testoGB}»`);
+    check(!/≠/.test(html.html), "nessun ≠ da solo");
+    check((html.html.match(/class="alt2/g) || []).length === tutteLeRighe(api, s2).filter((r) => r.valori[oggi] && r.valori[oggi].altro).length,
+      "ogni cella dove le fonti non coincidono ha il suo secondo valore");
+    // la barra ridotta: tutt'e due, fuori norma se lo è uno dei due
+    const chips = p.chipCompatti(s2);
+    const cGb = chips.find((x) => x.sigla === "GB");
+    check(cGb && api.voceFuori(cGb) === "GB 12.4↑ / 12.2↑", `nella barra ridotta: «${cGb && api.voceFuori(cGb)}»`);
+    // la tendenza: «prima» e il delta vengono dai valori della finestra, mai dal secondo valore
+    check(cGb && cGb.prima === "9.0" && cGb.delta === "+3.4", `la tendenza del GB: dal 9.0 di ieri al 12.4 della finestra (${cGb && cGb.prima} → ${cGb && cGb.delta}), il 12.2 del portale non conta`);
+    check(html.nTot === n2.length && s2.date.length === 2, "il secondo valore non è un analita in più né un prelievo in più");
     check(!/class="prov"/.test(html.html), "nessun segno di provenienza (*, †) che nasce solo dai nomi diversi che le due fonti danno allo stesso esame");
     check(p.finestreMancanti().length === 0, "letta la finestra, non manca più niente: la riga «Mancano…» sparisce");
     check(w.archivio.size === 1, "la finestra (senza codice fiscale scritto) è entrata nella STESSA scheda del portale, non in una seconda «per nome»");
@@ -269,9 +286,25 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const na = st.righe.find((r) => api.sigla(r.nome) === "Na"), k = st.righe.find((r) => api.sigla(r.nome) === "K");
     check(st.righe.length === 2 && st.date.length === 1, "una riga per analita, una colonna: il portale è dentro la colonna della finestra");
     check(na.valori[0].v === "139" && !na.valori[0].altro, "Na 139 e 139.0: uguali → una riga, nessun segno");
-    check(k.valori[0].v === "4.4" && k.valori[0].altro && k.valori[0].altro.v === "4.1", "K 4.4 (finestra) e 4.1 (portale): il valore della finestra, «portale: 4.1» nel tooltip");
+    check(k.valori[0].v === "4.4" && k.valori[0].altro && k.valori[0].altro.v === "4.1", "K 4.4 (finestra) e 4.1 (portale): tutt'e due tenuti, la finestra per prima");
     const cl = p0(api).tabellaStorico(st);
-    check(/portale: 4\.1/.test(cl.html) && /class="alt"/.test(cl.html), "anche la vista Classica ha il segno e il tooltip");
+    check(/4\.4[\s\S]{0,200}<span class="alt2">portale 4\.1<\/span>/.test(cl.html), "anche la vista Classica mostra tutt'e due i valori nella cella");
+    // fuori norma solo il portale: la barra lo mostra (uno dei due basta), coi due valori
+    const st2 = api.presentaLab(api.fondiStorico(api.normalizzaStorico({ ...por, righe: [{ ...portaleRiga("Potassio", "ELETTROLITI", ["5.6"]), valori: [{ v: "5.6", stato: 1, fonte: "portale", ts: 1000 }] }] }),
+      api.prelievoComeTabella(META_A, [R("Potassio", "5.0", "mmol/L", "3.5 - 5.1", "parziale")], "", [], 3000)));
+    const ck = p0(api).chipCompatti(st2)[0];
+    check(ck && api.voceFuori(ck) === "K 5.0 / 5.6↑", `fuori norma solo per il portale: nella barra comunque, «${ck && api.voceFuori(ck)}»`);
+    const fr = api.fuoriRangeUltimi(st2)[0];
+    check(fr && fr.altro && fr.altro.v === "5.6", "…e nella riga in cima agli Esiti");
+    // il telefono: il quinto elemento, [valore del portale, fuori range]
+    const tel = api.ponteTabella(st);
+    const vK = tel.gruppi.flatMap((g) => g.righe).find((r) => r.nome === "K").valori[0];
+    check(Array.isArray(vK[4]) && vK[4][0] === "4.1", `sul telefono il secondo valore viaggia con la cella (${JSON.stringify(vK)})`);
+    const vNa = tel.gruppi.flatMap((g) => g.righe).find((r) => r.nome === "Na").valori[0];
+    check(vNa.length === 4, "uguali (139 e 139.0): un valore solo, anche sul telefono");
+    // l'anteprima sulle icone: dalla copia, coi due valori
+    const ic = api.icoDaCopia(st, { via: "risultati", accesso: "ACC-A" }).rows.find((r) => /Potassio/.test(r.nome));
+    check(ic && ic.altro && ic.altro.v === "4.1", "nell'anteprima sulle icone, il valore del portale accanto");
   }
 
   console.log("\ntabella-completa (c) · due risultati dello stesso analita nella stessa fonte");
