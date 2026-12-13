@@ -712,7 +712,7 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 @media (prefers-reduced-motion: reduce) { .immbarra i { animation-duration: 3s; } }
 .immnota { font-size: 13px; color: var(--grigio); margin: 8px 4px 2px; }
 /* (3.98.2) i fatti di quello che è arrivato: «836×835 · 76 KB · JPEG» — piccoli, quieti, cifre in colonna */
-.immfatti { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--grigio); margin-top: 6px; }
+.immfatti { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--grigio); margin-top: 6px; }
 .immattesa.rotta .immfatti { overflow-wrap: anywhere; }
 .foglio.imm .etierr { margin: 14px 4px 0; }
 .foglio.imm .immriprova { display: block; width: 100%; min-width: 0; margin-top: 12px; }
