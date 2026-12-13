@@ -69,7 +69,7 @@
 
   // ================================================================ CONFIG
   const APP = "PS Assist";
-  const VERSION = "3.98.3";
+  const VERSION = "3.98.4";
   const NS = "psassist:"; // storage namespace
   // La build «mini» (PS Assist · Lettura e stampa): sola lettura. La bandiera
   // la mette sola-lettura.js, caricato prima di content.js (vedi manifest). Qui
@@ -18358,7 +18358,8 @@
   // sbagliare è un errore clinico. "" = spenta: la frequenza scritta resta nella descrizione. Accesa solo con UN
   // significato deciso dal medico: "ore" («ogni 8 ore», «ogni 8h» → 8) o "volte" («x3», «3 volte al giorno» → 3).
   const LIB_FREQ = "";
-  const LIB_UM = [["mcg", "µg", "ug"], ["cp", "cpr"]];
+  // (i sinonimi di un'unità: la stessa unità scritta in un altro modo, mai una conversione — cc e cm3 SONO ml)
+  const LIB_UM = [["mcg", "µg", "ug"], ["cp", "cpr"], ["ml", "cc", "cm3"]];
   const LIB_VIA = [["ev", "e.v.", "endovena"], ["im", "i.m.", "intramuscolo"], ["sc", "s.c.", "sottocute"], ["os", "per os"], ["sl", "sublinguale"],
     ["inal", "aerosol"], ["rett", "rettale"]];
   // (parole che sono una via anche se la pagina non ha la sua voce: scritte, niente EV di serie)
@@ -23761,6 +23762,18 @@
   // qualunque: stop, niente confermato), poi il «Conferma» della pagina, una
   // volta: il service worker lo annota prima del clic, e la pagina che torna
   // (o si ricarica) si guarda e basta.
+  // Senza il pulsante «Terapia» (o «Prescrizione»): il gestionale su un'altra area? L'area è della sessione, e su
+  // un'area che non è quella del paziente la sua pagina arriva senza i pulsanti dell'episodio (le Richieste, come
+  // per gli ordini: avviaLavoro). Si dice solo se è certo: l'area in testa alla pagina (areaInTesta) e quella del
+  // paziente che una lista ha detto (areeLeggi().membri), tutt'e due note e diverse — mai un'area indovinata. Se
+  // no null, e resta la frase di sempre. `k`: l'area del paziente, per «Passa il PC all'area …» (areaApri).
+  function terapiaAltraArea(ep) {
+    const testa = areaInTesta(document), kp = areeLeggi().membri[ep]?.k;
+    if (!testa || !testa.k || typeof kp !== "string" || !kp || kp === testa.k) return null;
+    const da = titoloArea(testa.k, testa.label), a = areaVaiNome(kp);
+    if (!da || !a) return null;
+    return { k: kp, da, a, testo: `Sul PC è aperta l'area «${da}»: questo paziente è in «${a}». La terapia si può scrivere solo dall'area giusta.` };
+  }
   async function ponteTerapiaQui() {
     const c = PONTE_TERAPIA;
     // Partita da «Farmaci» nella Tabella esami del PC (non dal telefono): i passi di questa scheda — questi, e quelli
@@ -23791,7 +23804,12 @@
       const nome = nomeInPagina();
       if (!nome || !ugualeTer(nome, c.nome)) return fine({ ok: false, grave: "nome diverso" });
       const a = linkTerapia(c.ep);
-      if (!a) return fine({ ok: false, testo: "nella pagina del paziente sul PC non c'è il pulsante «Terapia»" });
+      if (!a) {
+        const ar = terapiaAltraArea(c.ep);
+        terT("pagina", ar ? "nella pagina del paziente non c'è il pulsante «Terapia»: il gestionale è su un'altra area" : "nella pagina del paziente non c'è il pulsante «Terapia»",
+          ar ? { testa: ar.da, paziente: ar.a } : null);
+        return fine(ar ? { ok: false, testo: ar.testo, area: { k: ar.k, da: ar.da, a: ar.a } } : { ok: false, testo: "nella pagina del paziente sul PC non c'è il pulsante «Terapia»" });
+      }
       if (!(await terapiaAspetta())) return fine({ ok: false, testo: ordine });
       const via = await ask({ t: "ponteTerapiaPagina" });
       terT("pagina", via && via.ok ? "la scheda dietro, sulla pagina del paziente (episodio e nome uguali): premo il suo pulsante «Terapia»" : "il service worker non dà il via alla pagina Terapia");
@@ -23808,7 +23826,10 @@
     // GET) — e il lavoro si fa sulla pagina che torna, coi controlli di sempre
     if (c.fase === "rileggo") {
       const a = linkTerapia(c.ep);
-      if (!a) return fine({ ok: false, testo: "nella pagina Terapia non c'è il pulsante «Prescrizione»" });
+      if (!a) {
+        const ar = terapiaAltraArea(c.ep);
+        return fine(ar ? { ok: false, testo: ar.testo, area: { k: ar.k, da: ar.da, a: ar.a } } : { ok: false, testo: "nella pagina Terapia non c'è il pulsante «Prescrizione»" });
+      }
       if (!(await terapiaAspetta())) return fine({ ok: false, testo: ordine });
       const via = await ask({ t: "ponteTerapiaPagina" });
       terT("pagina", via && via.ok ? "la scheda tenuta dalla ricerca: rileggo la pagina col suo pulsante «Prescrizione»" : "il service worker non dà il via alla rilettura");
@@ -23885,14 +23906,18 @@
   // telefono. Mai con un ordine al lavoro, mai sopra un passaggio d'area, mai su
   // una pagina dove il medico ha scritto qualcosa e non l'ha salvato.
   const AREA_TEL_RQ = "area.tel.rq.v1";   // i numeri dei tocchi già dati a una scheda (gli ultimi 30)
+  // (`terapia`: il tocco sotto «Sul PC è aperta l'area …» della Terapia — terapiaAltraArea: la sua pagina il PC ce l'ha,
+  // ma arriva senza il pulsante «Terapia» finché il gestionale è su un'altra area. Lo stesso giro e gli stessi
+  // controlli; solo, la sua pagina non basta: si passa all'area. Già su quell'area: niente da passare.)
   function ponteAreaApri(p, a) {
-    if (ponteUrlPaziente(p)) return { ok: true, dati: { ep: p.ep, gia: true, nome: p.name } };   // la sua pagina c'è già: niente da passare
+    const terapia = !!a && a.terapia === true;
+    if (!terapia && ponteUrlPaziente(p)) return { ok: true, dati: { ep: p.ep, gia: true, nome: p.name } };   // la sua pagina c'è già: niente da passare
     const k = areeLeggi().membri[p.ep]?.k, nome = k ? areaVaiNome(k) : "";
     if (!k) return { ok: false, errore: "Il PC non sa in che area è: aprilo sul PC, dalla lista smart" };
     // (già su quell'area — un telefono rimasto indietro, un secondo tocco dopo «PC ora sull'area …»: niente da
     // passare, e la scheda del medico non si muove)
     const ora = store.get(AREA_ORA, null);
-    if (ora && ora.k === k) return { ok: false, errore: "Il PC è già su quell'area: aprilo dalla lista" };
+    if (ora && ora.k === k) return terapia ? { ok: true, dati: { ep: p.ep, gia: true, nome: p.name, area: nome } } : { ok: false, errore: "Il PC è già su quell'area: aprilo dalla lista" };
     const chi = p.nato ? { nome: normNome(p.name), nato: p.nato } : null;
     if (!chi || tuttiPazienti().filter((x) => normNome(x.name) === chi.nome && x.nato === chi.nato).length !== 1) {
       return { ok: false, errore: "Sul PC non so riconoscerlo da solo: aprilo sul PC, dalla lista smart" };
