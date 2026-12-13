@@ -222,7 +222,7 @@
       // la lista smart aperta dietro per «segue il gestionale»: si legge e basta
       if (eSmart(document, location.href)) {
         ask({ t: "smartChi" }).then((r) => {
-          if (r && r.ok) { fatto = true; smartSottoQui().catch(() => ask({ t: "smartFine", esito: "errore" })); }
+          if (r && r.ok) { fatto = true; (r.solo === "triage" ? triageSottoQui() : smartSottoQui()).catch(() => ask({ t: "smartFine", esito: "errore" })); }
           else ask({ t: "ordineChi" }).then(via);
         });
         setTimeout(() => via(null), 3000);
@@ -382,6 +382,7 @@
       leggiAreaPagina(document, location.href);
       if (areaVaiQui(document, location.href)) return;
       smartQui(document, location.href);
+      triageQui(document, location.href);   // (la smart aperta dal medico: il link della sua scheda «Triage», e le righe se è quella)
       // il gestionale appena aperto (dopo l'accesso, o un «Reset»: la smart non è ancora stata letta):
       // tutto il pronto soccorso, dietro, per il telefono e il tabellone (mai a tempo). Un attimo dopo:
       // la pagina finisce di nascere prima che ne nasca un'altra accanto (se se ne va prima, la legge la prossima)

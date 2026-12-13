@@ -64,6 +64,8 @@ function mondo() {
     attivaPc: async (id, forza) => { T.attiva.push({ id, forza }); S.coppia = S.pcs.find((p) => p.id === id) || null; S.attivo = id; S.vista = { nome: "lista", ep: "" }; S.fase = "collego"; },
     pausa: (ms) => new Promise((r) => setTimeout(r, ms)), nonSo: (cosa) => `Non so se ${cosa} è andato a buon fine`, scrivi: async () => ({}),
     rispondiSfida: () => {}, stanzeDi: (c, k) => [k], scan: null, trascino: false, rinviato: false, premuto: 0,
+    // (3.97.1: la coda delle modifiche dal telefono — vuota qui; con la coda: telefono-coda.mjs)
+    azAperteDi: () => [], azTogliPc: () => {}, azPerse: (n) => `${n} modifiche non salvate andranno perse`, azRinomina: () => {},
   };
   const nomi = Object.keys(W).filter((k) => !["risposta", "inVolo", "Presa"].includes(k));
   const f = new Function(...nomi, "const SCOLLEGA_MS = 8e3;\n" + SORG + `\nreturn { ${ESPORTA.join(", ")} };`)(...nomi.map((k) => W[k]));

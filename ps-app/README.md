@@ -1633,10 +1633,30 @@ come l'ha letto il PC (comando `triage`), dal colore più urgente e a pari color
 più tempo; età, attesa e, se nota, l'area; la riga si tocca solo nel suo **«Accetta»** (sotto,
 «Accettare in ambulatorio»). Sparisce se è vuota, se è
 stata letta più di 30 minuti fa o se il PC (un'estensione più vecchia) non conosce il comando.
-Aprendo l'app (o tornandoci, o con aggiorna) il telefono chiede al PC di rileggere la lista smart
+Aprendo l'app (o tornandoci) il telefono chiede al PC di rileggere la lista smart
 (`triage` con `rileggi`, al più ogni 2 minuti) e richiede l'elenco 25 secondi dopo; il PC la legge
 anche da sé, appena il gestionale è aperto. Così nell'elenco del telefono c'è **tutto il PS**, ogni
 area, anche chi il PC non ha mai aperto.
+
+**Il triage letto dal PC, a richiesta** (`triageLeggi`). Nella scheda Triage, **«Aggiorna»** fa aprire
+al PC la lista del triage — la scheda **«Triage» della lista smart**, quella con tutt'e due le aree —
+in una scheda dietro (non attiva, nessun fuoco rubato), letta e chiusa: il telefono mostra «Il PC sta
+aprendo il triage…» coi secondi, poi l'elenco con **«aggiornato alle HH:MM»**. Lo stesso, una volta, da
+solo, quando il medico **entra** nella scheda (il tocco su «Triage», o l'app aperta lì) e l'elenco ha più
+di 5 minuti o non c'è; mai a tempo, mai da un'altra scheda (regola 15). Al server: **una pagina** per
+lettura, la scheda «Triage» della smart col **suo link** (annotato quando la smart passa dal PC — aperta
+dal medico o letta dietro —, mai costruito, mai con un parametro in più); se il PC ha solo il link della
+smart (l'icona `elenco_smart` della lista dell'area), **due**: la smart, e da lì il link della sua
+scheda «Triage» (una volta: poi quel link è annotato). Nessun link: «Sul PC apri una volta la lista dei
+pazienti nel gestionale: poi da qui si aggiorna da sola quando lo chiedi» (è lei che porta l'icona della smart). **L'area non si tocca**: la smart è tutto il PS
+e si apre senza Imposta né lista dell'area, quindi non c'è niente da rimettere; per questo non parte
+mentre un'area sta cambiando (dal telefono o nel gestionale). Non parte nemmeno con un ordine al lavoro o
+in coda, un carrello aperto, la smart che si rilegge, un'accettazione dal triage, il medico che scrive
+nella scheda davanti, il PC in pausa (un altro utente) o la pagina d'accesso: allora «Il PC sta facendo
+altro: riprovo tra poco», una riprova dopo 8 secondi, poi il perché e «Riprova». Un doppio tocco è una
+lettura sola. È una lettura: non passa dalla coda del telefono; senza rete si vede la copia, «copia delle
+HH:MM», senza «Accetta». Una lista filtrata o arrivata a metà non si tiene (resta quella di prima, con
+la sua ora). Prova: `test/nodo/triage-telefono.mjs`.
 
 **Un tocco sul telefono è un clic sul PC.** Aprendo sul telefono un paziente che il PC in questo
 turno non ha ancora aperto (dodici ore: dalla lista dell'area, o di un altro turno), il PC apre la
@@ -1725,9 +1745,28 @@ che non può leggere niente: cifrato da un capo all'altro, nessun dato su nessun
   Triage (come sul PC; un tocco non lo apre, si trascina). Un tocco apre il paziente; chi non ha posto resta sotto, «Senza
   posto». Il comando `mappa` manda solo la geometria e chi sta dove (episodi; chi è al Triage, per chiave: il
   nome il telefono lo ha dalla riga di `triage`): niente nomi, niente nuove letture del gestionale. **Si modifica**: un nome tenuto premuto (mezzo secondo) si trascina su un letto
-  o su un'area, o fuori dalla mappa per tornare fra «Senza posto»; lo fa il PC (`posto`, lo stesso gesto del
-  trascinamento sulla sua mappa: un posto per paziente, un letto uno solo, le aree molti) e il telefono
-  ridisegna dalla sua risposta. Un PC che non lo conosce: mappa in sola lettura, o niente scelta, senza errori.
+  o su un'area, o fuori dalla mappa per tornare fra «Senza posto»; lo fa il PC (lo stesso gesto del
+  trascinamento sulla sua mappa: un posto per paziente, un letto uno solo, le aree molti). Si vede subito e il
+  prossimo si trascina subito, con la rete o senza: va nella coda qui sotto. Un PC che non lo conosce: mappa in
+  sola lettura, o niente scelta, senza errori.
+- **Senza rete, le modifiche aspettano** (3.97.1, richiesta del medico): il posto sulla mappa e «Da fare» (una voce
+  nuova, spuntata, cancellata) non aspettano il PC. Si vedono subito, col segno di un orologio piccolo sul nome o sulla
+  voce, e vanno in coda; in testata una riga sola — «3 in attesa di connessione», «Il PC non risponde», «Salvo…»,
+  «Salvato» — e un tocco apre la lista (che cosa, quando, per quale PC, «Annulla» su ognuna). Ognuna è **del PC per cui
+  l'hai fatta** e va solo a lui: con un altro PC in uso dice «in attesa di «Box 3»», e il cambio di PC (anche da sé)
+  non la perde né la sposta; «Dimentica», «Disinstalla», «Scollega il PC» e «Cancella i dati salvati» lo dicono prima
+  («3 modifiche non salvate andranno perse»). Più spostamenti dello stesso paziente sono uno (l'ultimo); tornato
+  dov'era prima di partire, niente. Parte da sola quando la sessione col suo PC è aperta, **con l'app aperta** (o
+  alla prossima apertura): ad app chiusa iOS non fa partire niente. Sul PC (comando `azione`, nella sessione cifrata
+  di sempre) ognuna ha il suo numero: fatta o rifiutata **una volta**, rimandata ha la stessa risposta, anche in
+  un'altra sessione o dopo un riavvio (`ponte.azioni` in storage.local: numeri ed esiti, mai un nome); e si fa solo
+  se quello che il telefono aveva visto è ancora vero — se no «**Non applicata:** spostato sul PC nel frattempo: ora
+  è in OBI», «…Letto 4 è stato occupato sul PC nel frattempo», «…la voce non c'è più sul PC», «…non è più
+  nell'elenco del PC»: resta in testata finché non tocchi «OK», e a schermo si torna a quello che ha il PC. La coda
+  sta nella cassa del telefono come la copia su disco (cifrata con la sua chiave non estraibile; mai in
+  localStorage), al più 12 ore. **Le scritture nel gestionale e le stampe non passano di qui**: un ordine, la
+  cartella, la terapia, l'accettazione restano come prima (e mentre una di loro aspetta, il resto dell'app va).
+  Prova: `test/nodo/telefono-coda.mjs`.
 - **Ordinare dal telefono**: accanto a ogni esame, come sul PC, «✓ 11:40» se è già tornato e «40′» se è
   in attesa (un doppione si vede prima di sceglierlo); la conferma porta nome intero, età e posto (due righe: «Ordino 2 esami · tocca di nuovo» e, sotto,
   «ROSSI MARIO · 77 anni · OBI 2»; due pazienti con lo stesso nome: «⚠ ROSSI MARIO · …9001 · …», col segno dell'elenco); un doppio tocco non conferma; se la rete perde

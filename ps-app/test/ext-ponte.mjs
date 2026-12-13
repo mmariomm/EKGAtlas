@@ -652,8 +652,8 @@ check(/Aggiornato alle \d\d:\d\d/.test(lista) && !/Dal PC del pronto soccorso/.t
   const lbl = await titoliTel();
   const righeTr = await tel.locator(".paz.trg").evaluateAll((l) => l.map((x) => ({ nome: x.querySelector(".nome").textContent, eta: x.querySelector(".eta")?.textContent || "", att: x.querySelector(".att")?.textContent || "",
     ar: x.querySelector(".ar")?.textContent || "", cl: [...x.classList].find((c) => /^t-/.test(c)), tag: x.tagName })));
-  check(/"Triage · alle \d\d:\d\d"/.test(lbl) && !/Triage/.test(lblLista) && rimando === "Al triage: 5 in attesa ›" && tabTriage === "Triage 5",
-    `la scheda «Triage» (col numero, 5) ha la sezione «Triage · alle 14:32»; nella Lista solo la riga «Al triage: 5 in attesa ›», niente sezione (${lbl} · Lista ${lblLista} · ${rimando} · ${tabTriage})`);
+  check(/"Triage · aggiornato alle \d\d:\d\d"/.test(lbl) && !/Triage/.test(lblLista) && rimando === "Al triage: 5 in attesa ›" && tabTriage === "Triage 5",
+    `la scheda «Triage» (col numero, 5) ha la sezione «Triage · aggiornato alle 14:32»; nella Lista solo la riga «Al triage: 5 in attesa ›», niente sezione (${lbl} · Lista ${lblLista} · ${rimando} · ${tabTriage})`);
   // (15) chi aspetta non sembra un paziente da toccare: senza carta, più piccolo e grigio, la striscia del triage resta
   const trgStile = await tel.evaluate(() => { const r = document.querySelector(".paz.trg"), n = r.querySelector(".nome");
     return { carta: getComputedStyle(r.parentElement).backgroundColor, bordo: getComputedStyle(r.parentElement).borderTopColor, fs: parseFloat(getComputedStyle(n).fontSize), col: getComputedStyle(n).color,
@@ -914,20 +914,25 @@ check(await tel.locator("#promin").getAttribute("placeholder") === "+ nota" && a
   "un solo campo, «+ nota»: niente «+ Da fare» né «+ Con l'ora»");
 check(!/\bNota\b|Promemoria/.test(await tel.locator(".foglio .note").innerText()), "niente «Nota» né «Promemoria» sullo schermo");
 await aggiungiNota(tel, "dolore dalle 6, allergico a PCN", true);
-await aspettaTel(tel, /Da fare salvato sul PC/, 10000);
+// (3.97.1: niente più «Da fare salvato sul PC»: la voce si vede subito, va nella coda, e la testata dice «Salvo…», poi «Salvato»)
+check(await finche(async () => (await daFarePc()).length === 1, 10000) && await tel.locator(".dfr").count() === 1, "la voce si vede subito sul telefono, e arriva sul PC (la coda del telefono)");
 const noteSuPc = await daFarePc();
 check(noteSuPc.length === 1 && noteSuPc[0].testo === "dolore dalle 6, allergico a PCN" && noteSuPc[0].t === null,
   `senza un'ora è una cosa da fare: la prima voce di «Da fare» del PC, senza ora (got: ${JSON.stringify(noteSuPc.map((x) => [x.testo, x.t]))})`);
 await aggiungiNota(tel, "tra 2h tropo", true);
 await finche(async () => (await tel.locator(".dfr").count()) === 2, 10000);
+// (3.97.1: sul telefono subito, e al PC dalla coda — si aspetta lui, che decide l'ora)
+await finche(async () => (await daFarePc()).some((x) => x.t != null), 10000);
 const prom = (await daFarePc()).filter((x) => x.t != null);
 check(prom.length === 1 && prom[0].testo === "tropo" && Math.abs(prom[0].t - Date.now() - 2 * 3600e3) < 120e3, "con un'ora dentro, «tra 2h tropo», è un promemoria: sul PC, per quel paziente");
 await aggiungiNota(tel, "ECG", true);
 await finche(async () => (await tel.locator(".dfr").count()) === 3, 10000);
+await finche(async () => (await notePc()).includes("ECG"), 10000);
 check((await notePc()).includes("ECG"), "«ECG», senza ora: una cosa da fare (non più un errore)");
 await aggiungiNota(tel, "11:30 ecg di controllo", true);
 await finche(async () => (await tel.locator(".dfr").count()) === 4, 10000);
 const promPc = async () => (await daFarePc()).filter((x) => x.t != null && !x.fatto);
+await finche(async () => (await promPc()).length === 2 && await tel.locator(".dfr .quando").count() === 2, 10000);
 check((await promPc()).length === 2 && await tel.locator(".dfr .quando").count() === 2, "l'ora sta davanti al testo solo sui promemoria");
 check(/^○ (domani )?\d\d:\d\d [\s\S]+· \+3$/.test(await tel.locator("button.dfriga").innerText()), `(11) la riga: «○ 11:30 ecg di controllo · +3» — l'ora, il testo, le altre (${await tel.locator("button.dfriga").innerText()})`);
 // la spunta: barrata, resta; un altro tocco la riapre; il cestino grigio la toglie subito
@@ -935,16 +940,20 @@ const rigaT = tel.locator('.dfr:has-text("tropo")');
 check(await rigaT.locator(".dfck").evaluate((b) => b.getBoundingClientRect().height >= 44 && b.getBoundingClientRect().width >= 44), "la spunta tonda si tocca bene (≥ 44 px)");
 await rigaT.locator(".dfck").click();
 await finche(async () => (await rigaT.getAttribute("class")).includes("fatta"), 8000);
+await finche(async () => Number.isFinite(((await tuttiPc()).find((x) => x.testo === "tropo") || {}).fatto), 8000);
 const tolto = (await tuttiPc()).find((x) => x.testo === "tropo");
 check(Number.isFinite(tolto && tolto.fatto) && await rigaT.locator(".cosa").evaluate((e) => getComputedStyle(e).textDecorationLine) === "line-through" && await rigaT.locator(".dfx").count() === 1,
   `spuntata: barrata, resta al suo posto, segnata fatta anche sul PC; compare il cestino (${JSON.stringify(tolto)})`);
 await rigaT.locator(".dfck").click();
 await finche(async () => !(await rigaT.getAttribute("class")).includes("fatta"), 8000);
+await finche(async () => !((await tuttiPc()).find((x) => x.testo === "tropo") || {}).fatto, 8000);
 check(!(await tuttiPc()).find((x) => x.testo === "tropo").fatto && await rigaT.locator(".dfx").count() === 0, "un altro tocco sulla spunta la riapre (e il cestino se ne va)");
 await rigaT.locator(".dfck").click();
 await finche(async () => (await rigaT.getAttribute("class")).includes("fatta"), 8000);
+await finche(async () => Number.isFinite(((await tuttiPc()).find((x) => x.testo === "tropo") || {}).fatto), 8000);
 await rigaT.locator(".dfx").click();
 await finche(async () => (await tel.locator('.dfr:has-text("tropo")').count()) === 0, 8000);
+await finche(async () => !(await tuttiPc()).some((x) => x.testo === "tropo"), 8000);
 check(!(await tuttiPc()).some((x) => x.testo === "tropo") && (await promPc()).length === 1, `il cestino la toglie subito, anche dal PC (${JSON.stringify((await tuttiPc()).map((x) => [x.testo, x.fatto]))})`);
 const reg = await registroPc(doc);
 check(/iPhone · Da fare per ROSSI MARIO/.test(reg) && /iPhone · Da fare di ROSSI MARIO: fatto/.test(reg) && /iPhone · Da fare di ROSSI MARIO: cancellato/.test(reg),
@@ -970,7 +979,7 @@ await shot(tel, "dafare-generale");
 await tel.locator('.dfg .dfr:has(.cosa:text-is("ECG")) .dfck').first().click();
 check(await finche(async () => (await tel.locator('.dfg .dfr.fatta').count()) === 1, 8000), "la stessa spunta e lo stesso cestino anche qui");
 await tel.locator('.dfg .dfr.fatta .dfx').click();
-check(await finche(async () => (await tel.locator('.dfg .dfr').count()) === 2, 8000) && !(await notePc()).includes("ECG"), "il cestino la toglie, anche dal PC");
+check(await finche(async () => (await tel.locator('.dfg .dfr').count()) === 2, 8000) && await finche(async () => !(await notePc()).includes("ECG"), 8000), "il cestino la toglie, anche dal PC");
 await tocca(tel, ".dfg .dfhd");
 check(await finche(async () => (await tel.locator(".top button.tit").count()) === 1, 8000), "un tocco sul paziente apre la sua schermata");
 await tocca(tel, '[data-a="indietro"]');
@@ -2433,7 +2442,13 @@ await finche(async () => (await sw.evaluate(() => self.__nPaz || 0)) > nPaz0, 10
 await sospendi(500);
 await tocca(tel, '[data-a="scheda"][data-s="richieste"]');
 await aggiungiNota(tel, "nota dopo la dimissione");
-check(/Dimesso sul PC: niente inviato/.test(await aspettaTel(tel, /Dimesso sul PC/, 10000)), "dimesso sul PC: «Dimesso sul PC: niente inviato»");
+// (3.97.1: la nota va nella coda; il PC la rifiuta, e il telefono lo dice — «Non applicata: dimesso sul PC» — finché non tocchi «OK»)
+check(/Non applicata: dimesso sul PC/.test(await aspettaTel(tel, /Non applicata: dimesso sul PC/, 10000)), "dimesso sul PC: «Non applicata: dimesso sul PC»");
+if (await tel.locator('.top [data-a="coda"]').count()) {
+  await tel.locator('.top [data-a="coda"]').click();
+  for (const b of await tel.locator('[data-a="azok"]').all()) await b.click();
+  if (await tel.locator('[data-a="codachiudi"]').count()) await tel.locator('[data-a="codachiudi"]').last().click();
+}
 check(!(await notePc()).some((t) => /dimissione/.test(t)), "e la nota non arriva");
 await sw.evaluate(() => { self.__rigaPrima = null; });
 await tocca(tel, '[data-a="indietro"]');
@@ -2992,11 +3007,12 @@ check(!!(await statoPonte())?.sessione, "a 2 minuti la sessione c'è ancora");
 await avanti(4 * 60e3);
 check(!(await statoPonte())?.sessione, "a 4 minuti senza comandi la sessione è chiusa");
 await orologio();
-// (3.95, decisione del medico: i pazienti restano a schermo come copia — «dati delle HH:MM» —, l'icona «non collegato»)
+// (3.95, decisione del medico: i pazienti restano a schermo come copia — «aggiornato alle HH:MM» accanto all'icona (3.97.1; prima «dati delle») —, l'icona «non collegato»)
+const copiaOra = () => tel.locator(".stpc small").innerText().catch(() => "");
 await finche(async () => await tel.locator(".stpc.no").count() === 1, 10000);
 const inatt = await testoTel(tel);
-check(/Non collegato/.test(inatt) && /dati delle \d\d:\d\d/.test(inatt) && /ROSSI/.test(inatt) && !/Sessione chiusa/.test(inatt),
-  "il telefono davanti lo dice con l'icona («Non collegato», «dati delle HH:MM»), e i pazienti restano come copia");
+check(/Non collegato/.test(inatt) && /^aggiornato alle \d\d:\d\d$/.test(await copiaOra()) && /ROSSI/.test(inatt) && !/Sessione chiusa/.test(inatt),
+  "il telefono davanti lo dice con l'icona («Non collegato», «aggiornato alle HH:MM»), e i pazienti restano come copia");
 await shot(tel, "tel-7-sessione-chiusa");
 check(await finche(async () => (await $panel(doc, ".pontespia").count()) === 0, 8000), "e sul PC la spia si spegne");
 // (che cosa si vede, da qui in poi: «Sessione chiusa» non deve passare nemmeno per un attimo)
@@ -3040,7 +3056,7 @@ await aspettaTel(tel, /Rileggi/, 15000);
 await tocca(tel, '[data-a="scheda"][data-s="richieste"]');
 await aggiungiNota(tel, "nota C");
 await tocca(tel, '[data-a="scheda"][data-s="esiti"]');
-await aspettaTel(tel, /Da fare salvato sul PC/, 10000);
+await finche(async () => (await notePc()).includes("nota C"), 10000);   // (3.97.1: la coda l'ha portata al PC)
 await $panel(doc, "#ponteoff").click();
 const scollegata = await aspettaTel(tel, /Sessione chiusa/, 10000);
 check(/Chiusa dal PC con «Chiudi la sessione»/.test(scollegata), "«Chiudi la sessione»: il telefono si chiude, «Chiusa dal PC con «Chiudi la sessione»» (con la maiuscola)");
@@ -3059,8 +3075,8 @@ await tel.reload();   // (la sessione di nuovo da capo, senza gestionale)
 check(/ROSSI MARIO/.test(await aspettaTel(tel, /ROSSI MARIO/, 15000)) && !/Mi collego al PC/.test(await testoTel(tel)),
   "riaperta: subito l'elenco salvato (la copia), non «Mi collego al PC…»");
 await shot(tel, "tel-8a-copia-si-collega");   // (l'elenco dalla copia, l'icona che gira — se il PC non ha già risposto)
-check(await finche(async () => /Apri il gestionale sul PC/.test(await tel.locator(".stpc.no").innerText().catch(() => "")), 15000) && /dati delle \d\d:\d\d/.test(await testoTel(tel)),
-  "senza gestionale: l'icona «non collegato» dice «Apri il gestionale sul PC», e l'elenco resta la copia («dati delle HH:MM»), non una rotella per sempre");
+check(await finche(async () => /Apri il gestionale sul PC/.test(await tel.locator(".stpc.no").innerText().catch(() => "")), 15000) && /^aggiornato alle \d\d:\d\d$/.test(await copiaOra()),
+  "senza gestionale: l'icona «non collegato» dice «Apri il gestionale sul PC», e l'elenco resta la copia («aggiornato alle HH:MM»), non una rotella per sempre");
 await shot(tel, "tel-8-elenco-non-letto");
 const doc2 = await ctx.newPage();
 // il gestionale aperto, ma su una pagina che non è la lista né un paziente (qui una che il gestionale finto non
@@ -3068,9 +3084,9 @@ const doc2 = await ctx.newPage();
 await suPagina(doc2, A.worklistUrl.replace("MVPG=PsoLista", "MVPG=PsoAltraPagina"));
 await sospendi(1500);
 await tocca(tel, ".stpc.no");   // (l'icona: riprova)
-await finche(async () => !/dati delle/.test(await testoTel(tel)) || /apri la lista del pronto soccorso/.test(await testoTel(tel)), 15000);
+await finche(async () => !(await tel.locator(".stpc small").count()) || /apri la lista del pronto soccorso/.test(await testoTel(tel)), 15000);
 const altrove = await testoTel(tel);
-check(/ROSSI MARIO/.test(altrove) && !/Elenco non letto|dati delle/.test(altrove) && await tel.locator(".stpc.ok").count() === 1,
+check(/ROSSI MARIO/.test(altrove) && !/Elenco non letto/.test(altrove) && !(await tel.locator(".stpc small").count()) && await tel.locator(".stpc.ok").count() === 1,
   `il gestionale aperto su una pagina che non è la lista né un paziente: un tocco sull'icona dà l'elenco del PC al posto della copia (${altrove.replace(/\s+/g, " ").slice(0, 80)})`);
 await suPagina(doc2, A.worklistUrl);
 await rileggiTel(tel);
@@ -3654,10 +3670,11 @@ sezione("la rete del telefono: ascensore, 5G, presa tagliata, rete lenta");
     self.__eseguiti = [];
     globalThis.ponteOrdina = (d) => { self.__eseguiti.push(d.quesito); return self.__vere.ordina(d); };
     self.__arrivi = []; self.__pezzi = [];
-    globalThis.ponteSuScheda = async (cmd, a) => { if (cmd === "dfAggiungi") await attendi(3000); return self.__vere.scheda(cmd, a); };
+    // (3.97.1: «Da fare» dal telefono è `azione` col tipo dfAggiungi — la coda del telefono)
+    globalThis.ponteSuScheda = async (cmd, a) => { if (cmd === "dfAggiungi" || (cmd === "azione" && a && a.tipo === "dfAggiungi")) await attendi(3000); return self.__vere.scheda(cmd, a); };
     self.__ordini = [];
     globalThis.ponteComando = (s, d) => {
-      if (d && d.cmd === "dfAggiungi") self.__arrivi.push(d.rq);
+      if (d && (d.cmd === "dfAggiungi" || (d.cmd === "azione" && d.tipo === "dfAggiungi"))) self.__arrivi.push(d.rq);
       if (d && d.cmd === "ordina") self.__ordini.push(d.quesito);
       return self.__vere.comando(s, d);
     };
@@ -3673,7 +3690,8 @@ sezione("la rete del telefono: ascensore, 5G, presa tagliata, rete lenta");
   relay.taglia("tel");
   await sospendi(5000);   // intanto il PC l'ha scritto, e la sua risposta non trova il telefono
   await reteV();
-  const visto = await finche(async () => (await v.locator('.dfr:has-text("emogas")').count()) === 1, 20000);
+  // (3.97.1: la voce si vede subito, dalla coda; si aspetta che il PC l'abbia salvata — il segno «in attesa» se ne va)
+  const visto = await finche(async () => (await v.locator('.dfr:has-text("emogas")').count()) === 1 && (await v.locator('.dfr:has-text("emogas") .azs.attesa').count()) === 0, 30000);
   const arrivi = await sw.evaluate(() => self.__arrivi);
   check(visto && arrivi.length >= 2 && new Set(arrivi).size === 1 && await emogas() === 1,
     `la presa cade mentre il PC scrive un promemoria: il telefono lo rimanda col suo numero (${arrivi.length} arrivi), sul PC ce n'è uno solo, e il telefono lo mostra`);

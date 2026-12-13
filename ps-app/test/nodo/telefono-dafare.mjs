@@ -21,7 +21,7 @@ const S = { vista: { nome: "lista", ep: "" }, pazienti: [], appunti: null, pins:
 const stub = {
   vedeDati: () => true, paziente: (ep) => S.pazienti.find((p) => p.ep === ep) || null, chi: (p) => p.nome, statoPc: () => "", ICO: { indietro: "‹", altro: "⋯", dafare: "<svg></svg>" },
   pinDi: (p) => (S.pins[p.ep] ? p.ep : ""), nPin: () => Object.keys(S.pins).length, stampaNo: () => "", staDi: () => "", doveTel: () => "", hhmm: () => "",
-  modoVivo: () => S.modo, mappaScelta: () => null, nTriage: () => 0,
+  modoVivo: () => S.modo, mappaScelta: () => null, nTriage: () => 0, azChip: () => "",
 };
 const nomi = Object.keys(stub);
 const sorgente = pezzo("  const FATTO_MS", "  function rigaDf") + pezzo("  const nDafare", "  // «Da fare» dalla testata") + pezzo("  const em = ", "  // (le schermate senza sessione") + pezzo("  function commutatore()", "  // il cognome (il «breve»");
