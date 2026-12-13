@@ -311,7 +311,8 @@ try {
   await apriTerapiaPannello();
   check(await $p("[data-terpref]").count() === 2, "nel pannello i due preferiti");
   await $p("#terq").fill("keto");
-  check(await $p("[data-terpref]").count() === 1, "la ricerca filtra i preferiti");
+  // (3.98.6: l'elenco sotto la casella si rifà al fotogramma dopo il tasto — la casella resta quella)
+  check(await finche(async () => await $p("[data-terpref]").count() === 1, 3000), "la ricerca filtra i preferiti");
   await $p("#terq").fill("");
   // le etichette di un ordine che aspettano la stampa (un altro paziente) non mandano niente:
   // non spengono «Prepara», e nel ⋯ il reset resta (la ricarica dell'estensione no: quella le perderebbe)

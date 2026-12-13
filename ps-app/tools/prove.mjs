@@ -24,7 +24,7 @@ export const PROVE = [
   "tools/verifica-esempi.mjs", "test/nodo/tutte.mjs",
   "test/valori.mjs", "test/pdftesto.mjs", "test/registra-anonimo.mjs", "test/registra-siss.mjs",
   "test/storico.mjs", "test/editor.mjs", "test/ponte-cripto.mjs", "test/ponte-sicurezza.mjs",
-  "test/presa.mjs", "test/run.mjs", "test/aree.mjs", "test/tabellone.mjs",
+  "test/presa.mjs", "test/run.mjs", "test/aree.mjs", "test/tabellone.mjs", "test/tasti.mjs",
   "test/ext-referti.mjs", "test/ext-storico.mjs", "test/ext-ordine.mjs", "test/ext-sessione.mjs",
   "test/ext-nascosta.mjs", "test/ext-ponte.mjs", "test/ext-registro.mjs", "test/ext-sicurezza.mjs",
   "test/ext-fuori.mjs", "test/ext-mini.mjs", "test/ext-tabellone-pagina.mjs", "test/ext-ovunque.mjs",

@@ -240,12 +240,14 @@ function scheda({ nomePagina = "ROSSI MARIO", sovra = true } = {}) {
     return { farmaciConferma, farmaciStato, farmaciTiene, farmaciInvio, tabellaTrattiene, farmacoComando, farmaciScrive, farmaciSceltaHtml, farmaciAzione, farmaciDoseHtml, farmaciRiepilogo,
       setTB: (x) => { TB = x; }, FARM: () => FARM };`;
   const f = new Function("ask", "sleep", "trTer", "nomeInPagina", "pannelloPonte", "pontePaziente", "pontePazienti", "ponteUrlPaziente", "param", "location",
-    "ugualeTer", "tabellaDisegna", "copiaTesto", "hhmm", "esc", "crypto", "btoa", "document", code)(
+    "ugualeTer", "tabellaDisegna", "copiaTesto", "hhmm", "esc", "crypto", "btoa", "document", "perFotogramma", code)(
     ask, (ms) => new Promise((r) => setTimeout(r, ms)), () => TRACCIA_FINTA, () => nomePagina, () => ({}), () => ({ ep: "700003", name: "ROSSI MARIO", url: PAZ }),
     () => [paz], (p) => p.url, (u, k) => new URL(u).searchParams.get(k), { href: PAZ },
-    (a, b) => String(a).trim().toUpperCase() === String(b).trim().toUpperCase(), () => {}, async () => true, () => "11:52", esc, webcrypto, btoa, { getSelection: () => null });
+    (a, b) => String(a).trim().toUpperCase() === String(b).trim().toUpperCase(), () => {}, async () => true, () => "11:52", esc, webcrypto, btoa, { getSelection: () => null },
+    // (3.98.6) l'anteprima mentre si scrive: un «fotogramma» qui è un giro di setImmediate
+    (fn) => { let t = 0; const f = () => { if (!t) t = setImmediate(() => { t = 0; fn(); }); }; f.ora = () => { clearImmediate(t); t = 0; fn(); }; return f; });
   const panel = { epDiQuesta: () => "700003", runState: "idle", ordini: [] };
-  f.setTB({ ep: "700003", panel, host: { isConnected: true }, scheda: "farmaci", sovra, root: { activeElement: null, getSelection: () => null, contains: () => false } });
+  f.setTB({ ep: "700003", panel, host: { isConnected: true }, scheda: "farmaci", sovra, root: { activeElement: null, getSelection: () => null, contains: () => false, getElementById: () => null, querySelector: () => null } });
   const st = f.farmaciStato("700003");
   st.l = { ...LETTURA, pref: [] };
   st.tf = { ep: "700003", passo: "dose", q: "", voci: null, qVoci: "", cerca: "", errVoci: "", v: { ...D.voce, freq: "", durata: "" }, altro: false, rq: "", stato: "", esito: null, copia: "", nuovo: false };
