@@ -773,7 +773,8 @@
       const l = store.get(TRIAGE_SYNC, null);
       return { ok: true, dati: { ts: t?.ts || 0, righe: Array.isArray(t?.righe) ? t.righe.map((x) => ({ ...x, k: chiaveTriage(x) })) : [], rilegge: !!(r && r.ok),
         ...(!TABELLONE && !(store.get(SMART_URL, null) || {}).url && !(store.get(SMART_TRIAGE, null) || {}).url ? { senzaLink: true } : {}),
-        ...(l && l.ts ? { lettura: { ts: l.ts, fine: l.fine || 0, esito: String(l.esito || "").slice(0, 40), n: l.n || 0, pagine: l.pagine || 0 } } : {}) } };
+        ...(l && l.ts ? { lettura: { ts: l.ts, fine: l.fine || 0, esito: String(l.esito || "").slice(0, 40), n: l.n || 0, pagine: l.pagine || 0,
+          ...(l.diag && typeof l.diag === "object" ? { diag: { link: !!l.diag.link, scelta: !!l.diag.scelta, righe: Number(l.diag.righe) || 0, conto: String(l.diag.conto || "").slice(0, 8) } } : {}) } } : {}) } };
     }
     // «Aggiorna» nella scheda Triage del telefono (o il medico che ci entra): la scheda «Triage» della smart, dietro
     if (cmd === "triageLeggi") return TABELLONE ? { no: "pannello" } : fatto(await triageLeggiQui());
