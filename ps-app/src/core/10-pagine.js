@@ -402,6 +402,33 @@
   // venuto male (la riga che non si vede, l'elenco di un'altra risorsa).
   const ritentabile = (err) => { err.ritentabile = true; return err; };
 
+  // (3.99.3) La pagina di UN paziente, certa, anche senza i pulsanti delle richieste (un login che non ordina, la build
+  // Infermeria): il modulo della scheda clinica (form AmbulatorioPSO con MVPG=PsoEpisodioClinicoAmbulatorio e il suo
+  // EPISODIO_ID), l'indirizzo che non dice un altro episodio, e nessun altro episodio nominato nella pagina (una lista
+  // ne nomina tanti). → { ep, tipo } o { motivo, tipo }. `tipo`: l'MVPG della pagina; nel motivo solo nomi di pagine e
+  // di moduli, mai un dato del paziente.
+  const PAGINA_SCHEDA = "PsoEpisodioClinicoAmbulatorio";
+  function paginaPaziente(doc, baseUrl) {
+    const mvpgUrl = param(baseUrl, "MVPG") || "";
+    const f = doc.querySelector('form[name="AmbulatorioPSO"]');
+    let mvpgForm = "", epForm = "";
+    try { const u = new URL(f ? f.getAttribute("action") || "" : "", baseUrl); mvpgForm = u.searchParams.get("MVPG") || ""; epForm = u.searchParams.get("EPISODIO_ID") || ""; } catch { /* sotto */ }
+    const tipo = mvpgUrl || mvpgForm || "";
+    const nome = `pagina «${tipo || "senza MVPG"}»`;
+    if (!f) return { motivo: `${nome} senza il modulo AmbulatorioPSO della scheda clinica: questa pagina non la conosco`, tipo };
+    if (mvpgForm !== PAGINA_SCHEDA) return { motivo: `${nome}: il modulo AmbulatorioPSO non è della scheda clinica (MVPG «${mvpgForm || "nessuno"}»)`, tipo };
+    if (!epForm) return { motivo: `${nome}: il modulo AmbulatorioPSO senza EPISODIO_ID`, tipo };
+    const epUrl = param(baseUrl, "EPISODIO_ID");
+    if (epUrl && epUrl !== epForm) return { motivo: `${nome}: l'episodio dell'indirizzo non è quello del modulo`, tipo };
+    for (const el of doc.querySelectorAll('a[href*="EPISODIO_ID="], form[action*="EPISODIO_ID="]')) {
+      const m = /[?&]EPISODIO_ID=([^&#]*)/.exec(el.getAttribute("href") || el.getAttribute("action") || "");
+      let v = "";
+      try { v = m ? decodeURIComponent(m[1]) : ""; } catch { v = m ? m[1] : ""; }
+      if (v && v !== epForm) return { motivo: `${nome}: la pagina nomina più di un episodio`, tipo };
+    }
+    return { ep: epForm, tipo: tipo || mvpgForm };
+  }
+
   // Patient page: entry links to open a new richiesta.
   function patientModel(doc, baseUrl) {
     const link = (title) => {

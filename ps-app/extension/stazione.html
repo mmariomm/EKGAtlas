@@ -49,9 +49,51 @@
   li.ko span { color: var(--rosso); } li.warn span { color: var(--ambra); }
   li.vuoto { display: block; color: var(--grigio); }
   .piede { margin-top: 22px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  /* (3.99.3) le due viste: Stampa | Mappa; l'interruttore della Tabella esami */
+  .viste { max-width: 640px; margin: 0 auto 12px; display: flex; gap: 6px; }
+  .viste[hidden] { display: none; }
+  .viste button { background: #fff; color: var(--testo); border: 1px solid #C4D0DC; font-weight: 600; padding: 7px 16px; }
+  .viste button[aria-pressed="true"] { background: var(--blu); color: #fff; border-color: var(--blu); }
+  .interr { display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; font-weight: 600; color: var(--testo); margin: 0; cursor: pointer; }
+  .interr input { width: auto; margin-top: 3px; }
+  .interr small { display: block; font-weight: 400; color: var(--grigio); font-size: 12.5px; }
+  .box.mapbox { max-width: 1150px; }
+  .mtesta { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+  .mtesta b { font-size: 17px; }
+  .mstato { font-size: 13px; color: var(--grigio); }
+  .mstato.vecchia { color: var(--ambra); font-weight: 600; }
+  .mrif { margin: 0 0 10px; }
+  .mnome { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--grigio); margin: 14px 0 6px; }
+  .plan { position: relative; }
+  .t-rosso { --tr: #C62828; } .t-arancione { --tr: #EF6C00; } .t-azzurro { --tr: #1E88E5; } .t-verde { --tr: #2E7D32; } .t-bianco { --tr: #B0BEC5; }
+  .stbed, .starea { position: absolute; box-sizing: border-box; }
+  .stbed { border: 1px dashed #C4D0DC; border-radius: 10px; background: transparent; padding: 5px 6px; overflow: hidden; }
+  .stbed.occ { border: 1px solid #D3DCE6; background: #fff; }
+  .starea { display: flex; flex-direction: column; border-radius: 12px; background: #EEF2F6; padding: 6px; overflow: hidden; }
+  .stname { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #5D7185; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .starbody { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; align-content: flex-start; }
+  .stp { position: relative; display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 26px; padding: 2px 8px 2px 14px; border: 1px solid #D9E2EC; border-radius: 7px; background: #fff;
+         font-size: 13px; font-weight: 600; line-height: 18px; cursor: grab; touch-action: none; user-select: none; }
+  .stp.tri::before { content: ""; position: absolute; left: 4px; top: 5px; bottom: 5px; width: 4px; border-radius: 2px; background: var(--tr); }
+  .stp .stpn { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .stp.attesa { border-style: dashed; border-color: var(--ambra); background: var(--ambraf); }
+  .stp.attesa .ora { font-size: 11px; font-weight: 600; color: var(--ambra); white-space: nowrap; }
+  .stbed .stp { margin-top: 4px; }
+  .ferma .stp { cursor: default; }
+  .over { outline: 2px solid var(--blu); outline-offset: 2px; }
+  .tray { margin-top: 14px; border: 1px dashed #C4D0DC; border-radius: 12px; padding: 8px 10px; min-height: 44px; }
+  .tray .starbody { margin-top: 6px; }
+  .ghost { position: fixed; z-index: 20; pointer-events: none; padding: 3px 10px; border: 1px solid #9DBFDE; border-radius: 6px; background: #fff; box-shadow: 0 8px 20px rgba(9,42,74,.18); font-size: 13px; font-weight: 600; }
+  .trascino, .trascino * { cursor: grabbing !important; }
   @media (max-width: 560px) { body { padding: 16px; } .box { padding: 18px 16px 22px; } .qrsec { grid-template-columns: 1fr; justify-items: center; text-align: center; } .riga2 { grid-template-columns: 1fr; } }
 </style></head><body>
-<div class="box">
+<div class="viste" id="viste" hidden role="group" aria-label="Vista"><button type="button" id="vstampa" aria-pressed="true">Stampa</button><button type="button" id="vmappa" aria-pressed="false">Mappa</button></div>
+<div class="box mapbox" id="mapbox" hidden>
+  <div class="mtesta"><b>Mappa del PS</b><span class="mstato" id="mstato"></span></div>
+  <div class="msg mrif" id="mrif" role="alert"></div>
+  <div id="mappe"></div>
+</div>
+<div class="box" id="stampabox">
   <h1><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/></svg>PS Assist <small id="sottotitolo">· Stazione di stampa</small></h1>
   <p class="intro" id="intro">Questo PC stampa da solo le etichette e i fogli degli ordini del medico.</p>
   <div id="stato" class="stato"><b>…</b></div>
@@ -68,6 +110,11 @@
 
   <h2 class="extra">Nome</h2>
   <div class="campo extra"><div style="flex:1"><label for="nome">Il PC del medico la chiama così</label><input id="nome" maxlength="40" autocomplete="off" spellcheck="false"></div></div>
+
+  <div id="tabsec" hidden>
+    <h2>Nel gestionale</h2>
+    <label class="interr" for="tabon"><input type="checkbox" id="tabon"><span>Tabella esami nel gestionale<small>Sulla pagina del paziente, gli esami di laboratorio e i referti, in sola lettura, con l'accesso di chi è nel gestionale. Niente si chiede o si scrive da qui.</small></span></label>
+  </div>
 
   <h2>Stampanti</h2>
   <div id="sst" class="stato" hidden></div>
@@ -92,4 +139,5 @@
 <script src="sola-lettura.js"></script>
 <script src="qr.js"></script>
 <script src="stazione.js"></script>
+<script src="stazione-mappa.js"></script>
 </body></html>

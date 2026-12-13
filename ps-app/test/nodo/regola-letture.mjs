@@ -43,14 +43,14 @@ function pc() {
   const scheda = (pag) => {
     const conta = { valori: 0, referti: 0 };
     const metodo = new Function("hasExt", "store", "AUTO_CARICA", "Date", "firmaLab", "document", "location", "refertoTipo", "serveLab", "riprovaDaSolo", "labLetto", "segnaFallito",
-      "fallito", "togliFallito", "sleep", "now", "window", `return ({ ${AUTO} });`)(
+      "fallito", "togliFallito", "sleep", "now", "window", "INFERMERIA", `return ({ ${AUTO} });`)(
       () => true, store, "autoCarica.v1", D, () => pag.firma, {}, { href: "" }, (e) => e.tipo, R.serveLab, R.riprovaDaSolo, R.labLetto, R.segnaFallito,
-      R.fallito, R.togliFallito, async () => {}, () => "", { addEventListener() {}, removeEventListener() {} });
+      R.fallito, R.togliFallito, async () => {}, () => "", { addEventListener() {}, removeEventListener() {} }, false);
     return Object.assign(metodo, {
       // (il laboratorio della pagina: a metà, una finestra Risultati; finito, il referto del LIS)
       esiti: [...(pag.lab ? [pag.aMeta ? { kind: "valori", storico: false, tipo: "lab" } : { kind: "referto", id: "L1", tipo: "lab" }] : []), ...(pag.referti || []).map((id) => ({ kind: "referto", id, tipo: "rx" }))],
       refCache: Object.fromEntries((pag.salvati || []).map((id) => [id, 1])),
-      epDiQuesta: () => "E7", finestreMancanti: () => [], ordineInCorso: () => false, refreshRefCache: async () => {}, caricaStorico: async () => {}, conPortale: () => true, log() {}, render() {},
+      epDiQuesta: () => "E7", epLettura: () => "E7", finestreMancanti: () => [], ordineInCorso: () => false, refreshRefCache: async () => {}, caricaStorico: async () => {}, conPortale: () => true, log() {}, render() {},
       refertiMostrati() { return this.esiti.filter((e) => e.kind === "referto" && e.tipo !== "lab"); },
       caricaValori: async () => { conta.valori++; return pag.riesce !== false; }, caricaReferti: async () => { conta.referti++; },
       conta,

@@ -46,7 +46,7 @@
     try { sessionStorage.setItem("psassist:navPannello.v1", JSON.stringify(Date.now())); } catch { /* niente */ }
     location.href = url;
   };
-  const openTab = (url, name) => window.open(url, name);
+  const openTab = (url, name) => { if (INFERMERIA) infRifiuta("scheda", "nessuna scheda si apre da questa build"); return window.open(url, name); };
 
   // Il medico sta scrivendo nel gestionale? Una navigazione decisa dal
   // programma (errore → carrello, revisione, conferma sospesa) non deve mai
@@ -345,7 +345,72 @@
       return r;
     } catch (e) { annota(e, null); throw e; }
   }
+  // ------------------------------------------------ LA PORTA DELLA BUILD INFERMERIA (3.99.3)
+  // In questa build ogni richiesta della pagina passa di qui (fetchDocVero, fetchPdf; openTab e la replica del
+  // visualizzatore sono chiuse del tutto): solo GET, senza corpo, nell'origine della pagina, e solo questi indirizzi —
+  //   1. «pagina»: una finestra Risultati che QUESTA pagina indica (il link «Visualizza Risultati» di una sua riga:
+  //      …/RcsAccessiRisultatiElenco.do con un solo RCS_ACCESSO_ID=<numero>, identico al link della pagina);
+  //   2. «pdf», il primo passo: il rinvio di un referto che QUESTA pagina indica (il link «REFERTO» di una sua riga:
+  //      …/Sa4ViewerExtRedirect.do?…, identico al link della pagina);
+  //   3. «pdf», i passi dopo (al più due, dal visualizzatore che quel rinvio ha dato): un indirizzo dello stesso sito
+  //      che sa di documento (INF_PDF), mai un modulo che scrive (ccsForm, Insert, Delete, Update) né un'uscita.
+  // Tutto il resto: un'eccezione, nel Registro e in INF_RIFIUTI. Niente POST, niente moduli, niente clic sui bottoni
+  // del gestionale, niente schede, niente portale (un rinvio fuori dal sito si ferma in fetchPdf, come sempre).
+  const INF_RIFIUTI = [];
+  const INF_PDF = /uploaddownloadservlet|jasperservlet|get_pdf|refertostream|\.pdf(?:[?&#]|$)|viewer|report|stampa|mimetype=application\/pdf/i;
+  const INF_SCRIVE = /[?&](ccsForm|Insert|Delete|Update|Save|Salva|Conferma)=|logout|logoff|signout|esci\b/i;
+  function infRifiuta(cosa, dettaglio) {
+    const d = String(dettaglio || "").slice(0, 160);
+    INF_RIFIUTI.push({ ts: Date.now(), cosa, dettaglio: d });
+    if (INF_RIFIUTI.length > 50) INF_RIFIUTI.shift();
+    try { console.warn(`PS Assist · Stampa Infermeria: rifiutato (${cosa}) — ${d}`); } catch { /* niente */ }
+    try { if (PANNELLO) PANNELLO.log(`${now()}  Infermeria: rifiutato (${cosa}) — ${d}`); } catch { /* niente */ }
+    throw new StopError("Non in questa build", `${cosa}: ${d}`);
+  }
+  // Il solo indirizzo, senza i numeri del paziente: per il Registro e le eccezioni.
+  const infDove = (u) => { try { const x = new URL(u, location.href); return x.origin + x.pathname; } catch { return "indirizzo non valido"; } };
+  // `pagina`: { risultati: [url…], referti: [url…] } — i link della pagina aperta (la scheda del paziente)
+  function infPermessa({ url, method = "GET", body = null, tipo = "pagina", hop = 0, base = location.href, pagina = null } = {}) {
+    if (String(method).toUpperCase() !== "GET") return `metodo ${method}`;
+    if (body != null) return "con un corpo";
+    let u;
+    try { u = new URL(url, base); } catch { return "indirizzo non valido"; }
+    let origine = "";
+    try { origine = new URL(base).origin; } catch { /* sotto */ }
+    if (u.origin !== origine) return `fuori dal gestionale (${u.origin})`;
+    if (INF_SCRIVE.test(u.href)) return "un indirizzo che scrive o esce";
+    const p = pagina || { risultati: [], referti: [] };
+    if (tipo === "pagina") {
+      if (!/\/RcsAccessiRisultatiElenco\.do$/i.test(u.pathname)) return "non è una finestra Risultati";
+      if (u.searchParams.getAll("RCS_ACCESSO_ID").length !== 1 || !/^\d{1,20}$/.test(u.searchParams.get("RCS_ACCESSO_ID"))) return "finestra Risultati senza il suo numero";
+      if (!p.risultati.includes(u.href)) return "finestra Risultati che questa pagina non indica";
+      return "";
+    }
+    if (tipo === "pdf") {
+      if (hop === 0) {
+        if (!/\/Sa4ViewerExtRedirect\.do$/i.test(u.pathname)) return "non è il rinvio di un referto";
+        if (!p.referti.includes(u.href)) return "referto che questa pagina non indica";
+        return "";
+      }
+      if (hop > 2) return "troppi passi";
+      if (!INF_PDF.test(u.href)) return "un passo che non è un documento";
+      return "";
+    }
+    return `richiesta di tipo ${tipo}`;
+  }
+  // I link della pagina aperta (letti a ogni richiesta: la pagina non cambia sotto, ma non si tiene niente di vecchio)
+  const infPagina = () => ({
+    risultati: risultatiModel(document, location.href).map((r) => r.url),
+    referti: refertiModel(document, location.href).map((r) => r.url),
+  });
+  function infPorta(o) {
+    if (!INFERMERIA) return;
+    const no = infPermessa({ ...o, pagina: infPagina() });
+    if (no) infRifiuta(o.tipo === "pdf" ? "referto" : "richiesta", `${no} · ${String(o.method || "GET").toUpperCase()} ${infDove(o.url)}`);
+  }
+
   async function fetchDocVero(url, { method = "GET", body = null, signal } = {}) {
+    infPorta({ url, method, body, tipo: "pagina" });   // (la build Infermeria: solo le finestre Risultati della pagina)
     // Enforce, not just promise, that nothing ever leaves the hospital origin.
     const target = new URL(url, location.href);
     if (target.origin !== location.origin) {

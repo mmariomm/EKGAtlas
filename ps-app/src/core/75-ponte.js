@@ -166,6 +166,22 @@
       })),
     };
   }
+  // (3.99.3) La mappa condivisa con la stazione di stampa (stazione-sw.js, stmMappaGiro): com'è fatta la stanza e, per ogni
+  // paziente di oggi e chi è al triage, l'episodio (o la chiave del triage), il nome come lo mostra la mappa, il colore
+  // del triage e il posto («letto:id@mappa», «area:id@mappa», «tray»). NIENT'ALTRO: né esami, né note, né «Da fare»,
+  // né età, né allergie (staMappaPulita lo ripulisce di nuovo, sui due PC).
+  function ponteMappaStazione() {
+    const M = ponteMappe(), P = pannelloPonte();
+    const dove = new Map();
+    for (const m of M.mappe) for (const x of [...(m.posti || []), ...(m.ospiti || [])]) dove.set(x.ep, `${x.tipo}:${x.id}@${m.k}`);
+    const pazienti = pontePazienti().filter((x) => !x.prec).map((x) => ({ ep: x.ep, nome: x.breve, triage: x.triage || "", dove: dove.get(x.ep) || "tray" }));
+    const noti = new Set(pazienti.map((x) => x.ep));
+    for (const r of triageOspiti(P.pazModello().pazienti)) {
+      if (!r.k || noti.has(r.k) || !dove.has(r.k)) continue;
+      pazienti.push({ ep: r.k, nome: r.breve || r.nome || "", triage: TRIAGE_COLORI.includes(r.triage) ? r.triage : "", dove: dove.get(r.k) });
+    }
+    return { cols: M.cols, rows: M.rows, mappe: M.mappe.map((m) => ({ k: m.k, nome: m.nome, letti: m.letti, aree: m.aree })), pazienti };
+  }
   // (3.97.1) La coda del telefono (richiesta del medico): le modifiche ai dati di PS Assist — il posto sulla mappa, le
   // voci di «Da fare» — fatte sul telefono anche senza rete, e mandate quando la sessione torna (anche ore dopo).
   // Ognuna porta quello che il telefono aveva visto (`base`): qui si fa solo se è ancora vero; se no «rifiutata»
@@ -763,6 +779,7 @@
     };
     if (cmd === "pazienti") return fatto({ ok: true, dati: pontePazienti(), registro: "elenco dei pazienti" });
     if (cmd === "mappa") return { ok: true, dati: ponteMappe() };
+    if (cmd === "mappaStazione") return { ok: true, dati: ponteMappaStazione() };   // (3.99.3: per la stazione di stampa, stazione-sw.js)
     if (cmd === "eo") return { ok: true, dati: ponteEo() };
     // l'app aperta (o tornata davanti) sull'iPhone: la smart si rilegge dietro, e lo si dice al telefono, che richiede fra poco
     if (cmd === "triage") {

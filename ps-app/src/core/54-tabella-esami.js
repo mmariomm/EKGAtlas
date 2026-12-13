@@ -429,21 +429,50 @@
   // dove il riquadro può esserci: la pagina di un paziente (che ordina: non la
   // lista di un'area), la scheda del medico — non quella di un ordine o del ponte.
   // `tabellaPerche`: "" se può, se no quale pezzo manca (per il Registro).
+  // (3.99.3) Senza i pulsanti delle richieste («Richieste Laboratorio/Radiologia»: un login che non ordina, o la build
+  // Infermeria) la Tabella c'è lo stesso, sulla pagina di un paziente CERTA (paginaPaziente, 10-pagine.js), con la
+  // sola scheda «Esami»: niente Richieste; «Farmaci» solo se la pagina ha il suo pulsante «Terapia» (e mai nella build
+  // Infermeria). Il perché sta nel Registro: «pagina senza i pulsanti delle richieste: solo Esami», e l'MVPG.
   function tabellaPerche(panel) {
     if (!panel) return "nessun pannello";
     if (!hasExt()) return "senza estensione";
-    if (SOLA_LETTURA) return "build di sola lettura";
+    if (SOLA_LETTURA && !INFERMERIA) return "build di sola lettura";
     if (TABELLONE) return "tabellone";
     if (LAVORO) return "scheda di un ordine";
     if (PONTE_VALORI) return "scheda del ponte";
-    if (panel.pageType !== "patient") return `pagina «${panel.pageType}», non del paziente`;
+    const tipo = param(location.href, "MVPG") || "";
+    if (panel.pageType !== "patient") {
+      const pp = paginaPaziente(document, location.href);
+      return `pagina «${panel.pageType}», non del paziente (${pp.motivo || `MVPG «${tipo || "nessuno"}»`})`;
+    }
     if (!panel.entry) return "modello della pagina non letto";
-    if (!(panel.entry.labUrl || panel.entry.radioUrl)) return "nessun link a[title=\"Richieste Laboratorio\"] né a[title=\"Richieste Radiologia\"]: per il pannello è una lista, non un paziente";
-    if (!panel.epDiQuesta()) return "nessun episodio della pagina";
+    if (!(panel.entry.labUrl || panel.entry.radioUrl) && !panel.soloEsami) {
+      return `pagina senza i pulsanti delle richieste (a[title="Richieste Laboratorio"], a[title="Richieste Radiologia"]) e non certa come pagina di un paziente: ${
+        panel.soloEsamiPerche || `pagina «${tipo || "senza MVPG"}»`}`;
+    }
+    if (!panel.epLettura()) return `nessun episodio della pagina (pagina «${tipo || "senza MVPG"}»)`;
     return "";
   }
+  // Le schede del riquadro: «Esami» sempre; «Richieste» solo dove la pagina ordina (i suoi pulsanti); «Farmaci» dove la
+  // pagina ordina, o — senza — se ha il suo pulsante «Terapia». Nella build Infermeria solo «Esami».
+  const terapiaInPagina = () => !!document.querySelector('a[title="Terapia"]');
+  function tabellaSchede(panel) {
+    if (INFERMERIA) return ["esami"];
+    const ordina = !!(panel && panel.entry && (panel.entry.labUrl || panel.entry.radioUrl));
+    return ["esami", ...(ordina ? ["richieste"] : []), ...(ordina || terapiaInPagina() ? ["farmaci"] : [])];
+  }
+  // una scheda che qui non c'è: mai costruita, mai raggiunta (le prove ci provano)
+  function tabellaSchedaQui(panel, k) {
+    if (tabellaSchede(panel).includes(k)) return true;
+    if (INFERMERIA) infRifiuta("scheda della Tabella", `«${k}» non c'è in questa build`);
+    throw new StopError("Non da questa pagina", `«${k}»: la pagina non ha i pulsanti per farlo`);
+  }
   const tabellaPossibile = (panel) => !tabellaPerche(panel);
-  const tabellaAccesa = () => store.get(TAB_ON, false) === true;
+  // (la build Infermeria: l'interruttore sta nella pagina della stazione, «Tabella esami nel gestionale» — in
+  // chrome.storage.local, INF_TAB_ON —, letto all'avvio da bootInfermeria; spento finché non lo si è letto)
+  let INF_TAB_ACCESA = false;
+  const INF_TAB_ON = "infermeria.tabella";
+  const tabellaAccesa = () => (INFERMERIA ? INF_TAB_ACCESA : store.get(TAB_ON, false) === true);
   const tabellaFissa = () => store.get(TAB_FISSA, false) === true;
   // il corpo è in vista: tenuto aperto, o aperto al passaggio
   const tabellaCorpoSu = () => !!TB && (tabellaFissa() || !!TB.sovra);
@@ -580,7 +609,7 @@
     // scheda clinica solo se è una lettura del laboratorio — valori, o il portale —: una scheda nata da un referto
     // archiviato (archiviaReferto) porta l'ora di quel referto, e non diceva «letti alle» di un laboratorio mai letto)
     const lettiAlle = Math.max(oraCopiaLab(panel), Number(panel._labLetto) || 0,
-      Number(((store.get(AUTO_CARICA, {}) || {})[panel.epDiQuesta()] || {}).letto) || 0);
+      Number(((store.get(AUTO_CARICA, {}) || {})[panel.epLettura()] || {}).letto) || 0);
     const legge = !!(panel._refreshAll || panel._sotto || (panel._auto && !panel._auto.labFatto));
     const occupato = !!(panel._refreshAll || panel._sotto || panel._auto || panel._salva);
     // in arrivo: il pannello sta leggendo da sé (o sta per farlo, all'apertura) — la riserva d'altezza
@@ -646,7 +675,8 @@
   // il comando che dice in che modo si è: «📌 Tieni aperta» (fa quello che fa il clic sul bottone) o «Riduci».
   function tabellaTesta(panel, fissa) {
     const scheda = TB.scheda;
-    const tabs = `<span class="tbtabs" role="tablist">${[["esami", "Esami"], ["richieste", "Richieste"], ["farmaci", "Farmaci"]].map(([k, t]) =>
+    const qui = tabellaSchede(panel);
+    const tabs = `<span class="tbtabs" role="tablist">${[["esami", "Esami"], ["richieste", "Richieste"], ["farmaci", "Farmaci"]].filter(([k]) => qui.includes(k)).map(([k, t]) =>
       `<button type="button" role="tab" class="tbtab${scheda === k ? " on" : ""}" data-tbtab="${k}" aria-selected="${scheda === k}">${t}</button>`).join("")}</span>`;
     const n = panel.selected ? panel.selected.size : 0;
     const carrello = scheda === "richieste" && n ? `<span class="tbcarr"><b>${n} ${n === 1 ? "esame" : "esami"}</b> nel carrello</span>` : "";
@@ -689,7 +719,9 @@
       const concl = grave ? GRAVE_ALTRO
         : t && t.stato === "testo" ? anteprimaReferto(t.righe)
         : t && t.stato === "macchina" ? "Solo il tracciato della macchina: nessun referto scritto."
-        : busy ? "leggo…" : err ? "non letto" : salvato ? "salvato su questo PC" : "testo non ancora letto";
+        : busy ? "leggo…" : err ? "non letto" : salvato ? "salvato su questo PC"
+        // (la build Infermeria: lo stato che dice il diario — il referto c'è, e da quando; il testo solo dopo «⭳ Carica i referti»)
+        : INFERMERIA ? `refertato${/\d{1,2}:\d{2}$/.test(e.when || "") ? ` alle ${String(e.when).slice(-5)}` : ""}` : "testo non ancora letto";
       const intero = t && t.stato === "testo" ? t.righe.join("\n") : "";
       const aperto = espansi.has(e.id) && !!intero;
       const apri = apribileTabella(e.id, panel.refCache, hasExt())
@@ -708,10 +740,18 @@
         <span class="tbcn">${x.eseguita ? "in corso · immagini pronte, referto non ancora" : `in corso${attesaDa(x.ts) ? ` da ${esc(attesaDa(x.ts, true))}` : ""}`}</span><span class="tbaz"></span>
       </div>`;
     const nRef = m.referti.length + m.attAltre.length;
+    // (3.99.3) la build Infermeria: i referti si leggono SOLO col bottone «⭳ Carica i referti» (mai all'apertura), sotto il
+    // login di chi è nel gestionale; quelli già salvati su questo PC mostrano il testo e «Apri» (il visore, in sola lettura)
+    const daCaricare = INFERMERIA ? m.referti.filter((e) => !(panel.refCache || {})[e.id]).length : 0;
+    const carRef = INFERMERIA && m.referti.length ? `<button type="button" class="tbleggi" data-tbrefcar="1"${busy || panel._salva || !daCaricare ? " disabled" : ""} title="${
+      esc(daCaricare ? `Legge ${daCaricare === 1 ? "il referto" : `i ${daCaricare} referti`} di questo paziente non ancora salvati su questo PC` : "Tutti i referti sono già salvati su questo PC")}">${
+      panel._salva ? "Leggo i referti…" : "⭳ Carica i referti"}</button>` : "";
+    const quieta = INFERMERIA && nRef ? `<div class="tbleg">Il referto si apre dall'icona del gestionale.</div>` : "";
     const ref = `<section class="tbsez" aria-label="Referti">
         <div class="tbh">Referti${nRef ? ` <span class="m">${[m.referti.length ? `${m.referti.length} ${m.referti.length === 1 ? "referto" : "referti"}` : "",
-          m.attAltre.length ? `${m.attAltre.length} in corso` : ""].filter(Boolean).join(" · ")}</span>` : ""}</div>
+          m.attAltre.length ? `${m.attAltre.length} in corso` : ""].filter(Boolean).join(" · ")}</span>` : ""}${carRef ? ` ${carRef}` : ""}</div>
         ${nRef ? `<div class="tbrefs">${m.referti.map(rigaRef).join("")}${m.attAltre.map(rigaIn).join("")}</div>` : `<div class="tbvuoto">Nessun referto.</div>`}
+        ${quieta}
       </section>`;
     return lab + ref;
   }
@@ -721,6 +761,7 @@
   // casella «Quesito o esame…» coi quesiti, in mezzo (scorre) i profili e gli esami in colonne, in
   // fondo, sempre in vista, la riga dell'ordine, il carrello e la Conferma.
   function tabellaRichieste(panel) {
+    tabellaSchedaQui(panel, "richieste");
     const t = document.createElement("template");
     t.innerHTML = panel.viewIdle(nomeInPagina(), panel.epDiQuesta());
     const via = (sel) => { const el = t.content.querySelector(sel); if (!el) return ""; const h = el.outerHTML; el.remove(); return h; };
@@ -837,6 +878,7 @@
   // Leggere (caricaTerapie): come il telefono, quando il medico apre «Farmaci» o tocca ↻ Rileggi. Senza un iPhone
   // associato il PC non tiene l'ultima lettura: la scheda dietro apre la pagina Terapia, legge, e si chiude.
   async function farmaciLeggi(panel, auto = false, rileggi = false) {
+    tabellaSchedaQui(panel, "farmaci");
     const f = farmaciStato(), chi = farmaciChi(panel);
     if (f.legge || chi.perche) return;
     f.legge = true;
@@ -903,6 +945,7 @@
   // «Conferma per ROSSI M.» (confermaFarmaco): una terapia, una volta. Il numero (rq) resta finché non si sa
   // com'è andata: rimandato, il PC risponde com'è andata e non la rifà. Il paziente si ricontrolla qui, adesso.
   async function farmaciConferma(panel) {
+    tabellaSchedaQui(panel, "farmaci");
     const f = farmaciStato(), s = f.tf, l = f.l;
     if (!s || s.ep !== f.ep || !s.v || !l || s.stato || (s.esito && s.esito.tono !== "err")) return;
     if (farmacoTesto(s.v).length < 3) { s.esito = { tono: "err", testo: "Scrivi la descrizione del farmaco (almeno 3 caratteri)" }; return farmaciRidisegna(); }
@@ -967,6 +1010,7 @@
     ? `<div class="${cl}${p.allergie.k === "ros" ? " ros" : ""}">${esc(p.allergie.t)}</div>` : "");
   const farmaciChiHtml = (p) => `<div class="tfchi">${p.omonimo ? '<span class="tfom">⚠ </span>' : ""}${esc(farmaciChiTesto(p))}</div>`;
   function tabellaFarmaci(panel) {
+    tabellaSchedaQui(panel, "farmaci");
     const f = farmaciStato(), chi = farmaciChi(panel), p = chi.p;
     if (!p) return `<div class="tf"><div class="tfno" role="alert">${esc(chi.perche)}</div></div>`;
     return `<div class="tf">${farmaciChiHtml(p)}${farmaciAllergie(p)}${f.tf && f.tf.ep === chi.ep && f.l ? farmaciFoglio(p, f) : farmaciLista(p, f)}</div>`;
@@ -1061,6 +1105,7 @@
   }
   // i gesti del medico nella scheda «Farmaci» (dal clic della Tabella)
   function farmaciAzione(panel, el) {
+    tabellaSchedaQui(panel, "farmaci");
     const a = el.getAttribute("data-tf"), f = farmaciStato();
     if (a === "leggi") return farmaciLeggi(panel);
     if (a === "rileggi") return farmaciLeggi(panel, false, true);
@@ -1124,11 +1169,12 @@
       if (!tabellaAccesa() || extPersa()) return tabellaTogli();
       const perche = tabellaPerche(panel);
       if (perche) {
-        // (accesa, sulla pagina di un paziente: perché qui no — le altre pagine non sono notizie)
-        if (panel && panel.pageType === "patient" && !LAVORO && !PONTE_VALORI) tabellaDice(panel, `non la metto: ${perche}`);
+        // (accesa, sulla pagina di un paziente — o una pagina di un episodio che non riconosco, PsoEpisodio…: perché qui
+        // no; le altre pagine non sono notizie)
+        if (panel && (panel.pageType === "patient" || /^PsoEpisodio/.test(param(location.href, "MVPG") || "")) && !LAVORO && !PONTE_VALORI) tabellaDice(panel, `non la metto: ${perche}`);
         return tabellaTogli();
       }
-      const ep = panel.epDiQuesta();
+      const ep = panel.epLettura();
       if (TB && (TB.ep !== ep || !TB.host.isConnected)) tabellaTogli();
       const ricordata = Number(tabStore.get(TAB_ALT + ep, 0)) || 0;
       // la prima volta su questo episodio si aspetta la memoria (un attimo): la
@@ -1153,7 +1199,10 @@
           sovra: false, verso: null, suggerisci: false, tAp: 0, tCh: 0, blocco: false, fuoriDa: null };   // (si parte sempre dagli Esiti: le Richieste sono un'azione, non uno stato da ricordare)
         tabellaLega(panel);
         p.dopo.parentNode.insertBefore(host, p.dopo);
-        tabellaDice(panel, `montata — ${p.via}`);
+        const solo = tabellaSchede(panel);
+        tabellaDice(panel, `montata — ${INFERMERIA ? "build Infermeria, solo Esami (sola lettura) · " : solo.length === 1 || !solo.includes("richieste")
+          ? `pagina senza i pulsanti delle richieste: solo Esami${solo.includes("farmaci") ? " (e Farmaci: la pagina ha «Terapia»)" : ""} · ` : ""}pagina «${
+          param(location.href, "MVPG") || (panel.soloEsami && panel.soloEsami.tipo) || "senza MVPG"}» · ${p.via}`);
         if (typeof ResizeObserver === "function") { try { new ResizeObserver(() => tabellaAdatta()).observe(TB.bar); } catch { /* niente */ } }
       }
       tabellaDisegna(panel);
@@ -1178,6 +1227,7 @@
     TB.box.classList.toggle("corposu", su);
     if (!su) { TB.pan.hidden = true; TB.box.classList.remove("su"); if (misura) TB.h = 0; return; }
     TB.pan.hidden = false;
+    if (!tabellaSchede(panel).includes(TB.scheda)) TB.scheda = "esami";   // (una scheda che qui non c'è: si torna agli Esami)
     const testa = tabellaTesta(panel, fissa);
     if (testa !== TB.testa) { TB.testaEl.innerHTML = testa; TB.testa = testa; }
     const rich = TB.scheda === "richieste", farm = TB.scheda === "farmaci";
@@ -1339,12 +1389,14 @@
       // «+N»: apre il corpo (i valori ci sono tutti)
       if (t.closest("#tbpiu")) { if (!tabellaFissa() && !TB.sovra) tabellaApriSovra(panel, { come: "piu" }); return; }
       if (t.closest("#tbcar")) return tabellaCarica(panel);
+      if (t.closest("[data-tbrefcar]")) return tabellaCaricaReferti(panel);
       if (t.closest("[data-tbmanca]")) return tabellaLeggiMancanti(panel);
       // le schede: Esami | Richieste | Farmaci (l'altezza non cambia). Aprire «Farmaci» è il tocco sulla scheda
       // Terapia del telefono: si legge (la prima volta; poi da sé, senza errori) — non col foglio «＋ Farmaco» aperto
       const tab = t.closest("[data-tbtab]");
       if (tab) {
         const k = tab.getAttribute("data-tbtab");
+        if (!tabellaSchede(panel).includes(k)) { try { tabellaSchedaQui(panel, k); } catch { /* detto nel Registro */ } return; }
         if (k !== TB.scheda) {
           TB.scheda = k;
           tabellaDisegna(panel);
@@ -1357,6 +1409,7 @@
       if (tf) { if (!tf.disabled) farmaciAzione(panel, tf); return; }
       // la riga dell'ordine: «Stampa» (le etichette pronte: un tocco, è il medico che vuole il dialogo) e «Apri il carrello»
       const az = t.closest("[data-tbord]");
+      if (az && INFERMERIA) return;   // (nella build Infermeria non c'è nessun ordine: niente da stampare né da aprire)
       if (az) {
         const id = az.getAttribute("data-id"), o = (panel.ordini || []).find((x) => x.id === id);
         if (az.getAttribute("data-tbord") === "stampa") ask({ t: "ordineStampaQui", id });
@@ -1522,7 +1575,8 @@
     tabellaDisegna(panel);
     try {
       await panel.caricaValori().catch(() => {});
-      await panel.caricaReferti().catch(() => {});
+      // (la build Infermeria: i referti solo col loro bottone, «⭳ Carica i referti»)
+      if (!INFERMERIA) await panel.caricaReferti().catch(() => {});
     } finally {
       if (TB) {
         TB.carica = false;
@@ -1530,6 +1584,26 @@
         const nonLab = !!panel.notaPortale || panel.esiti.some((e) => e.kind === "valori" && panel.rottiTab.has(e.id));
         TB.esito = [nonLab ? "Valori non letti" : "", nonRef ? `${nonRef} ${nonRef === 1 ? "referto non letto" : "referti non letti"}` : ""].filter(Boolean).join(" · ");
         if (!nonLab && nonRef) TB.esito = TB.esito.charAt(0).toUpperCase() + TB.esito.slice(1);
+      }
+      panel.render();
+    }
+  }
+
+  // (3.99.3) «⭳ Carica i referti» (solo la build Infermeria): i referti di QUESTO paziente non ancora salvati su questo PC,
+  // col lettore di sempre (caricaReferti → saveAllReferti: la fila, la pausa, l'identità guardata — regola 18: un referto
+  // di un altro paziente non si tiene e non si mostra). Solo da un clic; mai il portale, mai una scheda.
+  async function tabellaCaricaReferti(panel) {
+    if (!INFERMERIA || !TB || TB.carica || panel._salva) return;
+    TB.carica = true; TB.esito = ""; TB.esitoPdf = false;
+    panel.log(`${now()}  Tabella esami: «⭳ Carica i referti» — i referti non ancora salvati su questo PC`);
+    tabellaDisegna(panel);
+    try { await panel.caricaReferti().catch(() => {}); }
+    finally {
+      if (TB) {
+        TB.carica = false;
+        const nonRef = panel.refertiMostrati().filter((e) => typeof panel.refBusy?.[e.id] === "string").length;
+        TB.esito = nonRef ? `${nonRef} ${nonRef === 1 ? "referto non letto" : "referti non letti"}` : "";
+        if (TB.esito) TB.esito = TB.esito.charAt(0).toUpperCase() + TB.esito.slice(1);
       }
       panel.render();
     }
@@ -1574,6 +1648,8 @@
     segnaVisti(panel.episodeId, [id]);
     const buf = bufDaB64(g.data);
     if (!(await panel.vediReferto(e, buf).catch(() => false))) {
+      // (la build Infermeria: niente scheda — il visore, o niente)
+      if (INFERMERIA) { panel.log(`${now()}  Tabella esami: ${shortLabel(e.label)} — il visore non si apre`); panel.render(); return; }
       const url = URL.createObjectURL(new Blob([buf], { type: "application/pdf" }));
       openTab(url, "_blank");
       setTimeout(() => URL.revokeObjectURL(url), 60000);

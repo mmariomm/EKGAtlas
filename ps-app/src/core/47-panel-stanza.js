@@ -13,6 +13,10 @@
     // l'episodio della pagina aperta. La lista del PS non ne ha uno suo: i
     // suoi link portano quello del primo in elenco, che non è «qui».
     epDiQuesta() { return this.episodeId && !this.listaPs() ? this.episodeId : ""; }
+    // (3.99.3) L'episodio da LEGGERE (la Tabella esami, la lettura del laboratorio all'apertura): quello di epDiQuesta,
+    // o — sulla pagina di un paziente certa ma senza i pulsanti delle richieste (paginaPaziente: un login che non
+    // ordina, o la build Infermeria) — il suo. Mai per ordinare: ordini, Richieste e telefono guardano epDiQuesta.
+    epLettura() { return this.epDiQuesta() || (this.soloEsami && this.soloEsami.ep && this.soloEsami.ep === this.episodeId ? this.episodeId : ""); }
     listaPs() { return this.pageType === "patient" && !(this.entry && (this.entry.labUrl || this.entry.radioUrl)); }
     // Richieste | Esiti nella fila delle schede: dove c'è un paziente — la sua
     // pagina, una sua pagina «altra», il carrello di una sua richiesta (lì

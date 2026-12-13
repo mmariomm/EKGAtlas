@@ -116,7 +116,7 @@
     // clic): quelle dell'ultimo secondo e mezzo non si perdono. Tutte, a
     // mucchi di 200.
     registroAlRegistratore(riga) {
-      if (!hasExt() || TABELLONE) return;
+      if (!hasExt() || TABELLONE || INFERMERIA) return;   // (la build Infermeria non ha registratore)
       (this._regRighe = this._regRighe || []).push(senzaQuesito(String(riga)).slice(0, 2000));
       if (!this._regVia) {
         this._regVia = true;

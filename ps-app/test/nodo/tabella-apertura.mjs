@@ -83,16 +83,16 @@ function pc() {
     const conta = { valori: 0, referti: 0 };
     let via = null;
     const metodi = new Function("hasExt", "store", "AUTO_CARICA", "Date", "firmaLab", "document", "location", "refertoTipo", "serveLab", "riprovaDaSolo", "labLetto",
-      "segnaFallito", "fallito", "togliFallito", "sleep", "now", "window", `return ({ ${AUTO} });`)(
+      "segnaFallito", "fallito", "togliFallito", "sleep", "now", "window", "INFERMERIA", `return ({ ${AUTO} });`)(
       () => true, store, "autoCarica.v1", D, () => pag.firma, {}, { href: "" }, (e) => e.tipo, R.serveLab, R.riprovaDaSolo, R.labLetto, R.segnaFallito,
-      R.fallito, R.togliFallito, async () => {}, () => "10:00", { addEventListener: (t, f) => { if (t === "pagehide") via = f; }, removeEventListener() {} });
+      R.fallito, R.togliFallito, async () => {}, () => "10:00", { addEventListener: (t, f) => { if (t === "pagehide") via = f; }, removeEventListener() {} }, false);
     const p = Object.assign(metodi, {
       // (il laboratorio della pagina: a metà, una finestra Risultati; finito, il referto del LIS)
       esiti: pag.lab ? [{ kind: pag.aMeta ? "valori" : "referto", id: "L1", tipo: "lab", storico: false, ts: pag.tsLab || 0 }] : [],
       collapsed: pannello !== "aperto", fissata: pannello === "aperto", refCache: {}, storico: copia.valori ? { righe: [1], letto: copia.letto || 0 } : null,
       // (le finestre Risultati mai lette: la regola «finestre» della 3.98.7 la prova tabella-completa.mjs; qui nessuna)
       finestreMancanti: () => [], rottiTab: new Set(),
-      epDiQuesta: () => "E7", ordineInCorso: () => false, refreshRefCache: async () => {}, caricaStorico: async () => {}, conPortale: () => pag.portale !== false,
+      epDiQuesta: () => "E7", epLettura: () => "E7", ordineInCorso: () => false, refreshRefCache: async () => {}, caricaStorico: async () => {}, conPortale: () => pag.portale !== false,
       log: (x) => righe.push(x), render() {}, refertiMostrati: () => [], risKey: (id) => `ris.E7.${id}`, datiEsiti: () => (copia.valori ? { righe: [1] } : null),
       caricaValori: async () => {
         conta.valori++;
@@ -226,7 +226,7 @@ console.log("\ntabella-apertura (d) · il Registro, e la Tabella spenta");
   check(/aperturaTabella\(x\) \{ return tabellaApertura\(this, x\); \}/.test(leggi("50-panel-referti.js")) && /aperturaFine\(ep, firma, letto\) \{ tabellaAperturaFine\(ep, firma, letto\); \}/.test(leggi("50-panel-referti.js")),
     "il pannello passa alla Tabella (aperturaTabella, aperturaFine), come qui");
   const A80 = leggi("80-avvio.js");
-  check(/panel\.autoCarica\(\{ apertura: true \}\)/.test(A80) && /tabellaAperturaNo\(panel,/.test(A80), "l'avvio della pagina chiede la decisione, e dice perché no quando non legge da sé");
+  check(/panel\.autoCarica\(\{ apertura: true(, \.\.\.\(panel\.soloEsami \? \{ referti: false \} : \{\}\))? \}\)/.test(A80) && /tabellaAperturaNo\(panel,/.test(A80), "l'avvio della pagina chiede la decisione, e dice perché no quando non legge da sé");
 }
 
 console.log(`\ntabella-apertura: ${ok} ✓, ${ko} ✗`);

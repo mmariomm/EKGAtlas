@@ -261,6 +261,23 @@ async function mostraStazione() {
       rin.addEventListener("click", () => { staRinomina = x.id; mostraStazione(); });
       box.append(rin);
     }
+    // (3.99.3) «Mappa condivisa»: la mappa del PS anche sulla pagina di questa stazione, dove l'infermiera sposta i pazienti
+    // (il PC del medico li fa, coi controlli della coda del telefono). Spenta di default, per stazione.
+    if (x.id) {
+      const si = el("input", { type: "checkbox", checked: x.mappa === true });
+      si.style.cssText = "width:auto;margin:0 8px 0 0;vertical-align:-2px";
+      si.addEventListener("change", async () => {
+        si.disabled = true;
+        const r = await chrome.runtime.sendMessage({ t: "stazioneMappa", id: x.id, si: si.checked }).catch(() => null);
+        if (!r || !r.ok) si.checked = !si.checked;
+        si.disabled = false;
+      });
+      const lab = el("label", { className: "stamappa" }, si, el("b", { textContent: "Mappa condivisa" }));
+      lab.style.cssText = "display:block;margin:10px 0 2px;font-weight:600;cursor:pointer";
+      box.append(lab, el("p", { className: "hint", textContent: x.mappa === true
+        ? `La mappa del PS si vede sulla pagina di ${nome}, e lì si spostano i pazienti: ogni spostamento lo fa questo PC, se nel frattempo nessuno l'ha cambiato. Viaggiano solo il nome, il triage e il posto.`
+        : `Spenta: ${nome} non vede la mappa. Accesa, la vede sulla sua pagina (nome, triage e posto: nient'altro) e può spostare i pazienti.` }));
+    }
     box.append(via);
     return box;
   }), ...tolteEl);

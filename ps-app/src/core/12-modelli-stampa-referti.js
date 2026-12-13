@@ -392,6 +392,7 @@
   // asked for. This never hangs and never hijacks the page.
   let harvestSeq = 0;
   function harvestInlinePdf(url, { html, baseUrl, signal, timeoutMs = 6000 } = {}) {
+    if (INFERMERIA) return Promise.reject(new StopError("Non in questa build", "la replica del visualizzatore"));
     return new Promise((resolve, reject) => {
       // (il segno dei messaggi della replica: a caso, non un contatore che uno script della pagina indovina)
       const cb = `__psaH${++harvestSeq}_${[...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, "0")).join("")}`;

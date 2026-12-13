@@ -273,6 +273,7 @@
   // funzione ogni ricorsione ripartiva da zero e il tetto vero era 6+6×6 = 43.
   const MAX_TENTATIVI = 6;
   async function fetchPdf(url, { signal, hop = 0, budget } = {}) {
+    infPorta({ url, method: "GET", tipo: "pdf", hop });   // (la build Infermeria: il rinvio del referto della pagina, e i suoi passi)
     budget = budget || { n: 0 };
     const target = new URL(url, location.href);
     if (target.origin !== location.origin) {
@@ -388,6 +389,8 @@
       // indirizzi si prendono dalla pagina, e questa era l'unica eccezione.
 
       // 3. replay the viewer (sandboxed) and take the URL/Blob it produces
+      // (la build Infermeria no: la replica fa girare gli script del visualizzatore, e quelli chiedono quello che vogliono)
+      if (INFERMERIA) throw new ViewerError(target.href);
       try { return { ...(await harvestInlinePdf(target.href, { html: text, baseUrl: base, signal })), via: "replay del visualizzatore" }; }
       catch (e) {
         if (e?.name === "AbortError") throw e;

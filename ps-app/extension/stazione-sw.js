@@ -56,6 +56,7 @@ const STA = {
   rq: "stazione.rq",             // storage.local: i fogli già ricevuti, per numero (stampati una volta sola)
   visto: "stazione.visto",       // storage.local: quando si è aperta l'ultima volta la pagina (o il popup): il puntino si spegne
   aiutante: "stazione.aiutante", // storage.session: l'ultima prova dell'aiutante di stampa: { ko, ts }
+  mappa: "stazione.mappa",       // storage.session: la mappa condivisa dal PC del medico, e gli spostamenti in coda (3.99.3)
 };
 const STA_NOME = "Infermeria";
 // (3.96.7) come stanno le stazioni (più sotto, «come stanno le stazioni»): quando si sono fatte sentire, su disco al più
@@ -195,6 +196,7 @@ const STM_PRESE = Object.fromEntries(STA_PRESE.map((nome) => [nome, new Presa(no
     stmSentita(x, true);   // (3.96.7: arrivata, o appena andata via — fin qui c'era)
     if (si && x.coppia.revoca) stmDiRevoca(x).catch(() => {});
     if (!si) stmFineSessione(x);
+    if (si && x.coppia.mappa === true) setTimeout(() => stmMappaGiro(true).catch(() => {}), 500);   // (la stazione è arrivata: la mappa subito)
   },
   stato: () => stmScriviStato(),
 })]));
@@ -239,7 +241,7 @@ function stmScriviStato() {
   const sentita = (id) => Math.max((stmSentiteMem && Number(stmSentiteMem[id])) || 0, stm.stazioni.get(id).sentito || 0);
   // (3.96.7: e come sta — la versione, l'ultimo aggiornamento, se è la Stampa Infermeria, quando si è fatta sentire)
   const tutte = stmAttive().map((c) => ({ id: c.id, nome: c.nome, etichetta: c.etichetta, ...(c.alias ? { alias: c.alias } : {}), ...(Number.isFinite(c.fino) ? { fino: c.fino } : {}), dal: c.dal, via: c.via || "", codice: c.codice || "", presente: !!stm.stazioni.get(c.id).presa.pari,
-    ...(staVer(c.ver) ? { ver: c.ver } : {}), ...(c.agg ? { agg: c.agg } : {}), ...(typeof c.solo === "boolean" ? { solo: c.solo } : {}), ...(sentita(c.id) ? { sentito: sentita(c.id) } : {}),
+    ...(staVer(c.ver) ? { ver: c.ver } : {}), ...(c.agg ? { agg: c.agg } : {}), mappa: c.mappa === true, ...(typeof c.solo === "boolean" ? { solo: c.solo } : {}), ...(sentita(c.id) ? { sentito: sentita(c.id) } : {}),
     // (3.98.5) le sue stampanti, come le ha dette, coi nomi che il medico ha dato loro (le Impostazioni: «Rinomina»)
     ...(PsaArchivio.stDiStazione(c) ? { stampanti: PsaArchivio.stDiStazione(c) } : {}) }));
   const p = tutte[0];
@@ -977,6 +979,7 @@ async function stzSaluto(b) {
   try { m = (await PonteCripto.apri(stz.chiavi.salutoTel, b, PonteCripto.TIPO.SALUTO_TEL)).dati; } catch { return; }
   if (!m || m.v !== 1) return;
   if (m.revoca) {   // il PC ha scollegato questa stazione
+    await stzMappaTogli();
     await stzSalutoPc({ revocaVista: true });
     await chrome.storage.local.remove(STA.qui);
     await cassaTogli(STA.qui).catch(() => {});
@@ -1031,13 +1034,14 @@ async function stzDati(b) {
     stzSalutoPc({ riparti: true, ...(eco ? { eco } : {}) });
   }
 }
-// Solo questi: un pezzo di un foglio, e com'è andato un foglio.
+// Solo questi: un pezzo di un foglio, e com'è andato un foglio; «Disinstalla»; (3.99.3) la mappa condivisa.
 async function stzComando(s, d) {
   if (!d || typeof d !== "object" || !Number.isSafeInteger(d.id) || typeof d.cmd !== "string") return;
   let r;
   try {
     r = d.cmd === "stampa" ? await stzStampa(d) : d.cmd === "esito" ? await stzEsito(d)
-      : d.cmd === "disinstalla" ? stzDisinstalla() : d.cmd === "disinstallaEsito" ? await stzDisinstallaEsito() : { ok: false, errore: "Comando sconosciuto" };
+      : d.cmd === "disinstalla" ? stzDisinstalla() : d.cmd === "disinstallaEsito" ? await stzDisinstallaEsito()
+      : d.cmd === "mappa" ? await stzMappaRicevi(d) : { ok: false, errore: "Comando sconosciuto" };
   }
   catch (e) { r = { ok: false, errore: corto(e && e.message || e, 120) }; }
   // (`poi`: quello che comincia solo DOPO che la risposta è partita — «Disinstalla»)
@@ -1071,6 +1075,8 @@ function stzDisinstalla() {
       const segno = async () => { try { await chrome.storage.local.set({ "infermeria.tolta": staOra() }); } catch { /* niente */ } };
       await segno();
       await disSgombera({
+        // (3.99.3) la Stampa Infermeria con la Tabella esami: anche quello che ha messo nel sito del gestionale
+        pagine: typeof self !== "undefined" && self.PSA_INFERMERIA === true,
         ultima: async (passi) => {
           await segno();
           pronti(passi);
@@ -1187,6 +1193,7 @@ async function stzScollega() {
   if (stz.qui.revoca) return;
   stz.qui = { ...stz.qui, revoca: staOra() };
   await chrome.storage.local.set({ [STA.qui]: stz.qui });
+  await stzMappaTogli();
   stz.sessione = null; stz.attesa = null;
   await stzDiRevoca();
   await stzAvvia();
@@ -1250,8 +1257,11 @@ chrome.alarms?.onAlarm.addListener((a) => {
   else staSveglia();   // (la sveglia di prima: via)
   stzAiutante().catch(() => {});
 });
+// (la mappa condivisa, con la pagina della stazione aperta: ogni 5 secondi — il giro guarda chi lo vuole)
+setInterval(() => { if ([...stm.stazioni.values()].some((x) => x.mappaGuarda && x.coppia && x.coppia.mappa === true)) stmMappaGiro().catch(() => {}); }, 5e3);   // (STA_MAPPA_GUARDA, definita più sotto)
 setInterval(() => {
   if (stz.offerta && stz.offerta.scade <= staOra()) stzAvvia(false).catch(() => {});
+  if ([...stm.stazioni.values()].some((x) => x.coppia && x.coppia.mappa === true)) stmMappaGiro().catch(() => {});   // (la mappa condivisa: ogni ~20 s, 5 con la pagina della stazione aperta)
   // (nel ripiego: una chiamata qualunque all'API dell'estensione azzera il riposo del service worker, da Chrome 110 —
   // il solo ping della presa conta da Chrome 116 —: senza, una stazione dormiente ha la presa aperta e non riceve niente)
   if (fuoriRipiego() && ([...stm.stazioni.values()].some((x) => x.presa.ws) || stz.presa.ws)) try { chrome.runtime.getPlatformInfo().catch(() => {}); } catch { /* niente */ }
@@ -1267,6 +1277,175 @@ function staCambio(subito = false) {
       if (stz.qui) await stzAssicura();
     }).catch(() => {});
   }, 300);
+}
+
+// ============================================================= la mappa condivisa (3.99.3)
+// Deciso dal medico: la mappa del PS è CONDIVISA fra lui e l'infermeria. Il verso resta quello di sempre: il PC del medico
+// chiede, la stazione risponde e basta.
+//  - Il PC del medico manda alla stazione la sua mappa (cmd «mappa», cifrata sul canale della stazione) quando cambia e
+//    ogni ~20 secondi (5 con la pagina della stazione aperta) finché la stazione c'è — SOLO se il medico l'ha accesa per
+//    quella stazione («Mappa condivisa», Impostazioni → Stazione di stampa; spenta di default: `mappa` nella coppia).
+//  - La risposta della stazione porta gli spostamenti che l'infermiera ha fatto ({aid, ep, dove, base}, al più
+//    STA_MAPPA_CODA); il PC li fa con la stessa strada della coda del telefono (ponteAzione: solo `posto`, una volta sola
+//    per numero, coi controlli su quello che la stazione aveva visto — il primo vince, un secondo in conflitto è
+//    rifiutato col perché) e ne manda l'esito col giro dopo (subito).
+//  - Cosa viaggia: l'episodio, il nome come lo mostra la mappa, il colore del triage, il posto, e com'è fatta la stanza
+//    (staMappaPulita: nient'altro — né esami, né note, né «Da fare»).
+//  - Si ferma (e una volta dice alla stazione di toglierla: `spenta`) quando il medico la spegne, quando il PC è in
+//    pausa (un altro utente nel gestionale); non manda più a una stazione scollegata, dimenticata, disinstallata o
+//    arrivata alla sua ora di togliersi (stmAttiva).
+// Sulla stazione la mappa sta in memoria e in storage.session (STA.mappa), mai su disco; la toglie lo sgombero.
+const STA_MAPPA_OGNI = 20e3, STA_MAPPA_GUARDA = 5e3, STA_MAPPA_CODA = 5, STA_MAPPA_VECCHIA = 60e3;
+const STA_MAPPA_DOVE = /^(tray|(letto|area):[\w.-]{1,40}@\w{1,8})$/;
+const staId40 = (x) => ((typeof x === "string" || typeof x === "number") && /^[\w.-]{1,40}$/.test(String(x)) ? String(x) : "");
+const staTesto = (x, n) => (typeof x === "string" ? x.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ").replace(/\s+/g, " ").trim().slice(0, n) : "");
+const staCella = (x, max) => (Number.isInteger(x) && x >= 0 && x <= max ? x : 0);
+const STA_TRIAGE = new Set(["ROSSO", "ARANCIONE", "AZZURRO", "VERDE", "BIANCO"]);
+// La mappa, campo per campo: quello che si disegna, e nient'altro (le due parti la passano di qui).
+function staMappaPulita(m) {
+  if (!m || typeof m !== "object" || Array.isArray(m)) return null;
+  const lista = (x, n) => (Array.isArray(x) ? x.slice(0, n).filter((y) => y && typeof y === "object") : []);
+  const mappe = lista(m.mappe, 4).map((x) => ({
+    k: typeof x.k === "string" && /^\w{1,8}$/.test(x.k) ? x.k : "", nome: staTesto(x.nome, 40),
+    letti: lista(x.letti, 120).map((l) => ({ id: staId40(l.id), c: staCella(l.c, 200), r: staCella(l.r, 200), w: staCella(l.w, 40) || 1, h: staCella(l.h, 40) || 1, nome: staTesto(l.nome, 40),
+      ...(["sedia", "box", "barella"].includes(l.forma) ? { forma: l.forma } : {}) })).filter((l) => l.id),
+    aree: lista(x.aree, 60).map((a) => ({ id: staId40(a.id), c: staCella(a.c, 200), r: staCella(a.r, 200), w: staCella(a.w, 200) || 1, h: staCella(a.h, 200) || 1, nome: staTesto(a.nome, 40) })).filter((a) => a.id),
+  })).filter((x) => x.k);
+  const visti = new Set();
+  const pazienti = lista(m.pazienti, 300).map((p) => ({ ep: staId40(p.ep), nome: staTesto(p.nome, 60), triage: STA_TRIAGE.has(p.triage) ? p.triage : "",
+    dove: typeof p.dove === "string" && STA_MAPPA_DOVE.test(p.dove) ? p.dove : "tray" })).filter((p) => p.ep && !visti.has(p.ep) && visti.add(p.ep));
+  return { cols: staCella(m.cols, 200) || 40, rows: staCella(m.rows, 200) || 24, mappe, pazienti };
+}
+// uno spostamento, com'è (la stazione lo scrive, il PC lo rilegge): { aid, ep, dove, base: { dove, occ? } }
+function staMossa(a) {
+  if (!a || typeof a !== "object") return null;
+  const aid = typeof a.aid === "string" && /^st[\w-]{8,38}$/.test(a.aid) ? a.aid : "";
+  const ep = staId40(a.ep), dove = typeof a.dove === "string" && STA_MAPPA_DOVE.test(a.dove) ? a.dove : "";
+  const b = a.base && typeof a.base === "object" ? a.base : {};
+  if (!aid || !ep || !dove) return null;
+  return { aid, ep, dove, base: { ...(typeof b.dove === "string" && STA_MAPPA_DOVE.test(b.dove) ? { dove: b.dove } : {}), ...(typeof b.occ === "string" && /^[\w.-]{0,40}$/.test(b.occ) ? { occ: b.occ } : {}) } };
+}
+
+// ---- sul PC del medico
+const stmPausa = () => typeof pt !== "undefined" && !!pt && !!pt.coppia && !!pt.coppia.pausa;
+const stmMappaVuole = (x) => stmAttiva(x) && x.coppia.mappa === true;
+// perché adesso no ("" = sì)
+const stmMappaPerche = (x) => (!stmAttiva(x) ? "stazione non attiva" : x.coppia.mappa !== true ? "spenta" : stmPausa() ? "pausa" : !x.presa.pari ? "assente" : "");
+// La mappa dal gestionale (una scheda del medico: mappaStazione, 75-ponte.js), al più una volta per giro
+async function stmMappaDalGestionale() {
+  if (typeof ponteSuScheda !== "function") return null;
+  const r = await ponteSuScheda("mappaStazione", {}).catch(() => null);
+  return r && r.ok && r.dati ? staMappaPulita(r.dati) : null;
+}
+const stmMappaFila = { p: Promise.resolve() };
+let stmMappaT = 0;
+// un giro: a ogni stazione accesa e presente la mappa (se è cambiata, o è passato il suo tempo, o ci sono esiti da dire)
+function stmMappaGiro(forza = false) { return staInFila(stmMappaFila, () => stmMappaGiroOra(forza)); }
+async function stmMappaGiroOra(forza) {
+  await staCaricato;
+  let m;   // (una lettura sola per giro, per tutte)
+  for (const x of [...stm.stazioni.values()]) {
+    const perche = stmMappaPerche(x);
+    if (perche) {
+      // spenta o in pausa: la stazione la toglie (una volta) — la stazione assente non la sente, e la sua si fa vecchia da sé
+      if ((perche === "spenta" || perche === "pausa") && x.mappaVista && x.presa.pari) {
+        const s = await stmSessione(x);
+        const r = s ? await stmChiedi(x, s, { cmd: "mappa", spenta: perche }, STA_ATTESA.esito) : null;
+        if (r && r.ok) { x.mappaVista = false; x.mappaFirma = ""; }
+      }
+      continue;
+    }
+    const ogni = x.mappaGuarda ? STA_MAPPA_GUARDA : STA_MAPPA_OGNI;
+    if (!forza && !(x.mappaEsiti || []).length && staOra() - (x.mappaTs || 0) < ogni - 500 && !x.mappaCambiata) continue;
+    if (m === undefined) m = await stmMappaDalGestionale();
+    if (!m) continue;   // (il gestionale chiuso sul PC: niente — la stazione dice «non aggiornata dalle…»)
+    await stmMappaManda(x, m);
+  }
+}
+async function stmMappaManda(x, m) {
+  const esiti = (x.mappaEsiti || []).slice(0, STA_MAPPA_CODA * 2);
+  const s = await stmSessione(x);
+  if (!s) return false;
+  const r = await stmChiedi(x, s, { cmd: "mappa", mappa: m, esiti }, STA_ATTESA.esito);
+  if (!r || !r.ok) return false;
+  x.mappaTs = staOra(); x.mappaVista = true; x.mappaCambiata = false;
+  x.mappaEsiti = (x.mappaEsiti || []).filter((e) => !esiti.includes(e));
+  x.mappaGuarda = !!(r.dati && r.dati.guarda);
+  const mosse = (Array.isArray(r.dati && r.dati.mosse) ? r.dati.mosse : []).slice(0, STA_MAPPA_CODA).map(staMossa).filter(Boolean);
+  if (!mosse.length) return true;
+  for (const a of mosse) x.mappaEsiti = [...(x.mappaEsiti || []), await stmMappaFai(x, a)];
+  // gli esiti, e la mappa di adesso: subito, non fra 20 secondi
+  setTimeout(() => stmMappaGiro(true).catch(() => {}), 0);
+  return true;
+}
+// Uno spostamento della stazione, sul PC: la strada della coda del telefono (ponteAzione, ponte-sw.js), solo `posto`.
+async function stmMappaFai(x, a) {
+  if (stmPausa()) return { aid: a.aid, ok: false, errore: "il PC del medico è in pausa: un altro utente nel gestionale" };
+  if (typeof ponteAzione !== "function") return { aid: a.aid, ok: false, errore: "il PC del medico non può farlo adesso" };
+  const r = await ponteAzione({ cmd: "azione", aid: a.aid, tipo: "posto", ep: a.ep, dove: a.dove, base: a.base }).catch(() => null);
+  if (r && r.ok) {
+    stmNota(`${stmEtichetta(x)}: un posto sulla mappa${r.dati && r.dati.esito === "gia" ? " (già così)" : ""}`);
+    return { aid: a.aid, ok: true };
+  }
+  return { aid: a.aid, ok: false, errore: corto((r && r.errore) || "il PC del medico non ha risposto", 160), ...(r && r.rifiutata ? { rifiutata: true } : {}) };
+}
+// «Mappa condivisa» per una stazione (Impostazioni del PC del medico)
+async function stazioneMappa(id, si) {
+  const x = stmDi(id);
+  if (!x || !stmAttiva(x)) return { ok: false, why: "stazione non trovata" };
+  await stmSalva(x, { mappa: si === true });
+  await stmScriviStato();
+  stmMappaGiro(true).catch(() => {});
+  return { ok: true };
+}
+
+// ---- sulla stazione
+// { m, ts (quando è arrivata), coda: [mossa + {ts}], rifiuti: [{ aid, ep, motivo, ts }], via?: "spenta"|"pausa" } — in memoria
+// e in storage.session (la pagina la legge da lì), mai in storage.local
+const stzMappa = { m: null, ts: 0, coda: [], rifiuti: [], via: "" };
+const stzMappaScrivi = () => chrome.storage.session.set({ [STA.mappa]: { m: stzMappa.m, ts: stzMappa.ts, coda: stzMappa.coda, rifiuti: stzMappa.rifiuti.slice(-5), via: stzMappa.via } }).catch(() => {});
+async function stzMappaTogli(via = "") {
+  stzMappa.m = null; stzMappa.ts = 0; stzMappa.coda = []; stzMappa.rifiuti = []; stzMappa.via = via;
+  if (via) await stzMappaScrivi(); else await chrome.storage.session.remove(STA.mappa).catch(() => {});
+}
+// (un service worker ripartito: quello che c'era in storage.session)
+const stzMappaPronta = (async () => {
+  const v = (await chrome.storage.session.get(STA.mappa).catch(() => ({})))[STA.mappa];
+  if (v && typeof v === "object") Object.assign(stzMappa, { m: staMappaPulita(v.m), ts: Number(v.ts) || 0, coda: (Array.isArray(v.coda) ? v.coda : []).map((a) => (staMossa(a) ? { ...staMossa(a), ts: Number(a.ts) || 0 } : null)).filter(Boolean).slice(0, STA_MAPPA_CODA),
+    rifiuti: Array.isArray(v.rifiuti) ? v.rifiuti.slice(-5) : [], via: typeof v.via === "string" ? v.via : "" });
+})().catch(() => {});
+// cmd «mappa», dal PC del medico: la mappa nuova (o `spenta`), gli esiti degli spostamenti di prima; la risposta porta quelli in coda
+async function stzMappaRicevi(d) {
+  await stzMappaPronta;
+  if (d.spenta) { await stzMappaTogli(d.spenta === "pausa" ? "pausa" : "spenta"); return { ok: true, dati: {} }; }
+  const m = staMappaPulita(d.mappa);
+  if (!m) return { ok: false, errore: "mappa non valida" };
+  for (const e of Array.isArray(d.esiti) ? d.esiti.slice(0, STA_MAPPA_CODA * 2) : []) {
+    const i = e && typeof e.aid === "string" ? stzMappa.coda.findIndex((a) => a.aid === e.aid) : -1;
+    if (i < 0) continue;
+    const [a] = stzMappa.coda.splice(i, 1);
+    if (!e.ok) stzMappa.rifiuti = [...stzMappa.rifiuti, { aid: a.aid, ep: a.ep, motivo: staTesto(e.errore, 160) || "il PC del medico non l'ha fatta", ts: staOra() }].slice(-5);
+  }
+  stzMappa.m = m; stzMappa.ts = staOra(); stzMappa.via = "";
+  await stzMappaScrivi();
+  return { ok: true, dati: { mosse: stzMappa.coda.map(({ aid, ep, dove, base }) => ({ aid, ep, dove, base })), guarda: await stzPagina().catch(() => false) } };
+}
+// uno spostamento sulla pagina della stazione: in coda (lo porta la risposta al giro dopo del PC del medico)
+async function stzMappaSposta(msg) {
+  await stzMappaPronta;
+  if (!stzAttiva() || !stz.qui.conferma) return { ok: false, why: "la stazione non è collegata" };
+  if (!stzMappa.m || staOra() - stzMappa.ts > STA_MAPPA_VECCHIA || !stz.presa.pari) return { ok: false, why: "la mappa non è aggiornata: il PC del medico non risponde" };
+  if (stzMappa.coda.length >= STA_MAPPA_CODA) return { ok: false, why: "aspetta che il PC del medico faccia gli spostamenti di prima" };
+  const p = stzMappa.m.pazienti.find((x) => x.ep === staId40(msg.ep));
+  if (p && stzMappa.coda.some((x) => x.ep === p.ep)) return { ok: false, why: "questo paziente ha già uno spostamento che aspetta il PC del medico" };
+  // (quello che la stazione vedeva: il posto di adesso, e chi c'è nel letto dove va — il PC lo ricontrolla, ponteAzione)
+  const occ = p && /^letto:/.test(String(msg.dove || "")) ? (stzMappa.m.pazienti.find((x) => x.ep !== p.ep && x.dove === msg.dove) || {}).ep || "" : "";
+  const a = staMossa({ aid: "st" + PonteCripto.b64u(PonteCripto.casuale(12)), ep: msg.ep, dove: msg.dove, base: { dove: p ? p.dove : "", occ } });
+  if (!p || !a) return { ok: false, why: "spostamento non valido" };
+  if (a.dove === p.dove) return { ok: true, gia: true };
+  stzMappa.coda = [...stzMappa.coda, { ...a, ts: staOra() }];
+  await stzMappaScrivi();
+  return { ok: true, aid: a.aid };
 }
 
 // Le pagine dell'estensione (la stazione, le impostazioni del PC). Le chiavi non escono mai di qui.
@@ -1297,6 +1476,9 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   // (3.98.5) il nome di una stampante (di una stazione, `sta`; o di questo PC)
   if (msg.t === "stazioneStampanteRinomina") return fai(() => stampanteRinomina({ sta: msg.sta, tipo: msg.tipo, stampante: msg.stampante, nome: msg.nome }));
   if (msg.t === "stazioneScollega") return fai(async () => { if (msg.ruolo === "stazione") { await stzScollega(); return { ok: true }; } return stmScollegaDa(msg); });
+  // (3.99.3) la mappa condivisa: sul PC del medico l'interruttore per una stazione; sulla stazione uno spostamento
+  if (msg.t === "stazioneMappa") return fai(() => stazioneMappa(msg.id, msg.si === true));
+  if (msg.t === "stazioneSposta") return fai(() => stzMappaSposta(msg));
   reply({ ok: false, why: "richiesta sconosciuta" });
 });
 // Installata o aggiornata: una volta, le prese che servono (le pagine aperte hanno il codice di prima)
@@ -1311,3 +1493,13 @@ const staCaricato = (async () => {
   stzPuntinoOra();
   stzAiutante().catch(() => {});
 })().catch(() => {});
+// (3.99.3) La mappa condivisa, sul PC del medico: cambiata nel gestionale (lo specchio del tabellone: i posti e i pazienti)
+// — al giro dopo, subito; e la pausa che arriva o se ne va (un altro utente nel gestionale).
+chrome.storage.onChanged.addListener((ch, area) => {
+  if (area !== "local") return;
+  const cambiata = !!ch["tabellone.specchio"], pausa = !!ch["ponte.coppia"];
+  if (!cambiata && !pausa) return;
+  let serve = false;
+  for (const x of stm.stazioni.values()) if (x.coppia && x.coppia.mappa === true) { x.mappaCambiata = true; serve = true; }
+  if (serve) { clearTimeout(stmMappaT); stmMappaT = setTimeout(() => stmMappaGiro().catch(() => {}), 1000); }
+});

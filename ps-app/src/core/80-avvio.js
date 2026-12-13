@@ -135,7 +135,72 @@
     specchia(null);   // lo specchio, appena arrivati
   }
 
+  // ============================================================ BUILD INFERMERIA (3.99.3)
+  // La build «Stampa Infermeria» nel gestionale (PSA_INFERMERIA): SOLO la Tabella esami, scheda «Esami», in sola
+  // lettura, sotto il login di chi è nel gestionale. Parte per prima, prima di tutto il resto di boot(): niente
+  // smartSync, niente «Aggiorna da solo» (segueAvvia), niente ordini, niente conferme sorvegliate, niente stampe, niente
+  // telefono, niente schede dietro, niente portale, niente pill né pannello, niente anteprime sulle icone, niente diagnosi.
+  // Del pannello si costruisce solo il MODELLO che la Tabella legge (Object.create: niente costruttore — nessun ospite
+  // nella pagina, nessun tasto, nessun ascolto); il suo render è la Tabella. Le richieste: infPorta (05-utili.js).
+  //  0. la stazione si sta togliendo (12 ore, o «Disinstalla»): via quello che questa build ha nel sito, e basta;
+  //  1. l'interruttore della pagina della stazione («Tabella esami nel gestionale»): spento, niente;
+  //  2. la pagina di UN paziente, certa (paginaPaziente) — se no, niente;
+  //  3. la Tabella, e all'apertura i valori dalle finestre Risultati (la regola di sempre); i referti solo col loro bottone.
+  function infPulisciPagina() {
+    for (const m of [sessionStorage, localStorage]) {
+      try { for (const k of Object.keys(m)) if (k.startsWith(INF_NS) || (m === sessionStorage && k.startsWith(NS))) m.removeItem(k); } catch { /* niente */ }
+    }
+    try { if (self.caches) caches.keys().then((l) => Promise.all(l.filter((k) => /^psassist/i.test(k)).map((k) => caches.delete(k)))).catch(() => {}); } catch { /* niente */ }
+  }
+  const INF_VIA = ["infermeria.tolta", "disinstalla.via"];
+  function infModello(pp) {
+    const panel = Object.create(Panel.prototype);
+    Object.assign(panel, {
+      pageType: "patient", episodeId: findEpisodeId(document, location.href),
+      // (mai i pulsanti delle richieste, anche se il login li ha: qui l'episodio viene solo da paginaPaziente — certo)
+      entry: { labUrl: null, radioUrl: null }, soloEsami: pp, soloEsamiPerche: pp.motivo || "",
+      esiti: esitiModel(document, location.href), selected: new Map(), ordini: [], logLines: [], rottiTab: new Set(), refBusy: {}, refCache: {},
+      storico: null, storicoAltri: "", soloAlterati: false, collapsed: true, view: null, message: null, runState: null, portale: "", striscia: null,
+      root: document.createElement("div").attachShadow({ mode: "open" }),
+    });
+    panel.render = () => tabellaEsami(panel);
+    panel.segnala = () => {};   // (niente striscia: c'è solo la Tabella)
+    return panel;
+  }
+  async function bootInfermeria() {
+    let o = {};
+    try { o = await chrome.storage.local.get([INF_TAB_ON, ...INF_VIA]); } catch { o = {}; }
+    if (INF_VIA.some((k) => o[k])) { infPulisciPagina(); return; }
+    if (!SA4PSO || !IN_PSO) return;
+    try {
+      chrome.storage.onChanged.addListener((ch, area) => {
+        if (area !== "local") return;
+        if (INF_VIA.some((k) => ch[k] && ch[k].newValue)) { INF_TAB_ACCESA = false; tabellaTogli(); infPulisciPagina(); return; }
+        if (ch[INF_TAB_ON]) { INF_TAB_ACCESA = ch[INF_TAB_ON].newValue === true; if (PANNELLO) tabellaEsami(PANNELLO); else if (INF_TAB_ACCESA) infMonta(); }
+      });
+    } catch { /* estensione ricaricata */ }
+    INF_TAB_ACCESA = o[INF_TAB_ON] === true;
+    if (INF_TAB_ACCESA) infMonta();
+  }
+  function infMonta() {
+    if (PANNELLO || document.getElementById("psassist-host")) return;
+    if (classify(document) === "login") return;
+    const pp = paginaPaziente(document, location.href);
+    if (!pp.ep || pp.ep !== findEpisodeId(document, location.href) || eListaArea(document, location.href)) {
+      try { console.info(`PS Assist · Stampa Infermeria: la Tabella esami non si mette — ${pp.motivo || "l'episodio della pagina non è certo"}`); } catch { /* niente */ }
+      return;
+    }
+    const panel = infModello(pp);
+    PANNELLO = panel;
+    tabellaEsamiAvvia(panel, Promise.resolve());
+    // all'apertura: i referti già salvati su questo PC (e il loro testo), poi i valori se servono (serveLab, letturaApertura)
+    panel.refreshRefCache().catch(() => {});
+    panel.autoCarica({ referti: false, apertura: true }).catch(() => {});
+  }
+
   function boot() {
+    // (3.99.3) la build Infermeria: per prima, prima di ogni lettura, scrittura, scheda o telefono
+    if (INFERMERIA) { bootInfermeria().catch(() => {}); return; }
     if (TABELLONE) { bootTabellone(); return; }
     if (document.getElementById("psassist-host")) return;
     // The portal's multi-day table: here the panel does not order anything and
@@ -457,6 +522,13 @@
       // la lista di un'area ha, riga per riga, i link per ordinare di ognuno:
       // non è la pagina di un paziente (quello del primo in elenco)
       if (eListaArea(document, location.href)) panel.entry = { labUrl: null, radioUrl: null };
+      // (3.99.3) senza i pulsanti delle richieste (un login che non ordina): la pagina di UN paziente certa? Allora la
+      // Tabella esami c'è lo stesso, solo «Esami» (epLettura). Niente ordini: il pannello la tratta come prima.
+      else if (!(panel.entry.labUrl || panel.entry.radioUrl)) {
+        const pp = paginaPaziente(document, location.href);
+        if (pp.ep && pp.ep === panel.episodeId) panel.soloEsami = pp;
+        else panel.soloEsamiPerche = pp.motivo || "l'episodio della pagina non è certo";
+      }
       panel.esiti = esitiModel(document, location.href);
       // le richieste che la pagina elenca, con il loro stato: per la riga dei
       // Pazienti, le Dimissioni e le Richieste (solo la pagina del paziente,
@@ -563,7 +635,8 @@
       // (all'apertura, e basta: nessun orologio che ricontrolla — un laboratorio a metà si rilegge aprendo il
       // paziente o i suoi Esiti dopo 30 minuti, serveLab; i referti salvati non cambiano più; ↻ subito)
       // (con la Tabella esami accesa, l'apertura decide anche con la sua regola — letturaApertura, 54 — e lo dice nel Registro)
-      if (daSolo) panel.autoCarica({ apertura: true }).catch(() => {});
+      // (una pagina senza i pulsanti delle richieste: i valori sì, i referti solo da un clic)
+      if (daSolo) panel.autoCarica({ apertura: true, ...(panel.soloEsami ? { referti: false } : {}) }).catch(() => {});
       else tabellaAperturaNo(panel, ripresa ? "un giro da riprendere in questa scheda" : pending ? "una richiesta da confermare in questa scheda" : "scheda di un ordine o del ponte");
       // (la scheda dei valori del ponte legge e basta: niente conferme né stampe da qui)
       if (PONTE_VALORI) { ponteValoriQui(panel); return; }
