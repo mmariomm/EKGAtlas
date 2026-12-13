@@ -45,7 +45,8 @@ check(gestFull && gestFull.matches.includes(GEST) && json(gestFull.exclude_match
 {
   let prima = "";
   try { prima = execFileSync("git", ["show", "527037f:ps-app/extension/manifest.json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch { prima = ""; }
-  check(!prima || prima === leggi("extension/manifest.json"), prima ? "il manifest del medico: byte per byte quello della 3.99.2" : "(git non c'è: il confronto col manifest della 3.99.2 salta)");
+  const senzaVersione = (t) => t.replace(/"version": "[^"]+"/, '"version": "x"');
+  check(!prima || senzaVersione(prima) === senzaVersione(leggi("extension/manifest.json")), prima ? "il manifest del medico: byte per byte quello della 3.99.2 (tranne il numero di versione)" : "(git non c'è: il confronto col manifest della 3.99.2 salta)");
 }
 check(/self\.PSA_INFERMERIA = false;/.test(leggi("extension/sola-lettura.js")) && /self\.PSA_SOLA_LETTURA = false;/.test(leggi("extension/sola-lettura.js")),
   "la sorgente (build del medico): PSA_INFERMERIA e PSA_SOLA_LETTURA spente");
