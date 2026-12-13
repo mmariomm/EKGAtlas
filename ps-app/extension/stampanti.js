@@ -160,8 +160,20 @@ async function rispondi(stampante, risposta) {
   return prova("etichette");
 }
 $("sric").addEventListener("click", controlla);
+// (3.98.6) Mentre il medico scrive un nome («Rinomina»), la pagina non si ridisegna sotto le sue dita: un ridisegno
+// rifaceva il campo col nome di prima, e quello che aveva scritto spariva. Si ridisegna quando lascia il campo.
+let rinviati = null;
+function dopoIlNome(fn) {
+  const a = document.activeElement;
+  if (!(a && a.tagName === "INPUT" && a.type === "text" && (stRin || staRinomina))) return fn();
+  if (!rinviati) {
+    rinviati = new Set();
+    a.addEventListener("blur", () => { const l = rinviati; rinviati = null; for (const f of l || []) f(); }, { once: true });
+  }
+  rinviati.add(fn);
+}
 // le scelte cambiano anche a ogni stampa (l'esito), e «dove» dal menu ⋯ del pannello
-chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && (ch.stampa || ch.stampaEsito || ch["stampa.alias"])) { mostra(); mostraStazione(); } });
+chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && (ch.stampa || ch.stampaEsito || ch["stampa.alias"])) dopoIlNome(() => { mostra(); mostraStazione(); }); });
 controlla();
 
 // Le stazioni di stampa collegate (stazione-sw.js: le collega l'iPhone, col QR
@@ -253,5 +265,5 @@ async function mostraStazione() {
     return box;
   }), ...tolteEl);
 }
-chrome.storage.onChanged.addListener((ch, area) => { if ((area === "session" && ch.stazione) || (area === "local" && (ch["stazione.avviso"] || ch["stazione.tolte"]))) mostraStazione(); });
+chrome.storage.onChanged.addListener((ch, area) => { if ((area === "session" && ch.stazione) || (area === "local" && (ch["stazione.avviso"] || ch["stazione.tolte"]))) dopoIlNome(mostraStazione); });
 mostraStazione();

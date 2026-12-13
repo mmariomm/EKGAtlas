@@ -2,7 +2,10 @@
 // (i suoi file), così si apre subito anche con la rete lenta. I dati dei
 // pazienti non passano mai di qui: viaggiano cifrati sulla presa del ponte e
 // restano nella memoria della pagina.
-const CASSA = "ponte-guscio-1";
+// Il nome della cassa cambia con le versioni che cambiano il guscio (3.99.0: app.js e app.css insieme — la coda
+// del gestionale e i tasti): un sw.js diverso si reinstalla, scarica tutto il guscio nuovo in una volta e butta la
+// cassa vecchia, così app.js nuovo non si apre mai con l'app.css di prima (la rete lenta, i 3 secondi qui sotto).
+const CASSA = "ponte-guscio-3.99.0";
 const GUSCIO = ["./", "app.js", "app.css", "cripto.js", "etichetta.js", "jsqr.min.js", "manifest.webmanifest", "icona.svg", "icona-180.png", "icona-192.png", "icona-512.png"];
 const DEL_GUSCIO = new Set(GUSCIO.map((f) => new URL(f, self.registration.scope).pathname));
 

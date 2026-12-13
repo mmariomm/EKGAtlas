@@ -891,9 +891,11 @@
     s.cerca = q; s.errVoci = "";
     farmaciRidisegna();
     const r = await farmaciChiedi({ cmd: "terapiaCerca", ep: s.ep, q }, FARM_LEGGI_MS);
-    if (r && r.ok) { s.voci = Array.isArray(r.dati && r.dati.voci) ? r.dati.voci : []; s.qVoci = q; }
-    else s.errVoci = r && r.perso ? "Il PC non ha risposto" : (r && r.errore) || "Tendina non letta";
     s.cerca = "";
+    // (3.98.6) intanto ha cambiato il nome scritto: la risposta di prima non si mostra (né si scrive nella casella)
+    if (FARM === f && f.tf === s && farmaciNome(f).toLowerCase() !== q.toLowerCase()) s.errVoci = "";
+    else if (r && r.ok) { s.voci = Array.isArray(r.dati && r.dati.voci) ? r.dati.voci : []; s.qVoci = q; }
+    else s.errVoci = r && r.perso ? "Il PC non ha risposto" : (r && r.errore) || "Tendina non letta";
     if (FARM !== f || f.tf !== s) return;
     farmaciRidisegna();
     if (s.ancora) { s.ancora = false; farmaciCerca(); }
@@ -990,6 +992,14 @@
   // niente («Inserisci: FUROSEMIDE 20MG · Dose 20 · Unità mg · Via ev · di serie»); poi i preferiti col suo nome; la
   // tendina del gestionale solo a richiesta, col nome soltanto.
   function farmaciSceltaHtml(f) {
+    const s = f.tf;
+    return `<div class="tfcapo"><b>Farmaco</b><button type="button" class="tfchiudi" data-tf="chiudi">Chiudi</button></div>
+      <input id="tfq" class="tfq" type="search" autocomplete="off" spellcheck="false" placeholder="es. furosemide 20 mg ev" aria-label="Scrivi il farmaco" value="${esc(s.q)}">
+      <div id="tfsotto">${farmaciSottoHtml(f)}</div>`;
+  }
+  // (3.98.6) quello che sta sotto la casella: rifatto da solo mentre si scrive (farmaciAnteprima, una volta per
+  // fotogramma), la casella resta quella. Il testo scritto non si tocca: si normalizza la copia per leggerlo.
+  function farmaciSottoHtml(f) {
     const s = f.tf, qq = s.q.replace(/\s+/g, " ").trim(), q = qq.toLowerCase(), x = farmacoLibero(qq, farmaciOpz(f)), nome = x.nome.replace(/\s+/g, " ").trim(), nb = nome.toLowerCase();
     const pref = (f.l.pref || []).map((v, i) => ({ v, i })).filter(({ v }) => !q || v.descr.toLowerCase().includes(q) || (nb.length >= 3 && v.descr.toLowerCase().includes(nb))).slice(0, 30);
     const voce = (dati, b, sotto) => `<button type="button" class="tfvoce" ${dati}><b>${esc(b)}</b>${sotto ? `<span>${esc(sotto)}</span>` : ""}</button>`;
@@ -1006,9 +1016,7 @@
       <span class="tfchips">${farmacoChips(x).map(([k, val]) => `<i>${esc(k)} <b>${esc(val)}</b></i>`).join("")}</span></button></div>` : "";
     const cerca = nome.length >= 3 && nome.length <= 60 && !s.cerca && nb !== s.qVoci.toLowerCase()
       ? `<button type="button" class="tflink" data-tf="cerca">Cerca anche nella tendina del gestionale: «${esc(nome)}»</button>` : "";
-    return `<div class="tfcapo"><b>Farmaco</b><button type="button" class="tfchiudi" data-tf="chiudi">Chiudi</button></div>
-      <input id="tfq" class="tfq" type="search" autocomplete="off" spellcheck="false" placeholder="es. furosemide 20 mg ev" aria-label="Scrivi il farmaco" value="${esc(s.q)}">
-      ${ins || (pref.length ? "" : `<div class="tfvuoto">Scrivi il farmaco come va nella terapia: lo inserisco così, senza la tendina.</div>`)}
+    return `${ins || (pref.length ? "" : `<div class="tfvuoto">Scrivi il farmaco come va nella terapia: lo inserisco così, senza la tendina.</div>`)}
       ${pref.length ? `<div class="tflbl">Preferiti</div><div class="tfcarta">${pref.map(({ v, i }) => voce(`data-tf="pref" data-i="${i}"`, v.descr, farmacoDose(v) || "senza dose")).join("")}</div>` : ""}
       ${tendina ? `<div class="tflbl">Tendina del gestionale</div>${tendina}` : ""}${cerca}`;
   }
@@ -1076,10 +1084,9 @@
     if (!s || !TB || TB.scheda !== "farmaci" || !t || !t.id) return;
     if (t.id === "tfq") {
       if (e.type !== "input") return;
+      // (3.98.6) un tasto: il testo, e basta; la riga «Inserisci: …» e i preferiti al prossimo fotogramma (farmaciAnteprima)
       s.q = t.value;
-      // (scrivere non chiede niente al PC: la riga «Inserisci» è di qui; le voci cercate valgono per il loro nome)
-      if (farmaciNome(f).toLowerCase() !== s.qVoci.toLowerCase()) Object.assign(s, { voci: null, qVoci: "", errVoci: "" });
-      farmaciRidisegna();
+      farmaciAnteprima();
       return;
     }
     const k = FARM_CAMPI[t.id];
@@ -1089,8 +1096,27 @@
     else s.v[k] = t.value;
     if (k === "via") delete s.v.viaSerie;   // (scelta da lui: non è più di serie)
     if (s.esito && s.esito.tono === "err") s.esito = null;
-    farmaciRidisegna();
+    // (3.98.6) scrivendo la dose (una casella di testo): solo il riepilogo, al prossimo fotogramma; una tendina o una spunta: tutto
+    if (e.type === "input") farmaciRiepPresto(); else farmaciRidisegna();
   }
+  // la riga «Inserisci», i preferiti e la tendina sotto la casella del farmaco (le voci cercate valgono per il loro nome)
+  const farmaciAnteprima = perFotogramma(() => {
+    const f = FARM, s = f && f.tf;
+    if (!s || !TB || TB.scheda !== "farmaci" || s.passo !== "scegli") return;
+    if (farmaciNome(f).toLowerCase() !== s.qVoci.toLowerCase()) Object.assign(s, { voci: null, qVoci: "", errVoci: "" });
+    const el = TB.root.getElementById("tfsotto");
+    if (el) el.innerHTML = farmaciSottoHtml(f);
+  });
+  // il riepilogo della dose, rifatto da solo mentre si scrive (le caselle restano quelle)
+  const farmaciRiepPresto = perFotogramma(() => {
+    const f = FARM, s = f && f.tf, el = TB && TB.root.querySelector(".tfriep");
+    if (!s || !s.v || !el || TB.scheda !== "farmaci") return;
+    const p = farmaciChi(TB.panel).p;
+    if (!p) return farmaciRidisegna();
+    const t = document.createElement("template");
+    t.innerHTML = farmaciRiepilogo(p, f);
+    if (t.content.firstElementChild) el.replaceWith(t.content.firstElementChild);
+  });
 
   // In fondo a ogni render() del pannello: monta, aggiorna o toglie.
   function tabellaEsami(panel) {
@@ -1167,7 +1193,11 @@
       let sel = null;
       try { sel = fid && typeof a.selectionStart === "number" ? [a.selectionStart, a.selectionEnd] : null; } catch { sel = null; }
       const sc = TB.corpo.scrollTop, mz = TB.inn.querySelector(".tbrqmezzo"), scm = mz ? mz.scrollTop : 0;
-      TB.inn.innerHTML = html;
+      // (3.98.6) la casella dove il medico scrive resta lo STESSO elemento: si rifà quello che le sta intorno
+      // (rifaiTenendo) — né il fuoco, né il cursore, né il testo si toccano. Gli ascolti di «Farmaci» stanno sulla
+      // radice; quelli delle Richieste li lega legaRichieste, una volta sola per la casella tenuta.
+      const tenuta = !!fid && eTesto(a) && rifaiTenendo(TB.inn, html, a);
+      if (!tenuta) TB.inn.innerHTML = html;
       TB.html = html;
       // il passaggio del mouse della Compatta (data-spiega) qui è il title di sempre
       for (const el of TB.inn.querySelectorAll("[data-spiega]:not([title])")) el.setAttribute("title", el.getAttribute("data-spiega"));
@@ -1178,9 +1208,9 @@
         if (mz2) mz2.scrollTop = scm;
         panel.legaRichieste(TB.root, { pannello: false });   // gli stessi gesti del pannello, sulla stessa selezione
         tabellaBlocca(panel);
-        const f = fid ? TB.root.getElementById(fid) : null;
+        const f = fid && !tenuta ? TB.root.getElementById(fid) : null;
         if (f) { f.focus({ preventScroll: true }); try { f.setSelectionRange(sel[0], sel[1]); } catch { /* niente */ } }
-      } else if (farm && fid) {
+      } else if (farm && fid && !tenuta) {
         const f = TB.root.getElementById(fid);
         if (f && !f.disabled) { f.focus({ preventScroll: true }); try { if (sel) f.setSelectionRange(sel[0], sel[1]); } catch { /* niente */ } }
       }
@@ -1462,9 +1492,9 @@
     addEventListener("keydown", (e) => {
       tabPunto.tasto = Date.now();
       if (!TB) return;
-      clearTimeout(TB.tAp); TB.tAp = 0;
+      if (TB.tAp) { clearTimeout(TB.tAp); TB.tAp = 0; }
       if (e.key === "Escape" && TB.sovra && fuoriDaNoi(e) && !farmaciInvio()) tabellaChiudiSovra();
-    }, true);
+    }, { capture: true, passive: true });
     // uno scorrimento della pagina: serve di nuovo un movimento vero; e se la barra esce dallo schermo, si chiude
     addEventListener("scroll", () => {
       tabPunto.ancora = null; tabPunto.vero = false;
@@ -1733,6 +1763,7 @@
     .tfgrande.quiet:hover { background: #F4F8FB; border-color: var(--azione); }
     .tfgrande:focus-visible, .tfagg:focus-visible, .tfchiudi:focus-visible, .tfcopia:focus-visible, .tfvoce:focus-visible, .tfpiu:focus-visible { outline: 2px solid var(--azione); outline-offset: 2px; }
     .tffoglio { display: flex; flex-direction: column; gap: 8px; }
+    #tfsotto { display: contents; }   /* (3.98.6: quello che sta sotto la casella, rifatto da solo: nel foglio come prima) */
     .tfcapo { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 28px; }
     .tfcapo b { font-size: 13px; }
     .tfins b { font-weight: 700; }

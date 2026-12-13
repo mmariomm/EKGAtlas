@@ -1824,6 +1824,24 @@ che non può leggere niente: cifrato da un capo all'altro, nessun dato su nessun
   localStorage), al più 12 ore. **Le scritture nel gestionale e le stampe non passano di qui**: un ordine, la
   cartella, la terapia, l'accettazione restano come prima (e mentre una di loro aspetta, il resto dell'app va).
   Prova: `test/nodo/telefono-coda.mjs`.
+- **Senza PC, anche gli ordini, la terapia, la cartella, l'accettazione e le stampe aspettano** (3.98.5, decisione
+  del medico): confermati quando il PC non risponde, vanno nella stessa coda del loro PC (cifrata, col numero di quel
+  tocco), e sul paziente compare la carta «**In attesa di invio** · Ordine: 3 esami — dolore toracico», con
+  «Parte da sola entro 7 min, se il PC torna»; in testata «2 da inviare al gestionale». Partono **da sole solo se la
+  sessione col loro PC torna entro 10 minuti dalla conferma**, con l'app aperta; dopo restano **ferme** — «Ferma: tocca
+  per inviare», con **Invia ora** (per una stampa: «Stampa ora · sul PC», o la stazione) ed **Elimina**. Mai fuse, mai
+  scavalcate: per paziente nell'ordine della conferma; una finita in dubbio («Da controllare», con «Chiedi al PC», lo
+  stesso numero) ferma la fila di quel paziente finché non decidi. Il gestionale chiuso o alla pagina d'accesso, il PC
+  in pausa o occupato, l'area sbagliata (con «Passa il PC all'area …» sulla carta): «non adesso», aspetta dentro i suoi
+  minuti. Il PC **misura da sé i 10 minuti** (`ponteCodaGate`): l'età è il suo orologio meno l'ora della conferma
+  riportata al suo orologio con lo scarto che il «ciao» di ogni sessione misura; un orologio del telefono cambiato fra
+  la conferma e il ritorno dà una conferma nel futuro (ferma) o più vecchia (ferma); cambiato dentro la sessione,
+  ferma; oltre 12 ore, mai. E controlla prima di scrivere (il paziente c'è ancora e non è dimesso, la terapia vista, il
+  testo di prima della cartella, chi è ancora al triage): se no «**Non inviata:** <perché>», finché non tocchi «OK». Il
+  numero dura oltre un riavvio del service worker e di Chrome (`ponte.scritte` in storage.local, e la copia pulita dei
+  registri della terapia e dell'accettazione: numeri ed esiti, mai nomi): rimandata, la stessa risposta. Una cartella
+  rimandata che il PC ha già così: «già così», niente premuto. Col PC collegato tutto va come prima. Non vanno in coda
+  «Passa il PC all'area …» e le letture. Prova: `test/nodo/telefono-coda-gestionale.mjs`.
 - **Ordinare dal telefono**: accanto a ogni esame, come sul PC, «✓ 11:40» se è già tornato e «40′» se è
   in attesa (un doppione si vede prima di sceglierlo); la conferma porta nome intero, età e posto (due righe: «Ordino 2 esami · tocca di nuovo» e, sotto,
   «ROSSI MARIO · 77 anni · OBI 2»; due pazienti con lo stesso nome: «⚠ ROSSI MARIO · …9001 · …», col segno dell'elenco); un doppio tocco non conferma; se la rete perde

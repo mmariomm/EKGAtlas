@@ -952,7 +952,10 @@ check(/non si vede da qui/.test(rosso) && /portale \/clin-port\/loginPC\.jsp/.te
     "dimissioni.v1": { prova: { testo: "modello del medico" } }, "eo.v1": { prova: "EO del medico" }, "ordini.stampati": ["o1"], "attesaConferma.ms": 120000 };
   const VIA_SCHEDA = [`ris.${ep}.zz`, `visto.${ep}.zz`, `reftxt.${ep}.zz`, `log.${ep}`, `ui.${ep}`, "receipt.v1", "confirm.v1", "queue.v1",
     "print.v1", "cuori.v1", "richieste.nostre.v1", "registriOrdini.v1", "avviso.v1", "dimdraft.x", "eodraft.x"];
-  const VIA_EXT = ["ref:zz", "storicoArch"], RESTA_EXT = ["portale", "stampa", "stampaEsito", "stampaMisura", "ponte.coppia", "ponte.host", "errori.v1"];   // (il registro degli errori resta, senza le voci coi pazienti)
+  // (3.99.0: e le scritture dal telefono tenute oltre un riavvio di Chrome — ponte.scritte, e le copie pulite in storage.local
+  // dei numeri delle terapie e delle accettazioni: fase ed esito, nessun nome — perché una rimandata non si rifaccia)
+  const VIA_EXT = ["ref:zz", "storicoArch"], RESTA_EXT = ["portale", "stampa", "stampaEsito", "stampaMisura", "ponte.coppia", "ponte.host", "errori.v1",
+    "ponte.scritte", "ponte.terapia.rq", "ponte.accetta.rq"];   // (il registro degli errori resta, senza le voci coi pazienti)
   // (del ponte: via le letture di cartella e terapie che tiene per il telefono; restano i numeri delle
   // richieste dal telefono — chi ne rimanda una ha la stessa risposta, mai un secondo invio — e chi è loggato)
   // (e chi era nel gestionale, ponte.operatore: dopo «Dimentica i dati…» non lo si sa più — i pin «Da rivedere»
