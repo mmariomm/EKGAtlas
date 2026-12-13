@@ -1006,7 +1006,7 @@ const bgComandi = (msg, _sender, reply) => {
         reply({
           ok: true,
           indice: Object.entries(a).map(([chiave, r]) => ({
-            chiave, cf: r.cf || "", ep: r.ep || "", paziente: r.paziente || {}, letto: r.letto || 0,
+            chiave, cf: r.cf || "", ep: r.ep || "", epRis: r.epRis || "", paziente: r.paziente || {}, letto: r.letto || 0,
             esami: (r.righe || []).length, prelievi: (r.date || []).length,
           })),
         });

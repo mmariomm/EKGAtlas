@@ -150,12 +150,14 @@
   //              una riprova sola);
   //   · mai    — di questo episodio non si è mai letto niente (né firma né ora) e la copia è vuota;
   //   · manca  — la pagina ha del laboratorio (finestre Risultati, referti del LIS) e la copia nessun valore;
-  //   · nuovo  — la pagina ha un risultato di laboratorio chiesto DOPO l'ora della copia (`nuoviDopo`).
+  //   · nuovo  — la pagina ha un risultato di laboratorio chiesto DOPO l'ora della copia (`nuoviDopo`);
+  //   · finestre — (3.98.7) la pagina ha richieste coi risultati (la finestra «Visualizza Risultati») che la
+  //              copia non ha mai letto (`mancanti`): la finestra è la fonte, anche se il portale ha già dato.
   // Mai: due volte per la stessa pagina dalla stessa scheda (`segno`, in sessionStorage: le ricariche al fuoco
   // del gestionale non la ripetono — una lettura «corre» interrotta da una ricarica si riprova una volta sola,
   // dopo 2 minuti; una «fatta» non si ripete per «mai», «manca» o «nuovo»); dopo due fallimenti (`riprova`
   // falso: solo ↻); senza niente da leggere (né laboratorio nella pagina né portale). → { leggi, codice }
-  function letturaApertura({ serve = false, labInPagina = false, conPortale = false, lettoMai = false, copiaValori = false, nuoviDopo = 0,
+  function letturaApertura({ serve = false, labInPagina = false, conPortale = false, lettoMai = false, copiaValori = false, nuoviDopo = 0, mancanti = 0,
     riprova = true, segno = null, firma = "", ora = Date.now(), riprovaMs = 2 * 60e3 } = {}) {
     const stesso = !!segno && segno.firma === firma;
     if (stesso && segno.stato === "corre" && ((Number(segno.n) || 0) >= 2 || ora - (Number(segno.ts) || 0) < riprovaMs)) return { leggi: false, codice: "corre" };
@@ -166,6 +168,7 @@
     if (lettoMai && !copiaValori) return { leggi: true, codice: "mai" };
     if (labInPagina && !copiaValori) return { leggi: true, codice: "manca" };
     if (labInPagina && nuoviDopo > 0) return { leggi: true, codice: "nuovo" };
+    if (labInPagina && mancanti > 0) return { leggi: true, codice: "finestre" };
     return { leggi: false, codice: copiaValori ? "niente" : "vuota" };
   }
   // …e le sue parole, per la riga del Registro (mai un dato del paziente)
@@ -175,7 +178,8 @@
     riprova: "no: da sé non è riuscita due volte (resta ↻ Rileggi)",
     fatta: "no: già letta da questa scheda per questa pagina (una ricarica: niente di cambiato)",
     mai: "sì: mai letti per questo episodio", manca: "sì: la pagina ha del laboratorio che la copia di questa scheda non ha",
-    nuovo: "sì: la pagina ha un risultato chiesto dopo la copia", niente: "no: niente di nuovo (la copia ha i valori, la pagina non è cambiata)",
+    nuovo: "sì: la pagina ha un risultato chiesto dopo la copia",
+    finestre: "sì: la pagina ha richieste coi risultati la cui finestra Risultati la copia non ha mai letto", niente: "no: niente di nuovo (la copia ha i valori, la pagina non è cambiata)",
     vuota: "no: niente di nuovo (letti, nessun valore; la pagina non è cambiata)",
   };
 
@@ -470,7 +474,7 @@
   function tabellaAperturaStato(panel, x) {
     return [`pannello ${TABELLONE ? "tabellone" : panel.collapsed ? "ridotto alla pill" : "aperto"}`, `copia ${x.copiaValori ? "con valori" : "vuota"}`,
       x.letto ? `ultima lettura riuscita ${hhmm(x.letto)}` : "mai letti", `laboratorio nella pagina ${x.labInPagina ? "sì" : "no"}`,
-      x.nuoviDopo ? `${x.nuoviDopo} chiesti dopo la copia` : "", `portale ${x.conPortale ? "sì" : "no"}`].filter(Boolean).join(" · ");
+      x.nuoviDopo ? `${x.nuoviDopo} chiesti dopo la copia` : "", x.mancanti ? `${x.mancanti} ${x.mancanti === 1 ? "finestra Risultati mai letta" : "finestre Risultati mai lette"}` : "", `portale ${x.conPortale ? "sì" : "no"}`].filter(Boolean).join(" · ");
   }
   // L'ora della copia di laboratorio che la Tabella mostra: la scheda clinica se porta valori (o viene dal
   // portale), i prelievi letti in questa scheda. (Una scheda nata da un referto archiviato non è una lettura.)
@@ -495,10 +499,12 @@
     const nuoviDopo = !muro ? 0 : (panel.esiti || []).filter((e) => !e.storico && (e.kind === "valori" || refertoTipo(e) === "lab") && (Number(e.ts) || 0) > muro).length;
     const prima = x.prima || {};
     const segno = tabStore.get(TAB_AUTO + x.ep, null);
+    // (le finestre MAI lette: una letta a metà la rilegge la regola di sempre, serveLab, dopo 30 minuti — non ogni apertura)
+    const mancanti = panel.finestreMancanti().filter((e) => !panel.rottiTab.has(e.id)).length;
     const d = letturaApertura({ serve: !!x.serve, labInPagina: !!x.labInPagina, conPortale: panel.conPortale(), lettoMai: !prima.letto && !prima.lab,
-      copiaValori, nuoviDopo, riprova: riprovaDaSolo(x.ep, "lab", x.firma, ora), segno, firma: x.firma, ora, riprovaMs: RIPROVA_MS });
+      copiaValori, nuoviDopo, mancanti, riprova: riprovaDaSolo(x.ep, "lab", x.firma, ora), segno, firma: x.firma, ora, riprovaMs: RIPROVA_MS });
     const motivo = d.codice === "serve" ? `sì: ${x.perServe || "la regola di sempre"}` : APERTURA_PAROLE[d.codice] || d.codice;
-    tabellaAperturaDice(panel, `${motivo} · ${tabellaAperturaStato(panel, { copiaValori, letto: Number(prima.letto) || 0, labInPagina: x.labInPagina, nuoviDopo, conPortale: panel.conPortale() })}`);
+    tabellaAperturaDice(panel, `${motivo} · ${tabellaAperturaStato(panel, { copiaValori, letto: Number(prima.letto) || 0, labInPagina: x.labInPagina, nuoviDopo, mancanti, conPortale: panel.conPortale() })}`);
     if (d.leggi) {
       const n = segno && segno.firma === x.firma && segno.stato === "corre" ? (Number(segno.n) || 0) + 1 : 1;
       tabStore.set(TAB_AUTO + x.ep, { firma: x.firma, ts: ora, stato: "corre", n });
@@ -581,7 +587,10 @@
     const vuoto = !st && !referti.length && !attLab.length && !attAltre.length;
     // (l'errore della lettura da sé all'apertura, col perché: «Valori non letti: …» e «↻ Riprova»)
     const autoEsito = !legge && typeof panel._autoEsito === "string" ? panel._autoEsito : "";
-    return { st, tab, chips, nNov, nov, attLab, attAltre, referti, visti, nRefNuovi, lettiAlle, legge, occupato, inArrivo, vuoto, autoEsito, mai: !st && !lettiAlle,
+    // (3.98.7) le richieste coi risultati che la copia non copre (la finestra mai letta, o non riuscita): la
+    // tabella non si presenta come completa — «Mancano i risultati di 1 richiesta: ⭳ Leggi»
+    const mancano = panel.finestreMancanti();
+    return { st, tab, chips, nNov, nov, attLab, attAltre, referti, visti, nRefNuovi, lettiAlle, legge, occupato, inArrivo, vuoto, autoEsito, mancano, mai: !st && !lettiAlle,
       conti: { fuori: chips.length, nuoviValori: nNov, referti: referti.length, nuoviReferti: nRefNuovi, inCorso: attLab.length + attAltre.length } };
   }
 
@@ -615,11 +624,22 @@
     const titolo = m.mai ? "Legge i valori del laboratorio e i referti di questo paziente — come «⭳ Carica i valori» negli Esiti del pannello"
       : "Rilegge i valori del laboratorio e i referti non ancora salvati — come ↻ Rileggi negli Esiti del pannello";
     const bottone = `<button type="button" class="tbcar" id="tbcar"${busy ? " disabled" : ""} title="${esc(titolo)}">${esc(cmd)}</button>`;
-    if (errore) return tog + fuori + ref + `<span class="tbko" role="status">${esc(esito)}${pdf ? ":" : " —"}</span>` + bottone
+    // (3.98.7) la barra ridotta dice anche lei che la tabella non è completa: «mancano i risultati di 1 richiesta ⭳ Leggi»
+    const manca = m.mancano.length && m.st ? tabellaMancaHtml(m, busy, true) : "";
+    if (errore) return tog + fuori + manca + ref + `<span class="tbko" role="status">${esc(esito)}${pdf ? ":" : " —"}</span>` + bottone
       + (m.lettiAlle ? `<span class="tbletti">ultima lettura riuscita alle ${hhmm(m.lettiAlle)}</span>` : "");
     const vecchia = m.lettiAlle && Date.now() - m.lettiAlle > 3600e3;
     const letti = m.lettiAlle ? `<span class="tbletti${vecchia ? " vecchia" : ""}" title="${vecchia ? "Letti più di un'ora fa" : "Quando il pannello ha letto questi valori"}">letti alle ${hhmm(m.lettiAlle)}</span>` : "";
-    return tog + fuori + ref + bottone + letti;
+    return tog + fuori + manca + ref + bottone + letti;
+  }
+  // «Mancano i risultati di 1 richiesta: ⭳ Leggi» — nella barra (`breve`) e in cima al laboratorio. Il passaggio del
+  // mouse dice quali (l'ora e gli esami della richiesta) e perché (mai letta, o la lettura non è riuscita).
+  function tabellaMancaHtml(m, busy, breve = false) {
+    const n = m.mancano.length;
+    const quali = m.mancano.map((e) => `${e.when || "senza ora"} · ${(e.exams || []).join(", ") || shortLabel(e.label || "")}`).join("\n");
+    const testo = `${breve ? "mancano" : "Mancano"} i risultati di ${n} ${n === 1 ? "richiesta" : "richieste"}`;
+    const bottone = `<button type="button" class="tbleggi" data-tbmanca="1"${busy ? " disabled" : ""} title="${esc("Legge la finestra Risultati di " + (n === 1 ? "questa richiesta" : "queste richieste") + ", una alla volta")}">⭳ Leggi</button>`;
+    return `<span class="${breve ? "tbmancab" : "tbmanca"}" role="status" title="${esc(`La tabella non ha ancora i valori di:\n${quali}`)}">${esc(testo)}${breve ? "" : ":"} ${bottone}</span>`;
   }
   // L'intestazione del corpo: le schede Esami | Richieste | Farmaci, il suggerimento (le prime volte al passaggio) e
   // il comando che dice in che modo si è: «📌 Tieni aperta» (fa quello che fa il clic sul bottone) o «Riduci».
@@ -644,11 +664,18 @@
     const ultimo = m.st && m.st.date.length ? m.st.date[m.st.date.length - 1] : null;
     const meta = m.tab ? `${m.tab.nTot} ${m.tab.nTot === 1 ? "esame" : "esami"} · ${m.tab.nCol} ${m.tab.nCol === 1 ? "prelievo" : "prelievi"}${
       ultimo && !ultimo.ignota ? ` · ultimo ${esc(ultimo.ora || ultimo.data || "")}` : ""}` : "";
+    const busy = (TB && TB.carica) || m.occupato;
+    const manca = m.mancano.length ? `<div class="tbmancar">${tabellaMancaHtml(m, busy)}</div>` : "";
+    // la legenda dei due segni, solo se ci sono: «parziale» e il valore diverso del portale
+    const leg = m.tab ? [m.tab.conParz ? `<span><i class="pzl">p</i> parziale: il laboratorio non ha ancora finito</span>` : "",
+      m.tab.conAltro ? `<span><i class="altl">≠</i> il portale dice un altro valore (passa sopra)</span>` : ""].filter(Boolean).join(" · ") : "";
     const lab = `<section class="tbsez" aria-label="Laboratorio">
         <div class="tbh">Laboratorio${meta ? ` <span class="m">${meta}</span>` : ""}</div>
+        ${manca}
         ${m.attLab.length ? `<div class="tbatts">${m.attLab.map(rigaAtt).join("")}</div>` : ""}
         ${m.tab ? (m.tab.nRighe ? m.tab.html : `<div class="tbvuoto">Tutti nel range.</div>`)
           : `<div class="tbvuoto">${m.legge ? "Leggo…" : m.mai ? "Valori non ancora letti." : `Nessun valore di laboratorio${m.lettiAlle ? ` · letti alle ${hhmm(m.lettiAlle)}` : " letto."}`}</div>`}
+        ${leg ? `<div class="tbleg">${leg}</div>` : ""}
       </section>`;
     // ---- i referti: una riga ciascuno, la conclusione su due righe
     const espansi = (TB && TB.espansi) || new Set();
@@ -1281,6 +1308,7 @@
       // «+N»: apre il corpo (i valori ci sono tutti)
       if (t.closest("#tbpiu")) { if (!tabellaFissa() && !TB.sovra) tabellaApriSovra(panel, { come: "piu" }); return; }
       if (t.closest("#tbcar")) return tabellaCarica(panel);
+      if (t.closest("[data-tbmanca]")) return tabellaLeggiMancanti(panel);
       // le schede: Esami | Richieste | Farmaci (l'altezza non cambia). Aprire «Farmaci» è il tocco sulla scheda
       // Terapia del telefono: si legge (la prima volta; poi da sé, senza errori) — non col foglio «＋ Farmaco» aperto
       const tab = t.closest("[data-tbtab]");
@@ -1476,6 +1504,25 @@
     }
   }
 
+  // «⭳ Leggi» della riga «Mancano i risultati di N richieste»: le sole finestre che la copia non copre, una
+  // alla volta, coi lettori e i cancelli di sempre (reloadTuttiValori → leggiPrelievo). Solo da un clic.
+  async function tabellaLeggiMancanti(panel) {
+    const m = tabellaModello(panel);
+    if (!TB || TB.carica || m.occupato || !m.mancano.length) return;
+    TB.carica = true; TB.cresci = true; TB.esito = ""; TB.esitoPdf = false;
+    panel.log(`${now()}  Tabella esami: «⭳ Leggi» — ${m.mancano.length === 1 ? "la finestra Risultati che manca" : `le ${m.mancano.length} finestre Risultati che mancano`}`);
+    tabellaDisegna(panel);
+    try {
+      await panel.reloadTuttiValori({ soli: m.mancano }).catch(() => {});
+    } finally {
+      if (TB) {
+        TB.carica = false;
+        if (panel.finestreMancanti().length) TB.esito = "Valori non letti";
+      }
+      panel.render();
+    }
+  }
+
   // «Apri»: la copia salvata su questo PC, nel visore (o, se il visore non
   // c'è, il PDF in una scheda) — come un tocco su un referto salvato negli
   // Esiti, ma senza mai la strada del gestionale: se la copia non c'è, niente.
@@ -1571,6 +1618,19 @@
     .tbatt b { color: var(--att); white-space: nowrap; }
     .tbatt small { color: var(--neutro); font-size: 11px; }
     .tbvuoto { font-size: 12px; color: var(--neutro); padding: 2px 0 8px; }
+    /* (3.98.7) la tabella non è completa: in cima al laboratorio e nella barra */
+    .tbmancar { margin: 0 0 8px; }
+    .tbmanca { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600; color: #8A5A00;
+               border-left: 2px solid var(--att); padding: 2px 0 2px 8px; }
+    .tbmancab { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: #8A5A00; }
+    .tbleggi { height: 24px; padding: 0 9px; border: 1px solid #D9B66A; border-radius: 6px; background: #FFF8E8; color: #6B4500;
+               font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+    .tbleggi:hover { border-color: #8A5A00; }
+    .tbleggi:disabled { opacity: .55; cursor: default; }
+    .tbleggi:focus-visible { outline: 2px solid var(--azione); outline-offset: 2px; }
+    .tbleg { font-size: 11px; color: var(--neutro); margin: -4px 0 6px; }
+    .tbleg i { font-style: normal; font-weight: 700; margin-right: 3px; }
+    .tbleg i.pzl { font-style: italic; }
     .tbin .sttab.ctv { overflow-x: visible; }
     .tbin .ctv .ctb { margin-bottom: 10px; }
     .tbrefs { display: flex; flex-direction: column; }

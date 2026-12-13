@@ -267,9 +267,10 @@
     // rehearsal of a future automatic refresh — same read, same honesty (an
     // empty or dead page never replaces values already held). Reported draws
     // (storico) are skipped: their page no longer answers.
-    async reloadTuttiValori({ ferma, aspetta } = {}) {
+    // (`soli`: solo queste finestre — quelle che la copia non ha per intero, finestreMancanti)
+    async reloadTuttiValori({ ferma, aspetta, soli = null } = {}) {
       if (this._refreshAll) return;
-      const targets = this.esiti.filter((e) => e.kind === "valori" && !e.storico);
+      const targets = soli ? soli.filter((e) => e && e.kind === "valori" && !e.storico) : this.esiti.filter((e) => e.kind === "valori" && !e.storico);
       if (!targets.length) return;
       this._refreshAll = { done: 0, total: targets.length };
       this.refBusy = this.refBusy || {};
@@ -324,22 +325,31 @@
       const { rows, scartate } = parseRisultati(doc);
       const cf = cfImpronta(doc);
       // una finestra che non risponde più non cancella quello che sapevamo
-      if (!rows.length && (tabStore.get(key, null) || {}).rows?.length) {
+      const prima = (tabStore.get(key, null) || {}).rows || [];
+      if (!rows.length && prima.length) {
         this.log(`${now()}  la finestra Risultati non risponde più: tengo i valori già letti`);
         return null;
       }
-      tabStore.set(key, { ts: Date.now(), rows, scartate, cf, meta: risMeta(e) });
+      // …e una che risponde con MENO righe non toglie quelle che non ha più: un analita letto resta, col suo
+      // ultimo valore (niente si perde — 3.98.7). Le righe della finestra di adesso, poi quelle che mancano.
+      const conta = new Map();
+      for (const r of rows) { const k = valKey(r.nome); conta.set(k, (conta.get(k) || 0) + 1); }
+      const tenute = prima.filter((r) => { const k = valKey(r.nome), n = conta.get(k) || 0; if (n > 0) { conta.set(k, n - 1); return false; } return true; });
+      if (tenute.length) this.log(`${now()}  la finestra Risultati ha ${tenute.length} ${tenute.length === 1 ? "riga" : "righe"} in meno di prima: le tengo (${tenute.map((r) => r.nome).join(", ")})`);
+      const ts = Date.now();
+      const tutte = tenute.length ? [...rows, ...tenute] : rows;
+      tabStore.set(key, { ts, rows: tutte, scartate, cf, meta: risMeta(e) });
       segRisLetto(this.episodeId, e.id, rows, e.url, risMeta(e));   // (il segno di «letta» per tutti: Aggiorna da solo non la rilegge, 27)
       // in scheda PRIMA di rileggerla, o la riga «Storico» negli Esiti
       // comparirebbe solo alla prossima visita. Un archivio che fallisce non
       // è un prelievo non letto: i valori sono già qui sopra.
-      await this.archiviaPrelievo(e, rows, cf, scartate).catch((err) => this.log(`${now()}  prelievo non archiviato (${err?.message || err})`));
-      if (baseline) this.segnaVisto(e.id, rows);   // prima lettura: è il riferimento
+      await this.archiviaPrelievo(e, tutte, cf, scartate, ts).catch((err) => this.log(`${now()}  prelievo non archiviato (${err?.message || err})`));
+      if (baseline) this.segnaVisto(e.id, tutte);   // prima lettura: è il riferimento
       // coi valori arriva il codice fiscale: adesso la scheda clinica del
       // portale si può attribuire (o escludere) con certezza — e il prelievo
       // appena letto è già dentro
       this.caricaStorico();
-      return rows;
+      return tutte;
     }
 
     // Aprire un paziente NON legge niente. I valori si leggono quando li

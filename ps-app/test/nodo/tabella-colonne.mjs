@@ -20,7 +20,7 @@ const appoggi = {
   righeTabella: (x) => x, sigleAmbigue: () => new Set(), siglaCurata: () => true, chiaveAmbigua: (r) => r.nome,
   raggruppaStorico: (righe) => [...new Set(righe.map((r) => r.gruppo))].map((nome) => ({ nome, righe: righe.filter((r) => r.gruppo === nome) })),
   provenienze: () => ({ segno: () => "", solita: "" }), unitaChiara: (um) => um, chiaveCol: (c) => c.label, valKey: (n) => n, eEga: () => false,
-  sigla: (n) => n, esc: (s) => String(s),
+  sigla: (n) => n, esc: (s) => String(s), rigaGrezza: () => false, etichettaRiga: (r) => r.etichetta || r.nome,
 };
 const panel = new Function(...Object.keys(appoggi), "return ({ soloAlterati: false,\n" + src.slice(da, a) + "\n});")(...Object.values(appoggi));
 

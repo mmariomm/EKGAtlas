@@ -66,11 +66,14 @@
       return !!(s && s.esito === "letto");
     }
 
-    // «⭳ Carica i valori». Lo storico del portale ha TUTTI i valori del
-    // laboratorio, refertati e no: basta quello, una pagina sola. Le finestre
-    // Risultati — una richiesta per prelievo — si leggono solo se il portale
-    // non si può leggere: senza estensione, senza link, o se non ha risposto.
-    // Dice se i valori sono arrivati (lo storico, o almeno un prelievo).
+    // «⭳ Carica i valori» e ↻ Rileggi. (3.98.7) La FINESTRA RISULTATI di una richiesta è la fonte dei suoi
+    // valori: è quello che il medico stesso vede nel gestionale. Prima, col portale, le finestre si leggevano
+    // solo se il portale non rispondeva — e il portale non aveva la troponina che la finestra mostrava: la
+    // tabella sembrava completa e non lo era. Adesso si leggono sempre le finestre che la copia non ha per
+    // intero (mai lette, lette a metà, la lettura non riuscita: finestreMancanti), una piccola GET ciascuna,
+    // dal link della pagina, coi cancelli di sempre (cancelloMotore, la pausa fra l'una e l'altra), anche
+    // quando il portale ha già dato i valori; poi il portale (con l'estensione e il link) dà la storia.
+    // Dice se i valori sono arrivati (una finestra, o lo storico).
     // (riuscita: la firma del laboratorio di quando è partita — labLetto —, e l'ora della lettura)
     async caricaValori(opts = {}) {
       const ep = this.epDiQuesta(), firma = hasExt() && ep && this.pageType === "patient" ? firmaLab(document, location.href) : null;
@@ -82,18 +85,21 @@
       }
       return letto;
     }
-    async leggiValori(opts) {
-      // Senza il portale, un laboratorio tutto refertato non ha più finestre Risultati: non c'è niente da
-      // leggere, ed è una lettura riuscita (la firma si scrive). Prima reloadTuttiValori, senza prelievi
-      // aperti, non rispondeva niente: «non letto», la firma mai scritta, e ogni ritorno sul paziente — anche
-      // dal telefono — rileggeva un laboratorio finito e immutato (dopo 2 e 10 minuti, e da capo).
-      if (!this.conPortale()) return this.esiti.some((e) => e.kind === "valori" && !e.storico) ? !!(await this.reloadTuttiValori(opts)) : true;
-      const letto = await this.storicoInSottofondo();
-      if (!letto && !(opts.ferma && opts.ferma())) {
-        this.log(`${now()}  leggo i prelievi dalle finestre Risultati, uno alla volta`);
-        return !!(await this.reloadTuttiValori(opts));
+    async leggiValori(opts = {}) {
+      const finestre = this.finestreMancanti({ incomplete: true });
+      let lette = false;
+      if (finestre.length) {
+        this.log(`${now()}  leggo ${finestre.length === 1 ? "la finestra Risultati" : `${finestre.length} finestre Risultati`} che la copia non ha per intero, una alla volta`);
+        lette = !!(await this.reloadTuttiValori({ ...opts, soli: finestre }));
       }
-      return !!letto;
+      // Senza il portale, un laboratorio tutto refertato (o tutto già letto) non ha finestre da leggere: è una
+      // lettura riuscita (la firma si scrive). Prima reloadTuttiValori, senza prelievi aperti, non rispondeva
+      // niente: «non letto», la firma mai scritta, e ogni ritorno sul paziente — anche dal telefono — rileggeva
+      // un laboratorio finito e immutato (dopo 2 e 10 minuti, e da capo).
+      if (!this.conPortale()) return finestre.length ? lette : true;
+      if (opts.ferma && opts.ferma()) return lette;
+      const storico = await this.storicoInSottofondo();
+      return lette || !!storico;
     }
     conPortale() { return this.pageType !== "vista" && hasExt() && !!this.nomePaziente() && !!this.linkStorico(); }
 
@@ -406,7 +412,7 @@
       // una lettura fallita non deve sembrare fatta
       tutti[ep] = { ...prima, ts: ora, ...(leggiVal ? { parz: ora } : {}) };
       store.set(AUTO_CARICA, tutti);
-      const au = this._auto = { ep, nLab: leggiVal ? (this.conPortale() ? 1 : this.esiti.filter((e) => e.kind === "valori" && !e.storico).length) : 0,
+      const au = this._auto = { ep, nLab: leggiVal ? (this.conPortale() ? 1 : 0) + this.finestreMancanti({ incomplete: true }).length : 0,
         nRef: daSalvare.length, labFatto: !leggiVal, stop: false };
       const ferma = () => au.stop || this.epDiQuesta() !== ep;
       // un ordine partito intanto: chi è già in volo finisce, il resto aspetta

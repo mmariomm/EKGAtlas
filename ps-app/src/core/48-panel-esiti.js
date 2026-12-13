@@ -301,17 +301,42 @@
     // quando è di questo paziente — il portale, e i prelievi letti altrove.
     // Una tabella sola: per gruppo, una colonna a prelievo, il più recente a
     // sinistra. Non c'è più una riga per richiesta da aprire.
+    // (3.98.7) Una sola strada per tutti i lettori — la Tabella esami, gli Esiti, l'anteprima sulle icone: la
+    // scheda e le letture di questa scheda si SOMMANO (niente si perde: fondiStorico), poi presentaLab fa UNA
+    // tabella — le finestre Risultati valgono sul portale, lo stesso analita ha lo stesso nome qualunque fonte.
     datiEsiti() {
       let dati = normalizzaStorico(this.storico || null);
       for (const e of this.esiti) {
         if (e.kind !== "valori") continue;
         const v = tabStore.get(this.risKey(e.id), null);
-        const t = v && v.rows ? prelievoComeTabella(risMeta(e), v.rows, v.cf || "", v.scartate) : null;
+        const t = v && v.rows ? prelievoComeTabella(risMeta(e), v.rows, v.cf || "", v.scartate, v.ts) : null;
         // la scheda in archivio ha già questi prelievi: la fusione non cambia
         // niente. Se l'archivio manca (o non ha risposto) restano in tabella.
-        if (t) dati = fondiStorico(t, dati);
+        if (t) dati = fondiStorico(dati, t);
       }
+      dati = presentaLab(dati);
       return dati && dati.righe && dati.righe.length ? dati : null;
+    }
+    // Le richieste di laboratorio della pagina con i risultati (la finestra «Visualizza Risultati») che la copia
+    // non copre: la finestra mai letta (né qui né in un'altra scheda: la scheda clinica ha la sua colonna), o
+    // la lettura non riuscita. La Tabella lo dice in cima al laboratorio — mai una tabella che sembra completa.
+    // `incomplete`: anche quelle lette a metà (qualche valore «parziale»): le rilegge ↻ Rileggi.
+    finestreMancanti({ incomplete = false } = {}) {
+      const inScheda = new Map();   // accesso → la sua colonna nella scheda: { parziale }
+      const st = this.storico;
+      if (st && Array.isArray(st.date)) st.date.forEach((d, i) => {
+        if (!d || !d.id) return;
+        const celle = (st.righe || []).map((r) => r.valori && r.valori[i]).filter((v) => v && v.v);
+        if (celle.length) inScheda.set(String(d.id), { parziale: celle.some((v) => v.parziale) });
+      });
+      return this.esiti.filter((e) => {
+        if (e.kind !== "valori" || e.storico) return false;
+        if (this.rottiTab.has(e.id)) return true;
+        const v = tabStore.get(this.risKey(e.id), null);
+        const qui = v && v.rows && v.rows.length ? { parziale: v.rows.some((r) => /parz/i.test(r.stato || "")) } : null;
+        const c = qui || inScheda.get(String(e.id));
+        return !c || (incomplete && c.parziale);
+      });
     }
 
     // Gli Esiti sotto gli occhi del medico (la finestra aperta): da qui in poi
@@ -410,7 +435,7 @@
       const titLeggi = sotto ? "Leggo lo storico del portale in una scheda di sottofondo: si chiude da sola."
         : salva ? "Salvo i referti non ancora salvati, due alla volta, e ne leggo il testo"
         : !puoiLeggere ? "Riprende i referti non ancora salvati (anche quelli che da soli non sono riusciti) e ne legge il testo"
-        : primaLettura ? `Legge i valori${conPortale ? ": lo storico del portale — tutti i prelievi, refertati e no — in una scheda di sottofondo, e le finestre Risultati del gestionale se serve" : " dal gestionale, un prelievo alla volta"}${
+        : primaLettura ? `Legge i valori${conPortale ? ": le finestre Risultati del gestionale che mancano (una richiesta ciascuna) e lo storico del portale — tutti i prelievi, refertati e no — in una scheda di sottofondo" : " dal gestionale, un prelievo alla volta"}${
           daLeggere && !conPortale ? ` (${daLeggere} ${daLeggere === 1 ? "prelievo ancora da leggere" : "prelievi ancora da leggere"})` : ""}`
         : "Rilegge i prelievi ancora aperti, uno alla volta, poi riprende i referti non ancora salvati";
       // in attesa, dal diario della pagina: ciò che è stato chiesto e non è ancora refertato
@@ -590,7 +615,7 @@
       const col = st.date.map((d, i) => ({ ...d, i })).reverse();   // il più recente a sinistra
       const righe = righeTabella(st.righe);   // niente doppioni, e «Neu 4.0 (56%)»: una riga, non due
       const ambS = sigleAmbigue(righe);
-      const inatteso = (r) => !siglaCurata(r.nome) || ambS.has(chiaveAmbigua(r));
+      const inatteso = (r) => rigaGrezza(r, ambS);
       const simboli = new Map();   // esame → segno, uno per tutta la tabella
       const gruppi = raggruppaStorico(righe)
         .map((g) => ({ ...g, righe: g.righe.filter((r) => !this.soloAlterati || r.valori.some((v) => v.v && v.stato)) }))
@@ -600,14 +625,15 @@
         const p = provenienze(r, simboli);
         const um = unitaChiara((r.valori.find((v) => v && v.um) || {}).um || "", r.nome);
         const celle = cols.map((c) => {
-          const v = r.valori[c.i] || { v: "", stato: 0 };
-          if (!v.v) return `<td class="vuoto">·</td>`;
+          const v0 = r.valori[c.i] || { v: "", stato: 0 };
+          if (!v0.v) return `<td class="vuoto">·</td>`;
+          const v = c.parziale && v0.parziale ? { ...v0, parziale: false } : v0;   // (tutta la colonna parziale: lo dice la testa)
           const sg = p.segno(v);
           const daChi = String(v.esame || r.esame || "").trim();
           // la novità (analita nuovo, valore cambiato dall'ultima lettura)
           // viaggia su un canale suo: lo sfondo, mai il colore del testo
           const n = nov && nov.get(chiaveCol(c))?.get(valKey(r.nome));
-          const tip = [v.um, v.range, sg && daChi ? "fatto con " + daChi : "",
+          const tip = [v.altro ? `portale: ${v.altro.v}` : "", v.um, v.range, sg && daChi ? "fatto con " + daChi : "",
                        n === "nuovo" ? "nuovo dall'ultima lettura" : n === "cambiato" ? "aggiornato dall'ultima lettura" : ""].filter(Boolean).join(" · ");
           // il segno del medico (un tocco giallo, due arancio) vive sulla
           // cella: «colonna|analita», la stessa identità con cui la tabella
@@ -616,13 +642,11 @@
           const segno = segni[cella] === 2 ? " marca2" : segni[cella] === 1 ? " marca1" : "";
           return `<td class="${v.stato ? "fuori" : ""}${v.parziale ? " parz" : ""}${n === "nuovo" ? " nuovo" : n === "cambiato" ? " agg" : ""}${segno}" data-cella="${esc(cella)}"${
             tip ? ` title="${esc(tip)}${v.parziale ? " · parziale" : ""}"` : v.parziale ? ` title="parziale"` : ""
-          }><span class="val">${esc(v.v)}${v.stato ? (v.stato < 0 ? "↓" : "↑") : ""}${
+          }><span class="val">${esc(v.v)}${v.stato ? (v.stato < 0 ? "↓" : "↑") : ""}${v.altro ? `<i class="alt" aria-label="${esc(`portale: ${v.altro.v}`)}"></i>` : ""}${
             sg ? `<i class="prov" title="${esc(daChi ? "fatto con " + daChi + (p.solita ? " — gli altri con " + p.solita : "") : "")}">${esc(sg)}</i>` : ""
           }</span>${v.pct ? `<span class="pct"> (${esc(v.pct)}%)</span>` : ""}</td>`;
         }).join("");
-        const etichetta = inatteso(r)
-          ? String(r.nome).replace(/\s+/g, " ").trim() + (eEga(r.esame) && ambS.has(chiaveAmbigua(r)) ? " (EGA)" : "")
-          : sigla(r.nome);
+        const etichetta = etichettaRiga(r, ambS);
         return `<tr><th class="stn${inatteso(r) ? " grezza" : ""}" title="${esc(r.nome)}${
           r.esame && r.esame !== r.nome ? " — " + esc(r.esame) : ""}${r.mnem ? " · " + esc(r.mnem) : ""}">${
           esc(etichetta)}${um ? `<span class="stum"> (${esc(um)})</span>` : ""}</th>${celle}</tr>`;
@@ -637,8 +661,8 @@
         const diOggi = c.data === oggi;
         return {
           cima: c.ignota ? "?" : diOggi ? c.ora || "oggi" : c.data.slice(0, 5),
-          sotto: c.ignota ? "ora ignota" : diOggi ? "" : c.ora,
-          tip: [c.ignota ? "Il gestionale non dà data e ora per questo prelievo" : c.label, c.titolo].filter(Boolean).join(" · "),
+          sotto: c.ignota ? "ora ignota" : diOggi ? (c.parziale ? "parziale" : "") : c.ora,
+          tip: [c.ignota ? "Il gestionale non dà data e ora per questo prelievo" : c.label, c.titolo, c.parziale ? "parziale: il laboratorio non ha ancora finito questo prelievo" : ""].filter(Boolean).join(" · "),
           cls: i === 0 && !c.ignota ? "ultima" : "",
         };
       });
@@ -675,13 +699,14 @@
     // La legenda dei segni + la nota sui valori parziali: sotto la tabella,
     // scritta, non solo in un tooltip che su un portatile non si vede.
     piedeStorico(st, legenda) {
-      const parz = st.righe.some((r) => r.valori.some((v) => v.parziale));
+      const parz = st.righe.some((r) => r.valori.some((v) => v.parziale)) || (st.date || []).some((d) => d && d.parziale);
       // una riga sola; l'elenco intero degli esami nel passaggio del mouse
       const pezzi = legenda.map((l) => {
         const tutti = String(l.esame).split(/,\s*/).filter(Boolean);
         return `<span title="${esc("fatto con " + l.esame)}"><b>${esc(l.segno)}</b> con ${esc(tutti[0] || l.esame)}${tutti.length > 1 ? ` +${tutti.length - 1}` : ""}</span>`;
       });
       if (parz) pezzi.push(`<span title="Il laboratorio non ha finito"><i>corsivo</i>: parziale</span>`);
+      if (st.righe.some((r) => r.valori.some((v) => v && v.v && v.altro))) pezzi.push(`<span title="Vale la finestra Risultati del gestionale; il valore del portale è nel passaggio del mouse"><b>≠</b> il portale dice un altro valore</span>`);
       return pezzi.length ? `<div class="hint stleg">${pezzi.join(" · ")}</div>` : "";
     }
 
@@ -730,7 +755,22 @@
         return null;
       }
       const pieno = await ask({ t: "getStorico", chiave: scelta.chiave });
-      return pieno && pieno.ok ? pieno.dati : null;
+      let dati = pieno && pieno.ok ? pieno.dati : null;
+      // (3.98.7) Le altre schede dello STESSO episodio — una finestra Risultati letta prima che il codice fiscale
+      // fosse noto finiva in una scheda «per nome», il portale in quella col codice: due schede, e se ne mostrava
+      // una sola (la troponina c'era, ma nell'altra). Lo stesso episodio, nomi compatibili, nessun codice fiscale
+      // che contraddice: si sommano qui, per mostrarle (fondiStorico: niente si perde).
+      if (dati && this.episodeId) {
+        for (const x of indice) {
+          const xe = String(x.ep || x.epRis || "");
+          if (x.chiave === scelta.chiave || !xe || xe !== String(this.episodeId)) continue;
+          if ((x.cf && scelta.cf && x.cf !== scelta.cf) || (mio && x.cf && x.cf !== mio) || !nomiCompatibili(titolo, x.paziente)) continue;
+          const altra = await ask({ t: "getStorico", chiave: x.chiave });
+          // (l'ora della copia resta quella delle letture, non quella di questa somma)
+          if (altra && altra.ok && altra.dati) dati = { ...fondiStorico(dati, altra.dati), letto: Math.max(Number(dati.letto) || 0, Number(altra.dati.letto) || 0) };
+        }
+      }
+      return dati;
     }
 
     // E anche il testo di un referto letto: la scheda di un paziente è tutto
@@ -761,9 +801,13 @@
     // Ogni prelievo letto entra anche nella scheda clinica del paziente, così
     // quello che il pannello sa di lui sta in un posto solo: la tabella del
     // portale e le finestre Risultati del gestionale, parziali comprese.
-    async archiviaPrelievo(e, rows, cf, scartate) {
+    async archiviaPrelievo(e, rows, cf, scartate, letto = 0) {
       if (!hasExt() || !rows || !rows.length) return;
-      const t = prelievoComeTabella(risMeta(e), rows, cf, scartate);
+      // (l'episodio: la finestra è della pagina di questo episodio — le letture dello stesso episodio si sommano,
+      // unisciStorico; e il codice fiscale che l'episodio ha già, se la finestra non lo scrive: la stessa scheda
+      // del portale, non una seconda «per nome» che nessuno avrebbe più mostrato)
+      // (…o, senza, quello della scheda clinica che il pannello già mostra per questo paziente: schedaMia l'ha attribuita)
+      const t = prelievoComeTabella({ ...risMeta(e), ep: this.episodeId || "" }, rows, cf || this.cfNoto() || (this.storico && this.storico.cf) || "", scartate, letto);
       if (!t) return;
       const chiave = chiaveArchivio(t);
       if (!chiave || chiave === "nome:") return;

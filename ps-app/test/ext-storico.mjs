@@ -123,12 +123,13 @@ check(tab.righe >= 10 && tab.colonne >= 4,
 check(tab.rosse >= 6, `i fuori range restano marcati (got ${tab.rosse})`);
 check(tab.hb.length === 1 && /^10\.4↓\|11\.8↓\|13\.2\|/.test(tab.hb[0]),
   `il prelievo più recente per primo, e l'emoglobina è UNA riga sola (got ${tab.hb.join(" / ") || "nessuna"})`);
-// stessa riga, macchine diverse: il valore porta un asterisco e sotto la
-// tabella c'è scritto con che cosa è stato fatto — anche dopo che la scheda
-// d'archivio è stata rifusa coi prelievi di questa pagina (una cella tiene
-// il SUO esame, non quello della riga)
-check(tab.segni >= 1 && tab.legenda.length >= 1,
-  `la provenienza diversa è segnata e spiegata (${tab.segni} segni · ${tab.legenda[0] || "nessuna legenda"})`);
+// (3.98.7) La provenienza si confronta solo dentro la STESSA fonte: il portale scrive «EMOCROMO», la finestra
+// Risultati «EMOCROMOCITOMETRICO URGENTE (POCT1502)» — due nomi dello stesso esame, non due macchine. Prima
+// ogni valore del portale prendeva un «*» appena si leggeva una finestra (lo stile cambiava con la fonte).
+// Qui il portale ha un esame solo per riga e le finestre pure: nessun segno. (POC contro laboratorio dentro
+// la stessa fonte resta segnato: test/storico.mjs, «provenienza».)
+check(tab.segni === 0 && !tab.legenda.length,
+  `nessun segno di provenienza che nasca solo dai nomi che le due fonti danno allo stesso esame (${tab.segni} segni · ${tab.legenda[0] || "nessuna legenda"})`);
 check(tab.sezioni.includes("Emocromo") && tab.sezioni.includes("Organi"),
   `gli esami sono divisi in sezioni (got ${tab.sezioni.join(", ")})`);
 // e un valore che il laboratorio non ha finito è marcato parziale

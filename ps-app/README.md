@@ -1072,11 +1072,11 @@ range non cambiano; i referti (ECG, Imaging) stanno sotto il Lab.
   bottone grande** al posto della tabella (i dettagli — quanti prelievi, da dove — sono nel passaggio
   del mouse, non in una riga che ripete le stesse parole); fatta la prima lettura è il piccolo
   **↻ Rileggi** in cima, che rilegge **tutti** i prelievi ancora aperti, a passo lento e uno alla volta.
-  Con l'estensione il bottone legge **lo storico del portale**, in una scheda di sottofondo che si
-  chiude da sola (vedi *Da dove viene la tabella*): lì ci sono **tutti** i valori del laboratorio,
-  refertati e no, con una pagina sola. Le finestre Risultati — una richiesta per prelievo — si
-  leggono **solo se il portale non si può leggere** (niente estensione, niente link, o non ha
-  risposto: il pannello dice perché). Poi, con l'estensione, salva i **referti** non ancora salvati
+  Con l'estensione il bottone legge **le finestre Risultati che la copia non ha per intero** — una
+  piccola richiesta per prelievo, dal link della pagina — e poi **lo storico del portale**, in una
+  scheda di sottofondo che si chiude da sola (vedi *Da dove viene la tabella*), per la storia. Fino
+  alla 3.98.6 le finestre si leggevano solo se il portale non rispondeva: il portale non aveva la
+  troponina che la finestra mostrava, e la tabella sembrava completa (vedi *La tabella completa*). Poi, con l'estensione, salva i **referti** non ancora salvati
   (ECG, immagini, visite: mai il laboratorio — vedi *Salvare i referti*). Con l'estensione lo fa
   già da solo all'apertura del paziente (vedi sopra): il bottone resta per rifarlo subito.
   **solo alterati** / **tutti** filtra le righe.
@@ -1566,6 +1566,40 @@ nemmeno una richiesta in più: legge la tabella che hai già davanti.
   sole 24 ore** dopo l'ultima lettura. Su un PC condiviso: profilo Chrome tuo, e chiudi a fine turno.
 - Il portale si apre in un'altra scheda: **non serve ricaricare** la pagina del paziente, basta
   tornarci sopra.
+
+### La tabella completa: una fonte che vale, niente che si perde (3.98.7)
+Il medico: «manca la troponina, che c'è se clicco Visualizza Risultati; e se la leggo cambiano tutti gli
+esami». Tre cause, tre regole (codice: `14-storico-risultati.js` — `fondiStorico`, `scegliCella`,
+`presentaLab` —, `10-pagine.js` — `chiaveAnalita`, `etichettaRiga` —, `48-panel-esiti.js` — `datiEsiti`,
+`finestreMancanti`, `schedaMia` —, `50-panel-referti.js` — `leggiValori`; prove: `test/nodo/tabella-completa.mjs`).
+
+- **La finestra Risultati vale.** È quello che il medico stesso vede. Le richieste di laboratorio della
+  pagina coi risultati, la cui finestra la copia non ha per intero, si leggono — una GET ciascuna, coi
+  cancelli di sempre — all'apertura (la regola della 3.97.1: «finestre», una volta per pagina), con
+  ↻ Rileggi e con «⭳ Leggi», anche quando il portale ha già dato i valori; il portale dà la storia.
+  Un paziente con due prelievi: all'apertura 2 finestre + 1 portale (prima: 1, il portale); ↻ Rileggi
+  rilegge solo le finestre ancora parziali.
+- **Niente si perde.** Ogni lettura si somma: per ogni prelievo la copia è l'unione di quello che è
+  stato letto (una finestra che risponde con meno righe non toglie quelle che aveva). Le letture dello
+  stesso episodio si sommano anche senza codice fiscale; una finestra senza codice fiscale entra nella
+  scheda che il pannello già mostra; due schede dello stesso episodio si mostrano insieme.
+- **Una presentazione sola.** L'identità di un analita è la sigla curata (`chiaveAnalita`), non il nome
+  che ogni fonte gli dà: «Leucociti» e «WBC», «S-Creatinina» e «P- POCT CREATININA» sono una riga, col
+  nome corto, lo stesso gruppo e la stessa unità prima e dopo ogni lettura. Un nome fuori elenco resta
+  per esteso in «Altri». La provenienza (*, †) si confronta solo dentro la stessa fonte.
+- **Due fonti, lo stesso prelievo.** Una colonna del portale allo stesso minuto di una finestra entra
+  nella colonna della finestra: valori uguali (101 e 101.0) una riga; diversi, il valore della finestra
+  col segno **≠** e nel passaggio del mouse «portale: 12.2».
+- **Due risultati nella stessa fonte** (l'Hb dell'emocromo e la tHb, una misura ripetuta, S-Sodio e
+  P-Sodio): mai fusi, mai persi — «Ht» e «Ht · Hct», «GB» e «GB · 2ª misura». La finestra Risultati dà
+  solo nome, valore, unità, range, stato e ora: si distinguono per nome, se no per ordine.
+- **Una richiesta, una colonna**: due richieste allo stesso minuto sono due prelievi, e il conto in testa li segue.
+- **Parziale**: un prelievo tutto parziale lo dice una volta in testa alla colonna («parziale»); la «p»
+  resta solo sul valore parziale fra i definitivi; la legenda sotto la tabella.
+- **Completa o no, si vede**: «Mancano i risultati di 1 richiesta: ⭳ Leggi» in cima al laboratorio e
+  nella barra ridotta, finché la finestra di una richiesta coi risultati non è letta.
+- L'anteprima sulle icone ritrova i valori di una richiesta anche dalla copia salvata (per accesso o
+  numero di richiesta, mai per nome e ora); gli Esiti, il telefono e il tabellone usano la stessa presentazione.
 
 ### Dimissioni
 Proprio in cima, la casella **«Diagnosi ICD-10…»**: più parole in qualsiasi ordine, senza maiuscole né

@@ -29,9 +29,10 @@
     //    laboratorio (v.stato): nessuna soglia nostra.
     tabellaCompatta(st, nov = null, segni = {}) {
       const col = st.date.map((d, i) => ({ ...d, i })).reverse();   // il più recente a sinistra
+      let conParz = false, conAltro = false;   // (per la legenda: ci sono valori parziali, o valori diversi dal portale?)
       const tutte = righeTabella(st.righe);
       const ambS = sigleAmbigue(tutte);
-      const inatteso = (r) => !siglaCurata(r.nome) || ambS.has(chiaveAmbigua(r));
+      const inatteso = (r) => rigaGrezza(r, ambS);
       const simboli = new Map();
       const alterata = (r) => r.valori.some((v) => v && v.v && v.stato);
       const gruppi = raggruppaStorico(tutte)
@@ -51,8 +52,10 @@
       const testa = col.map((c, k) => {
         const t = tipo(k), diOggi = c.data === oggi;
         const quando = c.ignota ? "?" : diOggi ? c.ora || "oggi" : t !== "u" || !c.ora ? c.data.slice(0, 5) : `${c.data.slice(0, 5)} ${c.ora}`;
-        const tip = [k === 0 ? "ultimo prelievo" : "", c.ignota ? "Il gestionale non dà data e ora per questo prelievo" : c.label, c.titolo].filter(Boolean).join(" · ");
-        return `<th class="c${t}" title="${esc(tip)}">${esc(quando)}${k === 0 && diOggi && !c.ignota ? `<small>ultimo</small>` : ""}</th>`;
+        const tip = [k === 0 ? "ultimo prelievo" : "", c.ignota ? "Il gestionale non dà data e ora per questo prelievo" : c.label, c.titolo,
+          c.parziale ? "parziale: il laboratorio non ha ancora finito questo prelievo" : ""].filter(Boolean).join(" · ");
+        // (un prelievo tutto parziale lo dice qui, una volta — non una «p» su ogni valore)
+        return `<th class="c${t}" title="${esc(tip)}">${esc(quando)}${c.parziale ? `<small class="pzc">parziale</small>` : k === 0 && diOggi && !c.ignota ? `<small>ultimo</small>` : ""}</th>`;
       }).join("");
       const colg = `<colgroup><col class="ccn">${col.map((c, k) => `<col class="cc${tipo(k)}">`).join("")}</colgroup>`;
 
@@ -61,8 +64,12 @@
         const um = unita(unitaChiara((r.valori.find((v) => v && v.um) || {}).um || "", r.nome));
         const celle = col.map((c, k) => {
           const t = tipo(k);
-          const v = r.valori[c.i] || { v: "", stato: 0 };
-          if (!v.v) return `<td class="c${t}"></td>`;
+          const v0 = r.valori[c.i] || { v: "", stato: 0 };
+          if (!v0.v) return `<td class="c${t}"></td>`;
+          // (parziale lo dice la testa della colonna, se lo è tutta; il valore solo se è parziale lui e gli altri no)
+          const v = c.parziale && v0.parziale ? { ...v0, parziale: false } : v0;
+          if (v.parziale) conParz = true;
+          if (v.altro) conAltro = true;
           const sg = p.segno(v);
           const daChi = String(v.esame || r.esame || "").trim();
           const n = nov && nov.get(chiaveCol(c))?.get(valKey(r.nome));
@@ -73,7 +80,9 @@
           // cosa vuol dire il segno — «parziale: …», «fatto con …» —, poi unità e range. Le altre celle
           // tengono il title di sempre (unità, range, novità).
           const prov = sg && daChi ? `${sg} fatto con ${daChi}${p.solita ? " — gli altri con " + p.solita : ""}` : "";
-          const spiega = v.parziale || prov ? [v.parziale ? "parziale: il laboratorio non ha ancora finito" : "", prov,
+          // il portale dice un altro valore: la finestra Risultati vale, quello del portale si legge qui
+          const altro = v.altro ? `portale: ${v.altro.v}` : "";
+          const spiega = v.parziale || prov || altro ? [v.parziale ? "parziale: il laboratorio non ha ancora finito" : "", altro, prov,
             [v.um, v.range].filter(Boolean).join(" · "), v.pct ? v.pct + "%" : "",
             n === "nuovo" ? "nuovo dall'ultima lettura" : n === "cambiato" ? "aggiornato dall'ultima lettura" : ""].filter(Boolean).join("\n") : "";
           const tip = spiega ? "" : [v.um, v.range, v.pct ? v.pct + "%" : "",
@@ -83,14 +92,12 @@
           const freccia = v.stato ? (v.stato < 0 ? "↓" : "↑") : "";
           // attaccati al numero, nell'angolo della freccia (le cifre restano in colonna): «p» parziale, il segno di provenienza
           // (la «p» la scrive lo stile: il testo della cella resta il valore, anche copiato)
-          const apici = `${v.parziale ? `<b class="pz" aria-label="parziale"></b>` : ""}${sg ? `<b class="prov" aria-label="${esc(prov)}">${esc(sg)}</b>` : ""}`;
+          const apici = `${v.parziale ? `<b class="pz" aria-label="parziale"></b>` : ""}${altro ? `<b class="alt" aria-label="${esc(altro)}"></b>` : ""}${sg ? `<b class="prov" aria-label="${esc(prov)}">${esc(sg)}</b>` : ""}`;
           return `<td class="c${t}${v.stato ? " fuori" : ""}${v.parziale ? " parz" : ""}${n === "nuovo" ? " nuovo" : n === "cambiato" ? " agg" : ""}${segno}" data-cella="${esc(cella)}"${
             spiega ? ` data-spiega="${esc(spiega)}"` : tip ? ` title="${esc(tip)}"` : ""}><span class="val">${esc(v.v)}${k === 0 && v.pct ? `<span class="pct"> ${esc(v.pct)}%</span>` : ""}<i class="fr">${freccia}${
             apici ? `<sup class="ap">${apici}</sup>` : ""}</i></span></td>`;
         }).join("");
-        const nome = inatteso(r)
-          ? String(r.nome).replace(/\s+/g, " ").trim() + (eEga(r.esame) && ambS.has(chiaveAmbigua(r)) ? " (EGA)" : "")
-          : sigla(r.nome);
+        const nome = etichettaRiga(r, ambS);
         return `<tr><th class="ctn${inatteso(r) ? " grezza" : ""}" title="${esc(r.nome)}${r.esame && r.esame !== r.nome ? " — " + esc(r.esame) : ""}${
           r.mnem ? " · " + esc(r.mnem) : ""}${um ? " (" + esc(um) + ")" : ""}"><span class="ctnm">${esc(nome)}</span>${um ? `<span class="ctum">${esc(um)}</span>` : ""}</th>${celle}</tr>`;
       };
@@ -107,7 +114,7 @@
       return {
         html: `<div class="sttab ctv" style="--ctw:${largo}px;--ctn:${largo - numeri}px">${blocchi}</div>`,
         legenda: [...simboli].map(([esame, segno]) => ({ segno, esame })),
-        nRighe, nCol: n, nTot: tutte.length, nAlt: tutte.filter(alterata).length,
+        nRighe, nCol: n, nTot: tutte.length, nAlt: tutte.filter(alterata).length, conParz, conAltro,
       };
     }
 

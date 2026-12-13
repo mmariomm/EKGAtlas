@@ -539,7 +539,8 @@
     if ((Array.isArray(exams) ? exams.length : 0) < 2) return pacchetto;
     // cK+, cNa+, ctHb, cGlu, cLac, Hctc… sono i nomi dell'emogasanalizzatore:
     // in un pacchetto con l'emocromo e l'EGA, quei valori sono dell'EGA
-    if (/^c(?:K|Na|Ca|Cl|Glu|Lac|tHb|HCO3|tCO2|tO2|Base|Crea|Urea)(?![a-z])|^Hctc\b|^[as]BE\b/.test(String(nome || "").trim())) {
+    // (anche «tHb», l'emoglobina totale dell'emogasanalizzatore: «t» come in ctHb — mai l'«Emoglobina» dell'emocromo)
+    if (/^c(?:K|Na|Ca|Cl|Glu|Lac|tHb|HCO3|tCO2|tO2|Base|Crea|Urea)(?![a-z])|^tHb\b|^Hctc\b|^[as]BE\b/.test(String(nome || "").trim())) {
       const ega = tutti.filter((x) => eEga(x));
       if (ega.length === 1) return ega[0];
     }
@@ -548,10 +549,17 @@
       const miei = re ? tutti.filter((x) => re.test(x)) : [];
       if (miei.length === 1) return miei[0];
     }
+    // Non si sa di quale esame del pacchetto è: il pacchetto intero. Ma un analita che l'emogasanalizzatore
+    // non fa (PTTr, RATIO, la creatinina del POC, la troponina…) non diventa «dell'emogas» solo perché nel
+    // pacchetto c'è anche l'EGA: prima finiva nella sezione Emogas (il medico: «PTTr e RATIO fra i gas»).
+    const ega = tutti.filter((x) => eEga(x));
+    if (ega.length && ega.length < tutti.length && !ORDINE_EGA.includes(sg)) return tutti.filter((x) => !eEga(x)).join("; ");
     return pacchetto;
   }
 
-  function prelievoComeTabella(meta, rows, cf, scartate = []) {
+  // (`letto`: quando la finestra è stata letta — ogni valore lo porta, `ts`, e `fonte: "ris"`: fra due letture
+  // della stessa finestra vince la più recente, e fra la finestra e il portale vince la finestra — fondiStorico)
+  function prelievoComeTabella(meta, rows, cf, scartate = [], letto = 0) {
     // La colonna vuole giorno E ora completi: «10/07 22:23» come lo scrive
     // la lista Esiti non dice l'anno, e sia il confronto con «oggi» sia
     // l'ordine fra le colonne si fanno sulla data intera. L'istante della
@@ -563,6 +571,7 @@
     const ora = m ? (m[2] || "") : t ? `${pad(t.getUTCHours())}:${pad(t.getUTCMinutes())}` : "";
     const label = [data, ora].filter(Boolean).join(" ");
     if (!rows || !rows.length) return null;
+    const ts = Number(letto) || Date.now();
     // Senza data il prelievo NON sparisce: diventa una colonna «?». Un valore
     // che il medico vede, con l'ora dichiarata ignota, vale infinitamente più
     // di un valore buttato via in silenzio. L'accesso fa da identità, così due
@@ -576,6 +585,8 @@
       label: label || "?",
       chiave: ignota ? "?#" + (id || Math.random().toString(36).slice(2)) : label + "#1",
       titolo: String(meta?.label || "").replace(/\s+/g, " ").trim(),
+      // il numero della richiesta (la riga del diario): l'anteprima sulle icone ritrova i suoi valori anche dalla copia salvata
+      ...(meta?.rid ? { rid: String(meta.rid) } : {}),
     }];
     const righe = rows.filter((r) => r.nome && String(r.valore).trim()).map((r, i) => ({
       nome: String(r.nome).replace(/\s+/g, " ").trim(),
@@ -585,13 +596,18 @@
         v: String(r.valore).trim(), stato: outOfRange(r.valore, r.range),
         um: String(r.um || "").trim(), range: String(r.range || "").trim(),
         parziale: /parz/i.test(r.stato || ""),
+        fonte: "ris", ts,
       }],
     }));
     if (!righe.length) return null;
     return { paziente: { idMPI: "", cognome: "", nome: nomeInPagina() },
+             // l'episodio per cui la finestra è stata letta (`epRis`: non `ep`, che è l'episodio da cui il medico
+             // ha aperto il portale — scegliScheda e «identità confermata dal paziente da cui l'hai aperta»): due
+             // letture dello stesso episodio sono dello stesso paziente, e si sommano (unisciStorico)
+             ...(meta?.ep ? { epRis: String(meta.ep) } : {}),
              // le righe che il lettore ha rifiutato viaggiano con la tabella:
              // in Esiti si devono vedere, non solo nella finestra di origine
              cf: cf || "", periodo: "", date, righe,
-             scartate: (scartate || []).filter((x) => x && x.nome).slice(0, 40), letto: Date.now() };
+             scartate: (scartate || []).filter((x) => x && x.nome).slice(0, 40), letto: ts };
   }
 

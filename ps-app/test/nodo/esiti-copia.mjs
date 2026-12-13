@@ -235,7 +235,9 @@ console.log("\nC6 · uscire da un paziente e tornarci: i valori già letti non s
     const mk = () => new Function("hasExt", "firmaLab", "labLetto", "document", "location", "sleep", "now", "PACE_MS", "tabStore", "prelievoComeTabella", "shortLabel", "risMeta", `return ({ ${metodi.replace(/\n    \}\n\s*async leggiValori/, "\n    },\n    async leggiValori").replace(/\n    \}\n\s*$/, "\n    }")} });`)(
       () => true, () => "F-REFERTATO", (ep, f) => labLetto(ep, f, NOW), {}, { href: "" }, async () => {}, () => "", 0, { get: () => null }, () => null, (x) => x, (x) => x);
     const pannello = () => Object.assign(mk(), { pageType: "patient", episodeId: "E10", epDiQuesta: () => "E10", conPortale: () => false, log() {}, render() {}, rottiTab: new Set(), risKey: (id) => "ris." + id, vistoKey: (id) => "visto." + id,
-      esiti: [{ kind: "referto", sistema: "LIS", id: "L1" }], leggiPrelievo: async () => { richieste++; return []; } });
+      esiti: [{ kind: "referto", sistema: "LIS", id: "L1" }], leggiPrelievo: async () => { richieste++; return []; },
+      // (le finestre che la copia non ha: qui, mai lette — 48 finestreMancanti, provata in tabella-completa.mjs)
+      finestreMancanti() { return this.esiti.filter((e) => e.kind === "valori" && !e.storico); } });
     const prima = pannello();
     const letto = await prima.caricaValori();
     check(letto === true && serveLab("E10", "F-REFERTATO", true, false, NOW + 60e3) === false, "laboratorio finito, senza portale: la lettura «riesce» (niente da leggere) e la firma si scrive");
