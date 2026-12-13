@@ -69,7 +69,7 @@
 
   // ================================================================ CONFIG
   const APP = "PS Assist";
-  const VERSION = "3.97.2";
+  const VERSION = "3.97.3";
   const NS = "psassist:"; // storage namespace
   // La build «mini» (PS Assist · Lettura e stampa): sola lettura. La bandiera
   // la mette sola-lettura.js, caricato prima di content.js (vedi manifest). Qui
@@ -80,7 +80,7 @@
   // ristampa (legge la pagina aperta e stampa, non scrive). Tutto il resto è
   // già fermato nel service worker; questo è il secondo muro, nella scheda.
   const PONTE_LETTURA_SCHEDA = new Set([
-    "pazienti", "mappa", "eo", "triage", "esiti", "aggiornaValori",
+    "pazienti", "mappa", "eo", "triage", "triageLeggi", "esiti", "aggiornaValori",
     "richieste", "cartella", "terapie", "ristampe", "ristampa",
     "anagrafica",   // (l'etichetta anagrafica dal telefono: come la ristampa, legge la pagina e stampa)
     "immagine",   // («Vedi» sul telefono: legge la pagina del paziente e dà le sue fotocamere al service worker)
@@ -3705,6 +3705,7 @@
     };
     const L = leggiSmartPagina(document, location.href);
     if (!L.ok) return fine(classify(document) === "login" ? "login" : "pagina");
+    triageLinkQui(L, location.href);   // (il link della sua scheda «Triage»: da qui il telefono la rilegge da sola)
     const g0 = tabStore.get(SMART_GIRO, null);
     const giro = g0 && Date.now() - (g0.ts || 0) < 60e3 ? g0 : { ts: Date.now(), letti: {}, salti: 0 };
     if (L.sel && L.sel.nostra) {
@@ -3712,13 +3713,7 @@
         righe: L.righe.map((r) => ({ nome: r.name, nato: improntaNascita(r.nato), eta: r.eta, triage: r.triage, area: r.area, arrivo: r.arrivo || 0 })) };
     }
     // l'attesa del triage: letta in fondo, col suo link, e tenuta a parte (solo per il telefono)
-    if (L.sel && L.sel.triage) {
-      giro.triage = { n: L.sel.n, filtrata: L.filtrata,
-        righe: L.righe.map((r) => ({ nome: r.name, breve: nomeCorto(r.name), eta: r.eta, triage: r.triage, area: AREE_TITOLO[chiaveArea(r.area)] || "", arrivo: r.arrivo || 0,
-          // (chiave di nome e nascita: identifica la riga della lista smart sul telefono. NB «Accetta
-          // in ambulatorio» combacia per episodio o chiaveTriage «tr…», non con questa chiaveSmart «sm…»)
-          ...(r.nato ? { k: chiaveSmart(r.name, improntaNascita(r.nato)) } : {}) })) };   // (l'area solo se si riconosce, col nome corto)
-    }
+    if (L.sel && L.sel.triage) giro.triage = { n: L.sel.n, filtrata: L.filtrata, righe: triageDaSmart(L.righe) };
     const prossima = L.schede.find((s) => s.nostra && !giro.letti[s.base]) || (giro.triage ? null : L.schede.find((s) => s.triage));
     // Prima di ogni salto, i controlli della partenza (il service worker): un ordine partito o in
     // coda, un carrello aperto a mano intanto — e la smart si ferma qui, con quello che ha letto, mai
@@ -3762,6 +3757,106 @@
     if (!r || !r.ok) store.set(SMART_SYNC, { ...(store.get(SMART_SYNC, {}) || {}), fine: Date.now(), esito: (r && r.why) || "estensione" });
     return r || { ok: false };
   }
+  // ---- il Triage letto dal PC, chiesto dal telefono
+  // «Aggiorna» nella scheda Triage del telefono, o il medico che ci entra con la copia
+  // vecchia (o senza): il PC legge dietro SOLO la scheda «Triage» della lista smart.
+  // Una pagina: il link della scheda «Triage» com'è nella smart (annotato quando la
+  // smart passa da qui, aperta dal medico o letta dietro — mai costruito); se il PC
+  // ha solo il link della smart (l'icona elenco_smart della lista dell'area), due:
+  // la smart, e da lì il link della sua scheda «Triage». La smart è tutto il PS: la
+  // si apre senza cambiare area (l'area della sessione non si tocca: niente Imposta,
+  // niente lista dell'area); mai durante un passaggio d'area, un ordine, un carrello
+  // aperto, col medico che scrive. La scheda dietro la apre il service worker
+  // (smartSotto, `solo: "triage"`: gli stessi controlli della smart), non attiva, e si
+  // chiude appena letta. Niente a tempo: solo il gesto del medico sul telefono.
+  const SMART_TRIAGE = "smart.triage.v1";       // { url, ts } — il link della scheda «Triage» della smart, dalla pagina; un'impostazione
+  const TRIAGE_SYNC = "triage.sync.v1";         // { ts, fine, esito, n, pagine } — l'ultima lettura del Triage chiesta dal telefono
+  const TRIAGE_GIRO = "triage.giro.v1";         // (nella scheda dietro) già saltata dalla smart alla scheda «Triage»: { ts }
+  const TRIAGE_SENZA_LINK = "Sul PC apri una volta la lista dei pazienti nel gestionale: poi da qui si aggiorna da sola quando lo chiedi";
+  // le righe della scheda «Triage», per il telefono e la mappa (nome, età, colore, area se si
+  // riconosce, arrivo; la chiave di nome e nascita, non la nascita)
+  const triageDaSmart = (righe) => righe.map((r) => ({ nome: r.name, breve: nomeCorto(r.name), eta: r.eta, triage: r.triage, area: AREE_TITOLO[chiaveArea(r.area)] || "", arrivo: r.arrivo || 0,
+    // (chiave di nome e nascita: identifica la riga della lista smart sul telefono. NB «Accetta
+    // in ambulatorio» combacia per episodio o chiaveTriage «tr…», non con questa chiaveSmart «sm…»)
+    ...(r.nato ? { k: chiaveSmart(r.name, improntaNascita(r.nato)) } : {}) }));
+  // un link della smart che il service worker apre (smartSotto lo ricontrolla): stessa origine, la sua pagina, niente altro
+  function linkSmartBuono(u, base) {
+    try {
+      const x = new URL(u), o = new URL(base).origin;
+      return x.origin === o && x.pathname === "/sa4pso/restrict/menuPsoSmart.do" && x.searchParams.get("MVPG") === "PsoPazientiSmart"
+        && [...x.searchParams.keys()].every((k) => ["MVPG", "PAZIENTI_FILTRO"].includes(k)) ? x.href : "";
+    } catch { return ""; }
+  }
+  // la scheda «Triage» di una smart letta (una sola): il suo link si annota
+  function triageLinkQui(L, base) {
+    const t = L && L.ok ? L.schede.filter((s) => s.triage) : [];
+    const u = t.length === 1 ? linkSmartBuono(t[0].url, base) : "";
+    if (u && store.get(SMART_TRIAGE, null)?.url !== u) store.set(SMART_TRIAGE, { url: u, ts: Date.now() });
+    return u;
+  }
+  // La smart aperta dal medico (la sua finestra): il link della scheda «Triage» e, se è
+  // quella che ha davanti, intera e non filtrata, anche le righe — quello che vede.
+  function triageQui(doc, url) {
+    if (!eSmart(doc, url)) return;
+    const L = leggiSmartPagina(doc, url);
+    triageLinkQui(L, url);
+    if (L.ok && L.sel && L.sel.triage && !L.filtrata && (L.sel.n == null || L.sel.n === L.righe.length)) store.set(TRIAGE_LISTA, { ts: Date.now(), righe: triageDaSmart(L.righe) });
+  }
+  // Nella scheda del medico (ponteEsegui «triageLeggi»): i controlli, poi la scheda dietro.
+  // `impegnato`: adesso no, fra poco sì (il telefono riprova una volta).
+  async function triageLeggiQui() {
+    const occupato = (perche) => ({ ok: false, impegnato: true, errore: `Il PC sta facendo altro: ${perche}` });
+    const tri = store.get(SMART_TRIAGE, null)?.url || "", smart = store.get(SMART_URL, null)?.url || "";
+    const u = linkSmartBuono(tri, location.href) || linkSmartBuono(smart, location.href);
+    if (!u) return { ok: false, senzaLink: true, errore: TRIAGE_SENZA_LINK };
+    if (motoreOvunque()) return occupato("un ordine sta mandando esami");
+    const scrive = staScrivendo(true);
+    if (scrive) return occupato(`il medico sta scrivendo nel gestionale (${scrive})`);
+    const vai = store.get(AREA_VAI, null);
+    if (vai && Date.now() - (vai.ts || 0) <= AREA_VAI_MS) return occupato("il gestionale sta cambiando area");
+    const pagine = u === linkSmartBuono(tri, location.href) ? 1 : 2;
+    store.set(TRIAGE_SYNC, { ts: Date.now(), fine: 0, esito: "", n: 0, pagine });
+    const r = await ask({ t: "smartSotto", url: u, solo: "triage" }).catch(() => null);
+    if (!r || !r.ok) {
+      const why = (r && r.why) || "estensione";
+      store.set(TRIAGE_SYNC, { ...(store.get(TRIAGE_SYNC, {}) || {}), fine: Date.now(), esito: why });
+      const parole = { "ordine in corso": "un ordine sta mandando esami", "carrello aperto": "c'è un carrello aperto nel gestionale",
+        "già in corso": "sta già rileggendo la lista smart", "troppe letture in corso": "sta già leggendo altre pagine dietro" };
+      if (parole[why]) return occupato(parole[why]);
+      return { ok: false, errore: why === "link inatteso" ? TRIAGE_SENZA_LINK : `Il triage non si apre sul PC (${why})`, ...(why === "link inatteso" ? { senzaLink: true } : {}) };
+    }
+    return { ok: true, dati: { tab: r.tabId, pagine }, registro: `apro dietro la lista del triage (${pagine === 1 ? "una pagina" : "la smart, poi la sua scheda Triage"})` };
+  }
+  // Nella scheda dietro (smartChi: `solo: "triage"`): sulla scheda «Triage», le righe e
+  // basta; sulla smart, una volta, il link della sua scheda «Triage» (se no, ci si ferma).
+  // Niente righe fra i pazienti, nelle aree o nelle dimissioni; niente area.
+  async function triageSottoQui() {
+    const fine = (esito, extra = {}) => {
+      store.set(TRIAGE_SYNC, { ...(store.get(TRIAGE_SYNC, {}) || {}), fine: Date.now(), esito, ...extra });
+      tabStore.del(TRIAGE_GIRO);
+      return ask({ t: "smartFine", esito });
+    };
+    const L = leggiSmartPagina(document, location.href);
+    if (!L.ok) return fine(classify(document) === "login" ? "login" : "pagina");
+    triageLinkQui(L, location.href);
+    if (L.sel && L.sel.triage) {
+      if (L.filtrata) return fine("filtrata");
+      if (L.sel.n != null && L.sel.n !== L.righe.length) return fine("monca");
+      const righe = triageDaSmart(L.righe);
+      store.set(TRIAGE_LISTA, { ts: Date.now(), righe });
+      return fine("ok", { n: righe.length });
+    }
+    const t = L.schede.filter((s) => s.triage), u = t.length === 1 ? linkSmartBuono(t[0].url, location.href) : "";
+    if (!u) return fine(t.length ? "due schede" : "senza scheda");
+    const g = tabStore.get(TRIAGE_GIRO, null);
+    if (g && Date.now() - (g.ts || 0) < 60e3) return fine("pagina");   // (già saltata una volta, e non è la scheda «Triage»: non si gira)
+    // prima del salto, i controlli della partenza (un ordine, un carrello aperto intanto)
+    const r = await ask({ t: "smartAvanti" }).catch(() => null);
+    if (!r || !r.ok) return fine((r && r.why) || "estensione");
+    tabStore.set(TRIAGE_GIRO, { ts: Date.now() });
+    location.href = u;   // il link della sua scheda, nella pagina
+  }
+  // ---- fine triage dal telefono
   // Il ⟳ del tabellone, oltre alla smart: chi il medico ha aperto in questo
   // turno si rilegge dietro, un paziente alla volta, come aprendolo — la sua
   // pagina (Lab · ECG · RX, il «nuovo»), i valori se il laboratorio è cambiato —
@@ -3820,7 +3915,7 @@
   // modelli del medico; chi sta in quale area se ne va.
   const DIMENTICA_TITOLO = "Dimentica quello che il pannello tiene dei pazienti — elenco, posti, valori, referti salvati, Da fare, note, registrazioni — in questo browser e nell'estensione. Restano le impostazioni, i tuoi fogli e l'associazione con l'iPhone. Due tocchi; per 8 secondi si annulla. (Da soli i dati scadono comunque in 12–24 ore.)";
   const RESET_VIA = () => ["patients.v1", ...TUTTI_I_POSTI(), "stanza.posti.v1", AREE, AREA_VAI, SMART_SYNC, DIMESSI, STATO, PROM, PROM_VECCHI, DF_GEN, noteKey, segniKey, "refVisti.v1",
-    "refPortale", DA_CONFERMARE, CONFERME, "quesiti", "quesiti.ts", "lastQ", APERTA, PRESIDIO, AUTO_CARICA, FALLITI, TRIAGE_LISTA];
+    "refPortale", DA_CONFERMARE, CONFERME, "quesiti", "quesiti.ts", "lastQ", APERTA, PRESIDIO, AUTO_CARICA, FALLITI, TRIAGE_LISTA, TRIAGE_SYNC];
   function azzeraScheda() {
     try { for (const k of Object.keys(sessionStorage)) if (k.startsWith(NS)) sessionStorage.removeItem(k); } catch { /* niente */ }
   }
@@ -4931,6 +5026,79 @@
   };
   // UI-facing short name (falls back to the catalog label, trimmed of its code)
   const displayLabel = (res, code) => DISPLAY[`${res}:${code}`] || shortLabel(examLabel(res, code));
+
+  // Le pill dei profili (Base PS, Epatico, Coag POC, Coag) dicono quello che
+  // c'è nella selezione, comunque ci sia arrivato — un pacchetto-quesito, un
+  // altro profilo, a mano, dal telefono. «Dolore addominale» mette PT e PTT
+  // del laboratorio (181, 54) ma non il fibrinogeno: «Coag» era spenta (le
+  // servivano tutti e tre), e toccarla AGGIUNGEVA il fibrinogeno invece di
+  // togliere i due. Ora: tutti i suoi esami = accesa; solo alcuni = parziale,
+  // «Coag 2/3»; un tocco su una pill accesa o parziale toglie i suoi esami
+  // che ci sono, su una spenta mette i suoi (come prima). Quello che si ordina
+  // non cambia: qui si decide solo come si vede la pill e cosa toglie un tocco.
+  //
+  // La variante: lo stesso esame da un'altra risorsa (PT POC 220 e PT del
+  // laboratorio 181 hanno lo stesso nome, tolti «POC» e il mnemonico) conta per
+  // la pill SOLO se nessuna pill visibile ha proprio quel codice: con «Coag» e
+  // «Coag POC» tutte e due in vista, ognuna conta i suoi; se a questo computer
+  // manca «Coag», è «Coag POC» a dire «2/3 · lab centrale».
+  //
+  // Un esame di due pill: le conta tutte e due — ma una pill COMPLETA se lo
+  // tiene. Una pill non completa non lo vede (non si accende per un esame che
+  // sta lì per l'altra), e un tocco su una pill non lo toglie mai da sotto
+  // un'altra completa. Fra due parziali, sì: tutte e due lo mostrano, e il
+  // tocco su una lo toglie (l'altra cambia il suo numero, in vista).
+  //
+  // statoPill è pura e uguale, riga per riga, in public/ponte/app.js (la
+  // prova test/nodo/pill-esami.mjs le confronta): profili = [{ items: [chiavi] }],
+  // sel = le chiavi scelte, varianti = { chiave: [[indice pill, chiave della
+  // pill che sostituisce, «dove»]] }. Per ogni pill: n/tot, accesa, piena,
+  // chiavi (quelle che conta) e via (quelle che un tocco toglie).
+  //@statoPill-inizio
+  function statoPill(profili, sel, varianti) {
+    const scelte = [...sel];
+    const conta = profili.map(() => new Map());   // pill → chiave scelta → [chiave della pill, dove]
+    for (const k of scelte) {
+      const esatte = [];
+      profili.forEach((p, i) => { if (p.items.includes(k)) esatte.push([i, k, ""]); });
+      // nessuna col codice: le varianti dello stesso posto prima («Lab centrale» per «Coag»), poi le altre
+      const vv = ((varianti && varianti[k]) || []).filter(([i]) => profili[i]), stesso = vv.filter(([, , d]) => !d);
+      for (const [i, di, dove] of esatte.length ? esatte : stesso.length ? stesso : vv) conta[i].set(k, [di, dove || ""]);
+    }
+    const coperte = (m) => new Set([...m.values()].map(([di]) => di)).size;
+    const piena = conta.map((m, i) => coperte(m) === profili[i].items.length);
+    // una pill non completa non vede quello che una completa si tiene
+    const tenute = (k, i) => piena.some((pi, j) => pi && j !== i && conta[j].has(k));
+    return profili.map((p, i) => {
+      const m = new Map([...conta[i]].filter(([k]) => piena[i] || !tenute(k, i)));
+      const n = coperte(m), tot = p.items.length;
+      const dove = [...m.values()].map(([, d]) => d).find(Boolean) || "";
+      // (una pill tutta dentro un'altra completa: il tocco toglie lo stesso, e l'altra si vede farsi parziale)
+      const via = [...m.keys()].filter((k) => !tenute(k, i));
+      return { n, tot, accesa: n > 0, piena: n > 0 && n === tot, dove, chiavi: [...m.keys()], via: via.length ? via : [...m.keys()] };
+    });
+  }
+  //@statoPill-fine
+  // Le varianti delle chiavi scelte, per i profili visibili: un esame di
+  // laboratorio con lo stesso nome (baseEsame) di un esame della pill, da
+  // un'altra risorsa o con un altro codice. «dove» è il nome corto della sua
+  // risorsa quando è diverso da quello della pill («Lab centrale» per una pill POC).
+  function variantiPill(profili, chiavi, cat = fullCatalog()) {
+    const nome = (k) => { const [r, c] = k.split(":"); return RADIO_SET.includes(r) ? "" : baseEsame((cat[r]?.items || {})[c] || ""); };
+    const out = {};
+    for (const k of chiavi) {
+      const b = nome(k);
+      if (!b) continue;
+      profili.forEach((p, i) => {
+        if (p.items.includes(k)) return;
+        const di = p.items.find((x) => nome(x) === b);
+        if (!di) return;
+        const dove = risorsaCorta(k.split(":")[0], cat), suo = risorsaCorta(di.split(":")[0], cat);
+        (out[k] = out[k] || []).push([i, di, dove === suo ? "" : dove]);
+      });
+    }
+    return out;
+  }
 
   // ================================================================ ENGINE
   // A run is a linear list of steps executed by runPlan(). Each step updates
@@ -6331,6 +6499,12 @@
     .opt.on .box { background: #fff; border-color: #fff; color: var(--azione); }
     .opt .nm { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
     .chip.preset.on { background: var(--azione); border-color: var(--azione); color: #fff; }
+    /* parziale: solo alcuni dei suoi esami — quieta ma chiara: bordo e testo del colore dei comandi, fondo appena tinto */
+    .chip.preset.parz { background: var(--info-f); border-color: var(--azione); color: var(--azione); }
+    .chip.preset { flex-wrap: wrap; justify-content: center; }
+    .chip.preset .pnm, .chip.preset .pn, .chip.preset .pdove { white-space: nowrap; }
+    .chip.preset .pn { font-weight: 700; font-variant-numeric: tabular-nums; }
+    .chip.preset .pdove { font-weight: 500; font-size: 10.5px; opacity: .85; }
     .qrx { grid-column: 1 / -1; min-width: 0; }
     /* Richieste: una casella «Quesito o esame…», poi tre colonne strette di
        parole da accendere — POC · Lab · RX. Niente caselle da spuntare: la
@@ -8801,14 +8975,39 @@
       this.persistUi();
       this.render();
     }
+    // Le pill dei profili visibili (quelli che il catalogo di questo computer
+    // ha per intero) e come stanno con la selezione di adesso: statoPill, in 29-catalogo.js.
+    statoProfili(cat = fullCatalog()) {
+      const vis = PRESETS.filter((p) => p.items.every(([r, c]) => cat[r]?.items?.[c]));
+      const profili = vis.map((p) => ({ items: p.items.map(([r, c]) => this.key(r, c)) }));
+      const sel = [...this.selected.keys()];
+      const stati = statoPill(profili, sel, variantiPill(profili, sel, cat));
+      return new Map(vis.map((p, i) => [p, stati[i]]));
+    }
+    // La pill: piena = accesa come sempre; parziale = bordo pieno e «2/3»;
+    // un esame di un'altra risorsa lo dice, «lab centrale», sulla pill e nel titolo.
+    pillProfilo(p, i, st) {
+      const nomi = (ks) => ks.map((k) => { const [r, c] = k.split(":"); return displayLabel(r, c); }).join(", ");
+      const dove = st.dove ? st.dove.toLowerCase() : "";
+      const cls = st.piena ? " on" : st.accesa ? " parz" : "";
+      const titolo = st.piena ? `Tocca per togliere: ${nomi(st.via)}${dove ? ` (${dove})` : ""}`
+        : st.accesa ? `Ci sono ${st.n} di ${st.tot}: ${nomi(st.chiavi)}${dove ? ` (${dove})` : ""} — tocca per toglierli`
+        : `Mette: ${nomi(p.items.map(([r, c]) => this.key(r, c)))}`;
+      return `<button class="chip preset${cls}" data-preset="${i}" aria-pressed="${st.piena ? "true" : st.accesa ? "mixed" : "false"}" title="${esc(titolo)}"><span class="pnm">${esc(p.name)}</span>${
+        st.accesa && !st.piena ? `<span class="pn">&nbsp;${st.n}/${st.tot}</span>` : ""}${dove ? `<span class="pdove">&nbsp;· ${esc(dove)}</span>` : ""}</button>`;
+    }
+    // Accesa o parziale: un tocco toglie i suoi esami che ci sono (in qualunque
+    // variante; non quelli che un'altra pill completa si tiene). Spenta: mette i suoi.
     togglePreset(p) {
-      const items = p.items;
-      const allOn = items.every(([r, c]) => this.isSel(r, c));
-      for (const [r, c] of items) {
-        const k = this.key(r, c);
-        this.pkgDa.delete(k);   // toccato a mano: non è più del pacchetto
-        if (allOn) this.selected.delete(k);
-        else this.selected.set(k, { res: r, code: c, label: examLabel(r, c), display: displayLabel(r, c) });
+      const st = this.statoProfili().get(p);
+      if (st && st.accesa) {
+        for (const k of st.via) { this.pkgDa.delete(k); this.selected.delete(k); }
+      } else {
+        for (const [r, c] of p.items) {
+          const k = this.key(r, c);
+          this.pkgDa.delete(k);   // toccato a mano: non è più del pacchetto
+          if (!this.selected.has(k)) this.selected.set(k, { res: r, code: c, label: examLabel(r, c), display: displayLabel(r, c) });
+        }
       }
       this.persistUi();
       this.render();
@@ -12758,13 +12957,14 @@
       const colonne = Object.fromEntries(COLONNE.map((k) => [k, { profili: [], esami: [] }]));
       const dentro = new Map();   // esame → il profilo-espansore che lo raccoglie
       const aperti = this.profiliAperti || (this.profiliAperti = new Set());
+      const stati = this.statoProfili(cat);
       PRESETS.forEach((p, i) => {
-        if (!p.items.every(([r, c]) => cat[r]?.items?.[c])) return;
-        const on = p.items.every(([r, c]) => this.isSel(r, c));
+        const st = stati.get(p);
+        if (!st) return;
         const singoli = ESPANSORI.has(p.name) ? p.items.filter(([r, c]) => SINGLES.some(([r2, c2]) => r2 === r && c2 === c)) : [];
         for (const [r, c] of singoli) dentro.set(this.key(r, c), p.name);
         const aperto = aperti.has(p.name) || singoli.some(([r, c]) => this.isSel(r, c));
-        colonne[colDi(p.items[0][0])].profili.push(`<span class="rprof"><button class="chip preset ${on ? "on" : ""}" data-preset="${i}">${esc(p.name)}</button>${
+        colonne[colDi(p.items[0][0])].profili.push(`<span class="rprof">${this.pillProfilo(p, i, st)}${
           singoli.length ? `<button type="button" class="respandi" data-espandi="${esc(p.name)}" aria-expanded="${aperto}" title="${aperto ? "Chiudi" : "Gli esami uno per uno"}">${aperto ? "▾" : "▸"}</button>` : ""}</span>`);
       });
       // accanto al nome, a colori: «✓ 11:40» fatto, «40′» in attesa
@@ -22000,7 +22200,11 @@
     // (e i quesiti che hanno imparato il loro pacchetto: sul telefono sono chip come gli altri)
     const pacchetti = [...PACCHETTI, ...quesiti.map(pacchettoImparato).filter(Boolean)]
       .map((p) => ({ q: p.q, esami: p.items.filter(([r, k]) => c(r, k)).map(([r, k]) => chiave(r, k)) }));
-    return { quesiti, pacchetti, gruppi, nomi, rx: [...new Set(rx)] };
+    // le pill dei profili sul telefono come sul pannello (statoPill, uguale là): le varianti
+    // degli esami che il telefono può scegliere, coi profili contati di gruppo in gruppo
+    const profili = gruppi.flatMap((g) => g.profili.map((p) => ({ items: p.esami })));
+    const pillVarianti = variantiPill(profili, Object.keys(nomi), cat);
+    return { quesiti, pacchetti, gruppi, nomi, rx: [...new Set(rx)], pillVarianti };
   }
   // La tabella dei Valori, in dati: colonne (il prelievo più recente a
   // sinistra, l'ora se è di oggi, se no la data) e righe per sezione, coi
@@ -22401,9 +22605,14 @@
       const t = store.get(TRIAGE_LISTA, null);
       // (con la chiave di ognuno: sulla mappa i posti dicono solo quella)
       // (`senzaLink`: il PC non ha mai visto la lista smart — non può rileggerla, e il telefono lo dice)
+      // (`lettura`: com'è finita l'ultima lettura del solo Triage chiesta dal telefono — triageLeggi)
+      const l = store.get(TRIAGE_SYNC, null);
       return { ok: true, dati: { ts: t?.ts || 0, righe: Array.isArray(t?.righe) ? t.righe.map((x) => ({ ...x, k: chiaveTriage(x) })) : [], rilegge: !!(r && r.ok),
-        ...(!TABELLONE && !(store.get(SMART_URL, null) || {}).url ? { senzaLink: true } : {}) } };
+        ...(!TABELLONE && !(store.get(SMART_URL, null) || {}).url && !(store.get(SMART_TRIAGE, null) || {}).url ? { senzaLink: true } : {}),
+        ...(l && l.ts ? { lettura: { ts: l.ts, fine: l.fine || 0, esito: String(l.esito || "").slice(0, 40), n: l.n || 0, pagine: l.pagine || 0 } } : {}) } };
     }
+    // «Aggiorna» nella scheda Triage del telefono (o il medico che ci entra): la scheda «Triage» della smart, dietro
+    if (cmd === "triageLeggi") return TABELLONE ? { no: "pannello" } : fatto(await triageLeggiQui());
     if (cmd === "richieste") { const c = ponteCatalogo(); return fatto({ ok: true, dati: { ...c, ultimi: ponteUltimi(c) }, registro: "catalogo degli esami" }); }
     // chi è al Triage, portato sulla mappa dal telefono: lo stesso gesto del PC (non è fra i pazienti)
     if (cmd === "posto" && /^tr[0-9a-z]{1,10}$/.test(String(a.ep || "")) && !pontePaziente(a.ep)) {
@@ -24039,7 +24248,7 @@
       // la lista smart aperta dietro per «segue il gestionale»: si legge e basta
       if (eSmart(document, location.href)) {
         ask({ t: "smartChi" }).then((r) => {
-          if (r && r.ok) { fatto = true; smartSottoQui().catch(() => ask({ t: "smartFine", esito: "errore" })); }
+          if (r && r.ok) { fatto = true; (r.solo === "triage" ? triageSottoQui() : smartSottoQui()).catch(() => ask({ t: "smartFine", esito: "errore" })); }
           else ask({ t: "ordineChi" }).then(via);
         });
         setTimeout(() => via(null), 3000);
@@ -24198,6 +24407,7 @@
       leggiAreaPagina(document, location.href);
       if (areaVaiQui(document, location.href)) return;
       smartQui(document, location.href);
+      triageQui(document, location.href);   // (la smart aperta dal medico: il link della sua scheda «Triage», e le righe se è quella)
       // il gestionale appena aperto (dopo l'accesso, o un «Reset»: la smart non è ancora stata letta):
       // tutto il pronto soccorso, dietro, per il telefono e il tabellone (mai a tempo). Un attimo dopo:
       // la pagina finisce di nascere prima che ne nasca un'altra accanto (se se ne va prima, la legge la prossima)
