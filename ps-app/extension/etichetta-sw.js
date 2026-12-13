@@ -28,7 +28,12 @@ async function etichettaMisura() {
 async function etichettaDove() {
   // (la stazione: la scelta, o la prima — com'è decisa per tutti, PsaArchivio.staDecidi)
   const sc = await staDecidiOra().catch(() => PsaArchivio.staDecidi({})), s = await stampaScelte().catch(() => null);
-  return { qui: s ? corto(s.etichette, 80) : "", stazione: sc.nome ? corto(sc.nome, 40) : "", ...(sc.vista && sc.tutte.length > 1 ? { staId: sc.vista } : {}), misura: await etichettaMisura() };
+  // (3.98.5) e come si mostrano le due etichettatrici: col nome che il medico ha dato loro («Sala rossa etichette (Zebra ZD421)»)
+  const v = sc.tutte.find((c) => c.id === sc.vista), mostra = (x) => (x ? PsaArchivio.stMostra(x.nome, x.alias) : "");
+  const quiNome = s && sc.stampanti && sc.stampanti.etichette ? mostra(sc.stampanti.etichette) : "";
+  const staStampante = v && v.stampanti && v.stampanti.etichette ? mostra(v.stampanti.etichette) : "";
+  return { qui: s ? corto(s.etichette, 80) : "", ...(quiNome ? { quiNome: corto(quiNome, 140) } : {}), stazione: sc.nome ? corto(sc.nome, 40) : "", ...(staStampante ? { staStampante: corto(staStampante, 140) } : {}),
+    ...(sc.vista && sc.tutte.length > 1 ? { staId: sc.vista } : {}), misura: await etichettaMisura() };
 }
 async function etichettaAnteprima(testo) {
   const dove = await etichettaDove();

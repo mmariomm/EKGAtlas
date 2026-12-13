@@ -51,8 +51,8 @@ console.log("\nl'etichetta libera parte da dove stampa già il resto (51-panel-s
   const etiDestIniziale = new Function(fra(APP, "  const etiDestIniziale", "\n  const etiMisura") + "\nreturn etiDestIniziale;")();
   check(etiDestIniziale(["qui", "stazione", "entrambi"], "stazione") === "stazione" && etiDestIniziale(["qui", "stazione", "entrambi"], "qui") === "qui" && etiDestIniziale(["stazione"], "qui") === "stazione" && etiDestIniziale([], "qui") === "",
     "telefono: la scelta globale se tra le disponibili, se no la prima");
-  check(/const ETI_DOVE = \{ qui: "PC · locale"/.test(APP) && /Tutt'e due/.test(APP) && /Questo PC · locale \(\$\{d\.qui\}\)/.test(leggi("ps-app/src/core/51-panel-schede.js")),
-    "le stesse parole del chip («PC · locale» sul telefono, «Questo PC · locale (stampante)» sul PC); «Tutt'e due» resta");
+  check(/const ETI_DOVE = \{ qui: "PC · locale"/.test(APP) && /Tutt'e due/.test(APP) && /Questo PC · Etichette: \$\{d\.quiNome \|\| d\.qui\}/.test(leggi("ps-app/src/core/51-panel-schede.js")),
+    "le stesse parole del chip («PC · locale» sul telefono; sul PC «Questo PC · Etichette: <stampante, col nome dato dal medico>», 3.98.5); «Tutt'e due» resta");
 }
 
 // ---------------------------------------------------------------- 3

@@ -541,7 +541,9 @@ function regDopoOrdini(l) {
     if (!(FINALI.has(r.stato) || r.stato === "stampa" || (r.stato === "corre" && r.muto))) continue;
     r.regVisto = true;
     const mancano = (r.resto && Array.isArray(r.resto.mancano)) ? r.resto.mancano : [];
-    regIncidente([p.titolo, mancano.length ? `mancano: ${mancano.join(", ")}` : ""].filter(Boolean).join(" · ")).catch(() => {});
+    // (3.98.5: le registrazioni tengono il nome vero della stampante — le parole senza l'alias del medico)
+    const q = typeof ordPubblico === "function" ? ordPubblico(r, l, true) : p;
+    regIncidente([q.titolo, mancano.length ? `mancano: ${mancano.join(", ")}` : ""].filter(Boolean).join(" · ")).catch(() => {});
   }
 }
 // …e il registro degli errori (segnaErrore): un giro del motore fuori dal

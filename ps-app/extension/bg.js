@@ -1261,6 +1261,7 @@ const ordScrivi = async (l) => {
   const via = l.filter((r) => !ATTIVI.has(r.stato) && r.stato !== "coda" && !r.senzaPiano);
   for (const r of via) r.senzaPiano = true;
   for (let i = l.length - 1; i >= 0; i--) if (!ordTiene(l[i], l, ora)) l.splice(i, 1);
+  ordNomiVivi(l);
   for (const r of l) r.pubblico = ordPubblico(r, l);
   // finito in arancione o in rosso: la registrazione automatica salva gli ultimi minuti (registra.js)
   if (typeof regDopoOrdini === "function") regDopoOrdini(l);
@@ -1523,7 +1524,20 @@ const etichetteInCorso = (l, rec) => l.find((x) => x !== rec && x.stato === "sta
 // fermata prima della Conferma). Sotto, l'azione; sotto ancora, il perché.
 const CONFERMATA = "Confermata", DA_CONTROLLARE = "Da controllare", NON_PARTITA = "Non partita";
 const GUARDA = "guarda le sue richieste: se c'è, Ristampa; se no, apri il carrello";
-function ordPubblico(rec, l = []) {
+// (3.98.5) Le parole con i nomi che il medico ha dato alle stampanti: «Sala rossa etichette» (Zebra ZD421) — l'alias
+// prima, il nome vero tra parentesi. I fogli tengono il nome vero; `reale`: le parole senza (le registrazioni, registra.js).
+function ordPubblico(rec, l = [], reale = false) {
+  const p = ordPubblicoOra(rec, l);
+  if (reale) return p;
+  const coppie = stCoppieFogli(rec.fogli);
+  if (!coppie.length) return p;
+  const t = (x, n) => (x ? corto(PsaArchivio.stNeiTesti(x, coppie), n) : x);
+  const vedi = (q) => (q && typeof q === "object" ? { ...q, titolo: t(q.titolo, 140), testo: t(q.testo, 280), dettaglio: t(q.dettaglio, 320) } : q);
+  const x = vedi(p);
+  if (p.tel) x.tel = vedi(p.tel);
+  return x;
+}
+function ordPubblicoOra(rec, l = []) {
   const v = rec.vista || {}, r = rec.resto || {}, f = Array.isArray(rec.fogli) ? rec.fogli : [];
   // (la scheda dell'ordine ha passato il gestionale all'area del paziente: l'esito lo dice, una volta)
   const gira = ["coda", "avvio", "corre"].includes(rec.stato);
@@ -1654,6 +1668,58 @@ function ordPubblico(rec, l = []) {
   }
 }
 
+// ------------------------------------------------- i nomi, come il medico li ha dati (3.98.5)
+// Una fonte sola per i nomi che il medico vede: la stazione col nome che le ha dato («Rinomina»: staNomi, il suo
+// `alias`), la stampante col suo (`stampa.alias` per questo PC, `stAlias` nella coppia di una stazione). Letti da
+// staDecidiOra (che legge già tutto questo) e tenuti qui in memoria: ordPubblico è sincrona.
+//   stMem.qui: gli alias delle stampanti di questo PC · stMem.sta: { [id]: { alias, etichetta } }
+let stMem = { qui: null, sta: {} };
+function stMemDa(o) {
+  const sta = {};
+  for (const c of PsaArchivio.staNomi(PsaArchivio.stazioni(o))) sta[c.id] = { alias: c.stAlias || null, etichetta: c.etichetta };
+  stMem = { qui: (o && o[PsaArchivio.CHIAVE.stampaAlias]) || null, sta };
+}
+// le coppie [nome vero, alias] delle stampanti di questi fogli (quelle di questo PC, o della loro stazione)
+function stCoppieFogli(fogli) {
+  const out = [], visti = new Set();
+  for (const f of Array.isArray(fogli) ? fogli : []) {
+    if (!f) continue;
+    const m = f.stazione ? (stMem.sta[f.sta || ""] || {}).alias : stMem.qui;
+    for (const y of PsaArchivio.stCoppie(m, f.tipo)) { const k = y.join("\u0000"); if (!visti.has(k)) { visti.add(k); out.push(y); } }
+  }
+  return out;
+}
+// un testo (il perché di un foglio) con i nomi delle stampanti come li ha dati il medico (ponte-sw.js, ponteStampaParole)
+const stVedi = (testo, fogli) => PsaArchivio.stNeiTesti(testo, stCoppieFogli(fogli));
+// Il nome della stazione negli ordini (`destNome`, e la `stampante` dei suoi fogli): quello di adesso — rinominata
+// intanto, gli ordini lo dicono col nome nuovo (la striscia, il telefono, «Stampa qui», la Ristampa). Per numero:
+// una stazione che non c'è più tiene il nome che aveva.
+function ordNomiVivi(l) {
+  let cambiato = false;
+  for (const r of l) {
+    if (!r || r.dest !== "stazione") continue;
+    const v = r.destSta && stMem.sta[r.destSta];
+    if (v && v.etichetta && r.destNome !== v.etichetta) { r.destNome = corto(v.etichetta, 40); cambiato = true; }
+    for (const f of Array.isArray(r.fogli) ? r.fogli : []) {
+      const w = f && f.stazione && stMem.sta[f.sta || r.destSta || ""];
+      if (w && w.etichetta && f.stampante !== w.etichetta) { f.stampante = corto(w.etichetta, 80); cambiato = true; }
+    }
+  }
+  return cambiato;
+}
+// un nome cambiato (una stazione o una stampante rinominata): gli ordini che ci sono lo dicono subito
+function ordNomiRifai() {
+  return inFilaOrd(async () => {
+    const l = await ordLeggi();
+    if (!l.length) return;
+    const firma = () => JSON.stringify(l.map((r) => [r.destNome, r.pubblico]));
+    const prima = firma();
+    ordNomiVivi(l);
+    for (const r of l) r.pubblico = ordPubblico(r, l);
+    if (firma() !== prima) await ordScrivi(l);
+  });
+}
+
 // LA STAMPA SENZA DIALOGO: la fa il service worker, foglio per foglio, e ogni
 // passo sta scritto nell'ordine (storage.session) PRIMA di farlo. Un foglio è
 // «invio» (all'aiutante) prima che parta: se qui qualcosa muore, al riavvio
@@ -1700,6 +1766,7 @@ async function staDecidiOra() {
   const [o, x] = await Promise.all([chrome.storage.local.get([...PsaArchivio.STA_DECIDI_CHIAVI]), chrome.storage.session.get(K.stazionePubblico).catch(() => ({}))]);
   const pub = x[K.stazionePubblico], presenti = {};
   for (const c of (pub && Array.isArray(pub.tutte) ? pub.tutte : [])) if (c && c.id) presenti[c.id] = !!c.presente;
+  if (typeof stMemDa === "function") stMemDa(o);   // (3.98.5: i nomi, per ordPubblico)
   return PsaArchivio.staDecidi(o, { presenti });
 }
 // …e la pubblica, decisa, per le pagine del PC: `stampa.scelta` in storage.session
@@ -1714,6 +1781,8 @@ async function stampaPubblicaOra() {
   if (firma === stampaPubblicata) return;
   stampaPubblicata = firma;
   await chrome.storage.session.set({ [K.stampaScelta]: sc }).catch(() => { stampaPubblicata = ""; });
+  // (3.98.5) un nome cambiato — una stazione o una stampante rinominata —: gli ordini lo dicono subito col nome nuovo
+  if (typeof ordNomiRifai === "function") ordNomiRifai().catch(() => {});
 }
 // «Stampa qui», per un ordine della stazione che non risponde: il tocco del
 // medico, sul PC o sul telefono, è il consenso. Un ordine che non è ancora
@@ -1969,7 +2038,8 @@ async function ordStampaFogli(id) {
             for (const f of fs.slice(1)) f.stato = "attesa";
             fs = fs.slice(0, 1);
           }
-          for (const f of fs) Object.assign(f, { stato: r.esito, stampante: corto(r.stampante, 80), why: r.why || "", ts: Date.now(), ...(r.nonRisponde ? { nonRisponde: true } : {}) });
+          // (3.98.5: di una stazione anche la stampante vera che ha usato, `dove` — per il nome che il medico le ha dato)
+          for (const f of fs) Object.assign(f, { stato: r.esito, stampante: corto(r.stampante, 80), why: r.why || "", ts: Date.now(), ...(r.nonRisponde ? { nonRisponde: true } : {}), ...(r.stazione && r.dove ? { dove: corto(r.dove, 80) } : {}) });
           // (una copia dell'etichetta anagrafica non è partita: le altre non ci riprovano, vanno col dialogo)
           if (passo.bracciale && r.esito === "fallito") for (const x of rec.fogli) if (x.stato === "attesa") Object.assign(x, { stato: "fallito", why: r.why || "" });
           rec.agg = Date.now();

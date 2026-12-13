@@ -3106,7 +3106,7 @@
     if (el && el !== document.body && $app.contains(el) && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return true;
     for (const x of S.sel.values()) if ((x && x.esami && x.esami.size) || (x && x.mio && String(x.q || "").trim())) return true;
     for (const m of S.cbozze.values()) for (const y of (m && m.values()) || []) if (y && y.testo !== y.base) return true;
-    return !!(S.tf || S.anag || S.eti || S.stazione || S.rinomina || S.dis || S.eoSheet || S.dfFoglio || S.codaFoglio || S.imm || S.arma || S.accArma || S.zipArma || S.viaArma
+    return !!(S.tf || S.anag || S.eti || S.stazione || S.rinomina || S.stRin || S.dis || S.eoSheet || S.dfFoglio || S.codaFoglio || S.imm || S.arma || S.accArma || S.zipArma || S.viaArma
       || S.forseArma || String(S.promTesto || "").trim() || scan || S.menu || S.vista.nome === "dispositivi");
   }
   function accendi() {
@@ -3446,19 +3446,71 @@
       sta ? `<div class="d4">${sta}</div>` : ""}${usa ? `<div class="dazioni">${usa}</div>` : ""}</div>`, "", disPuoPc(p));
   }
   // Le due stampanti del PC attivo (etichette e A4): il nome scelto sul PC e se l'aiutante di stampa le vede adesso
-  // (il comando `dispositivo`: `stampanti`; un PC di prima non le dice)
+  // (il comando `dispositivo`: `stampanti`; un PC di prima non le dice). (3.98.5) E quelle di ogni sua postazione
+  // (`stampanti.stazioni`, come le ha dette lei), col nome che il medico ha dato a ognuna (`alias`) e «Rinomina»: un nome
+  // solo sul PC e qui, mai quello in Windows. Il nome dato per primo, il nome vero sotto. «Rinomina» come per le
+  // postazioni: solo per il PC attivo collegato, mai con una scrittura in volo.
+  const ST_TIPO = { etichette: ["🏷️", "Etichette"], a4: ["📄", "A4"] };
+  // come si dice una stampante nei testi: «Sala rossa etichette (Zebra ZD421)», o il nome vero
+  const stMostra = (x) => (x && x.alias ? `${x.alias} (${x.nome})` : String((x && x.nome) || ""));
   function stampantiHtml() {
     const qui = S.coppia, info = qui ? infoDi(qui) : null;
     if (!qui) return "";
-    const riga = (em, t, testo, tono = "") => `<div class="dsp dsta"><div class="d1"><span class="em" aria-hidden="true">${em}</span><b>${esc(t)}</b></div><div class="d2 ${tono}"><i></i>${esc(testo)}</div></div>`;
+    const riga = (em, t, testo, tono = "", sotto = "") => `<div class="dsp dsta"><div class="d1"><span class="em" aria-hidden="true">${em}</span><b>${esc(t)}</b></div><div class="d2 ${tono}"><i></i>${esc(testo)}</div>${sotto}</div>`;
     if (!info) return riga("🖨️", "Stampanti", pronto() ? "Controllo…" : "Le dice il PC attivo, quando è collegato");
     const st = info.stampanti;
     if (!st || typeof st !== "object") return riga("🖨️", "Stampanti", "Questo PC non lo dice: aggiorna PS Assist sul PC");
-    if (!st.etichette && !st.a4) return riga("🖨️", "Nessuna stampante scelta", "Sul PC si stampa col dialogo del browser");
-    const una = (em, tipo, x) => (!x || !x.nome ? riga(em, tipo, "non scelta: col dialogo del browser")
-      : riga(em, `${tipo} · ${String(x.nome).slice(0, 60)}`, x.vista === true ? "connessa" : x.vista === false ? "non trovata dall'aiutante di stampa" : st.aiutante === false ? "aiutante di stampa non raggiungibile" : "stato non noto",
-        x.vista === true ? "ok" : x.vista === false || st.aiutante === false ? "warn" : ""));
-    return una("🏷️", "Etichette", st.etichette) + una("📄", "A4", st.a4);
+    const puo = pronto(), volo = puo && scritturaInVolo();
+    // «Rinomina», o il campo per il nome (la stessa forma del nome di una postazione)
+    const rin = (sta, tipo, x) => {
+      if (!puo || !x || !x.nome) return "";
+      const k = `${sta || "qui"}|${tipo}`, r = S.stRin;
+      if (r && r.k === k) {
+        return `<div class="starin"><input id="strin" type="text" maxlength="40" enterkeyhint="done" autocomplete="off" value="${esc(r.testo)}" aria-label="Il nome di questa stampante sul PC" placeholder="${esc(String(x.nome).slice(0, 40))}"><button type="button" data-a="strinok"${r.invio ? " disabled" : ""}>${r.invio ? "Salvo…" : "Salva"}</button><button type="button" class="quiet" data-a="strinvia">Annulla</button></div>${
+          r.errore ? `<p class="etierr" role="alert">${esc(r.errore)}</p>` : `<p class="stdesc">Il nome vale sul PC e qui: in Windows la stampante resta «${esc(String(x.nome).slice(0, 60))}», e si stampa sempre lì. Vuoto, torna il suo.</p>`}`;
+      }
+      return ` <button type="button" class="quiet starin1" data-a="strin" data-k="${esc(k)}" data-sta="${esc(sta || "")}" data-tipo="${tipo}" data-st="${esc(String(x.nome).slice(0, 80))}" data-nome="${esc(String(x.alias || "").slice(0, 40))}"${volo ? ` disabled title="${esc(CAMBIO_STAMPANTE)}"` : ""}>Rinomina</button>`;
+    };
+    const vero = (x) => (x && x.alias ? `<div class="d3">In Windows: ${esc(String(x.nome).slice(0, 80))}</div>` : "");
+    const una = (tipo, x, sta = "", stato = null) => {
+      const [em, t] = ST_TIPO[tipo];
+      if (!x || !x.nome) return riga(em, t, sta ? "non scelta sulla postazione" : "non scelta: col dialogo del browser");
+      const [testo, tono] = stato || [x.vista === true ? "connessa" : x.vista === false ? "non trovata dall'aiutante di stampa" : st.aiutante === false ? "aiutante di stampa non raggiungibile" : "stato non noto",
+        x.vista === true ? "ok" : x.vista === false || st.aiutante === false ? "warn" : ""];
+      return riga(em, `${t} · ${String(x.alias || x.nome).slice(0, 60)}`, testo, tono, vero(x) + rin(sta, tipo, x));
+    };
+    const ss = Array.isArray(st.stazioni) ? st.stazioni.filter((y) => y && typeof y === "object").slice(0, 4) : [];
+    const pc = !st.etichette && !st.a4 ? riga("🖨️", "Nessuna stampante scelta", "Sul PC si stampa col dialogo del browser") : una("etichette", st.etichette) + una("a4", st.a4);
+    if (!ss.length) return pc;
+    // (con le postazioni: per chi è ognuna — prima questo PC, poi ogni postazione col suo nome)
+    const sue = ss.map((y) => {
+      const nome = String(y.nome || "Stazione di stampa").slice(0, 40);
+      const corpo = y.dette === false ? riga("🖨️", "Stampanti", "Questa postazione non le dice: aggiorna PS Assist lì")
+        : una("etichette", y.etichette, y.id || "", ["detta dalla postazione", ""]) + una("a4", y.a4, y.id || "", ["detta dalla postazione", ""]);
+      return `<div class="dsotto">in ${esc(nome)}</div>${corpo}`;
+    }).join("");
+    return `<div class="dsotto">su ${esc(nomePc(qui))}</div>${pc}${sue}${volo ? `<p class="dperche" role="status">${esc(CAMBIO_STAMPANTE)}</p>` : ""}`;
+  }
+  const CAMBIO_STAMPANTE = "Finisce l'invio in corso, poi puoi rinominare le stampanti";
+  // «Rinomina» una stampante del PC attivo (o di una sua postazione): un nome solo sul PC, una scrittura col suo numero.
+  // Il PC controlla che la stampante sia ancora quella vista qui (`stampante`): cambiata intanto, niente.
+  // Un PC di prima non conosce il comando: «Prima aggiorna PS Assist su …».
+  const ST_VECCHIO = (nome) => `Prima aggiorna PS Assist su «${nome}»: questa versione non sa rinominare le stampanti`;
+  function rinominaStampante() {
+    const x = S.stRin;
+    if (!x || x.invio || !pronto()) return;
+    if (scritturaInVolo()) { x.errore = CAMBIO_STAMPANTE; return render(); }
+    x.invio = true; x.errore = "";
+    const pc = nomePc(S.coppia);
+    const fatto = () => {
+      if (S.stRin !== x) return;
+      S.stRin = null;
+      DISP.delete(S.coppia && S.coppia.id);
+      caricaDispositivi(true);
+      chiedi("richieste", {}, TEMPO, true).then((c) => { if (c) { S.catalogo = c; render(); } }, () => {});
+    };
+    scrivi("stampanteRinomina", { ...(x.sta ? { sta: x.sta } : {}), tipo: x.tipo, stampante: x.stampante, nome: String(x.testo || "").slice(0, 40) }, TEMPO, fatto, "")
+      .then(fatto, (e) => { if (S.stRin === x) { x.invio = false; x.errore = e.inviata ? nonSo("il cambio di nome") : /sconosciuto/i.test(String(e.message)) ? ST_VECCHIO(pc) : e.message; render(); } });
   }
   // «Rinomina» una stazione del PC attivo: il nome solo lì (il PC lo dice poi dappertutto), una scrittura col suo
   // numero. Il numero della stazione: con una sola non c'è, e il PC sa qual è.
@@ -5372,11 +5424,15 @@
       const vivo = "presente" in s ? s.presente : uno && typeof uno.presente === "boolean" ? uno.presente : null;
       return [vivo === true ? "risponde" : vivo === false ? "non risponde" : "", Number.isFinite(s.fra) ? `si toglie alle ${hh(s.fra)}` : ""].filter(Boolean).join(" · ");
     };
-    const voce = (k, nome, sotto, on) => `<button type="button" class="voce${on ? " on" : ""}" data-a="dove" data-d="${esc(k)}" aria-pressed="${on}"><b>${on ? "✓ " : ""}${esc(nome)}</b>${sotto ? `<span>${esc(sotto)}</span>` : ""}</button>`;
-    const stampaQui = S.catalogo && S.catalogo.stampa && S.catalogo.stampa.auto === false ? "col dialogo, sul PC" : "";
+    // (3.98.5) sotto ogni voce le sue stampanti, coi nomi che il medico ha dato loro: «Etichette: Sala rossa etichette (Zebra ZD421)»
+    const voce = (k, nome, sotto, on, stp) => `<button type="button" class="voce${on ? " on" : ""}" data-a="dove" data-d="${esc(k)}" aria-pressed="${on}"><b>${on ? "✓ " : ""}${esc(nome)}</b>${sotto ? `<span>${esc(sotto)}</span>` : ""}${stp ? `<span class="dovest">${esc(stp)}</span>` : ""}</button>`;
+    const st = (S.catalogo && S.catalogo.stampa) || {};
+    const stp = (n) => (n && typeof n === "object" ? [n.etichette ? `Etichette: ${n.etichette}` : "", n.a4 ? `A4: ${n.a4}` : ""].filter(Boolean).join(" · ") : "");
+    const diSta = (s) => stp(s.stampanti || (l.length === 1 ? st.stazioneStampanti : null));
+    const stampaQui = st.auto === false ? "col dialogo, sul PC" : "";
     return `<div class="foglio" role="dialog" aria-modal="true" aria-label="Dove stampa"><button type="button" class="velo" data-a="dovechiudi" aria-label="Chiudi"></button>
       <div class="pannello"><div class="capo"><b>Dove stampa</b><button type="button" class="chiudi" data-a="dovechiudi">Fine</button></div>
-      ${voce("qui", "PC · locale", stampaQui, d === "qui")}${l.map((s) => voce(staChiave(s, l), s.nome, stato(s), d === "stazione" && (l.length === 1 || (t && t.id === s.id)))).join("")}
+      ${voce("qui", "PC · locale", stampaQui, d === "qui", st.auto === false ? "" : stp(st.stampanti))}${l.map((s) => voce(staChiave(s, l), s.nome, stato(s), d === "stazione" && (l.length === 1 || (t && t.id === s.id)), diSta(s))).join("")}
       ${l.length ? "" : `<p class="stdesc">Per aggiungere una stazione: sul suo PC apri «Stazione di stampa», e qui ⋯ → Scansiona il QR.</p>`}</div></div>`;
   }
   function ctaHtml(p) {
@@ -5950,6 +6006,9 @@
     else if (a === "starin") { S.rinomina = { sta: b.dataset.sta || "", testo: b.dataset.nome || "", errore: "" }; render(); setTimeout(() => document.getElementById("starin")?.focus(), 0); }
     else if (a === "starinvia") { S.rinomina = null; render(); }
     else if (a === "starinok") rinominaStazione();
+    else if (a === "strin") { S.stRin = { k: b.dataset.k || "", sta: b.dataset.sta || "", tipo: b.dataset.tipo === "a4" ? "a4" : "etichette", stampante: b.dataset.st || "", testo: b.dataset.nome || "", errore: "" }; render(); setTimeout(() => document.getElementById("strin")?.focus(), 0); }
+    else if (a === "strinvia") { S.stRin = null; render(); }
+    else if (a === "strinok") rinominaStampante();
     // (un'altra stampante è un altro ordine: il numero si rifà, e la conferma si riarma)
     else if (a === "dove") { for (const x of S.sel.values()) x.oid = ""; S.arma = null; S.dovePop = false; scegliDoveTel(b.dataset.d); }
     else if (a === "dovepop") { S.dovePop = true; render(); }
@@ -6081,6 +6140,7 @@
     const t = e.target, ep = S.vista.ep;
     if (t.id === "pinnota") { S.pinBozza = t.value; return; }   // (un ridisegno non perde quello che si scrive)
     if (t.id === "starin" && S.rinomina) { S.rinomina.testo = t.value; return; }
+    if (t.id === "strin" && S.stRin) { S.stRin.testo = t.value; return; }
     if (t.id === "quesito") {
       const s = selDi(ep);
       s.q = t.value; s.mio = true; s.oid = "";   // scritto a mano: è il quesito del medico

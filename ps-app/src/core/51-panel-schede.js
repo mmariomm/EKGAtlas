@@ -221,7 +221,8 @@
     viewEtichetta() {
       const e = this._eti || (this._eti = { testo: "", copie: 1, dest: "", ant: null, occ: false, esito: null, rid: "" });
       const d = (e.ant && e.ant.dove) || {};
-      const dove = [d.qui ? ["qui", `Questo PC · locale (${d.qui})`] : null, d.stazione ? ["stazione", d.stazione] : null, d.qui && d.stazione ? ["entrambi", "Tutt'e due"] : null].filter(Boolean);
+      // (3.98.5) il posto, poi il foglio, poi la stampante col nome che il medico le ha dato: «Questo PC · Etichette: Sala rossa etichette (Zebra ZD421)»
+      const dove = [d.qui ? ["qui", `Questo PC · Etichette: ${d.quiNome || d.qui}`] : null, d.stazione ? ["stazione", d.staStampante ? `${d.stazione} · Etichette: ${d.staStampante}` : d.stazione] : null, d.qui && d.stazione ? ["entrambi", "Tutt'e due"] : null].filter(Boolean);
       const x = e.esito;
       return `
         <div class="sec eti">

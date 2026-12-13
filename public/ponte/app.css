@@ -292,6 +292,7 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 /* (3.96.4) i PC di questo iPhone: «in uso», l'ultimo contatto, «Usa questo» e «Scollega»; le postazioni per PC; le stampanti */
 .dsp .duso { flex: none; font-size: 13px; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: var(--blu-chiaro); color: var(--azione); white-space: nowrap; }
 .dsp.dsta > button.starin1 { margin-top: 8px; width: auto; min-height: 44px; padding: 4px 14px; font-size: 14px; border-radius: 10px; border: 1px solid var(--bordo); background: transparent; color: var(--azione); font-weight: 600; }
+.dsp.dsta > button.starin1:disabled { opacity: .45; }
 .dsp .d4 { margin-top: 3px; font-size: 13px; color: var(--grigio); font-variant-numeric: tabular-nums; }
 .dsp .dazioni { display: flex; gap: 8px; margin-top: 10px; }
 .dsp .dbtn { flex: 1; min-height: 44px; border-radius: 12px; border: 1px solid var(--azione); background: var(--azione); color: #fff; font: inherit; font-size: 15px; font-weight: 650; }
@@ -517,6 +518,7 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .ter .tt b { font-weight: 650; }
 .ter .tt span { color: var(--testo2); }
 .ter .to { flex: none; font-size: 13px; color: var(--grigio); font-variant-numeric: tabular-nums; }
+.foglio .voce span.dovest { white-space: normal; overflow-wrap: anywhere; }   /* (3.98.5) le stampanti di quella voce, coi loro nomi */
 .foglio .voce.no { opacity: .55; }
 .foglio .voce.no span { white-space: normal; }
 .tnome { font-size: 17px; font-weight: 700; margin: 4px 4px 10px; overflow-wrap: anywhere; }

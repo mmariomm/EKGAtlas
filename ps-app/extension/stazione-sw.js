@@ -40,7 +40,7 @@
 // storage.local resta solo quello che non è segreto, con l'`id` della chiave.
 const STA = {
   // sul PC del medico
-  coppie: PsaArchivio.CHIAVE.stazioneCoppie,      // storage.local: { [id]: { id, nome, dal, via, codice, cassa, presa, revoca?, staProva?, fino?, ver?, agg?, solo? } } — fino a 4 attive (la chiave: nella cassa, `cassa`)
+  coppie: PsaArchivio.CHIAVE.stazioneCoppie,      // storage.local: { [id]: { id, nome, dal, via, codice, cassa, presa, revoca?, staProva?, fino?, ver?, agg?, solo?, stampanti?, stAlias? } } — fino a 4 attive (la chiave: nella cassa, `cassa`)
   sentite: "stazione.sentite",   // storage.local: { [id]: ts } quando ognuna si è fatta sentire l'ultima volta (3.96.7: ⋯ → Dispositivi; al più ogni 5 minuti)
   tolte: PsaArchivio.CHIAVE.stazioneTolte,       // storage.local: [{ id, nome, ts, come: "tolta" | "scaduta" | "telefono", ver? }] le stazioni che si sono tolte da sole (3.96.7: 7 giorni, al più 6), o che il medico ha disinstallato dal telefono (3.96.9)
   coppia: PsaArchivio.CHIAVE.stazioneCoppia,      // storage.local: fino alla 3.9x la stazione, una sola: letta per portarla nell'elenco (resta per chi torna indietro; la sua chiave resta nella cassa con questo nome)
@@ -239,7 +239,9 @@ function stmScriviStato() {
   const sentita = (id) => Math.max((stmSentiteMem && Number(stmSentiteMem[id])) || 0, stm.stazioni.get(id).sentito || 0);
   // (3.96.7: e come sta — la versione, l'ultimo aggiornamento, se è la Stampa Infermeria, quando si è fatta sentire)
   const tutte = stmAttive().map((c) => ({ id: c.id, nome: c.nome, etichetta: c.etichetta, ...(c.alias ? { alias: c.alias } : {}), ...(Number.isFinite(c.fino) ? { fino: c.fino } : {}), dal: c.dal, via: c.via || "", codice: c.codice || "", presente: !!stm.stazioni.get(c.id).presa.pari,
-    ...(staVer(c.ver) ? { ver: c.ver } : {}), ...(c.agg ? { agg: c.agg } : {}), ...(typeof c.solo === "boolean" ? { solo: c.solo } : {}), ...(sentita(c.id) ? { sentito: sentita(c.id) } : {}) }));
+    ...(staVer(c.ver) ? { ver: c.ver } : {}), ...(c.agg ? { agg: c.agg } : {}), ...(typeof c.solo === "boolean" ? { solo: c.solo } : {}), ...(sentita(c.id) ? { sentito: sentita(c.id) } : {}),
+    // (3.98.5) le sue stampanti, come le ha dette, coi nomi che il medico ha dato loro (le Impostazioni: «Rinomina»)
+    ...(PsaArchivio.stDiStazione(c) ? { stampanti: PsaArchivio.stDiStazione(c) } : {}) }));
   const p = tutte[0];
   const s = p ? { nome: p.etichetta, dal: p.dal, via: p.via, codice: p.codice, presente: p.presente, registro: stm.registro.slice(-10), tutte } : null;
   const firma = JSON.stringify(s);
@@ -469,8 +471,13 @@ async function stazioneStampaOra(x, tipo, pdf, copie, rq, nomeNoto) {
   const fine = (o) => ({ copie: 1, ...o, stampante: nome, stazione: true, ts: staOra() });
   const nonRisponde = (why = `${nome} non risponde`) => fine({ ok: false, esito: "fallito", why, nonRisponde: true });
   if (!stmAttiva(x)) return nonRisponde(`${nome} non è più collegata a questo PC`);
-  const esitoDa = (d) => fine({ ok: d.esito === "stampato" || d.esito === "mandato", esito: ["stampato", "mandato", "fallito", "sconosciuto"].includes(d.esito) ? d.esito : "sconosciuto",
-    why: d.why ? corto(d.why, 200) : "", copie: Number.isInteger(d.copie) ? d.copie : 1, dove: corto(d.stampante, 80) });
+  const esitoDa = (d) => {
+    // (3.98.5) la stampante vera che la stazione ha usato per questo tipo di foglio: se è cambiata, il PC lo sa da qui
+    // (l'alias del medico resta legato a quella di prima: la nuova si mostra col suo nome)
+    stmStampanteVista(x, tipo, d.stampante).catch(() => {});
+    return fine({ ok: d.esito === "stampato" || d.esito === "mandato", esito: ["stampato", "mandato", "fallito", "sconosciuto"].includes(d.esito) ? d.esito : "sconosciuto",
+      why: d.why ? corto(d.why, 200) : "", copie: Number.isInteger(d.copie) ? d.copie : 1, dove: corto(d.stampante, 80) });
+  };
   const size = staMisura(pdf), n = Math.max(1, Math.ceil(pdf.length / STA_PEZZO));
   const pezzo = (i) => ({ cmd: "stampa", rq, tipo, copie, i, n, size, b: pdf.slice(i * STA_PEZZO, (i + 1) * STA_PEZZO) });
   // Una sessione che non si sente da un po' può essere un fantasma (il ripetitore ha la presa, la
@@ -616,6 +623,57 @@ async function stazioneRinomina(id, testo) {
   await stmScriviStato();
   return { ok: true, dati: { id: x.id, etichetta, nome: x.coppia.nome || STA_NOME } };
 }
+// (3.98.5) «Rinomina» una stampante (il telefono: ⋯ → Dispositivi → Stampanti, comando `stampanteRinomina`; le Impostazioni
+// del PC): il nome che il medico le dà, solo su questo PC — mai il suo nome in Windows, mai quale stampante si usa. Di una
+// stazione (`sta`, il suo numero: nella sua coppia, `stAlias`) o di questo PC (senza `sta`: `stampa.alias`); `tipo` le
+// etichette o l'A4; `stampante` il nome vero che chi chiede ha visto — se nel frattempo la stampante vera è cambiata, no
+// (l'alias non passa mai a un'altra). Le regole del nome: quelle di stazioneRinomina (40 caratteri, testo semplice); vuoto, via.
+// → { ok, dati: { tipo, stampante, alias, mostra } } | { ok: false, errore }
+const STA_TIPO_PAROLE = { etichette: "delle etichette", a4: "A4" };
+async function stampanteRinomina(d) {
+  const o = d && typeof d === "object" ? d : {};
+  const tipo = PsaArchivio.stTipo(o.tipo);
+  if (!tipo) return { ok: false, errore: "Quale stampante? Etichette o A4" };
+  const sta = typeof o.sta === "string" && o.sta ? o.sta : "";
+  const x = sta ? stmDi(sta) : null;
+  if (sta && !stmAttiva(x)) return { ok: false, errore: "Questa stazione non è collegata a questo PC" };
+  const dove = x ? `«${stmEtichetta(x)}»` : "questo PC";
+  let reale;
+  if (x) {
+    const s = x.coppia.stampanti;
+    if (!s || typeof s !== "object") return { ok: false, errore: `${stmEtichetta(x)} non dice le sue stampanti: prima aggiorna PS Assist lì` };
+    reale = PsaArchivio.stReale(s[tipo]);
+  } else reale = PsaArchivio.stReale(((await chrome.storage.local.get("stampa").catch(() => ({}))).stampa || {})[tipo]);
+  if (!reale) return { ok: false, errore: `Su ${dove} non c'è una stampante ${STA_TIPO_PAROLE[tipo]}` };
+  const vista = PsaArchivio.stReale(o.stampante);
+  if (vista && vista !== reale) return { ok: false, cambiata: true, errore: `La stampante ${STA_TIPO_PAROLE[tipo]} di ${dove} è cambiata: ora è «${reale}». Niente rinominato` };
+  const alias = PsaArchivio.staPulito(o.nome);
+  let prima = "";
+  if (x) {
+    prima = PsaArchivio.stAlias(x.coppia.stAlias, tipo, reale);
+    const nuovo = PsaArchivio.stAliasMetti(x.coppia.stAlias, tipo, reale, alias);
+    x.coppia = { ...x.coppia, stAlias: nuovo };
+    await stmCambia((m) => { if (!m[x.id]) return false; m[x.id] = { ...m[x.id], stAlias: PsaArchivio.stAliasMetti(m[x.id].stAlias, tipo, reale, alias) }; });
+  } else {
+    const k = PsaArchivio.CHIAVE.stampaAlias;
+    await PsaArchivio.cambia("local", k, (m) => { prima = PsaArchivio.stAlias(m, tipo, reale); return PsaArchivio.stAliasMetti(m, tipo, reale, alias); });
+  }
+  const ora = x ? PsaArchivio.stAlias(x.coppia.stAlias, tipo, reale) : PsaArchivio.stAlias((await chrome.storage.local.get(PsaArchivio.CHIAVE.stampaAlias))[PsaArchivio.CHIAVE.stampaAlias], tipo, reale);
+  // (il Registro: il nome vero, sempre)
+  stmNota(ora ? `${reale} (${tipo === "a4" ? "A4" : "etichette"}, ${x ? stmEtichetta(x) : "questo PC"}) ora si chiama «${ora}» su questo PC`
+    : `${reale} (${tipo === "a4" ? "A4" : "etichette"}, ${x ? stmEtichetta(x) : "questo PC"}): ${prima ? "via il nome dato qui" : "niente nome dato qui"}`);
+  await stmScriviStato();
+  return { ok: true, dati: { tipo, stampante: reale, alias: ora, mostra: PsaArchivio.stMostra(reale, ora), ...(x ? { sta: x.id } : {}) } };
+}
+// (3.98.5) la stampante vera che una stazione ha usato (o detto) per un tipo di foglio: tenuta con la coppia
+async function stmStampanteVista(x, tipo, nome) {
+  const t = PsaArchivio.stTipo(tipo), n = PsaArchivio.stReale(nome);
+  if (!x || !x.coppia || !t || !n) return;
+  const s = x.coppia.stampanti && typeof x.coppia.stampanti === "object" ? x.coppia.stampanti : {};
+  if (s[t] === n) return;
+  await stmSalva(x, { stampanti: { ...s, [t]: n } });
+  await stmScriviStato();
+}
 // La stazione ha scollegato questo PC
 // (3.96.7) `tolta`: la Stampa Infermeria che si toglie da sola (12 ore dopo l'installazione) lo dice andandosene
 // (infermeria-sw.js): l'unico segno esplicito che una stazione è stata disinstallata — resta qualche giorno nell'elenco
@@ -643,6 +701,12 @@ function stmSaluteDa(c, m) {
   const prima = c.agg;
   if (a && !(prima && prima.v === a.v && prima.da === a.da && prima.auto === a.auto && Math.abs((prima.quando || 0) - a.quando) <= 2 * 60e3)) cambi.agg = a;
   if (typeof m.solo === "boolean" && m.solo !== c.solo) cambi.solo = m.solo;
+  // (3.98.5) le sue stampanti, i nomi veri: per «Dispositivi» e i nomi che il medico dà loro (una stazione di prima non le dice)
+  if (m.stampanti && typeof m.stampanti === "object") {
+    const s = { etichette: PsaArchivio.stReale(m.stampanti.etichette), a4: PsaArchivio.stReale(m.stampanti.a4) };
+    const p = c.stampanti || {};
+    if (s.etichette !== (p.etichette || "") || s.a4 !== (p.a4 || "") || !c.stampanti) cambi.stampanti = s;
+  }
   return cambi;
 }
 async function stmSentita(x, sempre = false) {
@@ -1112,7 +1176,10 @@ async function stzSalute() {
   const u = (await chrome.storage.local.get(k).catch(() => ({})))[k];
   const agg = u && typeof u === "object" && staVer(ver) && u.v === ver && Number.isFinite(u.quando)
     ? { v: ver, ...(staVer(u.da) && u.da !== ver ? { da: u.da } : {}), fa: Math.max(0, staOra() - u.quando), auto: u.auto !== false } : null;
-  return { ...(staVer(ver) ? { ver } : {}), ...(agg ? { agg } : {}), solo: typeof self !== "undefined" && !!self && self.PSA_SOLO_STAZIONE === true };
+  // (3.98.5) e le sue due stampanti, i nomi veri (le scelte della sua pagina): il medico vede quali sono, e può dar loro un nome suo
+  const s = await stzStampanti().catch(() => ({}));
+  const st = { etichette: PsaArchivio.stReale(s.etichette), a4: PsaArchivio.stReale(s.a4) };
+  return { ...(staVer(ver) ? { ver } : {}), ...(agg ? { agg } : {}), solo: typeof self !== "undefined" && !!self && self.PSA_SOLO_STAZIONE === true, stampanti: st };
 }
 async function stzScollega() {
   if (!stz.qui) { stz.offerta = null; await staOffertaVia(); return stzAvvia(); }
@@ -1227,6 +1294,8 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   }
   // (sul PC: `id`, la stazione di quella riga; `telefono`, quelle collegate dal telefono — dopo «Scollega l'iPhone»)
   if (msg.t === "stazioneRinomina") return fai(() => stazioneRinomina(msg.id, msg.nome));
+  // (3.98.5) il nome di una stampante (di una stazione, `sta`; o di questo PC)
+  if (msg.t === "stazioneStampanteRinomina") return fai(() => stampanteRinomina({ sta: msg.sta, tipo: msg.tipo, stampante: msg.stampante, nome: msg.nome }));
   if (msg.t === "stazioneScollega") return fai(async () => { if (msg.ruolo === "stazione") { await stzScollega(); return { ok: true }; } return stmScollegaDa(msg); });
   reply({ ok: false, why: "richiesta sconosciuta" });
 });

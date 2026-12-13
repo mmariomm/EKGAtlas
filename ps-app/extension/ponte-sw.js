@@ -60,7 +60,7 @@
  * Mentre è aperta, ogni scheda del gestionale lo dice nell'intestazione del
  * pannello: «iPhone collegato · Chiudi la sessione».
  */
-/* global PonteCripto, PONTE_HOST_FISSO, ordLeggi, sulGestionale, leggibileOrd, corto, KEY, REF_TTL, stampaScelte, staDecidiOra, stampaDalTel, stampaTelVista, regElenco, regPezzo, regZipVia, stazioneCollega, Presa, fuoriRipiego, staCambio, cassaLeggi, cassaScrivi, cassaTogli, stazioneChiesta, stazioneDelTelefono, stazioneConferma, stazioneRinomina, ospite, stmTolteTel, stmSaluteTel, stmScollega, stmDisinstalla, stmAttive, stzScollega, stz, disSgombera, disCartelle */
+/* global PonteCripto, PONTE_HOST_FISSO, ordLeggi, sulGestionale, leggibileOrd, corto, KEY, REF_TTL, stampaScelte, staDecidiOra, stampaDalTel, stampaTelVista, regElenco, regPezzo, regZipVia, stazioneCollega, Presa, fuoriRipiego, staCambio, cassaLeggi, cassaScrivi, cassaTogli, stazioneChiesta, stazioneDelTelefono, stazioneConferma, stazioneRinomina, stampanteRinomina, stVedi, ospite, stmTolteTel, stmSaluteTel, stmScollega, stmDisinstalla, stmAttive, stzScollega, stz, disSgombera, disCartelle */
 
 const PONTE_HOST_PROVA = "ponte.host";      // storage.local: solo per le prove, e solo verso questo PC
 // storage.local, niente di segreto: { id, gen, stanza, creata, usata, dev, nTel, cambiata?, cambi?, rinnovata?, telProva?, suQr? (la chiave di adesso è ancora quella del QR), migrata? (dalla 3.86), rinnovaOk? (il rinnovo si può fare: P2-3), qrLungo? (l'ora in cui la chiave del QR è rimasta aperta oltre la finestra per il telefono entrato: ponteQrLungo), operatore?, pausa? }
@@ -1043,19 +1043,27 @@ async function ponteIdentita() {
 }
 // (3.96.4) Le due stampanti di questo PC (Impostazioni: etichette e A4), per «Dispositivi» sul telefono: il nome e se
 // l'aiutante di stampa le vede adesso (una domanda all'aiutante, al più PONTE_STAMPANTI_MS; senza risposta, `aiutante: false`).
+// (3.98.5) Col nome che il medico ha dato loro (`alias`: «Rinomina», comando `stampanteRinomina`), e quelle delle stazioni
+// (`stazioni`: il numero, il nome mostrato, le due stampanti come le ha dette lei — `dette: false` se non le dice, una di prima).
 const PONTE_STAMPANTI_MS = 6e3;
 async function ponteStampanti() {
-  const s = (await chrome.storage.local.get("stampa").catch(() => ({}))).stampa || {};
+  const o = await chrome.storage.local.get(["stampa", PONTE_K.stampaAlias]).catch(() => ({}));
+  const s = o.stampa || {}, al = o[PONTE_K.stampaAlias];
   const nome = (x) => (typeof x === "string" && x.trim() ? corto(x.trim(), 60) : "");
   const et = nome(s.etichette), a4 = nome(s.a4);
-  if (!et && !a4) return { etichette: null, a4: null };
+  const stazioni = (PsaArchivio.staNomi(await PsaArchivio.stazioniLeggi().catch(() => []))).map((c) => {
+    const n = PsaArchivio.stDiStazione(c);
+    return { id: c.id, nome: corto(c.etichetta, 40), ...(n ? { etichette: n.etichette, a4: n.a4 } : { dette: false }) };
+  });
+  const piu = stazioni.length ? { stazioni } : {};
+  if (!et && !a4) return { etichette: null, a4: null, ...piu };
   let viste = null;
   if (typeof ospite === "function") {
     const r = await ospite({ t: "stampanti" }, PONTE_STAMPANTI_MS).catch(() => null);
     viste = r && r.ok && Array.isArray(r.stampanti) ? r.stampanti.map((x) => String(x)) : null;
   }
-  const una = (n) => (n ? { nome: n, ...(viste ? { vista: viste.includes(n) } : {}) } : null);
-  return { etichette: una(et), a4: una(a4), aiutante: !!viste };
+  const una = (n, tipo) => { if (!n) return null; const a = PsaArchivio.stAlias(al, tipo, n); return { nome: n, ...(a ? { alias: a } : {}), ...(viste ? { vista: viste.includes(n) } : {}) }; };
+  return { etichette: una(et, "etichette"), a4: una(a4, "a4"), aiutante: !!viste, ...piu };
 }
 // Il cambio turno (3.87): l'associazione ricorda chi era entrato nel gestionale quando si è fatta (il nome
 // nella testata). Se su questo profilo entra un altro utente, il telefono si ferma — niente letture, niente
@@ -1496,6 +1504,17 @@ async function ponteRisposta(s, d) {
       await ponteScriviStato();
       return r;
     }
+    // (3.98.5) «Rinomina» una stampante (⋯ → Dispositivi → Stampanti): un nome solo su questo PC, mai quello in Windows
+    // (stazione-sw.js, stampanteRinomina) — di una stazione (`sta`) o di questo PC (senza)
+    if (d.cmd === "stampanteRinomina" && typeof stampanteRinomina === "function") {
+      const sta = typeof d.sta === "string" && /^[\w-]{1,24}$/.test(d.sta) ? d.sta : "";
+      if (typeof d.sta === "string" && d.sta && !sta) return { ok: false, errore: "Questa stazione non è collegata a questo PC" };
+      const r = await stampanteRinomina({ sta, tipo: d.tipo, stampante: typeof d.stampante === "string" ? d.stampante.slice(0, 120) : "", nome: typeof d.nome === "string" ? d.nome.slice(0, 200) : "" });
+      // (il Registro: il nome vero)
+      ponteNota(r.ok ? `iPhone · stampante rinominata: ${corto(r.dati.stampante, 60)}${r.dati.alias ? ` → «${corto(r.dati.alias, 40)}»` : " (via il nome dato)"}` : `iPhone · stampante non rinominata: ${corto(r.errore, 100)}`);
+      await ponteScriviStato();
+      return r;
+    }
     // (3.96.8) «Dimentica» una stazione di stampa (⋯ → Dispositivi): come «Scollega» nelle Impostazioni (stazione-sw.js)
     if (d.cmd === "stazioneScollega" && typeof stmScollega === "function") return await ponteStazioneScollega(d);
     if (["pazienti", "mappa", "eo", "triage", "esiti", "richieste", "ristampe", "nota", "promemoria", "fatto", "dfAggiungi", "dfSpunta", "dfTogli", "posto", "visto"].includes(d.cmd)) {
@@ -1775,7 +1794,9 @@ function ponteStampaParole(rec) {
   if (f.stato === "mandato") return { fine: true, tono: "warn", titolo: p.titolo, testo, nota: `${chi} mandato a ${dove}` };
   if (f.stato === "sconosciuto") return { fine: true, tono: "warn", titolo: p.titolo, testo, nota: `${chi}: esito della stampa sconosciuto (${dove})` };
   const why = corto(f.why || rec.interrotta || p.testo, 200);
-  return { fine: true, tono: "err", titolo: rf ? "Referto NON stampato" : "PDF NON stampato", testo: why, nota: `${chi} NON stampato: ${why}` };
+  // (3.98.5) al telefono il nome che il medico ha dato alla stampante, col nome vero tra parentesi; nel Registro il nome vero
+  const vedi = typeof stVedi === "function" ? stVedi(why, rec.fogli) : why;
+  return { fine: true, tono: "err", titolo: rf ? "Referto NON stampato" : "PDF NON stampato", testo: corto(vedi, 280), nota: `${chi} NON stampato: ${why}` };
 }
 
 // Con il catalogo, dove vanno i fogli: la stazione collegata (il suo nome) e
@@ -1793,11 +1814,16 @@ async function ponteStampaDove() {
   // (la misura dell'etichetta libera: il telefono impagina l'anteprima su questa, il PC il PDF)
   const eti = typeof etichettaMisura === "function" ? { eti: await etichettaMisura().catch(() => null) } : {};
   // (`anag`: questo PC stampa l'etichetta anagrafica dal telefono — uno più vecchio non lo dice, e il telefono chiede di aggiornarlo)
-  if (!l.length) return { stazione: "", auto, anag: true, ...eti };
+  // (3.98.5) le stampanti di questo PC e di ogni stazione, come si mostrano: «Sala rossa etichette (Zebra ZD421)»
+  const nomi = (n) => (n ? { ...(n.etichette ? { etichette: PsaArchivio.stMostra(n.etichette.nome, n.etichette.alias) } : {}), ...(n.a4 ? { a4: PsaArchivio.stMostra(n.a4.nome, n.a4.alias) } : {}) } : null);
+  const qui = nomi(sc.stampanti), suNomi = (c) => { const n = nomi(c.stampanti); return n && (n.etichette || n.a4) ? { stampanti: n } : {}; };
+  const quiNomi = qui && (qui.etichette || qui.a4) ? { stampanti: qui } : {};
+  if (!l.length) return { stazione: "", auto, anag: true, ...eti, ...quiNomi };
   // (con più: chi risponde adesso, e fra quanto si toglie da sola — `fra`, non l'ora: l'orologio del telefono non è questo)
-  const piu = l.length > 1 ? { stazioni: l.map((c) => ({ id: c.id, nome: corto(c.etichetta, 40), presente: c.presente, ...(Number.isFinite(c.fino) ? { fra: Math.max(0, c.fino - Date.now()) } : {}) })),
+  const piu = l.length > 1 ? { stazioni: l.map((c) => ({ id: c.id, nome: corto(c.etichetta, 40), presente: c.presente, ...(Number.isFinite(c.fino) ? { fra: Math.max(0, c.fino - Date.now()) } : {}), ...suNomi(c) })),
     doveSta: sc.sta } : {};
-  return { stazione: corto(sc.nome, 40), dove: sc.dest, auto, anag: true, ...eti, ...piu };
+  const una = l.length === 1 && suNomi(l[0]).stampanti ? { stazioneStampanti: suNomi(l[0]).stampanti } : {};
+  return { stazione: corto(sc.nome, 40), dove: sc.dest, auto, anag: true, ...eti, ...piu, ...quiNomi, ...una };
 }
 // Dove stampano i fogli di un comando del telefono (`a`, da ponteArgomenti): con «stazione», QUALE (`a.sta`). Un
 // telefono di prima non lo dice: con una stazione sola è quella; con più, no — niente stampato (non si indovina).
@@ -3139,7 +3165,7 @@ async function ponteAggiornaOrdini(memo, l) {
 // collegata o tolta): il telefono collegato lo sa subito — i suoi bottoni di
 // stampa si accendono o si spengono col perché (ponteStampaDove), senza riaprire.
 chrome.storage.onChanged.addListener((ch, area) => {
-  if (area !== "local" || !(ch[PONTE_K.stampa] || ch[PONTE_K.stazioneCoppia] || ch[PONTE_K.stazioneCoppie]) || !pt.sessione) return;
+  if (area !== "local" || !(ch[PONTE_K.stampa] || ch[PONTE_K.stazioneCoppia] || ch[PONTE_K.stazioneCoppie] || ch[PONTE_K.stampaAlias]) || !pt.sessione) return;
   ponteStampaDove().then((stampa) => ponteInvia(pt.sessione, { evento: "stampa", stampa })).catch(() => {});
 });
 chrome.storage.onChanged.addListener((ch, area) => {
