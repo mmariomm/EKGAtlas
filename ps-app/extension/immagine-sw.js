@@ -85,6 +85,11 @@ const PONTE_IMM_TEMPI = { arrivo: 15e3, primo: 22e3, attimo: 7e3, max: 40e3, fer
 const PONTE_IMM_BYTE = 3 * 1024 * 1024;   // il JPEG al più tanto: oltre, «Immagine troppo grande»
 const PONTE_IMM_LATO = 1600;              // il lato lungo, in pixel, al più
 const PONTE_IMM_QUALITA = 0.85;
+// (3.98.2) Il peso: un'anteprima («Non per la diagnosi») sta sotto 1,5 MB. Il JPEG si fa a 0,85; se pesa di più, di
+// nuovo a 0,72 e poi a 0,6 (stesse misure); sopra PONTE_IMM_BYTE comunque no. Sempre JPEG baseline (il codificatore
+// di Chrome non ne fa altri): ogni iPhone lo apre.
+const PONTE_IMM_PESO = 1.5 * 1024 * 1024;
+const PONTE_IMM_QUALITA_POI = [0.72, 0.6];
 const PONTE_IMM_TIENI = 90e3;             // l'immagine aspetta i pezzi del telefono al più tanto (in memoria)
 const PONTE_IMM_FINESTRA_MISURE = { width: 1400, height: 950 };
 // «A pezzo»: il riquadro del disegno (le colonne e le righe dove almeno il 10% dei punti non è il fondo)
@@ -131,7 +136,35 @@ async function ponteImmCopiaLeggi(ep, id) {
   const m = (await chrome.storage.session.get(PONTE_IMM_COPIE).catch(() => ({})))[PONTE_IMM_COPIE];
   const x = ponteImmCopieVive(m)[ponteImmChiaveCopia(ep, id)];
   // (3.95.3: una striscia tenuta prima di questo controllo non si serve più: si ricopia)
-  return x && /^\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(x.b) && ponteMisura(x.b) === x.size && x.size <= PONTE_IMM_BYTE && !ponteImmNonLastra(x.w, x.h) ? x : null;
+  // (3.98.2: e nemmeno una copia che non è un JPEG intero delle misure che dice, o col lato corto sotto 200 px)
+  if (!(x && /^\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(x.b) && ponteMisura(x.b) === x.size && x.size <= PONTE_IMM_BYTE && !ponteImmNonLastra(x.w, x.h))) return null;
+  const t = ponteImmTesta(x.b);
+  return t.ok && t.w === x.w && t.h === x.h && Math.min(t.w, t.h) >= PONTE_IMM_LASTRA.lato ? x : null;
+}
+// (3.98.2) Il JPEG che sta per partire, guardato dentro: comincia come un JPEG (FF D8 FF), finisce come un JPEG
+// (FF D9), e il suo SOF dice le misure. { ok, w, h, sof: "baseline" | "progressivo" | "altro" } o { ok: false, perche }.
+// Il telefono rifà gli stessi controlli su quello che ricompone, e li confronta con `w`, `h`, `tipo`, `size`.
+function ponteImmTesta(b) {
+  try {
+    if (typeof b !== "string" || b.length < 8 || b.length % 4) return { ok: false, perche: "base64" };
+    const bin = (s) => { const t = atob(s), u = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) u[i] = t.charCodeAt(i); return u; };
+    const u = bin(b.slice(0, 65536)), coda = bin(b.slice(-8));
+    if (!(u[0] === 0xff && u[1] === 0xd8 && u[2] === 0xff)) return { ok: false, perche: "non è un JPEG" };
+    if (!(coda[coda.length - 2] === 0xff && coda[coda.length - 1] === 0xd9)) return { ok: false, perche: "JPEG tronco" };
+    for (let i = 2; i + 9 < u.length;) {
+      if (u[i] !== 0xff) return { ok: false, perche: "JPEG storto" };
+      const m = u[i + 1];
+      if (m === 0xff) { i++; continue; }
+      if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { i += 2; continue; }
+      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) {
+        const h = (u[i + 5] << 8) | u[i + 6], w = (u[i + 7] << 8) | u[i + 8];
+        if (!(w > 0 && h > 0)) return { ok: false, perche: "JPEG senza misure" };
+        return { ok: true, w, h, sof: m === 0xc0 || m === 0xc1 ? "baseline" : m === 0xc2 ? "progressivo" : "altro" };
+      }
+      i += 2 + ((u[i + 2] << 8) | u[i + 3]);
+    }
+    return { ok: false, perche: "JPEG senza misure" };
+  } catch { return { ok: false, perche: "base64" }; }
 }
 function ponteImmCopiaTieni(ep, id, x) {
   return ponteImmCopieCambia(async () => {
@@ -156,6 +189,7 @@ const PONTE_IMM_FRASI = {
   cambiato: "Il visualizzatore ha cambiato studio: immagine non mandata",
   chi: "Non so quale studio ha aperto il visualizzatore: immagine non mandata",
   lastra: "La lastra non si è lasciata copiare",
+  storta: "L'immagine copiata sul PC non è venuta bene: riprova",
 };
 const ponteImmSoloStazione = () => typeof self !== "undefined" && self.PSA_SOLO_STAZIONE === true;
 // l'host del visualizzatore è fra quelli del manifest (la build della stazione non ne ha: lì «Vedi» non c'è)
@@ -356,14 +390,20 @@ async function ponteImmLeggi(o) {
     const media = somma / nn, scarto = Math.sqrt(Math.max(0, quad / nn - media * media));
     if (media < L.nera) return { scarta: "nera", firma, d, ...rit };
     if (scarto < L.uniforme) return { scarta: "uniforme", firma, d, ...rit };
-    let blob;
-    try { blob = await new Promise((ok, ko) => { try { t.toBlob(ok, "image/jpeg", o.qualita); } catch (e) { ko(e); } }); } catch (e) { return no(e); }
-    if (!blob) return no(null);
+    // JPEG a o.qualita; più pesante di o.peso: di nuovo, più leggero (o.poi), finché sta sotto
+    let blob = null, q = 0;
+    for (const qq of [o.qualita, ...(Array.isArray(o.poi) ? o.poi : [])]) {
+      try { blob = await new Promise((ok, ko) => { try { t.toBlob(ok, "image/jpeg", qq); } catch (e) { ko(e); } }); } catch (e) { return no(e); }
+      if (!blob) return no(null);
+      q = qq;
+      if (!(o.peso > 0) || blob.size <= o.peso) break;
+    }
     if (blob.size > o.byte) return { grande: true };
     const u = new Uint8Array(await blob.arrayBuffer());
     let s = "";
     for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
-    return { jpeg: btoa(s), w, h: hh, firma, d, ...rit };
+    // (per il registro: la qualità usata e i numeri della guardia — la luce media e lo scarto, 0–255)
+    return { jpeg: btoa(s), w, h: hh, firma, d, q, luce: Math.round(media), scarto: Math.round(scarto), ...rit };
   } catch (e) { return no(e); }
 }
 // La protesi dei tempi, nel mondo della pagina del visualizzatore (executeScript, world MAIN: questa
@@ -421,7 +461,7 @@ async function ponteImmProtesiMetti(l, tab) {
 async function ponteImmInietta(tab, opz) {
   try {
     const r = await chrome.scripting.executeScript({ target: { tabId: tab }, func: ponteImmLeggi,
-      args: [{ host: PONTE_IMM_HOST, pagina: PONTE_IMM_PAGINA, acc: (ponteImmLavoro && ponteImmLavoro.vAcc) || "", pezzo: PONTE_IMM_PEZZO, lastra: PONTE_IMM_LASTRA, lato: PONTE_IMM_LATO, qualita: PONTE_IMM_QUALITA, byte: PONTE_IMM_BYTE, prendi: "", ...opz }] });
+      args: [{ host: PONTE_IMM_HOST, pagina: PONTE_IMM_PAGINA, acc: (ponteImmLavoro && ponteImmLavoro.vAcc) || "", pezzo: PONTE_IMM_PEZZO, lastra: PONTE_IMM_LASTRA, lato: PONTE_IMM_LATO, qualita: PONTE_IMM_QUALITA, poi: PONTE_IMM_QUALITA_POI, peso: PONTE_IMM_PESO, byte: PONTE_IMM_BYTE, prendi: "", ...opz }] });
     return r && r[0] && r[0].result && typeof r[0].result === "object" ? r[0].result : null;
   } catch { return null; }
 }
@@ -490,7 +530,7 @@ async function ponteImmGuarda(l, tab, entro, conti) {
         if (c && c.d) conti.d = c.d;
         if (c && c.rw) conti.rit = [c.rw, c.rh];
         conti.scarta = (c && c.scarta) || "";
-        if (c && c.jpeg) return { ok: true, b: c.jpeg, w: c.w, h: c.h };
+        if (c && c.jpeg) return { ok: true, b: c.jpeg, w: c.w, h: c.h, q: c.q, luce: c.luce, scarto: c.scarto };
         if (c && c.scarta) perche = c.scarta;
         else if (c && c.pezzo) perche = "pezzo";
         else if (c && c.cambiata) prima = "";
@@ -563,13 +603,19 @@ function ponteImmCentro(b) {
 // di soli numeri e parole fisse: niente nome, studio, indirizzo).
 function ponteImmRegistra(riga) {
   // (come ponteNota, ma la riga è lunga: fino a 400 caratteri)
-  pt.registro.push({ ts: ponteOra(), testo: corto(riga, 400) });
+  pt.registro.push({ ts: ponteOra(), testo: corto(riga, 600) });
   if (pt.registro.length > 60) pt.registro.splice(0, pt.registro.length - 60);
   try {
     if (typeof regAccoda === "function" && typeof regCattura === "function" && typeof regPronto !== "undefined") {
       regPronto.then(() => { if (regCattura()) regAccoda("registro", { ts: Date.now(), scheda: "ponte-immagine", righe: [riga] }); }).catch(() => {});
     }
   } catch { /* il registratore non c'è: basta il Registro del ponte */ }
+}
+// «JPEG baseline 1100×835 · 212 KB»: quello che parte, in soli numeri (come la riga sotto l'immagine sul telefono)
+function ponteImmFatti(x) {
+  const n = (v) => Math.max(0, Math.min(99999, Math.round(Number(v) || 0)));
+  const tipo = x.tipo === "image/png" ? "PNG" : "JPEG", sof = ["baseline", "progressivo"].includes(x.sof) ? ` ${x.sof}` : "";
+  return `${tipo}${sof} ${n(x.w)}×${n(x.h)} · ${Math.max(1, Math.round((Number(x.size) || 0) / 1024))} KB`;
 }
 const ponteImmIntero = (v) => Math.max(-99999, Math.min(99999, Math.round(Number(v) || 0)));
 // Il link della pagina, così com'è, in una finestra sua (fuori schermo, poi la riserva davanti); l'immagine, o
@@ -622,6 +668,13 @@ async function ponteImmCopia(l, url, studio) {
     }
     // (`davanti`: la lastra non è venuta nemmeno con la finestra davanti — la riserva, o «Mostra sul PC» chiesto)
     if (!f.ok && f.riserva) f = { ok: false, errore: PONTE_IMM_FRASI.lastra, pezzo: true, davanti: !!(l.riserva || l.davanti), perche: f.perche };
+    // (3.98.2) quello che parte è un JPEG intero, delle misure del ritaglio: se no, niente (e il perché nel registro)
+    if (f.ok && typeof f.b === "string" && ponteMisura(f.b) > PONTE_IMM_BYTE) f = { ok: false, errore: PONTE_IMM_FRASI.grande };
+    if (f.ok) {
+      const t = ponteImmTesta(f.b);
+      f.testa = t;
+      if (!t.ok || t.w !== Number(f.w) || t.h !== Number(f.h)) f = { ok: false, errore: PONTE_IMM_FRASI.storta, testa: t, w: f.w, h: f.h };
+    }
     return f;
   } finally {
     await ponteImmChiudi(l.win);
@@ -635,7 +688,12 @@ async function ponteImmCopia(l, url, studio) {
     const perche = ["pezzo", "nera", "uniforme", "proporzioni", "piccola", "vuota", "nessun disegno"];
     const pp = perche.includes(conti.perchePrima) ? conti.perchePrima : "", pf = perche.includes(f.perche) ? f.perche : "";
     const esito = f.ok ? "copiata" : "non copiata";
-    ponteImmRegistra(`iPhone · immagine ${esito} · strada ${strada}${pp ? ` (fuori schermo: ${pp})` : ""}${pf ? ` · ${pf}` : ""} · finestra ${pz} · misure: ${mi.testo}`);
+    // (3.98.2) quello che è partito: tipo, misure, peso, qualità, e il verdetto della guardia coi suoi numeri;
+    // o perché il JPEG fatto non andava
+    const t = f.testa || {};
+    const mandata = f.ok ? ` · ${ponteImmFatti({ tipo: "image/jpeg", w: f.w, h: f.h, size: ponteMisura(f.b), sof: t.sof })} · qualità ${String(Number(f.q) || 0).replace(".", ",")} · guardia: lastra (luce ${n(f.luce)}, scarto ${n(f.scarto)})`
+      : f.errore === PONTE_IMM_FRASI.storta ? ` · JPEG non mandato: ${t.ok ? `misure ${n(t.w)}×${n(t.h)} invece di ${n(f.w)}×${n(f.h)}` : corto(t.perche || "?", 40)}` : "";
+    ponteImmRegistra(`iPhone · immagine ${esito}${mandata} · strada ${strada}${pp ? ` (fuori schermo: ${pp})` : ""}${pf ? ` · ${pf}` : ""} · finestra ${pz} · misure: ${mi.testo}`);
     if (!f.ok && typeof segnaErrore === "function") segnaErrore("immagine copia", { errore: corto(f.errore, 120), strada: corto(strada, 60), ...(pp ? { primo: pp } : {}), ...(pf ? { perche: pf } : {}), ...mi.dati });
   }
 }
@@ -700,7 +758,10 @@ async function ponteImmagine(s, d) {
       if (l.fermo || pt.sessione !== s) return no(PONTE_IMM_FRASI.fine);
       const n = Math.ceil(gia.b.length / PONTE_PDF_PEZZO);
       s.immFoto = { b: gia.b, size: gia.size, n, scade: ponteOra() + PONTE_IMM_TIENI, detta: false };
-      return { ok: true, dati: { size: gia.size, n, w: gia.w || 0, h: gia.h || 0, quando: gia.ts, copia: true } };
+      // (3.98.2) anche questa strada ha la sua riga: la copia del PC, di quanti minuti fa, cosa parte, la guardia
+      // (proporzioni e lato corto rifatti sulle misure del JPEG; luce e scarto erano passati quando fu fatta)
+      ponteImmRegistra(`iPhone · immagine dalla copia del PC (di ${Math.max(0, Math.round((ponteOra() - gia.ts) / 60e3))} min) · ${ponteImmFatti({ tipo: "image/jpeg", w: gia.w, h: gia.h, size: gia.size, sof: ponteImmTesta(gia.b).sof })} · guardia: lastra (misure)`);
+      return { ok: true, dati: { size: gia.size, n, w: gia.w || 0, h: gia.h || 0, tipo: "image/jpeg", quando: gia.ts, copia: true } };
     }
     l.inizio = ponteOra();
     const f = await ponteImmCopia(l, url, studio);
@@ -713,7 +774,8 @@ async function ponteImmagine(s, d) {
     s.immFoto = { b: f.b, size, n, scade: ponteOra() + PONTE_IMM_TIENI, detta: false };
     const quando = ponteOra();
     await ponteImmCopiaTieni(a.ep, studio, { b: f.b, size, w: Number(f.w) || 0, h: Number(f.h) || 0, ts: quando }).catch(() => false);
-    return { ok: true, dati: { size, n, w: Number(f.w) || 0, h: Number(f.h) || 0, quando } };
+    // (3.98.2) `tipo`, `w`, `h` e `size`: il telefono li confronta con quello che ricompone («arrivata incompleta»)
+    return { ok: true, dati: { size, n, w: Number(f.w) || 0, h: Number(f.h) || 0, tipo: "image/jpeg", quando } };
   } finally {
     clearTimeout(l.batti);
     if (ponteImmLavoro === l) ponteImmLavoro = null;
