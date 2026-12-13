@@ -17,7 +17,10 @@
  * la risposta che non arriva: «forse stampate», mai due volte; la stazione che
  * prova a mandare comandi: scartati; nessun nome nel registro della stazione;
  * «Scollega» da tutte e due le parti (anche con l'altra spenta); il
- * ripetitore che non vede niente in chiaro.
+ * ripetitore che non vede niente in chiaro; (3.99.3) la mappa condivisa:
+ * spenta di default, accesa dal medico per la stazione, un paziente
+ * trascinato in un letto (in attesa, poi fatto dal PC), il conflitto
+ * («Non applicata: …»), la mappa vecchia, spenta di nuovo.
  *   node test/ext-stazione.mjs
  */
 import { chromium } from "playwright";
@@ -920,6 +923,59 @@ pSta = await staCtx.newPage();
 await pSta.goto(EXTURL("stazione.html"));
 check(!!(await finche(async () => (await pubblicoPc())?.presente === true, 20000)) && relay.prese().stazione === 1, "riaperta la sua pagina: di nuovo sul ponte, una presa");
 await vuota.close();
+
+// ===========================================================================
+sezione("(3.99.3) la mappa condivisa: spenta di default, accesa dal medico; trascinare, il conflitto, la mappa vecchia");
+{
+  const staId = (await coppiaPc()).id;
+  const mappaSta = () => staSw.evaluate(() => chrome.storage.session.get("stazione.mappa").then((o) => o["stazione.mappa"] || null));
+  const giro = () => sw.evaluate(() => stmMappaGiro(true)).catch(() => {});
+  await suPagina(doc, A.patientUrl);   // (una scheda del gestionale sul PC del medico: la mappa si legge da lì)
+  await giro();
+  await sospendi(1500);
+  check(!(await mappaSta()), "spenta di default: alla stazione non arriva niente");
+  await sw.evaluate((id) => stazioneMappa(id, true), staId);
+  await giro();
+  const M = await finche(async () => { const x = await mappaSta(); return x && x.m ? x : null; }, 20000);
+  check(!!M && JSON.stringify(Object.keys(M.m).sort()) === '["cols","mappe","pazienti","rows"]' && M.m.pazienti.every((p) => JSON.stringify(Object.keys(p).sort()) === '["dove","ep","nome","triage"]'),
+    `accesa: la mappa sulla stazione, solo episodio, nome, triage, posto e la stanza (${M ? M.m.pazienti.length : 0} pazienti)`);
+  await pSta.reload();
+  await pSta.waitForSelector("#mapbox:not([hidden])", { timeout: 10000 }).catch(() => null);
+  check(await pSta.locator("#mapbox").isVisible() && /aggiornata alle/.test(await pSta.locator("#mstato").innerText()), "la pagina della stazione si apre sulla «Mappa», «aggiornata alle HH:MM»");
+  await shot(pSta, "stazione-mappa-1");
+  // trascinare un paziente in un letto libero
+  const chi = M && M.m.pazienti[0];
+  const letto = M && M.m.mappe.flatMap((m) => m.letti.map((l) => `letto:${l.id}@${m.k}`)).find((d) => !M.m.pazienti.some((p) => p.dove === d));
+  if (chi && letto) {
+    const da = await pSta.locator(`#mappe .stp[data-ep="${chi.ep}"]`).boundingBox(), a = await pSta.locator(`#mappe [data-dove="${letto}"]`).boundingBox();
+    await pSta.mouse.move(da.x + 10, da.y + 8); await pSta.mouse.down(); await pSta.mouse.move(a.x + 20, a.y + 20, { steps: 8 }); await pSta.mouse.up();
+    check(!!(await finche(() => pSta.locator("#mappe .stp.attesa").count(), 5000)), "trascinato: si vede subito, col segno «in attesa»");
+    await shot(pSta, "stazione-mappa-2-attesa");
+    await giro(); await sospendi(800); await giro();
+    const fatto = await finche(async () => { const x = await mappaSta(); return x && !x.coda.length && x.m.pazienti.find((p) => p.ep === chi.ep)?.dove === letto ? x : null; }, 20000);
+    check(!!fatto, "il PC del medico l'ha fatto: la coda è vuota e la mappa dice il letto nuovo");
+    // il conflitto: in coda sulla stazione, intanto il medico lo sposta sul PC
+    const altro = M.m.mappe.flatMap((m) => m.letti.map((l) => `letto:${l.id}@${m.k}`)).find((d) => d !== letto && !M.m.pazienti.some((p) => p.dove === d));
+    await staSw.evaluate(([ep, d]) => stzMappaSposta({ ep, dove: d }), [chi.ep, altro || "tray"]);
+    await sw.evaluate((ep) => ponteAzione({ cmd: "azione", aid: "telconflitto01", tipo: "posto", ep, dove: "tray", base: {} }), chi.ep);
+    await giro(); await sospendi(800); await giro();
+    const rif = await finche(async () => { const x = await mappaSta(); return x && x.rifiuti.find((r) => r.ep === chi.ep) ? x : null; }, 20000);
+    check(!!rif && /nel frattempo/.test(rif.rifiuti.slice(-1)[0].motivo) && rif.m.pazienti.find((p) => p.ep === chi.ep)?.dove === "tray", `cambiato sul PC nel frattempo: «Non applicata: ${rif && rif.rifiuti.slice(-1)[0].motivo}», e torna dov'è`);
+    check(/Non applicata/.test(await pSta.locator("#mrif").innerText().catch(() => "")), "la pagina della stazione lo dice: «Non applicata: …»");
+    await shot(pSta, "stazione-mappa-3-rifiutata");
+  } else check(false, "la mappa del gestionale finto ha un paziente e un letto libero");
+  // la mappa vecchia (il PC del medico lontano): «non aggiornata dalle…», niente trascinamento
+  await staSw.evaluate(() => chrome.storage.session.get("stazione.mappa").then((o) => chrome.storage.session.set({ "stazione.mappa": { ...o["stazione.mappa"], ts: Date.now() - 5 * 60e3 } })));
+  await sospendi(800);
+  check(/non aggiornata dalle/.test(await pSta.locator("#mstato").innerText()) && await pSta.locator("#mappe.ferma").count() === 1, "la mappa vecchia: «non aggiornata dalle HH:MM», niente trascinamento");
+  const no = await staSw.evaluate(() => stzMappaSposta({ ep: "x", dove: "tray" }));
+  check(!no.ok && /non è aggiornata/.test(no.why), "…e la stazione non mette niente in coda");
+  await shot(pSta, "stazione-mappa-4-vecchia");
+  // spenta dal medico: la stazione la toglie
+  await sw.evaluate((id) => stazioneMappa(id, false), staId);
+  await giro();
+  check(!!(await finche(async () => { const x = await mappaSta(); return x && !x.m && x.via === "spenta"; }, 15000)), "spenta dal medico: la mappa via dalla stazione");
+}
 
 // ===========================================================================
 sezione("«Scollega» dalla stazione, poi dal PC (anche con la stazione spenta)");

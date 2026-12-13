@@ -9,8 +9,12 @@
  *    con le stampanti scelte e un iPhone associato, si aggiorna nella build
  *    Infermeria (la stessa cartella, lo stesso id): il collegamento e le
  *    stampanti restano, l'iPhone associato a quel PC no;
- *  - il manifest: niente content script, niente permessi sugli indirizzi, la
- *    pagina della stazione dall'icona e dalle Opzioni; niente pagine del telefono;
+ *  - il manifest (3.99.3): UN content script e UN host, il gestionale (sola-lettura.js +
+ *    content.js, le esclusioni della build intera), nient'altro; la pagina della stazione
+ *    dall'icona e dalle Opzioni; niente pagine del telefono;
+ *  - (3.99.3) la Tabella esami nel gestionale, accesa dalla pagina della stazione: sulla pagina
+ *    del paziente (inventata, SENZA i pulsanti delle richieste) solo «Esami», nessun pannello,
+ *    solo GET delle finestre Risultati che la pagina indica;
  *  - SENZA nessuna pagina aperta sulla stazione: è sul ponte, e un foglio dal PC
  *    del medico (etichette, «etichetta», A4) esce sulla stampante giusta;
  *  - un'ora di battiti simulata: la presa resta quella, nessuna riconnessione;
@@ -178,10 +182,14 @@ sezione("l'aggiornamento: la stessa cartella diventa la build Infermeria, e si r
 infermeria(MINI, true);
 const man = JSON.parse(readFileSync(join(MINI, "manifest.json"), "utf8"));
 check(man.name === "PS Assist · Stampa Infermeria" && man.key === LETTURA_KEY, `il nome e la stessa chiave della mini (stesso id): «${man.name}»`);
-check(!man.content_scripts && !man.host_permissions && !man.optional_host_permissions && !man.web_accessible_resources, "niente content script, niente permessi sugli indirizzi, niente risorse per le pagine");
+const GEST = "https://smarthealth.multimedica.it/*";
+check(JSON.stringify(man.host_permissions) === JSON.stringify([GEST]) && JSON.stringify(man.content_scripts) === JSON.stringify([{ matches: [GEST],
+  exclude_matches: ["https://smarthealth.multimedica.it/jasperserverSAN/*", "https://smarthealth.multimedica.it/UploadDownload/*"], js: ["sola-lettura.js", "content.js"], run_at: "document_idle", all_frames: false }])
+  && !man.optional_host_permissions && !man.web_accessible_resources, "(3.99.3) un content script e un host: il gestionale, con sola-lettura.js e content.js; niente host facoltativi, niente risorse per le pagine");
 check(man.options_ui.page === "stazione.html" && man.action && !man.action.default_popup && !(man.permissions || []).includes("background"),
   "la sua pagina è la stazione (Opzioni e icona, senza popup); nessun permesso «background»");
-check(LETTURA_VIA.every((f) => !existsSync(join(MINI, f))) && /PSA_SOLO_STAZIONE = true/.test(readFileSync(join(MINI, "sola-lettura.js"), "utf8")), "niente pagine del telefono (ponte.html, azione.html); la bandiera «solo stazione»");
+check(LETTURA_VIA.every((f) => !existsSync(join(MINI, f))) && /PSA_SOLO_STAZIONE = true/.test(readFileSync(join(MINI, "sola-lettura.js"), "utf8"))
+  && /PSA_INFERMERIA = true/.test(readFileSync(join(MINI, "sola-lettura.js"), "utf8")), "niente pagine del telefono (ponte.html, azione.html); la bandiera «solo stazione» e «Infermeria»");
 const swNuovo = staCtx.waitForEvent("serviceworker", { timeout: 20000 });
 await staSw.evaluate(() => { setTimeout(() => chrome.runtime.reload(), 50); }).catch(() => {});
 staSw = await swNuovo;
@@ -235,6 +243,41 @@ check(await segueZero(staSw), "…e la stazione nemmeno (non ha schede del gesti
 await staCtx.close();
 
 // ===========================================================================
+// ===========================================================================
+sezione("(3.99.3) la Tabella esami nel gestionale: solo «Esami», solo le finestre Risultati della pagina");
+{
+  const ES = join(root, "esempi-gestionale");
+  const paz = readFileSync(join(ES, "paziente-2.html"), "utf8").replace(/<a[^>]*title="Richieste (Laboratorio|Radiologia)"[^>]*>[\s\S]*?<\/a>/g, "");
+  const URL_PAZ = "https://smarthealth.multimedica.it/sa4pso/restrict/menuPsoEpisodio.do?MVPG=PsoEpisodioClinicoAmbulatorio&EPISODIO_ID=700003";
+  const viste = [];
+  await staCtx.route("https://smarthealth.multimedica.it/**", async (r) => {
+    const u = r.request().url();
+    viste.push(`${r.request().method()} ${u}`);
+    if (u === URL_PAZ) return r.fulfill({ status: 200, contentType: "text/html", body: paz });
+    if (/RcsAccessiRisultatiElenco\.do\?RCS_ACCESSO_ID=\d+$/.test(u)) return r.fulfill({ status: 200, contentType: "text/html", body: readFileSync(join(ES, "risultati-1.html"), "utf8") });
+    return r.fulfill({ status: 404, body: "" });
+  });
+  const pg = await staCtx.newPage();
+  await pg.goto(URL_PAZ);
+  await sospendi(2500);
+  check(!(await pg.$("#psassist-tabella")) && !(await pg.$("#psassist-host")) && viste.length === 1, "interruttore spento: niente nella pagina, nessuna richiesta");
+  await staSw.evaluate(() => chrome.storage.local.set({ "infermeria.tabella": true }));
+  await pg.reload();
+  await pg.waitForSelector("#psassist-tabella", { state: "attached", timeout: 15000 }).catch(() => null);
+  await sospendi(3000);
+  await pg.locator("#psassist-tabella #tbtog").click().catch(() => {});
+  await sospendi(600);
+  const t = await pg.evaluate(() => { const r = document.getElementById("psassist-tabella")?.shadowRoot; return r ? { schede: [...r.querySelectorAll("[data-tbtab]")].map((x) => x.textContent), lab: /Laboratorio/.test(r.textContent), carica: !!r.querySelector("[data-tbrefcar]") } : null; });
+  check(!!t && JSON.stringify(t.schede) === '["Esami"]' && t.lab && t.carica, `montata, solo «Esami», il laboratorio e «⭳ Carica i referti» (${JSON.stringify(t)})`);
+  check(!(await pg.$("#psassist-host")), "nessun pannello, nessuna pill");
+  const dopo = viste.slice(1);
+  check(dopo.length >= 2 && dopo.every((x) => x === `GET ${URL_PAZ}` || /^GET https:\/\/smarthealth\.multimedica\.it\/sa4rcs\/restrict\/RcsAccessiRisultatiElenco\.do\?RCS_ACCESSO_ID=\d+$/.test(x)),
+    `all'apertura solo GET delle finestre Risultati (${dopo.length - 1}), nessun referto (${JSON.stringify(dopo)})`);
+  const ls = await pg.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("psassist")).length);
+  check(ls === 0, "niente nel localStorage del gestionale");
+  await pg.close();
+}
+
 sezione("installata da zero: la pagina si apre da sola, e mostra solo il QR, le stampanti e lo stato");
 infermeria(MINI2);
 const nuovaCtx = await lancia(PROF.nuova, MINI2);
@@ -252,8 +295,8 @@ if (pagina) {
       prove: [...document.querySelectorAll("[data-prova]")].filter(si).length, stato: si(document.getElementById("stato")),
       nome: si(document.getElementById("nome")), lavori: si(document.getElementById("lavori")), h2: [...document.querySelectorAll("h2")].filter(si).map((h) => h.textContent) };
   });
-  check(vis.titolo === "PS Assist · Stampa Infermeria" && vis.qr && vis.etic && vis.a4 && vis.prove === 2 && vis.stato && !vis.nome && !vis.lavori && JSON.stringify(vis.h2) === '["Stampanti"]',
-    `solo il QR, lo stato e le due stampanti con la prova: niente nome, niente elenco (${JSON.stringify(vis)})`);
+  check(vis.titolo === "PS Assist · Stampa Infermeria" && vis.qr && vis.etic && vis.a4 && vis.prove === 2 && vis.stato && !vis.nome && !vis.lavori && JSON.stringify(vis.h2) === '["Nel gestionale","Stampanti"]',
+    `solo il QR, lo stato, l'interruttore «Tabella esami nel gestionale» (3.99.3) e le due stampanti con la prova: niente nome, niente elenco (${JSON.stringify(vis)})`);
   check(/puoi chiuderla/.test(await pagina.locator("#piede").innerText()) && /Non ancora pronta: manca il collegamento/.test(await pagina.locator("#stato").innerText()), "«Non ancora pronta: manca il collegamento», e la pagina si può chiudere");
 }
 await nuovaCtx.close();

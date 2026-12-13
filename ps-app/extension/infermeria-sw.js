@@ -13,7 +13,7 @@
  *
  * Un'installazione vale 12 ore: poi si toglie da sola, tutta (sotto, «12 ore e poi via»).
  */
-/* global pt, ponteCaricato, ponteVia, staCaricato, stzAvvia, stz, stzScollega, staAttendi, ospite, annForse, annSpento: writable, cassaSvuota, disPagine */
+/* global pt, ponteCaricato, ponteVia, staCaricato, stzAvvia, stz, stzScollega, staAttendi, ospite, annForse, annSpento: writable, cassaSvuota, cassaTogli, disPagine */
 
 // Caricata la prima volta: la pagina della stazione, per collegarla e scegliere le stampanti.
 chrome.runtime.onInstalled?.addListener((d) => {
@@ -21,9 +21,17 @@ chrome.runtime.onInstalled?.addListener((d) => {
 });
 
 // L'iPhone associato a questo PC quando era la mini «Lettura e stampa»: via (la chiave, dalla cassa).
-// (3.99.3: la build Infermeria non carica più ponte-sw.js — niente da chiudere; resta per una copia che lo carica)
+// (3.99.3: la build Infermeria non carica più ponte-sw.js: l'associazione rimasta si toglie da qui — la coppia e la sua
+// chiave nella cassa; il telefono non lo sente subito, e alla prossima apertura trova il PC che non risponde)
 const infermeriaPulita = (async () => {
-  if (typeof ponteCaricato === "undefined" || typeof pt === "undefined") return;
+  if (typeof ponteCaricato === "undefined" || typeof pt === "undefined") {
+    const o = await chrome.storage.local.get("ponte.coppia");
+    if (!o["ponte.coppia"]) return;
+    await chrome.storage.local.remove("ponte.coppia");
+    await chrome.storage.session.remove("ponte.sessione").catch(() => {});
+    if (typeof cassaTogli === "function") await cassaTogli("ponte").catch(() => {});   // (PONTE_CASSA, ponte-sw.js)
+    return;
+  }
   await ponteCaricato;
   if (pt.coppia) await ponteVia("questo PC ora è solo la stazione di stampa", "Questo PC ora è solo la stazione di stampa dell'infermeria: l'iPhone non è più associato qui");
 })().catch(() => {});

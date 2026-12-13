@@ -1330,7 +1330,9 @@ function staMossa(a) {
 const stmPausa = () => typeof pt !== "undefined" && !!pt && !!pt.coppia && !!pt.coppia.pausa;
 const stmMappaVuole = (x) => stmAttiva(x) && x.coppia.mappa === true;
 // perché adesso no ("" = sì)
-const stmMappaPerche = (x) => (!stmAttiva(x) ? "stazione non attiva" : x.coppia.mappa !== true ? "spenta" : stmPausa() ? "pausa" : !x.presa.pari ? "assente" : "");
+// (all'ora che la stazione ha detto per togliersi, `fino`, niente più: senza aspettare il margine di staScaduta)
+const stmMappaPerche = (x) => (!stmAttiva(x) ? "stazione non attiva" : Number.isFinite(x.coppia.fino) && staOra() >= x.coppia.fino ? "si toglie"
+  : x.coppia.mappa !== true ? "spenta" : stmPausa() ? "pausa" : !x.presa.pari ? "assente" : "");
 // La mappa dal gestionale (una scheda del medico: mappaStazione, 75-ponte.js), al più una volta per giro
 async function stmMappaDalGestionale() {
   if (typeof ponteSuScheda !== "function") return null;

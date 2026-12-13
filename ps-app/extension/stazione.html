@@ -50,7 +50,7 @@
   li.vuoto { display: block; color: var(--grigio); }
   .piede { margin-top: 22px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
   /* (3.99.3) le due viste: Stampa | Mappa; l'interruttore della Tabella esami */
-  .viste { max-width: 640px; margin: 0 auto 12px; display: flex; gap: 6px; }
+  .viste { max-width: 1150px; margin: 0 auto 12px; display: flex; gap: 6px; }
   .viste[hidden] { display: none; }
   .viste button { background: #fff; color: var(--testo); border: 1px solid #C4D0DC; font-weight: 600; padding: 7px 16px; }
   .viste button[aria-pressed="true"] { background: var(--blu); color: #fff; border-color: var(--blu); }
@@ -77,7 +77,8 @@
   .stp.tri::before { content: ""; position: absolute; left: 4px; top: 5px; bottom: 5px; width: 4px; border-radius: 2px; background: var(--tr); }
   .stp .stpn { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .stp.attesa { border-style: dashed; border-color: var(--ambra); background: var(--ambraf); }
-  .stp.attesa .ora { font-size: 11px; font-weight: 600; color: var(--ambra); white-space: nowrap; }
+  .stp.attesa { flex-wrap: wrap; row-gap: 0; }
+  .stp.attesa .ora { flex-basis: 100%; font-size: 11px; font-weight: 600; color: var(--ambra); white-space: nowrap; line-height: 14px; }
   .stbed .stp { margin-top: 4px; }
   .ferma .stp { cursor: default; }
   .over { outline: 2px solid var(--blu); outline-offset: 2px; }

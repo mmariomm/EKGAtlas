@@ -112,6 +112,17 @@ console.log("\nle due build: i manifest, con le loro chiavi");
   check(idDi(mi.key) === ID_INTERA && /^PS Assist\b/.test(mi.name) && !/Stampa Infermeria|Lettura/.test(mi.name), `pacchetto/completo: «${mi.name}», ID ${idDi(mi.key)} (la build intera)`);
   check(idDi(mf.key) === ID_INF && /Stampa Infermeria/.test(mf.name), `pacchetto/infermeria: «${mf.name}», ID ${idDi(mf.key)} (la Stampa Infermeria)`);
   check(mi.version === vm && mf.version === vm && (!vero || v === vm), `la versione di adesso, tutt'e due (${mi.version}, ${mf.version}${vero ? `, VERSION.txt ${v}` : ""})`);
+  // (3.99.3) la Stampa Infermeria entra nel gestionale, e solo lì: un content script, un host (com'è manifestLettura).
+  // (Uno zip di prima della 3.99.3, fra un rilascio e l'altro, non ce li ha ancora: lì la prova salta.)
+  const sola0 = (b) => (elenco.includes(`${UNICO_DENTRO}/${b}/extension/sola-lettura.js`) ? leggi(`${UNICO_DENTRO}/${b}/extension/sola-lettura.js`).toString("utf8") : "");
+  const dopo3993 = mf.version.split(".").map(Number).reduce((a, x, i) => a || (x !== [3, 99, 3][i] ? (x > [3, 99, 3][i] ? 1 : -1) : 0), 0) >= 0;
+  if (dopo3993) {
+    check(JSON.stringify(mf.host_permissions) === JSON.stringify(["https://smarthealth.multimedica.it/*"]) && mf.content_scripts && mf.content_scripts.length === 1
+      && JSON.stringify(mf.content_scripts[0].js) === JSON.stringify(["sola-lettura.js", "content.js"]) && !mf.optional_host_permissions && !mf.web_accessible_resources
+      && elenco.includes(`${UNICO_DENTRO}/infermeria/extension/content.js`) && elenco.includes(`${UNICO_DENTRO}/infermeria/extension/stazione-mappa.js`),
+      "pacchetto/infermeria: un content script (sola-lettura.js + content.js) e un host, il gestionale; content.js e la pagina della mappa nel pacchetto");
+    check(/PSA_INFERMERIA = true/.test(sola0("infermeria")) || !vero, "…con la bandiera PSA_INFERMERIA");
+  }
   const sola = (b) => (elenco.includes(`${UNICO_DENTRO}/${b}/extension/sola-lettura.js`) ? leggi(`${UNICO_DENTRO}/${b}/extension/sola-lettura.js`).toString("utf8") : "");
   check((!vero || /PSA_SOLA_LETTURA = true/.test(sola("infermeria"))) && !/PSA_SOLA_LETTURA = true/.test(sola("completo"))
     && !elenco.some((f) => /installata\.json$/.test(f)), "la bandiera della Stampa Infermeria solo nella sua; installata.json in nessuna (lo scrive installa.ps1)");
