@@ -187,7 +187,7 @@ console.log("\nNessun link: il telefono lo dice, e niente si apre");
 {
   const P = pcNuovo();
   const r = await swNuovo(P).ponteTriageLeggi({ cmd: "triageLeggi" });
-  check(!r.ok && r.senzaLink && r.errore === "Sul PC apri una volta la lista del triage: poi da qui si aggiorna da sola quando lo chiedi" && !P.schedeDietro.length,
+  check(!r.ok && r.senzaLink && r.errore === "Sul PC apri una volta la lista dei pazienti nel gestionale: poi da qui si aggiorna da sola quando lo chiedi" && !P.schedeDietro.length,
     `«${r.errore}», nessuna scheda aperta`);
   // un link annotato che non è quello della smart (un parametro in più): come non averlo
   const Q = pcNuovo({ mem: { "smart.triage.v1": { url: LINK_TRI + "&s_ASSISTITO=ROSSI" } } });
@@ -364,9 +364,9 @@ console.log("\nIl PC impegnato: «riprovo tra poco», una volta; poi il prossimo
 }
 {
   const t = telefono();
-  t.T.risposta = () => Promise.reject(Object.assign(new Error("Sul PC apri una volta la lista del triage: poi da qui si aggiorna da sola quando lo chiedi"), { senzaLink: true }));
+  t.T.risposta = () => Promise.reject(Object.assign(new Error("Sul PC apri una volta la lista dei pazienti nel gestionale: poi da qui si aggiorna da sola quando lo chiedi"), { senzaLink: true }));
   t.triageLeggi("tocco"); await attendi(1);
-  check(t.S.tri.stato === "senzaLink" && /Sul PC apri una volta la lista del triage: poi da qui si aggiorna da sola quando lo chiedi/.test(t.triStatoHtml()) && !t.T.timer.length,
+  check(t.S.tri.stato === "senzaLink" && /Sul PC apri una volta la lista dei pazienti nel gestionale: poi da qui si aggiorna da sola quando lo chiedi/.test(t.triStatoHtml()) && !t.T.timer.length,
     "nessun link sul PC: la frase esatta, nessuna riprova");
   const u = telefono();
   u.T.risposta = () => Promise.reject(Object.assign(new Error("Triage non letto: la lista del triage sul PC è filtrata: toglici il filtro"), { dati: { ts: 5, righe: [{ nome: "X" }] } }));
