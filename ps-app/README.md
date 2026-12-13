@@ -231,7 +231,7 @@ finestra la apri tu con un tocco. **Esc** o un clic fuori la riducono; dopo **Co
 per riga, ognuna con la sua **icona** (grigia, 16 px) accanto alla parola — salvo iPhone 📱 e Registrazioni ●, che hanno la stessa emoji del menu del telefono; una sezione che su quella
 pagina non ha voci non c'è. Ci sta solo quello che serve durante il turno:
 - **Paziente** (sulla sua pagina): **Terapia** (solo con l'estensione), **Stampa
-  le richieste**; la **Ricetta SISS** sta solo nelle Dimissioni, dove serve;
+  le richieste**; **Apri SISS prescrizioni** sta solo nelle Dimissioni, dove serve;
 - **Strumenti**, quelli clinici: **Tabellone** e **iPhone** (il Ponte; solo con l'estensione),
   **Consegne** (vedi sotto); in fondo, sulla stanza, **Modifica la
   stanza**;
@@ -243,8 +243,7 @@ pagina non ha voci non c'è. Ci sta solo quello che serve durante il turno:
   **Dimentica i dati…** (l'unico comando che cancella: vedi «Chi c'è, e chi è stato dimesso»);
 
 e in fondo la versione (e, solo se la versione nuova da qui non si può applicare, una riga che dice
-come rimediare). Le schermate che si aprono dal ⋯ (Consegne, Registrazioni, iPhone, Terapia, e la
-Ricetta SISS dalle Dimissioni) dicono dove sei: al posto delle schede **«‹ [icona] Nome»**, e ‹ (o
+come rimediare). Le schermate che si aprono dal ⋯ (Consegne, Registrazioni, iPhone, Terapia) dicono dove sei: al posto delle schede **«‹ [icona] Nome»**, e ‹ (o
 Esc) torna alla scheda da cui eri venuto. (Il Cronometro e i Riferimenti non ci sono più: i tempi che
 il cronometro teneva se ne vanno dalla memoria da soli.)
 
@@ -1359,7 +1358,10 @@ riquadro non c'è, e solo se sembra un nome (niente cifre, niente «Pronto Socco
 «Pronto Soccorso» già in memoria si mostra come «paziente» finché non riapri la sua pagina.
 Nel riquadro, **accanto al codice fiscale**, c'è un'icona ⧉: un clic lo copia negli appunti (✓ per
 un attimo). È l'unica cosa che il pannello aggiunge alla pagina del gestionale, e il suo clic non
-fa scattare il doppio clic del riquadro.
+fa scattare il doppio clic del riquadro. C'è anche sulla **pagina di dimissione** (3.98: la sua testata è lo
+stesso riquadro). Non è dentro il modulo del gestionale e non lo può inviare, non prende il fuoco, **in stampa
+non c'è**, e il registratore la salta come il pannello (`data-psassist="cf"`). Prova:
+`test/nodo/cf-dimissione.mjs`, sulla pagina d'esempio `esempi-gestionale/dimissione.html`.
 
 ### Nota sul paziente
 Non c'è più un campo a parte: la nota è la **prima voce di Da fare** (vedi *Pazienti*), il post-it
@@ -1589,6 +1591,11 @@ allora i codici nuovi portano «dal 1° gen 2027» (in fondo ai risultati) e i 1
 terminali e non lo sono più «fino al 31 dic 2026»; dal 1° gennaio, secondo la data del PC, le etichette
 spariscono e i secondi non si mostrano più. Sulla pagina di dimissione, la prima volta, il Registro annota i soli
 nomi tecnici dei suoi campi (mai i valori), per la fase in cui si saprà qual è la casella della diagnosi.
+**«(+ possibile)» non si mostra** (3.98): in coda a 3825 titoli dell'Elenco è la croce (†, scritta «+») del sistema
+croce/asterisco — la voce *può* fare da codice d'eziologia accanto a un codice asterisco; non vuol dire diagnosi
+«possibile». Si toglie nei risultati del pannello e della pagina, in «+ testo», in «Le tue» e nei conteggi (anche
+in quelle annotate prima), e non si cerca più; il file resta alla lettera e il codice scritto o copiato è lo stesso.
+«(+)» da solo (75 voci) resta.
 
 In cima, **una riga sola con quello che è ancora aperto**, solo quando c'è qualcosa:
 `Aperti: Troponina ultrasensibile (14:30) · RX torace non refertato (13:05) · Da fare: 2 · letto alle 15:10`
@@ -1816,7 +1823,17 @@ che non può leggere niente: cifrato da un capo all'altro, nessun dato su nessun
   Il PC non fa nessuna richiesta al visualizzatore e il telefono non sa né l'indirizzo né il numero dello studio
   (un gettone, che vale per quella sessione). L'immagine arriva a pezzi come un PDF e **non si salva da nessuna
   parte**: sta in memoria finché il foglio è aperto (sul PC al più un minuto e mezzo, solo per i pezzi). Limiti: è
-  **la prima immagine dello studio**, com'è sullo schermo (JPEG, al più 1600 px, 3 MB) — «Non per la diagnosi».
+  **la prima immagine dello studio**, com'è sullo schermo (JPEG baseline, al più 1600 px; sopra 1,5 MB rifatto a qualità
+  0,72 e poi 0,6; mai oltre 3 MB) — «Non per la diagnosi». Il PC controlla il JPEG prima di mandarlo (intero, e il suo
+  SOF con le misure del ritaglio) e dice al telefono tipo, misure e byte; nel Registro «immagine copiata · JPEG baseline
+  836×835 · 212 KB · qualità 0,85 · guardia: lastra (luce …, scarto …) · strada …» (dalla copia del PC: «immagine dalla
+  copia del PC (di N min) · …»). Il telefono la mostra con un indirizzo `data:` (la sua pagina permette `img-src 'self'
+  data:`, non `blob:`: fino alla 3.98.1 il `blob:` era bloccato e sull'iPhone restava il riquadro nero col nome
+  dell'esame), **la apre prima di mostrarla** (decode, misure uguali a quelle dell'intestazione) e tiene lo stesso
+  `<img>` finché il foglio è aperto: un ridisegno lo rimette, non lo rifà. Sotto, piccolo: «836×835 · 212 KB · JPEG».
+  Se i byte, il tipo, le misure o la fine non tornano con quelli detti dal PC: «Immagine arrivata incompleta»; se non si
+  apre: «Il PC ha mandato un'immagine che il telefono non riesce ad aprire» — tutte e due coi fatti e «Ricopia», e niente
+  nella copia del telefono (una copia che non si apre si toglie).
   Se con la finestra nascosta non viene: «Con la finestra nascosta la lastra non si copia.», con «Mostra sul PC e
   riprova» (davanti da subito) e «Riprova»; se non viene nemmeno davanti: «La lastra non si è lasciata copiare,
   nemmeno mostrandola sul PC.», con «Riprova». Nel registro «immagine mandata al telefono» o il perché, mai il nome. Un PC più vecchio: niente «Vedi», o «aggiorna PS Assist sul PC».
@@ -2428,7 +2445,7 @@ bottone lo dice, e la copia anche — rileggila prima di mandarla.
   ordine **finisce male** — la striscia arancione o rossa (un errore, esami che mancano, «Non
   confermata», etichette non stampate o finite nella coda di Windows, una stampa interrotta), un
   ordine fermo, o un «ORA-» del gestionale anche se la richiesta rifatta è riuscita —, quando la
-  ricetta SISS si **ferma** o va in errore (non quando è pronta), o a un errore grave della
+  ricetta SISS si **ferma** o va in errore (non quando il paziente è aperto nel SISS), o a un errore grave della
   Terapia (il motivo dice solo il passo, mai il testo della pagina) — aspetta un
   minuto per vedere com'è finita (intanto i 3 minuti prima non si potano), poi salva **dai 3
   minuti prima a un minuto dopo** come zip **automatico**, anonimizzato e controllato come gli
@@ -2552,15 +2569,16 @@ registrazione») con l'interruttore: spento, niente si annota e quello che c'era
 
 ### La traccia di ogni giro della ricetta e della terapia (3.94.5)
 
-Per capire **dove** si rompe un giro senza vedere il sistema vero: ogni «Prepara nel SISS» e ogni
+Per capire **dove** si rompe un giro senza vedere il sistema vero: ogni «Apri SISS prescrizioni» e ogni
 «Prepara nel gestionale» (⋯ → Terapia) lascia una **traccia**, una riga per passo con l'ora al
 millesimo — dal tocco del medico all'esito, e poi, per **5 minuti** (o finché la scheda si chiude),
 quello che il medico fa **a mano** su quella scheda.
 
 - **Che cosa c'è**: lo stato e la fase; che cosa PS Assist ha cercato e con quale selettore,
-  quanti elementi ha trovato; le voci che la tendina offriva (farmaci: codice e descrizione) e quale
-  ha scelto e perché (il codice uguale, la scritta uguale o che comincia col farmaco, quante andavano
-  bene); il valore riletto di ogni campo scritto (quantità, unità, via, frequenza, durata, posologia);
+  quanti elementi ha trovato; per la Terapia le voci che la tendina offriva (farmaci: codice e
+  descrizione) e quale ha scelto e perché (il codice uguale, la scritta uguale o che comincia col farmaco,
+  quante andavano bene); il valore riletto di ogni campo scritto (quantità, unità, via, frequenza, durata;
+  per il SISS solo «ID Personale», come lunghezza);
   ogni attesa scaduta, ogni «non trovato»; l'esito e la frase mostrata. Per la Terapia anche **che cosa
   ha letto** dalla pagina: ogni riga (le ultime 12 confermate e la nuova) come l'ha capita — farmaco,
   codice, dose, unità, via, diluizione, frequenza, durata — e il suo testo grezzo (le celle, senza i
@@ -2577,8 +2595,8 @@ quello che il medico fa **a mano** su quella scheda.
   le pagine tenute intanto, anonimizzate e controllate come ogni zip) — si scarica anche
   dall'iPhone, come le altre. Se un incidente aspetta il suo zip, la traccia va lì (uno zip solo);
   mentre registri a mano, va nella tua registrazione. Con la registrazione automatica spenta, niente
-  zip. **⧉ Copia il resoconto** (nella Ricetta SISS del pannello, a giro finito; in ⋯ → Terapia; e sulla
-  striscia della Terapia a fine giro) mette il testo negli appunti, già senza il paziente.
+  zip. **⧉ Copia il resoconto** (sotto «Apri SISS prescrizioni» nelle Dimissioni, a giro finito; in ⋯ →
+  Terapia; e sulla striscia della Terapia a fine giro) mette il testo negli appunti, già senza il paziente.
 - **«Farmaci» nella Tabella esami (3.96.6)** lascia la sua traccia di tipo Terapia: la apre la scheda del
   medico col numero della richiesta, prima dell'invio; la scheda dietro ci scrive i suoi passi (la pagina, di
   chi è, che cosa ha letto, `riempiTerapia`, la riga riletta, «Conferma», il controllo dopo); l'esito lo scrive
@@ -2630,63 +2648,48 @@ Salva / Registra, e il PDF di **Stampa RE**.
   i due siti qui sopra. Se le API del Prescrittivo stanno su un altro host, il registratore non le
   vede: il riepilogo ne dice il nome, e si aggiunge.
 
-### Ricetta SISS (fino all'Anteprima, mai oltre)
+### Apri SISS prescrizioni (la ricetta la fai tu, nel SISS)
 
-**Dimissioni → Prepara la ricetta nel SISS** (solo lì: non più anche nel ⋯), sulla pagina del paziente, solo con l'estensione. Scegli i farmaci — i
-**preferiti** (gli ultimi visti davvero in un'Anteprima del SISS: codice, descrizione, quantità,
-in `storage.local`; niente del paziente) o **Cerca nel SISS**, che scrive nella casella «Ricerca
-specialistica/farmaco» del Prescrittivo e ti mostra le voci della sua tendina — poi quantità,
-«non sostituibile», il quesito (preso da un campo «Diagnosi» della pagina se ce n'è uno, se no
-vuoto) e **Prepara nel SISS** (o Ctrl+Invio). I campi imparati di un farmaco (posologia, nota…)
-si vedono sotto la sua riga, in parole, ognuno col suo ✕: va nel SISS solo quello che vedi, e un
-campo tolto col ✕ (o svuotato nel SISS) quel farmaco non lo ricorda più.
+**Dimissioni → Ricetta SISS → Apri SISS prescrizioni**, sulla pagina del paziente (e sulle altre sue
+pagine col riquadro in testa, la dimissione per prima), solo con l'estensione. Sotto il bottone: «Si apre
+la pagina delle prescrizioni del SISS: la ricetta la fai lì». Dalla 3.98 è **al posto della ricerca dei
+farmaci** (decisione del medico: più intuitivo, e la ricetta la fa direttamente nel SISS): niente più
+preferiti, ricerca, quantità, quesito né «Prepara nel SISS» nel pannello, e niente più farmaci scritti o
+scelti da PS Assist nel SISS. Il bottone apre **la stessa pagina, nello stesso modo**, della ricerca di prima:
 
-- **Dove lavora**: in una scheda del Prescrittivo **già aperta e già entrata** (con la carta). Se
-  non c'è, o è sulla pagina d'accesso, si apre il menu del SISS e il pannello dice «Entra nel SISS
-  con la carta, poi riprovo da solo»: appena una scheda del Prescrittivo è dentro, riparte da lì.
-  Carta, PIN, login: mai toccati. Una scheda con una ricetta già aperta (compilazione con
-  qualcosa scritto, o un'Anteprima) non si usa; nemmeno una dove stai scrivendo.
+- **Dove**: una scheda del Prescrittivo **già aperta e già entrata** (con la carta). Se non c'è, o è
+  sulla pagina d'accesso, si porta davanti il menu del SISS (quello già aperto, se c'è, se no una scheda
+  nuova) e il riquadro dice «Entra nel SISS con la carta, poi riprovo da solo»: appena entri, nel menu
+  «Prescrittivo Regionale» si apre **dal suo link** (mai un indirizzo fatto da noi; se la voce non
+  c'è: «Nel menu del SISS non trovo «Prescrittivo Regionale»: aprilo tu, poi continuo da solo»), e
+  appena una scheda del Prescrittivo è dentro, riparte da lì. Carta, PIN, login: mai toccati. Una scheda
+  con una ricetta già aperta (compilazione con qualcosa scritto, o un'Anteprima) non si usa («Il SISS ha
+  già una ricetta aperta: finiscila (o chiudila) e riprova»); nemmeno una dove stai scrivendo.
 - **Come**: attraverso l'interfaccia del SISS, come una persona — mai una richiesta fatta da noi.
   Home → «Nuova Prescrizione» → il codice fiscale del riquadro del paziente in «ID Personale» →
   Cerca → **l'intestazione del SISS** (Cognome, Nome, Id personale) deve essere il paziente del
   gestionale, se no **«Errore grave: il SISS mostra un altro paziente»**, nel Registro degli
-  errori, e niente si scrive. Poi ogni farmaco scritto nella ricerca del SISS e scelto **col suo
-  codice AIC esatto** (le confezioni con la stessa descrizione sono tante), Quantità, «Non
-  sostituibile», il quesito, **Anteprima**. Ogni passo si rilegge dalla pagina; una cosa che non
-  torna ferma tutto e il pannello dice dove («Fermato su …: completa tu nel SISS»), lasciando
-  quello che è scritto.
-- **La regola**: si ferma sull'**Anteprima** («STATO: BOZZA») con la scheda del SISS davanti —
-  **sempre**, anche se intanto scrivi nel gestionale: «Prepara nel SISS» l'hai toccato tu (fino
-  alla 3.94.3, se avevi scritto negli ultimi 15 s, restava dietro). La striscia dice «Ricetta ·
-  pronta in Anteprima» con **apri il SISS**, per riportarla davanti se non ci è arrivata o se sei
-  tornato al gestionale. A che punto è la ricetta lo dice la stessa striscia degli ordini (e il chip a pannello
-  aperto), non solo ⋯ → Ricetta; ⏹ la ferma.
-  **Registra, Salva, Stampa, Cancella non li preme mai**: li premi tu, dopo aver controllato.
-  Seconda guardia: se durante la compilazione la scheda del SISS chiedesse al server di
-  *registrare* (lo si vede dal flusso delle richieste, solo osservato), il pannello lo dice in
-  rosso — «il SISS sta registrando la ricetta, e non l'ho chiesto io» — e la compilazione si ferma.
-  **Dal clic su Anteprima no**: il SISS vero, all'Anteprima, chiama da sé `partition`,
-  `prepare-register-request` e `register-prescriptions-by-client-response` (con la carta) e mostra
-  la ricetta in **BOZZA** (registrazione del medico). Fino alla 3.75.0 la guardia scambiava queste
-  chiamate per un Registra e fermava ogni ricetta con un falso «Errore grave». Ora la scheda
-  avvisa il service worker prima del clic, e che la ricetta non sia registrata lo rilegge sulla
-  pagina: un'Anteprima «STATO: REGISTRATA» (o con un NRE) è detta in rosso — «all'Anteprima il
-  SISS ha registrato la ricetta» — e va nel Registro degli errori. La guardia vale solo mentre la
-  scheda lavora per noi (identifica o compila): una ricetta che aspetta le tue scelte nel
-  pannello, e tu che nel frattempo fai da te nel SISS fino all'Anteprima, non è un allarme — la
-  ricetta è tua e quella del pannello finisce lì (fino alla 3.75.1 era un falso «Errore grave»).
-- **Una volta sola**: una ricetta alla volta; la scheda del SISS la riceve una volta (si ricarica
-  a metà → si ferma e lo dice, non riparte); i farmaci si scrivono una volta; la stessa richiesta
-  due volte è la stessa ricetta. Il codice fiscale e il nome stanno solo in `storage.session` e
-  se ne vanno appena la ricetta finisce.
-- **Visite ed esami** (ricetta specialistica): si scelgono come i farmaci — dalla ricerca del
-  SISS (segnate «visita/esame») o dai preferiti — e si inseriscono nella stessa casella, presa la
-  voce col codice esatto; si controlla che la tendina si sia chiusa e che il codice compaia nella
-  ricetta. Quantità, priorità e durata non si toccano; il quesito solo se l'hai scritto tu nel
-  pannello. **Con una visita l'Anteprima non si preme**: si ferma con la scheda del SISS davanti e
-  «Visite inserite: aggiungi quesito e durata, poi Anteprima». Farmaci e visite nella stessa
-  ricetta no («Una ricetta alla volta: farmaci o visite»): che il SISS li tenga insieme non è
-  provato. Una visita entra nei preferiti (codice, descrizione, tipo) quando è stata inserita.
+  errori. Poi **si ferma**, con la scheda del SISS davanti: «Paziente identificato nel SISS: la ricetta
+  la fai lì». Farmaci, visite, quesito, Anteprima, Registra, la stampa: tutto tuo. Un passo che non
+  torna ferma il giro e il riquadro dice dove («Fermato su …»).
+- **Quando non si può**: senza un codice fiscale (uno solo) nel riquadro del paziente il bottone è
+  spento — «Codice fiscale non trovato nella pagina: la ricetta si fa a mano nel SISS.»; con una
+  richiesta in corso per un altro paziente, spento — «C'è una ricetta in preparazione nel SISS per un
+  altro paziente: aspetta che finisca.».
+- **A che punto è** lo dicono il riquadro nelle Dimissioni (con **Ferma**, e a giro finito «Resoconto
+  dell'ultimo giro ⧉») e la stessa striscia degli ordini (e il chip a pannello aperto): ⏹ la ferma,
+  **Apri il SISS** riporta davanti la scheda del SISS se non ci è arrivata o se sei tornato al
+  gestionale. Viene davanti **sempre**, anche se intanto scrivi nel gestionale: il bottone l'hai toccato tu.
+- **Registra, Salva, Stampa, Cancella non li preme mai.** Seconda guardia: se mentre identifica il
+  paziente per noi la scheda del SISS chiedesse al server di *registrare* (lo si vede dal flusso delle
+  richieste, solo osservato), il pannello lo dice in rosso — «il SISS sta registrando la ricetta, e non
+  l'ho chiesto io» — e il giro si ferma. Finita l'identificazione la scheda è tua: quello che fai nel
+  SISS non è un allarme.
+- **Una volta sola**: una richiesta alla volta; la scheda del SISS la riceve una volta (si ricarica a
+  metà → si ferma e lo dice, non riparte); la stessa richiesta due volte (un doppio tocco) è la stessa.
+  Il codice fiscale e il nome stanno solo in `storage.session` e se ne vanno appena il giro finisce.
+  I «preferiti» dei farmaci di prima (`ricetta.preferiti.v1`, mai dati del paziente) non servono più:
+  si tolgono dalla memoria da soli.
 
 ### Terapia (dal pannello fino a Conferma; dal telefono, Conferma col tuo tocco)
 
@@ -3457,8 +3460,8 @@ ps-app/
 ├── tools/icons.mjs      ← genera le icone PNG (niente binari a mano)
 ├── bookmarklet/         ← piano B per PC bloccati: un preferito, zero installazione (generato)
 ├── stampa/              ← la stampa automatica per Windows: installa.cmd, l'aiutante host.ps1 e SumatraPDF.exe (ufficiale 3.6.1, GPLv3, nello zip: installa.cmd non scarica più niente); ripristina.cmd
-├── extension/ricetta-*  ← Dimissioni → Ricetta SISS: ricetta-sw.js (service worker: la ricetta, la scheda, i preferiti),
-│                          ricetta-siss.js (nella scheda del Prescrittivo: compila e si ferma sull'Anteprima)
+├── extension/ricetta-*  ← Dimissioni → Apri SISS prescrizioni: ricetta-sw.js (service worker: la richiesta, la scheda, il menu),
+│                          ricetta-siss.js (nella scheda del Prescrittivo: identifica il paziente e si ferma lì)
 ├── extension/diario-icone.js ← il diario delle icone degli esami: nella pagina legge il DOM già caricato (nessuna
 │                          richiesta), nel service worker impronte, 24 ore in storage.local e testi/icone-esami.txt
 ├── extension/traccia*   ← la traccia di ogni giro della ricetta e della terapia: traccia.js (le funzioni pure: righe, pulizia,

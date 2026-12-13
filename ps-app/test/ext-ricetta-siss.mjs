@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 /*
- * «Ricetta SISS» con l'estensione VERA: dal pannello sulla pagina del paziente
- * (⋯ → Ricetta SISS) fino all'ANTEPRIMA del Prescrittivo Regionale, e mai oltre.
+ * «Apri SISS prescrizioni» (3.98) con l'estensione VERA: dalle Dimissioni del
+ * pannello sulla pagina del paziente fino al paziente aperto nel Prescrittivo
+ * Regionale, e lì si ferma: la ricetta la fa il medico (niente più ricerca dei
+ * farmaci, preferiti o compilazione da parte nostra).
  * Il SISS è finto, costruito qui sulla forma delle istantanee anonimizzate di
  * una registrazione vera (un'app Angular a viste: dashboard → «Nuova
  * Prescrizione» → identificazione → compilazione con la ricerca a tendina →
  * Anteprima con «STATO: BOZZA», Salva, Registra, STAMPA RE). Conta ogni clic
- * su Registra, Salva, Stampa e Cancella: devono restare zero. Tutto inventato;
+ * su Registra, Salva, Stampa, Cancella e Anteprima: da noi, zero. Tutto inventato;
  * i nomi del SISS li risolve Chromium su un piccolo server HTTPS qui
  * (--host-resolver-rules), il gestionale è il simulatore di sempre.
  *   node test/ext-ricetta-siss.mjs
@@ -40,7 +42,7 @@ async function finche(fn, timeout = 30000) {
   for (const t0 = Date.now(); Date.now() - t0 < timeout; await sospendi(200)) if (await fn().catch(() => false)) return true;
   return false;
 }
-console.log("ricetta SISS: dal pannello all'Anteprima del Prescrittivo");
+console.log("Apri SISS prescrizioni: dalle Dimissioni al paziente aperto nel Prescrittivo");
 
 // ------------------------------------------------------ i dati (inventati)
 const PZ = { cog: "ROSSI", nom: "MARIO", cf: "RSSMRA58E17Z999Y", nato: "17/05/1958", tessera: "000TS058" };
@@ -55,9 +57,8 @@ const FARMACI = [
 ];
 // (`registrazioni`: le prepare-register-request arrivate. Il SISS vero le manda
 // da sé all'Anteprima — registrazione del medico, reg1 — e la ricetta resta in
-// BOZZA; `registraAlFarmaco`: un SISS che registrasse mentre si compila;
-// `anteprimaRegistrata`: un'Anteprima che tornasse REGISTRATA, con l'NRE)
-const srvStato = { paziente: PZ, cercati: [], identificazioni: 0, registraAlFarmaco: false, anteprimaRegistrata: false, registrazioni: 0, perAnteprima: 0, senzaNota: false };
+// BOZZA; `registraAllaRicerca`: un SISS che registrasse mentre cerca il paziente)
+const srvStato = { paziente: PZ, cercati: [], identificazioni: 0, registraAllaRicerca: false, registrazioni: 0, perAnteprima: 0 };
 
 // ------------------------------------------------------ il SISS finto
 const menu = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Menu SISS</title></head><body>
@@ -115,7 +116,7 @@ function tabellaFarmaci(dove) {
       + '<mat-radio-button class="mat-radio-button' + (f.ns ? '' : ' mat-radio-checked') + '"><label class="mat-radio-label"><div class="mat-radio-container"><input class="mat-radio-input cdk-visually-hidden" type="radio" name="sost' + dove + i + '" data-i="' + i + '" value="S"' + (f.ns ? '' : ' checked') + '></div><div class="mat-radio-label-content"> Sostituibile </div></label></mat-radio-button>'
       + '<mat-radio-button class="mat-radio-button' + (f.ns ? ' mat-radio-checked' : '') + '"><label class="mat-radio-label"><div class="mat-radio-container"><input class="mat-radio-input cdk-visually-hidden" type="radio" name="sost' + dove + i + '" data-i="' + i + '" value="N"' + (f.ns ? ' checked' : '') + '></div><div class="mat-radio-label-content"> Non sostituibile </div></label></mat-radio-button>'
       + '</mat-radio-group></div><div></div></div></td>'
-      + (window.__senzaNota ? '' : '<td class="mat-cell mat-column-note"><input data-i="' + i + '" formcontrolname="note" placeholder="Note" type="text" value="' + (f.note || '').replace(/"/g, "&quot;") + '"></td>')
+      + ('<td class="mat-cell mat-column-note"><input data-i="' + i + '" formcontrolname="note" placeholder="Note" type="text" value="' + (f.note || '').replace(/"/g, "&quot;") + '"></td>')
       + '<td><button mat-icon-button mattooltip="Elimina il farmaco" type="button" class="mat-icon-button">🗑</button></td></tr>').join("")
     + '</tbody></table></div></app-prescription-drugs></app-prescription-drugs-home>';
 }
@@ -145,6 +146,8 @@ function disegna() {
     vista.querySelector("form").onsubmit = (e) => e.preventDefault();
     cerca.onclick = async () => {
       C.cercaPaziente++;
+      // (la prova della seconda guardia: un SISS che registrasse mentre identifica il paziente per noi)
+      if (window.__registraAllaRicerca) fetch("/prescrittivoRegionale/prescription/rest/prescriptions/prepare-register-request", { method: "POST", body: "{}" });
       const r = await fetch("/prescrittivoRegionale/api/patients?idCard=" + encodeURIComponent(id.value));
       await rotella(400);
       paz = await r.json();
@@ -186,8 +189,6 @@ function disegna() {
           const x = l[o.dataset.i];
           ov.innerHTML = ""; box.setAttribute("aria-expanded", "false");
           await rotella(300);
-          // (la prova della seconda guardia: un SISS che registrasse mentre si compila)
-          if (window.__registraAlFarmaco) fetch("/prescrittivoRegionale/prescription/rest/prescriptions/prepare-register-request", { method: "POST", body: "{}" });
           if (/^\\d{9}$/.test(x[0])) farmaci.push({ codice: x[0], descr: x[1], qta: 1, ns: false });
           else visite.push({ codice: x[0], descr: x[1] });
           disegna();
@@ -210,7 +211,7 @@ function disegna() {
     vista.innerHTML = '<app-prescription><app-prescription-previews-home>' + intestazione() + '<app-prescription-previews><form class="form"><div id="prescription-previews-container">'
       + '<p class="float-child">N. prescrizioni specialistiche: 0</p><p class="float-child">N. prescrizioni farmaceutiche: 1</p>'
       + '<app-prescription-preview><app-fieldset><fieldset class="fieldset"><legend>Prescrizione farmaceutica</legend><div class="grid-container">'
-      + (window.__anteprimaRegistrata ? '<span class="npri-primary npri-bold"> STATO: REGISTRATA </span><span> NRE: 0000E0000000001 </span>' : '<span class="npri-primary npri-bold"> STATO: BOZZA </span>')
+      + '<span class="npri-primary npri-bold"> STATO: BOZZA </span>'
       + '<button class="icon-btn-sm mat-icon-button" mattooltip="Cancella prescrizione" type="button">🗑</button><button class="icon-btn-sm mat-icon-button" mattooltip="Salva prescrizione" type="button">💾</button>'
       + '<input formcontrolname="diagnosticQuestionText" name="diagnosticQuestionText" placeholder="Quesito diagnostico testuale" type="text" value="' + quesito.replace(/"/g, "&quot;") + '">'
       + tabellaFarmaci("p") + '</div></fieldset></app-fieldset></app-prescription-preview>'
@@ -237,7 +238,7 @@ const srv = https.createServer({ key: readFileSync(join(CERT, "k.pem")), cert: r
   const html = (b) => { res.writeHead(200, { "content-type": "text/html; charset=utf-8" }); res.end(b); };
   const json = (o) => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify(o)); };
   if (host === MENU && u.pathname.startsWith("/menusiss/")) return html(menu);
-  if (host === PR && u.pathname.startsWith("/prescrittivoRegionale/pages/")) return html(spa.replace("<script>", `<script>window.__registraAlFarmaco = ${srvStato.registraAlFarmaco}; window.__anteprimaRegistrata = ${srvStato.anteprimaRegistrata}; window.__senzaNota = ${srvStato.senzaNota};`));
+  if (host === PR && u.pathname.startsWith("/prescrittivoRegionale/pages/")) return html(spa.replace("<script>", `<script>window.__registraAllaRicerca = ${srvStato.registraAllaRicerca};`));
   if (host === PR && /\/prescriptions\/prepare-register-request$/.test(u.pathname)) { srvStato.registrazioni++; req.resume(); return json({}); }
   if (host === PR && /\/prescriptions\/(?:partition|checkIfAlreadyRegisteredWithDifferentPriority|register-prescriptions-by-client-response|check-prescription-error|prepare-print-request)$/.test(u.pathname)) {
     if (u.pathname.endsWith("/partition")) srvStato.perAnteprima++;
@@ -282,7 +283,6 @@ await ctx.route("https://smarthealth.multimedica.it/**", async (r) => {
 let sw = ctx.serviceWorkers()[0];
 if (!sw) sw = await ctx.waitForEvent("serviceworker", { timeout: 15000 });
 const ricetta = () => sw.evaluate(() => chrome.storage.session.get("ricetta").then((o) => o.ricetta || null));
-const preferiti = () => sw.evaluate(() => chrome.storage.local.get("ricetta.preferiti.v1").then((o) => o["ricetta.preferiti.v1"] || []));
 const errori = () => sw.evaluate(() => chrome.storage.local.get("errori.v1").then((o) => (o["errori.v1"] || []).filter((x) => x.tipo === "ricetta")));
 const schedeSiss = () => sw.evaluate(() => chrome.tabs.query({ url: "https://operatorisiss.servizirl.it/*" }).then((l) => l.map((t) => ({ id: t.id, active: t.active, url: t.url }))));
 const schedeMenu = () => sw.evaluate(() => chrome.tabs.query({ url: "https://dcss.cgi.crs.lombardia.it/*" }).then((l) => l.map((t) => ({ id: t.id, active: t.active }))));
@@ -296,26 +296,23 @@ if (!(await $p(".card").count())) { await $p("#expand").click(); await doc.waitF
 await $p("#menubtn").click();
 check(await $p("#ricmenu").count() === 0 && !/Ricetta SISS/.test(await $p(".menu").innerText()), "nel menu ⋯ la «Ricetta SISS» non c'è più: sta solo nelle Dimissioni");
 await $p("#menubtn").click();
-// la sezione Dimissioni la offre per prima, ed è l'unico posto: chi va a casa porta la ricetta
+// la sezione Dimissioni lo offre, ed è l'unico posto: chi va a casa porta la ricetta
 await $p('[data-seg="dimissioni"]').click();
-check(await $p("#dimricetta").count() === 1, "nelle Dimissioni c'è «Prepara la ricetta nel SISS»");
-await $p("#dimricetta").click();
-await doc.waitForSelector("#psassist-host .ricetta", { timeout: 5000 });
-// dove sei: «‹ [℞] Ricetta SISS» al posto delle schede, e il ‹ torna alle Dimissioni da cui si veniva
-check((await $p(".seg.vmenu .segtit").innerText()).trim() === "Ricetta SISS" && (await $p(".seg.vmenu #back").getAttribute("title")) === "Torna a Dimissioni (Esc)",
-  `in testa «‹ Ricetta SISS», e il ‹ torna alle Dimissioni (got ${await $p(".seg").innerText().catch(() => "")})`);
+check(await $p("#dimricetta").count() === 1 && (await $p("#dimricetta").innerText()).trim() === "Apri SISS prescrizioni" && await $p("#dimricetta.btn.primary").count() === 1,
+  "nelle Dimissioni c'è «Apri SISS prescrizioni», un bottone primario");
+check(/Si apre la pagina delle prescrizioni del SISS: la ricetta la fai lì/.test(await $p(".ricetta").innerText()), "…con la riga «Si apre la pagina delle prescrizioni del SISS: la ricetta la fai lì»");
+check(await $p("#ricq, #riccerca, .ricpref, .ricchip, #ricprepara, #ricquesito").count() === 0 && !/Cerca nel SISS|Prepara nel SISS|Preferiti/.test(await $p(".ricetta").innerText()),
+  "niente più ricerca dei farmaci, preferiti, quesito né «Prepara nel SISS»");
 
-// ---- 1. preferiti e ricerca nel pannello; il SISS non è aperto: il menu, e il messaggio
-check(await $p(".ricpref").innerText().then((t) => /Ancora nessuno/.test(t)) && await $p("#ricq").count() === 1 && await $p("#ricprepara").isDisabled(),
-  "la sezione Ricetta: i preferiti (ancora nessuno), la ricerca, «Prepara nel SISS» spento finché non c'è un farmaco");
-await $p("#ricq").fill("augmentin");
+// ---- 1. il SISS non è aperto: il menu, e il messaggio (come faceva la ricerca)
 const nuovaScheda = ctx.waitForEvent("page", { timeout: 10000 }).catch(() => null);
-await $p("#riccerca").click();
+await $p("#dimricetta").click();
 const nuovaPr = ctx.waitForEvent("page", { predicate: (p) => p.url().includes("/prescrittivoRegionale/"), timeout: 20000 }).catch(() => null);
 const pMenu = await nuovaScheda;
 check(!!pMenu && (await schedeMenu()).length === 1, "non c'è un Prescrittivo aperto: il menu del SISS si apre");
+check(await $p(".seg.vmenu").count() === 0 && await $p("#dimricetta").count() === 1, "il pannello resta nelle Dimissioni (nessuna schermata «Ricetta SISS»)");
 
-// ---- 2. il medico è entrato: «Prescrittivo Regionale» lo preme PS Assist, e la ricetta riparte da sola
+// ---- 2. il medico è entrato: «Prescrittivo Regionale» lo preme PS Assist, il paziente si apre, e basta
 await pMenu.waitForLoadState();
 const siss = await nuovaPr;
 check(!!siss && (await schedeSiss()).length === 1 && (await schedeMenu()).length === 1, "«Prescrittivo Regionale» premuto da sé nel menu: una scheda del Prescrittivo, nessun clic tuo");
@@ -323,271 +320,127 @@ await siss.waitForLoadState();
 const sissStato = () => siss.evaluate(() => window.__ricetta());
 const clic = () => siss.evaluate(() => ({ ...window.__clic }));
 check(await finche(async () => (await sissStato()).vista.endsWith("/editing") && (await sissStato()).paz, 25000), "entrato: «Nuova Prescrizione», il codice fiscale nell'identificazione, Cerca → la ricetta del paziente");
-check(await finche(async () => await $p(".ricrisv").count() > 0, 20000), "la ricerca fatta nella casella del SISS: i risultati della sua tendina nel pannello");
-const risultati = await $p(".ricrisv").allInnerTexts();
-check(risultati.some((t) => t.startsWith(AIC) && t.includes(DESCR)) && await $p('.ricrisv[data-ricadd="89.7"][data-tipo="visita"] .rictipo').count() === 1,
-  `i risultati sono le voci della tendina, col codice (${risultati.length}: ${risultati.slice(0, 3).join(" | ")}); la visita c'è, segnata «visita/esame»`);
-check((await sissStato()).ricerca === "" && srvStato.cercati.includes("AUGMENTIN"), "la ricerca l'ha fatta la casella del SISS, poi svuotata");
-
-// ---- 3. il farmaco, quantità 2, non sostituibile, il quesito → Prepara → Anteprima
-await $p(`.ricrisv[data-ricadd="${AIC}"]`).click();
-await $p("#ricqta0").fill("2");
-await $p("#ricns0").check();
-await $p("#ricquesito").fill("faringotonsillite");
-if (FOTO) { await doc.bringToFront(); await $p(".card").screenshot({ path: join(FOTO, "ricetta-pannello.png") }); }
-// Ctrl+Invio è «Prepara» (acceso): come nelle Richieste — Registra resta del medico
-await $p("#ricquesito").press("Control+Enter");
-check(await finche(async () => (await sissStato()).vista.endsWith("/editing/preview"), 30000), "Ctrl+Invio (= «Prepara nel SISS»): il SISS arriva sull'Anteprima");
-const fin = await sissStato();
-check(fin.farmaci.length === 1 && fin.farmaci[0].codice === AIC && fin.farmaci[0].qta === 2 && fin.farmaci[0].ns === true && fin.quesito === "faringotonsillite",
-  `nella ricetta del SISS: ${AIC} (scelto col codice esatto fra le confezioni uguali), quantità 2, non sostituibile, il quesito (${JSON.stringify(fin.farmaci)} · «${fin.quesito}»)`);
-check(await siss.locator("app-prescription-previews").innerText().then((t) => /STATO: BOZZA/.test(t)), "l'Anteprima: «STATO: BOZZA»");
-check(srvStato.perAnteprima === 1 && srvStato.registrazioni === 1 && !(await errori()).some((e) => e.tipo === "ricetta"),
-  `le chiamate che il SISS fa da sé all'Anteprima (prepare-register-request compresa, come nel SISS vero): nessun allarme, nessun errore (${srvStato.registrazioni} · ${JSON.stringify((await errori()).filter((e) => e.tipo === "ricetta"))})`);
-check(await finche(async () => /Anteprima nel SISS: controlla e premi tu Registra/.test(await statoPannello()), 8000), `il pannello: «${await statoPannello()}»`);
-check(await finche(async () => (await schedeSiss()).find((t) => /preview$/.test(t.url))?.active, 5000), "la scheda del SISS è davanti al medico");
-// la ricetta parla anche nella striscia degli ordini (a pannello aperto, il chip in intestazione), non solo in ⋯ → Ricetta
+check(await finche(async () => /Paziente identificato nel SISS: la ricetta la fai lì/.test(await statoPannello()), 8000) && await $p("#ricstato.ok").count() === 1, `il pannello: «${await statoPannello()}»`);
+check(await finche(async () => (await schedeSiss()).find((t) => /editing$/.test(t.url))?.active, 5000), "la scheda del SISS è davanti al medico");
+await sospendi(1500);
+const f2 = await sissStato(), c2 = await clic();
+check(f2.farmaci.length === 0 && f2.visite.length === 0 && f2.quesito === "" && f2.ricerca === "" && srvStato.cercati.length === 0,
+  "nel SISS niente scritto oltre al codice fiscale: nessun farmaco, nessun quesito, la ricerca vuota e mai usata");
+check(c2.nuova === 1 && c2.cercaPaziente === 1 && c2.anteprima === 0 && c2.registra === 0 && c2.salva === 0 && c2.stampa === 0 && c2.cancella === 0 && c2.elimina === 0,
+  `una «Nuova Prescrizione», un'identificazione; Anteprima, Registra, Salva, Stampa, Cancella: mai premuti (${JSON.stringify(c2)})`);
+const job1 = await ricetta();
+check(job1 && job1.stato === "aperta" && !job1.cf && !job1.nome && !("voci" in job1) && !(await errori()).length, "finito: il codice fiscale e il nome non restano nella memoria dell'estensione, nessun errore");
+// la striscia degli ordini (a pannello aperto, il chip in intestazione) lo dice anche lei, con «Apri il SISS»
 await doc.bringToFront();
 const rigaRic = () => doc.evaluate(() => (document.getElementById("psassist-host")?.shadowRoot?.querySelector(".gchip, .pill.run")?.dataset?.riga
   || document.getElementById("psassist-host")?.shadowRoot?.querySelector(".pill.run")?.innerText || "").replace(/\s+/g, " "));
-check(await finche(async () => /Ricetta.*pronta in Anteprima/.test(await rigaRic()), 5000), `la striscia dice «Ricetta · pronta in Anteprima» (${await rigaRic()})`);
-const c1 = await clic();
-check(c1.registra === 0 && c1.salva === 0 && c1.stampa === 0 && c1.cancella === 0 && c1.elimina === 0, `Registra, Salva, STAMPA RE, Cancella, Elimina: mai premuti (${JSON.stringify(c1)})`);
-check(c1.nuova === 1 && c1.cercaPaziente === 1 && c1.anteprima === 1 && srvStato.identificazioni === 1, "una «Nuova Prescrizione», un'identificazione, un'Anteprima");
-const job1 = await ricetta();
-check(job1 && job1.stato === "anteprima" && !job1.cf && !job1.nome, "finita la ricetta, il codice fiscale e il nome del paziente non restano nella memoria dell'estensione");
-// la traccia del giro (⋯ → Registrazioni, «⧉ Copia il resoconto»): dal tocco all'Anteprima, passo per passo — e niente del paziente
+check(await finche(async () => /Ricetta.*Paziente identificato nel SISS/.test(await rigaRic()), 5000), `la striscia: «Ricetta · Paziente identificato nel SISS…» (${await rigaRic()})`);
+check(await finche(async () => !(await schedeSiss()).find((t) => /editing$/.test(t.url))?.active, 5000), "tornato al gestionale: la scheda del SISS è dietro");
+const az = await $p("#gchipaz, #strazione").innerText().catch(() => "");
+check(az.trim() === "Apri il SISS", `sulla striscia «Apri il SISS» (${az})`);
+await $p("#gchipaz, #strazione").click();
+check(await finche(async () => (await schedeSiss()).find((t) => /editing$/.test(t.url))?.active, 5000), "un tocco su «Apri il SISS»: la scheda del SISS davanti");
+// la traccia del giro (⋯ → Registrazioni, «Resoconto dell'ultimo giro ⧉»): dal tocco al paziente aperto — e niente del paziente
 const trRic = () => sw.evaluate(() => tracceLeggi().then((o) => (o.ricetta ? PsaTraccia.testo(o.ricetta) : "")));
-await finche(async () => /\besito\s+anteprima/.test(await trRic()), 5000);
+await finche(async () => /\besito\s+aperta/.test(await trRic()), 5000);
 const tr1 = await trRic();
-const fasiRic = ["tocco", "scheda", "consegna", "identifica", "forma", "tendina", "scelta", "riga", "scrivo", "controllo", "anteprima", "esito", "dopo"].filter((f) => !new RegExp(`\\+\\d+\\.\\d{3}s\\s+${f}\\s`).test(tr1));
-check(!fasiRic.length && tr1.includes(`${AIC} - ${DESCR}`) && /la voce col codice 039785098: trovata/.test(tr1) && !tr1.includes(PZ.cf) && !/ROSSI|MARIO|faringotonsillite/.test(tr1),
-  `la traccia del giro: i passi chiave${fasiRic.length ? ` (mancano: ${fasiRic.join(", ")})` : ""}, le voci della tendina e la scelta; niente nome, codice fiscale né quesito (${tr1.split("\n").length} righe)`);
-if (FOTO) { await siss.bringToFront(); await siss.screenshot({ path: join(FOTO, "ricetta-siss-anteprima.png") }); }
-if (FOTO) { await doc.bringToFront(); await $p(".card").screenshot({ path: join(FOTO, "ricetta-pannello-anteprima.png") }); }
+const fasiRic = ["tocco", "scheda", "consegna", "identifica", "forma", "esito"].filter((f) => !new RegExp(`\\+\\d+\\.\\d{3}s\\s+${f}\\s`).test(tr1));
+check(!fasiRic.length && /Apri SISS prescrizioni/.test(tr1) && !/\+\d+\.\d{3}s\s+(tendina|scelta|riga|anteprima)\s/.test(tr1) && !tr1.includes(PZ.cf) && !/ROSSI|MARIO/.test(tr1),
+  `la traccia del giro: i passi chiave${fasiRic.length ? ` (mancano: ${fasiRic.join(", ")})` : ""}, nessuna tendina; niente nome né codice fiscale (${tr1.split("\n").length} righe)`);
+if (FOTO) { await siss.bringToFront(); await siss.screenshot({ path: join(FOTO, "ricetta-siss-aperta.png") }); }
+if (FOTO) { await doc.bringToFront(); await $p(".card").screenshot({ path: join(FOTO, "ricetta-pannello-aperta.png") }); }
 
-// ---- 4. i preferiti si imparano dall'Anteprima (codice, descrizione, quantità)
-check(await finche(async () => (await preferiti()).some((p) => p.codice === AIC && p.qta === 2 && p.descr === DESCR), 5000), "il farmaco dell'Anteprima entra nei preferiti: codice, descrizione, quantità");
-const pref = await preferiti();
-check(pref.every((p) => Object.keys(p).every((k) => ["codice", "descr", "qta", "ns", "tipo", "n", "ts"].includes(k))) && pref.find((p) => p.codice === AIC).n === 1 && pref.find((p) => p.codice === AIC).ns === true
-  && !JSON.stringify(pref).includes(PZ.cf) && !JSON.stringify(pref).includes(PZ.cog),
-  "nei preferiti niente del paziente");
+// ---- 3. la ricetta la fa il medico, a mano, fino all'Anteprima (il SISS chiama prepare-register-request): è sua, nessun allarme
+const reg3 = srvStato.registrazioni, err3 = (await errori()).length;
+await siss.bringToFront();
+await siss.locator("#ricerca").click();
+await siss.keyboard.type("AUGMENTIN", { delay: 40 });
+await siss.locator(`mat-option:has-text("${AIC}")`).first().click();
+await siss.waitForFunction(() => !document.getElementById("anteprima").disabled, null, { timeout: 10000 });
+await siss.locator("#anteprima").click();
+await siss.waitForFunction(() => /preview$/.test(location.pathname), null, { timeout: 10000 });
+await sospendi(1000);
 await doc.bringToFront();
-check(await finche(async () => await $p(`.ricchip[data-ricpref="${AIC}"]`).count() === 1, 5000), "il pannello mostra il preferito");
+check(srvStato.registrazioni === reg3 + 1 && (await errori()).length === err3 && await $p("#ricstato.err").count() === 0 && (await ricetta())?.stato === "aperta",
+  "il medico fa da sé fino all'Anteprima: nessun rosso, nessun errore nel registro");
+check(!(await sw.evaluate(() => chrome.storage.local.get("ricetta.preferiti.v1").then((o) => "ricetta.preferiti.v1" in o))), "e niente «preferiti» imparati dall'Anteprima");
 
-// ---- 5. la stessa ricetta due volte: una sola. Lo stesso id dal pannello (la
-// risposta persa), e un secondo «Prepara» col SISS già sull'Anteprima
+// ---- 4. la stessa richiesta due volte: una sola. Lo stesso id dal pannello (la risposta persa), e
+// un secondo tocco col SISS che ha la ricetta del medico aperta: non si tocca
 const docTab = await sw.evaluate(() => chrome.tabs.query({ url: "https://smarthealth.multimedica.it/*" }).then((l) => l[0]));
-const rimanda = await sw.evaluate(([tab, id]) => new Promise((ok) => ricMessaggio({ t: "ricettaNuova", job: { id, ep: "999001", cf: "RSSMRA58E17Z999Y", nome: "ROSSI MARIO", voci: [{ codice: "039785098", descr: "x", qta: 1 }] } },
+const rimanda = await sw.evaluate(([tab, id]) => new Promise((ok) => ricMessaggio({ t: "ricettaNuova", job: { id, ep: "999001", cf: "RSSMRA58E17Z999Y", nome: "ROSSI MARIO" } },
   { tab, url: tab.url }, ok)), [docTab, job1.id]);
-check(rimanda && rimanda.ok && rimanda.gia, "la stessa domanda (stesso id) un'altra volta: è la stessa ricetta, non ne parte un'altra");
-await $p("#ricprepara").click();
-check(await finche(async () => /già una ricetta aperta/.test(await statoPannello()), 8000), `un secondo «Prepara nel SISS» col SISS sull'Anteprima: non si tocca (${await statoPannello()})`);
-const c2 = await clic();
-check(c2.nuova === 1 && c2.cercaPaziente === 1 && srvStato.identificazioni === 1 && (await sissStato()).farmaci.length === 1 && c2.registra === 0, "nessuna seconda prescrizione: sempre una «Nuova Prescrizione», un farmaco");
+check(rimanda && rimanda.ok && rimanda.gia, "la stessa domanda (stesso id) un'altra volta: è la stessa richiesta, non ne parte un'altra");
+await $p("#dimricetta").click();
+check(await finche(async () => /già una ricetta aperta/.test(await statoPannello()), 8000), `un secondo tocco col SISS sull'Anteprima del medico: non si tocca (${await statoPannello()})`);
+const c4 = await clic();
+check(c4.nuova === 1 && c4.cercaPaziente === 1 && srvStato.identificazioni === 1 && (await sissStato()).farmaci.length === 1 && c4.registra === 0, "nessuna seconda «Nuova Prescrizione»: la ricetta del medico resta com'è");
 
-// ---- 6. il SISS mostra un altro paziente: Errore grave, niente scritto
+// ---- 5. il SISS mostra un altro paziente: Errore grave, niente scritto
 srvStato.paziente = ALTRO;
 await siss.goto(`https://${PR}/prescrittivoRegionale/pages/dashboard`);
 await siss.waitForLoadState();
 await doc.bringToFront();
 await sospendi(1800);   // (un secondo tocco entro un secondo e mezzo è un doppio tocco: non conta)
-await $p("#ricprepara").click();
+await $p("#dimricetta").click();
 check(await finche(async () => /Errore grave: il SISS mostra un altro paziente/.test(await statoPannello()), 25000), `un altro paziente nell'intestazione del SISS: «${await statoPannello()}»`);
 check(await $p("#ricstato.err").count() === 1, "detto forte (rosso)");
 const dopo = await sissStato();
 check(dopo.vista.endsWith("/editing") && dopo.paz && dopo.paz.cf === ALTRO.cf && dopo.farmaci.length === 0 && dopo.quesito === "" && dopo.ricerca === "", "nel SISS niente scritto dopo: nessun farmaco, nessun quesito, la ricerca vuota");
 check(await finche(async () => (await errori()).some((e) => e.dati && e.dati.grave && e.dati.cf === "diverso" && e.dati.passo === "paziente"), 5000), "nel registro degli errori (senza il codice fiscale)");
 check(!JSON.stringify(await errori()).includes(ALTRO.cf) && !JSON.stringify(await errori()).includes(PZ.cf), "il registro non ha codici fiscali");
-const c3 = await clic();
-check(c3.registra === 0 && c3.salva === 0 && c3.stampa === 0, "e nemmeno qui Registra, Salva o Stampa");
+const c5 = await clic();
+check(c5.registra === 0 && c5.salva === 0 && c5.stampa === 0, "e nemmeno qui Registra, Salva o Stampa");
 
-// ---- 7. di nuovo il paziente giusto, dal preferito: cercato nel SISS per nome, scelto col codice
+// ---- 6. di nuovo il paziente giusto, mentre il medico scrive nel gestionale: la scheda del SISS gli viene davanti lo stesso
+// (il tocco l'ha dato lui — decisione del medico, 3.94.4)
 srvStato.paziente = PZ;
 await siss.goto(`https://${PR}/prescrittivoRegionale/pages/dashboard`);
 await siss.waitForLoadState();
 await doc.bringToFront();
-await $p('[data-ricvia="0"]').click();
-await $p(`.ricchip[data-ricpref="${AIC}"]`).click();
-await $p("#ricquesito").fill("");
-const cercatiPrima = srvStato.cercati.length;
 await sospendi(1600);
-await $p("#ricprepara").click();
-// intanto il medico scrive in un campo del gestionale: la scheda del SISS gli viene davanti lo stesso
-// («Prepara nel SISS» l'ha toccato lui — decisione del medico, 3.94.4)
+await $p("#dimricetta").click();
 await doc.evaluate(() => { if (!document.getElementById("campogest")) { const i = document.createElement("input"); i.id = "campogest"; document.body.prepend(i); } });
 await doc.locator("#campogest").click();
 let scrive = true;
 const tasti = (async () => { while (scrive) { await doc.keyboard.type("a").catch(() => {}); await sospendi(250); } })();
-check(await finche(async () => (await sissStato()).vista.endsWith("/editing/preview"), 30000), "dal preferito: di nuovo fino all'Anteprima");
-await finche(async () => (await ricetta())?.stato === "anteprima", 8000);
+check(await finche(async () => (await ricetta())?.stato === "aperta" && (await sissStato()).paz?.cf === PZ.cf, 30000), "di nuovo: il paziente aperto nel SISS");
 await sospendi(1500);
-check(await finche(async () => (await schedeSiss()).find((t) => /preview$/.test(t.url))?.active, 5000), "anche mentre scrivi nel gestionale la scheda del SISS viene davanti da sola");
+check(await finche(async () => (await schedeSiss()).find((t) => /editing$/.test(t.url))?.active, 5000), "anche mentre scrivi nel gestionale la scheda del SISS viene davanti da sola");
 scrive = false; await tasti;
-// tornato al gestionale: la striscia la riporta davanti con un tocco
-await doc.bringToFront();
-check(await finche(async () => !(await schedeSiss()).find((t) => /preview$/.test(t.url))?.active, 5000), "tornato al gestionale: la scheda del SISS è dietro");
-const az = await $p("#gchipaz, #strazione").innerText().catch(() => "");
-check(/Ricetta.*pronta in Anteprima/.test(await rigaRic()) && az.trim() === "Apri il SISS", `la striscia: «Ricetta · pronta in Anteprima» e «Apri il SISS» (${await rigaRic()} · ${az})`);
-await $p("#gchipaz, #strazione").click();
-check(await finche(async () => (await schedeSiss()).find((t) => /preview$/.test(t.url))?.active, 5000), "un tocco su «Apri il SISS»: la scheda del SISS davanti");
 await doc.bringToFront();
 await doc.evaluate(() => document.getElementById("campogest")?.blur());
 // (il clic nel campo del gestionale ha fatto richiudere il pannello «al passaggio»: lo si riapre)
-if (!(await $p(".card").count())) { await $p("#expand").click(); await doc.waitForSelector("#psassist-host .card #ricprepara", { timeout: 8000 }); }
-const f7 = await sissStato();
-check(f7.farmaci.length === 1 && f7.farmaci[0].codice === AIC && f7.farmaci[0].qta === 2 && f7.farmaci[0].ns === true && f7.quesito === "" && srvStato.cercati.slice(cercatiPrima).includes("AUGMENTIN"),
-  `il preferito: cercato per nome nella ricerca del SISS, preso col codice esatto, con la sua quantità (${JSON.stringify(f7.farmaci)}; cercato ${srvStato.cercati.slice(cercatiPrima).join(",")})`);
-const c7 = await clic();
-check(c7.registra === 0 && c7.salva === 0 && c7.stampa === 0 && c7.cancella === 0 && c7.nuova === 1, `e di nuovo nessun Registra, Salva, Stampa (${JSON.stringify(c7)})`);
+if (!(await $p(".card").count())) { await $p("#expand").click(); await doc.waitForSelector("#psassist-host .card #dimricetta", { timeout: 8000 }); }
+const c6 = await clic();
+check(c6.registra === 0 && c6.salva === 0 && c6.stampa === 0 && c6.cancella === 0 && c6.anteprima === 0 && (await sissStato()).farmaci.length === 0,
+  `nessun farmaco, e di nuovo nessun Registra, Salva, Stampa, Anteprima (${JSON.stringify(c6)})`);
 
-// ---- 8. la seconda guardia: un SISS che chiedesse di registrare MENTRE si compila → detto forte
-srvStato.registraAlFarmaco = true;
+// ---- 7. la seconda guardia: un SISS che chiedesse di registrare MENTRE identifica il paziente per noi → detto forte
+srvStato.registraAllaRicerca = true;
 await siss.goto(`https://${PR}/prescrittivoRegionale/pages/dashboard`);
 await siss.waitForLoadState();
 await doc.bringToFront();
 await sospendi(1600);
-const reg8 = srvStato.registrazioni;
-await $p("#ricprepara").click();
+const reg7 = srvStato.registrazioni;
+await $p("#dimricetta").click();
 check(await finche(async () => /il SISS sta registrando la ricetta, e non l'ho chiesto io/.test(await statoPannello()), 30000) && await $p("#ricstato.err").count() === 1,
-  `se il SISS chiedesse di registrare durante la compilazione: «${await statoPannello()}», in rosso`);
-check(srvStato.registrazioni === reg8 + 1 && (await clic()).registra === 0 && (await clic()).anteprima === 0
+  `se il SISS chiedesse di registrare durante l'identificazione: «${await statoPannello()}», in rosso`);
+check(srvStato.registrazioni === reg7 + 1 && (await clic()).registra === 0
   && await finche(async () => (await errori()).some((e) => e.dati && e.dati.passo === "registrazione" && e.dati.grave), 5000),
-  "vista dal flusso delle richieste (solo osservato), nel registro degli errori; la scheda si ferma: né Anteprima né Registra premuti da noi");
+  "vista dal flusso delle richieste (solo osservato), nel registro degli errori; Registra mai premuto da noi");
+srvStato.registraAllaRicerca = false;
 
-// ---- 8b. un'Anteprima che tornasse REGISTRATA (con l'NRE): detto forte, anche se le chiamate sono quelle di sempre
-srvStato.registraAlFarmaco = false;
-srvStato.anteprimaRegistrata = true;
-await siss.goto(`https://${PR}/prescrittivoRegionale/pages/dashboard`);
-await siss.waitForLoadState();
-await doc.bringToFront();
-await sospendi(1600);
-await $p("#ricprepara").click();
-check(await finche(async () => /all'Anteprima il SISS ha registrato la ricetta/.test(await statoPannello()), 30000) && await $p("#ricstato.err").count() === 1,
-  `un'Anteprima «STATO: REGISTRATA»: «${await statoPannello()}», in rosso`);
-check(await finche(async () => (await errori()).some((e) => e.dati && e.dati.passo === "anteprima" && e.dati.grave), 5000) && (await clic()).registra === 0,
-  "nel registro degli errori, grave; Registra mai premuto da noi");
-
-// ---- 9. una visita: dalla ricerca, inserita nella stessa casella, e l'Anteprima NON si preme
-srvStato.anteprimaRegistrata = false;
-await siss.goto(`https://${PR}/prescrittivoRegionale/pages/dashboard`);
-await siss.waitForLoadState();
-await doc.bringToFront();
-await $p('[data-ricvia="0"]').click();
-await $p("#ricq").fill("visita");
-await sospendi(1600);
-await $p("#riccerca").click();
-check(await finche(async () => await $p('.ricrisv[data-ricadd="89.7"]').count() === 1, 25000), "cercata «visita» nel SISS: le visite fra i risultati, sceglibili");
-await $p('.ricrisv[data-ricadd="89.7"]').click();
-await $p(`.ricchip[data-ricpref="${AIC}"]`).click();
-check(/Una ricetta alla volta: farmaci o visite/.test(await $p(".bdi").innerText()) && await $p(".ricv").count() === 1 && await $p('.ricv[data-ricriga="89.7"] .rictipo').count() === 1
-  && await $p("#ricqta0").count() === 0, "farmaci e visite insieme no: «Una ricetta alla volta: farmaci o visite»; la visita senza quantità né «non sostituibile»");
-const visPrima = await clic();
-await $p("#ricprepara").click();
-check(await finche(async () => /Visite inserite: aggiungi quesito e durata, poi Anteprima/.test(await statoPannello()), 30000), `con una visita si ferma prima dell'Anteprima: «${await statoPannello()}»`);
-const f9 = await sissStato(), c9 = await clic();
-check(f9.vista.endsWith("/editing") && f9.visite.length === 1 && f9.visite[0].codice === "89.7" && f9.farmaci.length === 0 && f9.quesito === "",
-  `nel SISS la visita c'è (scelta col codice esatto fra due visite), il quesito vuoto: lo scrive il medico (${JSON.stringify(f9.visite)})`);
-check(c9.anteprima === 0 && visPrima.anteprima === 0 && c9.registra === 0 && c9.salva === 0 && c9.stampa === 0 && c9.cancella === 0, `Anteprima mai premuta, né Registra, Salva, Stampa (${JSON.stringify(c9)})`);
-check(await finche(async () => (await schedeSiss()).find((t) => /editing$/.test(t.url))?.active, 5000), "la scheda del SISS è davanti: tocca al medico");
-check(await finche(async () => (await preferiti()).some((p) => p.codice === "89.7" && p.tipo === "visita" && p.descr === "VISITA GENERALE" && Object.keys(p).every((k) => ["codice", "descr", "tipo", "n", "ts"].includes(k))), 5000),
-  "la visita inserita entra nei preferiti: codice, descrizione e tipo, nient'altro");
-await doc.bringToFront();
-check(await finche(async () => await $p('.ricchip[data-ricpref="89.7"]').count() === 1, 5000), "il pannello mostra la visita fra i preferiti");
-
-// ---- 10. una ricetta che aspetta le scelte del pannello, e il medico fa da sé
-// nel SISS fino all'Anteprima (il SISS chiama prepare-register-request): la
-// ricetta è sua, nessun allarme — fino alla 3.75.1 era un falso «Errore grave»
-await siss.goto(`https://${PR}/prescrittivoRegionale/pages/dashboard`);
-await siss.waitForLoadState();
-await doc.bringToFront();
-await $p('[data-ricvia="0"]').click();
-await $p("#ricq").fill("augmentin");
-await sospendi(1600);
-await $p("#riccerca").click();
-check(await finche(async () => await $p(`.ricrisv[data-ricadd="${AIC}"]`).count() === 1, 25000), "cercato nel SISS dal pannello: la ricetta aspetta le tue scelte");
-const reg10 = srvStato.registrazioni, err10 = (await errori()).length;
-await siss.bringToFront();
-await siss.locator("#ricerca").click();
-await siss.keyboard.type("AUGMENTIN", { delay: 40 });
-await siss.locator(`mat-option:has-text("${AIC}")`).first().click();
-await siss.waitForFunction(() => !document.getElementById("anteprima").disabled, null, { timeout: 10000 });
-await siss.locator("input[formcontrolname=note]").fill("1 bustina ogni 12 ore");
-await siss.locator("input[formcontrolname=quantity]").fill("3");
-await siss.locator("#anteprima").click();
-check(await finche(async () => /Anteprima nel SISS/.test(await statoPannello()), 15000) && await $p("#ricstato.err").count() === 0,
-  `il medico fa da sé fino all'Anteprima: il pannello lo prende per buono, niente rosso («${await statoPannello()}»)`);
-check(srvStato.registrazioni === reg10 + 1 && (await errori()).length === err10 && (await clic()).registra === 0,
-  "le chiamate del SISS all'Anteprima del medico: nessun errore nel registro");
-check((await ricetta())?.stato === "anteprima" && !(await ricetta())?.cf, "la ricetta finisce lì, e il codice fiscale se ne va");
-
-// ---- 11. imparato dalla ricetta fatta a mano: quante volte, la nota, niente del paziente
-const PREF_OK = ["codice", "descr", "qta", "ns", "tipo", "n", "ts", "campi", "pin"];
-check(await finche(async () => (await preferiti()).some((p) => p.codice === AIC && p.qta === 3 && p.campi && p.campi.note === "1 bustina ogni 12 ore" && p.n >= 3), 8000),
-  `la ricetta a mano entra nei farmaci frequenti: quantità 3, la nota, contata (${JSON.stringify((await preferiti()).find((p) => p.codice === AIC))})`);
-const pref11 = await preferiti();
-check(pref11[0].codice === AIC && pref11.every((p) => Object.keys(p).every((k) => PREF_OK.includes(k))) && pref11.every((p) => !p.campi || Object.keys(p.campi).every((k) => k === "note"))
-  && ![PZ.cf, PZ.cog, PZ.nom, PZ.tessera, ALTRO.cf, ALTRO.cog].some((x) => JSON.stringify(pref11).includes(x)),
-  `nei farmaci frequenti solo il farmaco (il più usato davanti): nessun nome, codice fiscale, tessera (${pref11.map((p) => Object.keys(p).join("+")).join(" | ")})`);
-
-// ---- 12. la volta dopo: il chip del farmaco frequente riempie la riga (nota compresa), e si ferma sull'Anteprima
-await siss.goto(`https://${PR}/prescrittivoRegionale/pages/dashboard`);
-await siss.waitForLoadState();
-await doc.bringToFront();
-while (await $p("[data-ricvia]").count()) await $p('[data-ricvia="0"]').click();
-check(await finche(async () => /^Preferiti$/im.test(await $p(".ricetta").innerText()) && await $p(`.ricchip[data-ricpref="${AIC}"]`).count() === 1, 5000), "il pannello: «Preferiti», col chip");
-await $p(`.ricchip[data-ricpref="${AIC}"]`).click();
-await sospendi(1600);
-await $p("#ricprepara").click();
-check(await finche(async () => (await sissStato()).vista.endsWith("/editing/preview"), 30000), "un tocco sul chip e «Prepara»: di nuovo fino all'Anteprima");
-const f12 = await sissStato(), c12 = await clic();
-check(f12.farmaci.length === 1 && f12.farmaci[0].codice === AIC && f12.farmaci[0].qta === 3 && f12.farmaci[0].note === "1 bustina ogni 12 ore",
-  `la riga come imparata: quantità e nota (${JSON.stringify(f12.farmaci)})`);
-check(c12.registra === 0 && c12.salva === 0 && c12.stampa === 0, "e Registra, Salva, Stampa mai premuti");
-
-// ---- 13. il campo imparato non c'è nel SISS: si ferma e lo dice, l'Anteprima non si preme
-srvStato.senzaNota = true;
-await siss.goto(`https://${PR}/prescrittivoRegionale/pages/dashboard`);
-await siss.waitForLoadState();
-await doc.bringToFront();
-await sospendi(1600);
-const ant13 = (await clic()).anteprima;
-await $p("#ricprepara").click();
-check(await finche(async () => /Fermato su «note»/.test(await statoPannello()), 30000), `il campo «note» non c'è: «${await statoPannello()}»`);
-const c13 = await clic();
-check(c13.anteprima === ant13 && c13.registra === 0 && (await sissStato()).vista.endsWith("/editing"), "fermo prima dell'Anteprima: niente premuto");
-
-// ---- 14. 📌: fissati in testa, nel tuo ordine (trascinando), e l'ordine resta dopo un ricarico
-const chips = () => $p(".ricchipw").evaluateAll((l) => l.map((w) => w.getAttribute("data-ricw") + (w.classList.contains("fisso") ? "*" : "")));
-const prefOrd = async () => (await preferiti()).map((p) => p.codice + (p.pin ? "#" + p.pin : ""));
-check(await $p("#ricdimentica").count() === 0, "niente più «Dimentica i farmaci frequenti»");
-await $p('[data-ricpin="89.7"]').click();
-check(await finche(async () => (await chips())[0] === "89.7*", 5000), `📌 sulla visita (meno usata): passa in testa (${await chips()})`);
-await $p(`[data-ricpin="${AIC}"]`).click();
-check(await finche(async () => (await chips()).join() === `89.7*,${AIC}*`, 5000) && (await prefOrd()).join() === `89.7#1,${AIC}#2`, `due fissati, nell'ordine in cui li fissi (${await chips()} · ${await prefOrd()})`);
-await $p(`.ricchipw[data-ricw="${AIC}"]`).dragTo($p('.ricchipw[data-ricw="89.7"]'));
-check(await finche(async () => (await chips()).join() === `${AIC}*,89.7*`, 5000) && (await prefOrd()).join() === `${AIC}#1,89.7#2`, `trascinato: ${AIC} davanti (${await chips()} · ${await prefOrd()})`);
-await $p('[data-ricpin="89.7"]').focus();
-await doc.keyboard.press("Alt+ArrowLeft");
-check(await finche(async () => (await prefOrd()).join() === `89.7#1,${AIC}#2`, 5000), `Alt+← sul 📌: lo sposta (${await prefOrd()})`);
+// ---- 8. dopo un ricarico: il bottone c'è, e nessuna schermata «Ricetta SISS» da ricordare
 await doc.reload();
 await doc.waitForSelector("#psassist-host", { state: "attached", timeout: 15000 });
 if (!(await $p(".card").count())) { await $p("#expand").click(); await doc.waitForSelector("#psassist-host .card", { timeout: 8000 }); }
 await $p('[data-seg="dimissioni"]').click();
-await $p("#dimricetta").click();
-check(await finche(async () => (await chips()).join() === `89.7*,${AIC}*`, 8000), `dopo un ricarico l'ordine è lo stesso (${await chips()})`);
-await $p('[data-ricpin="89.7"]').click();
-check(await finche(async () => (await chips()).join() === `${AIC}*,89.7` && !(await preferiti()).find((p) => p.codice === "89.7").pin, 5000), `tolto il 📌: torna fra gli altri, per uso (${await chips()})`);
-await sw.evaluate(() => chrome.storage.local.get("ricetta.preferiti.v1").then((o) => { const l = o["ricetta.preferiti.v1"];
-  for (let i = 0; i < 60; i++) l.push({ codice: String(100000000 + i), descr: "FARMACO " + i, tipo: "farmaco", qta: 1, n: 50, ts: Date.now() });
-  return chrome.storage.local.set({ "ricetta.preferiti.v1": l }); }));
-await sw.evaluate(() => ricImpara([{ codice: "100000001", descr: "FARMACO 1", qta: 1 }]));
-const tetto = await preferiti();
-check(tetto.length === 50 && tetto[0].codice === AIC && tetto[0].pin === 1, `al tetto dei 50 il fissato resta, primo (${tetto.length}, ${tetto[0].codice}#${tetto[0].pin})`);
+check(await $p("#dimricetta").count() === 1 && await $p("#dimricetta").isEnabled(), "dopo un ricarico «Apri SISS prescrizioni» c'è, acceso");
 
 await ctx.close();
 srv.close();
 rmSync(PROFILE, { recursive: true, force: true });
 rmSync(OUT, { recursive: true, force: true });
-console.log(fail ? `\n${fail} FAILURE(S)` : "\nRICETTA SISS: TUTTO OK");
+console.log(fail ? `\n${fail} FAILURE(S)` : "\nAPRI SISS PRESCRIZIONI: TUTTO OK");
 process.exit(fail ? 1 : 0);

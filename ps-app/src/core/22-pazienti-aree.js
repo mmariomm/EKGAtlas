@@ -77,9 +77,20 @@
   const CF_UNO = /\b[A-Z]{6}[0-9LMNPQRSTUV]{2}[A-Z][0-9LMNPQRSTUV]{2}[A-Z][0-9LMNPQRSTUV]{3}[A-Z]\b/;
   const ICO_COPIA = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>';
   const ICO_FATTO = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5"/></svg>';
+  // (in stampa non c'è: un foglio stampato dal gestionale non porta niente di nostro. Il registratore la
+  // salta, come il pannello: data-psassist="cf", sull'icona e sulla sua regola di stampa — registra-pagina.js)
+  function iconaCfStampa(doc) {
+    if (doc.getElementById("psassist-cf-stampa")) return;
+    const st = doc.createElement("style");
+    st.id = "psassist-cf-stampa";
+    st.setAttribute("data-psassist", "cf");
+    st.textContent = "@media print { .psassist-cf { display: none !important; } }";
+    (doc.head || doc.documentElement).appendChild(st);
+  }
   function iconaCf(doc = document) {
     const r = riquadroPaziente(doc);
     if (!r || r.querySelector(".psassist-cf")) return;
+    iconaCfStampa(doc);
     const giro = doc.createTreeWalker(r, NodeFilter.SHOW_TEXT);
     for (let n = giro.nextNode(); n; n = giro.nextNode()) {
       const m = CF_UNO.exec((n.nodeValue || "").toUpperCase());
@@ -88,6 +99,7 @@
       const dopo = n.splitText(m.index + cf.length);
       const b = doc.createElement("span");
       b.className = "psassist-cf";
+      b.setAttribute("data-psassist", "cf");
       b.setAttribute("role", "button");
       b.tabIndex = 0;
       b.title = "Copia il codice fiscale";

@@ -249,7 +249,7 @@
     vistaMenu(v = this.view) {
       const m = VISTE_MENU[v];
       if (!m || this.runState || TABELLONE) return null;
-      if ((v === "ricetta" && !this.ricettaPossibile()) || (v === "terapia" && !this.terapiaPossibile()) || (v === "iphone" && !hasExt())) return null;
+      if ((v === "terapia" && !this.terapiaPossibile()) || (v === "iphone" && !hasExt())) return null;
       return { nome: m[0], ico: m[1] };
     }
     // …e il suo ‹ torna alla scheda da cui si è venuti (non a «Tutti i pazienti»)

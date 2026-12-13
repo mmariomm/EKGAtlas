@@ -45,6 +45,13 @@
   const diagNorm = (t) => String(t ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
   // un testo del catalogo per mostrarlo e cercarlo: NBSP, a capo e spazi doppi diventano uno spazio, i bordi via
   const icdPulito = (t) => String(t ?? "").replace(/[\s ]+/g, " ").trim();
+  // Il titolo di una voce come lo vede il medico: pulito, e senza «(+ possibile)». Nell'Elenco sistematico
+  // ICD-10-IM (3825 voci, sempre in coda al titolo) è il segno del sistema croce/asterisco — la croce † scritta «+»:
+  // la voce PUÒ fare da codice d'eziologia accanto a un codice asterisco. Non vuol dire diagnosi «possibile», e al
+  // medico in PS non serve (decisione del medico, 3.98): si toglie dove si mostra, si cerca, si copia e si
+  // annota; il catalogo resta alla lettera (la licenza vuole i testi senza modifiche) e il codice non cambia.
+  // «(+)» da solo (75 voci: la croce sempre) resta. Anche le «Le tue» annotate prima passano di qui.
+  const icdTitolo = (t) => icdPulito(String(t ?? "").replace(/\s*\(\s*\+\s*possibile\s*\)/gi, " "));
   // Le parole scritte: { o: com'è scritta (maiuscola), n: normalizzata }, ≥2 caratteri, senza doppioni. Si spezza
   // su tutto quello che non è lettera, cifra o punto (il punto dei codici); l'apostrofo spezza («dell'arto»).
   function diagParole(q) {
@@ -119,7 +126,7 @@
       for (let p = typeof v[4] === "string" ? v[4] : "", giri = 0; p && padri[p] && giri < 8; p = padri[p][1], giri++) {
         if (typeof padri[p][0] === "string" && padri[p][0].trim()) su.push(padri[p][0]);
       }
-      const x = { c: v[0], t: icdPulito(v[1]), i9: typeof v[2] === "string" ? v[2] : "", inc: typeof v[3] === "string" ? v[3] : "",
+      const x = { c: v[0], t: icdTitolo(v[1]), i9: typeof v[2] === "string" ? v[2] : "", inc: typeof v[3] === "string" ? v[3] : "",
         su: su.join("\n"), segno: v[5] === 1 || v[5] === 2 ? v[5] : 0 };
       voci.push(x);
       cod.push(icdCodiceN(x.c));
@@ -181,7 +188,7 @@
   function diagAnnota(tue, giorni, scelta, ora) {
     const c = String(scelta?.codice || "").trim().slice(0, 16);
     if (!c) return null;
-    const d = String(scelta?.desc || "").replace(/\s+/g, " ").trim().slice(0, 300);
+    const d = icdTitolo(scelta?.desc).slice(0, 300);
     const t = { ...(tue && typeof tue === "object" ? tue : {}) };
     const p = t[c] || {};
     t[c] = { c, d: d || p.d || "", n: (p.n || 0) + 1, ts: ora };
@@ -198,7 +205,7 @@
   // «Le tue» a casella vuota: le più usate, a parità le più recenti
   function diagChip(tue, n = DIAG_CHIP) {
     return Object.values(tue && typeof tue === "object" ? tue : {}).filter((v) => v && v.c)
-      .sort((a, b) => (b.n || 0) - (a.n || 0) || (b.ts || 0) - (a.ts || 0)).slice(0, n);
+      .sort((a, b) => (b.n || 0) - (a.n || 0) || (b.ts || 0) - (a.ts || 0)).slice(0, n).map((v) => ({ ...v, d: icdTitolo(v.d) }));
   }
   // i conteggi degli ultimi `n` giorni (oggi compreso): [{ c, d, n }], le più copiate in cima
   function diagConta(giorni, ora, n) {
@@ -208,7 +215,7 @@
       for (const [c, x] of Object.entries(v)) {
         const y = m.get(c) || { c, d: "", n: 0 };
         y.n += Number(x?.n) || 0;
-        if (x?.d) y.d = x.d;
+        if (x?.d) y.d = icdTitolo(x.d);
         m.set(c, y);
       }
     }

@@ -17,6 +17,7 @@ autentiche senza avere accesso al gestionale — e senza che nulla di reale esca
 | `esami-rx.html` | carrello + catalogo radiologia |
 | `risultati-1.html`, `risultati-2.html` | la finestra «Visualizza Risultati» di due prelievi |
 | `lista-ambulatorio.html` | la lista dell'area (`MVPG=PsoPazientiAmbulatorio`) con le **icone degli esami** in ogni riga — richieste, referti e immagini, presa in carico, anteprima, le icone a orologio (titoli inventati: il loro significato non si sa) — come l'ha mostrata una registrazione vera; scritta a mano, dati inventati (per `test/nodo/diario-icone.mjs`) |
+| `dimissione.html` | la pagina di dimissione (`MVPG=PsoEpisodioConclusioneModificaSiss`): la testata col riquadro del paziente com'è nella registrazione vera — nome (150%), codice fiscale (120%), «x di y» (140%), lo stesso blocco della pagina del paziente — e il modulo `ConclusioneEpisodio` con le caselle della diagnosi; scritta a mano, dati inventati (il codice fiscale è quello di `tools/verifica-esempi.mjs`); `tools/esempi.mjs` non la tocca (per `test/nodo/cf-dimissione.mjs`) |
 | `_stile.css`, `_icone.json` | il foglio di stile e le icone dell'applicazione |
 | `_pagine.json` | indice leggibile dal programma |
 
