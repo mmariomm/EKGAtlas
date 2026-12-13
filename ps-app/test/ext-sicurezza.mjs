@@ -57,6 +57,13 @@ const sezione = (t) => console.log("\nsicurezza: " + t);
 const sospendi = (ms) => new Promise((r) => setTimeout(r, ms));
 async function finche(fn, ms = 15000) { for (const t0 = Date.now(); Date.now() - t0 < ms; await sospendi(120)) { const v = await fn(); if (v) return v; } return null; }
 const ARGS = (process.env.PSA_CHROMIUM_ARGS || "").split(/\s+/).filter(Boolean);
+// «Aggiorna da solo» (segue-sw.js) è spento di norma: in tutta la prova nessuna lettura da sé — l'interruttore mai
+// toccato, il suo registro vuoto, nessuna richiesta contata, nessuna in corso
+const segueZero = async (w) => {
+  const o = await w.evaluate(() => Promise.all([chrome.storage.local.get("segue.acceso"), chrome.storage.session.get(["segue.registro", "segue.stato"])])).catch(() => null);
+  const st = (o && o[1]["segue.stato"]) || {};
+  return !!o && o[0]["segue.acceso"] === undefined && !(o[1]["segue.registro"] || []).length && !(st.storia || []).length && !st.corre;
+};
 
 const relay = await avviaRelay({});
 const WS = relay.url.replace(/^http/, "ws");
@@ -225,6 +232,39 @@ const ladro2 = await telNode(kQr, P.b64u(P.casuale(16)));
 // (rinnovata fuori dalla finestra, il PC è passato alla stanza che nasce da K' — P2-1: in quella del QR non c'è più nessuno)
 check(!!ladro2.fuori || !ladro2.risposta, `rinnovata la chiave, chi ha solo il QR: ${ladro2.fuori ? "non arriva al PC" : "nessuna risposta"}`);
 ladro2.ws.close();
+
+sezione("Aggiorna da solo: spento non legge niente; acceso, mai un indirizzo fuori forma");
+{
+  check(await segueZero(sw), "spento di norma: in tutta la sezione nessuna lettura da sé");
+  // acceso a mano, con un suo paziente il cui «indirizzo» non è una pagina da leggere del gestionale: mai chiesto
+  const visti = [];
+  const conta = (r) => visti.push(r.url());
+  ctx.on("request", conta);
+  const ep = new URL(A.patientUrl).searchParams.get("EPISODIO_ID");
+  const cattivi = [
+    `https://altrove.invalid/sa4pso/restrict/menuPsoEpisodio.do?MVPG=PsoEpisodioClinicoAmbulatorio&EPISODIO_ID=${ep}&psaprova=1`,
+    `${new URL(A.patientUrl).origin}/sa4pso/restrict/menuPsoEpisodio.do?ccsForm=AmbulatorioPSO:Edit&MVPG=PsoEpisodioClinicoAmbulatorio&EPISODIO_ID=${ep}&psaprova=2`,
+    `${new URL(A.patientUrl).origin}/sa4pso/restrict/menuPsoEpisodio.do?MVPG=PsoRichiestaCreaRcs&EPISODIO_ID=${ep}&psaprova=3`,
+  ];
+  const righe = await sw.evaluate(async ({ ep, cattivi }) => {
+    const out = [];
+    await chrome.storage.local.set({ "segue.acceso": true });
+    for (const url of cattivi) {
+      const ora = Date.now();
+      await chrome.storage.session.set({ "segue.stato": { op: "M1", mappato: true, input: ora, login: false, miei: [{ ep, url, pend: 1, dovuto: ora, arr: ora, letto: 0, parz: [] }] } });
+      await Segue.sw.giro();
+      out.push(((await chrome.storage.session.get("segue.registro"))["segue.registro"] || []).at(-1) || "");
+    }
+    await chrome.storage.local.remove("segue.acceso");
+    await chrome.storage.session.remove(["segue.stato", "segue.registro"]);
+    await chrome.alarms.clear("segue");
+    return out;
+  }, { ep, cattivi });
+  await sospendi(500);
+  ctx.off("request", conta);
+  check(righe.length === 3 && righe.every((r) => /indirizzo inatteso: niente letto · nessuna richiesta/.test(r)) && !visti.some((u) => /psaprova=/.test(u)),
+    `un'altra origine, un modulo inviato, una pagina del modulo richieste: nessuna scheda li chiede, nessuna richiesta parte (${JSON.stringify(righe)})`);
+}
 await ctx.close();
 
 // ============================================================ 2. il telefono

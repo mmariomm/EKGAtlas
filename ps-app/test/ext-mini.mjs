@@ -97,6 +97,13 @@ const lancia = (profilo, ext) => chromium.launchPersistentContext(profilo, {
   headless: true, executablePath: process.env.CHROMIUM_PATH || chromiumPath(), viewport: { width: 1200, height: 820 },
   args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, ...(process.env.PSA_CHROMIUM_ARGS || "").split(/\s+/).filter(Boolean), ...RETE_CHIUSA],
 });
+// «Aggiorna da solo» (segue-sw.js) è spento di norma: in tutta la prova nessuna lettura da sé — l'interruttore mai
+// toccato, il suo registro vuoto, nessuna richiesta contata, nessuna in corso
+const segueZero = async (w) => {
+  const o = await w.evaluate(() => Promise.all([chrome.storage.local.get("segue.acceso"), chrome.storage.session.get(["segue.registro", "segue.stato"])])).catch(() => null);
+  const st = (o && o[1]["segue.stato"]) || {};
+  return !!o && o[0]["segue.acceso"] === undefined && !(o[1]["segue.registro"] || []).length && !(st.storia || []).length && !st.corre;
+};
 const swDi = async (c) => c.serviceWorkers().find((w) => w.url().endsWith("bg.js")) || c.waitForEvent("serviceworker", { timeout: 15000 });
 const relay = await avviaRelay({});
 const versoRelay = (w) => w.evaluate((u) => chrome.storage.local.set({ "ponte.host": u }).then(() => Promise.all([ponteAvvia(), stmAvvia(), stzAvvia()])), relay.url);
@@ -224,6 +231,7 @@ await staSw.evaluate(async () => { FUORI.prova = true; await fuoriRegola({ batti
 const entrate1 = relay.entrate().stazione;
 check(!!p0 && !!p1 && p1.su && p1.entrate === p0.entrate && entrate1 === entrate0,
   `120 battiti (risposta entro 150 ms) e 24 risvegli: la presa è sempre quella — riconnessioni ${entrate1 - entrate0} al ripetitore, aperture nel documento ${p1 && p0 ? p1.entrate - p0.entrate : "?"}`);
+check(await segueZero(staSw), "…e la stazione nemmeno (non ha schede del gestionale)");
 await staCtx.close();
 
 // ===========================================================================
@@ -249,6 +257,8 @@ if (pagina) {
   check(/puoi chiuderla/.test(await pagina.locator("#piede").innerText()) && /Non ancora pronta: manca il collegamento/.test(await pagina.locator("#stato").innerText()), "«Non ancora pronta: manca il collegamento», e la pagina si può chiudere");
 }
 await nuovaCtx.close();
+// il PC del medico (la build normale) e la stazione: «Aggiorna da solo» spento, nessuna lettura da sé
+check(await segueZero(sw), "«Aggiorna da solo» spento (di norma): il PC del medico non ha letto niente da sé");
 
 await telCtx.close().catch(() => {});
 await telBrowser.close().catch(() => {});

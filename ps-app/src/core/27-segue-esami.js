@@ -147,8 +147,9 @@
       }
       seg.r[rid] = n;
     }
-    // Nella lista una richiesta refertata perde la sua icona e compare il referto: sparita, con un referto nuovo
-    // da quando la si era vista, è «refertata»; sparita e basta, non si sa (annullata?): fuori dal conto.
+    // Nella lista una richiesta refertata perde la sua icona e compare il referto (visto nel diario di un turno
+    // vero: 84 + 74 + 22 casi, nessuno contrario): sparita, con un referto o un'immagine nuova da quando la si era
+    // vista, è «refertata»; sparita e basta, senza niente di nuovo, non si dice: fuori dal conto.
     if (fonte === "lista") {
       const ultimoRef = Math.max(0, ...Object.values(seg.f).map((x) => x.p || 0));
       for (const [rid, p] of Object.entries(seg.r)) {

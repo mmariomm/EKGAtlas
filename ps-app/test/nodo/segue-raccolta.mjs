@@ -120,6 +120,18 @@ const di = (ep) => righe.find((r) => r.ep === ep);
     "il diario delle icone resta com'era: niente nomi, niente PSO_ID per icona, niente medico");
 }
 
+console.log("\nsegue-raccolta (a2) · la pagina di esempio con una richiesta in attesa (esempi-gestionale/paziente-attesa.html)");
+{
+  const rec = DI.estrai(parse(leggi("esempi-gestionale/paziente-attesa.html")), "https://g.invalid/sa4pso/restrict/menuPsoEpisodio.do?MVPG=PsoEpisodioClinicoAmbulatorio&EPISODIO_ID=700003", { operatore: "X" });
+  const att = rec.diario.find((d) => d.r === "880022");
+  check(rec.cl === "paziente" && att && att.st.map((x) => x.b).join() === "prenotata.gif", "il diario legge la richiesta in attesa: l'«orologio» (prenotata.gif), niente risultati né referto");
+  const sue = rec.diario.filter((d) => d.r !== "880022");
+  check(sue.length === 11 && sue.every((d) => d.st.some((x) => /erogata|referto/.test(x.b))), "le altre undici come in paziente-2: pronte o refertate");
+  const v = F.segVistaPagina([{ rid: "880022", fatto: "", ts: 5, esami: [["lab", "0-297 NT PRO-BNP (2040)"]] }, { rid: "880021", fatto: "risultati", esami: [["lab", "PT (POC1401)"]] }]);
+  check(v.rich["880022"].st === "att" && v.rich["880022"].t === "lab" && v.rich["880022"].rp === 5 && v.rich["880021"].st === "ris" && v.rich["880021"].t === "poc",
+    "dalla pagina: in attesa col tempo della richiesta; «risultati» e POC dai nomi");
+}
+
 console.log("\nsegue-raccolta (b) · le righe che non si legano con certezza si saltano");
 {
   const altro = LISTA.replace("PSO_ID=700003&amp;ASSISTITO_ID=7000039&amp;RICHIESTA_ID=880012", "PSO_ID=700999&amp;ASSISTITO_ID=7000039&amp;RICHIESTA_ID=880012");
