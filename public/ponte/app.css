@@ -737,6 +737,14 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
    (un orologio, ambra) e, in testata, una riga sola: «3 in attesa di connessione», «Salvo…», «Salvato», «1 non applicata».
    Le forme, non solo i colori: l'orologio (in attesa), il segno di spunta (salvato), il punto esclamativo (non applicata). */
 .top.conaz { padding-bottom: 44px; }
+/* (3.99.0) sul paziente, senza il PC: lo stato e la coda sulla riga sotto il nome, che così sta in due righe */
+.top2 { position: absolute; left: calc(var(--sx) - 4px); right: var(--dx); bottom: 0; min-height: 44px; display: flex; align-items: center; gap: 4px; min-width: 0; }
+.top2 .statopc { margin-left: 4px; }
+/* (si tocca su 44 pt, come la coda accanto; la pillola che si vede è alta come la sua) */
+/* (320 pt: al più due righe anche coi nomi lunghi — il nome viene prima, e quello che non ci sta è il posto, coi puntini) */
+@media (max-width: 360px) { .top { gap: 4px; } .top .tit b { font-size: 15.5px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: break-word; } }
+.top2 button.stpc { box-sizing: border-box; height: 44px; border-top: 7px solid transparent; border-bottom: 7px solid transparent; background-clip: padding-box; }
+.top2 .azchip { position: static; max-width: none; flex: 0 1 auto; min-width: 0; }
 /* il bottone è alto 44 pt (si tocca bene); la pillola che si vede sta dentro */
 .azchip { position: absolute; left: calc(var(--sx) - 4px); bottom: 0; max-width: calc(100% - var(--sx) - var(--dx) + 8px); min-height: 44px; display: inline-flex; align-items: center;
   padding: 0 4px; border: 0; background: none; color: var(--ambra); font-size: 13px; font-weight: 650; }

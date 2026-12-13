@@ -3783,7 +3783,8 @@ sezione("la rete del telefono: ascensore, 5G, presa tagliata, rete lenta");
   await gialli(false);
   await finche(ordiniFiniti, 60000);
 
-  // 7. un ordine toccato senza rete: in coda, col conto alla rovescia; tornata la rete entro 30 secondi, parte, una volta
+  // 7. un ordine toccato senza rete (3.99.0: la coda del gestionale, 10 minuti): «In attesa di invio» sul paziente;
+  // tornata la rete, parte da solo, una volta
   const richB = () => Object.keys(B.state.richieste).length;
   const arrivatiPc = (q) => sw.evaluate((q) => self.__ordini.filter((x) => x === q).length, q);
   const ordinaSu = async (p, q) => {
@@ -3791,38 +3792,36 @@ sezione("la rete del telefono: ascensore, 5G, presa tagliata, rete lenta");
     await p.locator("#quesito").fill(q);
     await tocca(p, "#ordina"); await sospendi(900); await tocca(p, "#ordina");
   };
-  const coda = () => v.locator(".coda").first().innerText().catch(() => "");
+  const carta = () => v.locator(".ord.gq").first().innerText().catch(() => "");
   await reteV({ offline: true });
   await finche(async () => /Senza rete/.test(await pill()), 15000);
   const usabile = await v.locator("#ordina.nopc").count() === 0;
   const r1 = richB();
   await ordinaSu(v, "in coda");
-  const c1 = (await finche(async () => /In coda · 0:\d\d/.test(await coda()), 5000)) ? await coda() : "";
+  const c1 = (await finche(async () => /In attesa di invio · Ordine: 1 esame — in coda/.test(await carta()), 5000)) ? await carta() : "";
   await sospendi(2500);
-  const c2 = await coda();
-  const sec = (t) => Number((/0:(\d\d)/.exec(t) || [])[1]);
   await reteV();
-  const partito = await finche(async () => (await eseguiti("in coda")) === 1 && await risposto(v), 60000);
+  const partito = await finche(async () => (await eseguiti("in coda")) === 1, 60000);
+  const via = await finche(async () => !(await v.locator(".ord.gq").count()), 30000);
   await finche(ordiniFiniti, 60000); await sospendi(2000);
-  check(usabile && sec(c1) >= 26 && sec(c2) < sec(c1) && partito && await eseguiti("in coda") === 1 && richB() <= r1 + 1 && await arrivatiPc("in coda") >= 1,
-    `senza rete «Conferma e stampa» resta usabile: l'ordine va in coda («${c1.split("\n")[0]}» → «${c2.split("\n")[0]}»), e tornata la rete parte, una volta sola (usabile ${usabile}, partito ${partito}, fatto sul PC ${await eseguiti("in coda")} volte, richieste +${richB() - r1}, arrivi al PC ${await arrivatiPc("in coda")}; ${(await testoTel(v)).replace(/\s+/g, " ").slice(0, 160)})`);
+  check(usabile && /Parte da sola entro 10 min, se il PC torna/.test(c1) && partito && via && await eseguiti("in coda") === 1 && richB() <= r1 + 1 && await arrivatiPc("in coda") >= 1,
+    `senza rete «Conferma e stampa» resta usabile: l'ordine aspetta sul paziente («${c1.replace(/\s+/g, " ").slice(0, 120)}»), e tornata la rete parte da solo, una volta sola (usabile ${usabile}, partito ${partito}, carta andata ${via}, fatto sul PC ${await eseguiti("in coda")} volte, richieste +${richB() - r1}, arrivi al PC ${await arrivatiPc("in coda")})`);
 
-  // 8. senza rete per più di 30 secondi: scade, non parte più — nemmeno quando la rete torna; toccato, si riarma
+  // 8. un ordine in attesa, eliminato prima che la rete torni: tornata la rete non parte (il PC non lo vede mai).
+  // (I 10 minuti — «Ferma: tocca per inviare», poi solo «Invia ora» — e l'orologio che cambia li prova
+  // test/nodo/telefono-coda-gestionale.mjs: qui l'orologio spostato chiuderebbe la sessione per i 3 minuti.)
   await reteV({ offline: true });
   await finche(async () => /Senza rete/.test(await pill()), 15000);
   const r2 = richB();
-  await ordinaSu(v, "scade senza rete");
-  const scaduta = await finche(async () => /Scaduta: non inviata/.test(await coda()), 40000);
+  await ordinaSu(v, "eliminato senza rete");
+  const inAttesa = await finche(async () => /In attesa di invio/.test(await carta()) && await v.locator('.ord.gq [data-a="gvia"]').count() === 1, 5000);
+  await tocca(v, '.ord.gq [data-a="gvia"]');
+  const tolta = await finche(async () => !(await v.locator(".ord.gq").count()), 5000);
   await reteV();
   await finche(async () => !(await pill()), 10000);
   await sospendi(4000);
-  check(scaduta && richB() === r2 && await arrivatiPc("scade senza rete") === 0 && await eseguiti("scade senza rete") === 0,
-    "senza rete oltre 30 secondi: «Scaduta: non inviata», e tornata la rete non parte (il PC non lo vede mai)");
-  await tocca(v, '.coda[data-a="riarma"]');
-  const riarmato = await v.locator("#ordina").innerText();
-  check(/Ordino 1 esame · tocca di nuovo\n.*BIANCHI ANNA/.test(riarmato) && !(await v.locator(".coda").count()),
-    `toccata la carta scaduta, la scelta torna e il bottone chiede di nuovo conferma (${riarmato})`);
-  await tocca(v, '[data-a="esame"]:has-text("TROPONINA US")');   // (non lo conferma: via la scelta)
+  check(inAttesa && tolta && richB() === r2 && await arrivatiPc("eliminato senza rete") === 0 && await eseguiti("eliminato senza rete") === 0,
+    "«Elimina» su un ordine in attesa: via dalla coda, e tornata la rete non parte (il PC non lo vede mai)");
 
   // 9. l'orologio del telefono 5 minuti avanti o indietro: l'ordine in coda parte lo stesso, una volta
   const esiti = [];
@@ -3838,7 +3837,7 @@ sezione("la rete del telefono: ascensore, 5G, presa tagliata, rete lenta");
     await finche(async () => /Senza rete/.test(await pill()), 15000);
     const r = richB(), q = `orologio ${x > 0 ? "avanti" : "indietro"}`;
     await ordinaSu(v, q);
-    await finche(async () => /In coda/.test(await coda()), 5000);
+    await finche(async () => /In attesa di invio/.test(await carta()), 5000);
     await sospendi(3000);
     await reteV();
     const ok = await finche(async () => (await eseguiti(q)) === 1 && await risposto(v), 60000);
@@ -3936,11 +3935,14 @@ sezione("il PC muto (addormentato, rete caduta senza dirlo): per il telefono è 
   await tocca(tel, '[data-a="esame"]:has-text("TROPONINA US")');
   await tel.locator("#quesito").fill("pc muto");
   await tocca(tel, "#ordina"); await sospendi(900); await tocca(tel, "#ordina");
-  const coda = () => tel.locator(".coda").first().innerText().catch(() => "");
-  const inCoda = await finche(async () => /In coda/.test(await coda()), 5000);
-  const scaduta = await finche(async () => /Scaduta: non inviata/.test(await coda()), 45000);
-  check(inCoda && scaduta && !/Non so se l'ordine/.test(await testoTel(tel)),
-    `l'ordine verso il PC muto: «In coda», poi «Scaduta: non inviata» — mai «Non so se l'ordine è andato a buon fine» (${(await coda()).replace(/\s+/g, " ").slice(0, 80)})`);
+  // (3.99.0: col PC assente l'ordine aspetta nella coda del gestionale — parte da solo se il PC torna entro 10 minuti;
+  // qui lo si elimina, perché il PC che torna dopo non lo faccia)
+  const carta = () => tel.locator(".ord.gq").first().innerText().catch(() => "");
+  const inCoda = await finche(async () => /In attesa di invio · Ordine: 1 esame — pc muto/.test(await carta()), 5000);
+  await sospendi(3000);
+  check(inCoda && /Parte da sola entro 10 min, se il PC torna/.test(await carta()) && !/Non so se l'ordine/.test(await testoTel(tel)),
+    `l'ordine verso il PC muto: «In attesa di invio», parte da solo se il PC torna — mai «Non so se l'ordine è andato a buon fine» (${(await carta()).replace(/\s+/g, " ").slice(0, 100)})`);
+  await tocca(tel, '.ord.gq [data-a="gvia"]');
   const ancora = await finche(async () => /PC non raggiungibile/.test(await pill()), 15000);
   check(relay.entrate().tel - e1 >= 2 && ancora, `col PC assente il telefono rientra da sé, di tanto in tanto, e il PC resta assente (prese: +${relay.entrate().tel - e1})`);
   // il PC si risveglia: la sua presa cade e si rifà; il telefono lo ritrova
