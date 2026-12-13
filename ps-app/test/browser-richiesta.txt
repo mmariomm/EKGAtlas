@@ -40,3 +40,4 @@ richiesta 2026-12-13T16:20Z-61
 2026-12-13 3.99.0: i tasti (il campo tenuto, le ricerche dopo la pausa) e la coda del gestionale dal telefono (10 minuti)
 richiesta 2026-12-13T17:55Z-63 (3.99.0: Esc/F2 dopo le lettere, la bozza, la Conferma)
 2026-12-13 3.99.1: la tabella esami completa (le finestre Risultati lette, niente si perde, uno stile solo, due valori quando le fonti non coincidono)
+richiesta 2026-12-13T18:40Z (3.99.1: il «↓» fino al portale, ext-storico con le finestre lette)
