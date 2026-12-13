@@ -82,8 +82,11 @@ await paziente.waitForTimeout(600);
 // Senza aver letto un prelievo il pannello non conosce il codice fiscale del
 // paziente, quindi non può dire che quella tabella è sua: lo dice invece di
 // far sparire un bottone. I valori si leggono quando li si chiede.
-check(/serve il codice fiscale/.test(await $panel(paziente, ".bd").innerText()),
-  "prima dei valori dice perché non può attribuirsi lo storico");
+// (3.98.7) Aprendo il paziente le finestre Risultati si leggono per prime (una GET ciascuna): col codice fiscale
+// che portano lo storico si attribuisce subito. Se non sono ancora arrivate, lo dice.
+const finestreLette = mock.state.requests.filter((q) => /RcsAccessiRisultatiElenco/.test(q.url)).length;
+check(/serve il codice fiscale/.test(await $panel(paziente, ".bd").innerText()) || finestreLette > 0,
+  `prima dei valori dice perché non può attribuirsi lo storico — o le finestre Risultati sono già lette all'apertura (${finestreLette})`);
 await $panel(paziente, "#risall").click();
 await paziente.waitForSelector("#psassist-host .sttab", { timeout: 20000 });
 await paziente.waitForTimeout(1200);   // la scheda clinica si completa coi prelievi letti
@@ -128,8 +131,12 @@ check(tab.hb.length === 1 && /^10\.4↓\|11\.8↓\|13\.2\|/.test(tab.hb[0]),
 // ogni valore del portale prendeva un «*» appena si leggeva una finestra (lo stile cambiava con la fonte).
 // Qui il portale ha un esame solo per riga e le finestre pure: nessun segno. (POC contro laboratorio dentro
 // la stessa fonte resta segnato: test/storico.mjs, «provenienza».)
-check(tab.segni === 0 && !tab.legenda.length,
-  `nessun segno di provenienza che nasca solo dai nomi che le due fonti danno allo stesso esame (${tab.segni} segni · ${tab.legenda[0] || "nessuna legenda"})`);
+// (fra le due finestre del mock sì: una richiesta col solo emocromo, una con PT ed emocromo — e la riga che non si
+// attribuisce a un esame porta il pacchetto intero: due esami diversi DENTRO la stessa fonte, il segno resta)
+const segniTesti = await paziente.evaluate(() => [...document.getElementById("psassist-host").shadowRoot.querySelectorAll(".sttab td:has(.prov)")]
+  .map((td) => (td.getAttribute("data-spiega") || td.querySelector(".prov").getAttribute("title") || "").split("\n").find((x) => /fatto con/.test(x)) || ""));
+check(segniTesti.every((t) => /fatto con [^—]*EMOCROMOCITOMETRICO[^—]*— gli altri con [^—]*EMOCROMOCITOMETRICO/.test(t)),
+  `nessun segno di provenienza che nasca dai nomi che le due fonti danno allo stesso esame: solo fra le finestre del gestionale (${segniTesti.join(" | ") || "nessuno"})`);
 check(tab.sezioni.includes("Emocromo") && tab.sezioni.includes("Organi"),
   `gli esami sono divisi in sezioni (got ${tab.sezioni.join(", ")})`);
 // e un valore che il laboratorio non ha finito è marcato parziale
@@ -388,7 +395,9 @@ check(/storico del portale|paziente da cui l'hai aperta/i.test(dopo) && (await p
   "e lo storico è nella tabella degli Esiti, attribuito al paziente da cui è partito");
 check(chiamatePortale - primaP === 1, `una sola pagina del portale aperta per leggerlo (got ${chiamatePortale - primaP})`);
 const risDopo = mock.state.requests.filter((q) => /RcsAccessiRisultatiElenco/.test(q.url)).length;
-check(risDopo === risPrima, `col portale le finestre Risultati non si leggono: lì ci sono già tutti i valori (got ${risDopo - risPrima} letture)`);
+// (3.98.7) le finestre Risultati si leggono anche col portale: sono loro la fonte dei prelievi di questo episodio —
+// una GET per finestra ancora parziale (qui le due del mock), mai di più
+check(risDopo - risPrima === 2, `col portale si leggono anche le finestre Risultati ancora parziali, una volta ciascuna (got ${risDopo - risPrima} letture)`);
 check(!portale.isClosed(), "la scheda del portale che il medico aveva aperto non si tocca");
 
 // ---- il portale disegna solo le colonne IN VISTA (4): la scheda di
