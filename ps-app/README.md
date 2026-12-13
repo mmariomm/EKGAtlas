@@ -1319,7 +1319,11 @@ ora · ultima 14:32», o perché è fermo. I tuoi pazienti sono quelli col tuo n
 nome si impara la prima volta che prendi in carico un paziente («Presa in carico», in quella scheda), o lo
 scegli lì sotto («Chi sei nella colonna Medico?», fra i nomi dell'ultima lista); «Non sono io» lo dimentica.
 Un altro utente nel gestionale ha il suo: finché non c'è, niente parte. Ogni lettura da sé lascia una riga
-nel Registro (che cosa, perché, com'è andata; nessun paziente). Il codice: `src/core/27-segue-esami.js` e
+nel Registro (che cosa, perché, com'è andata; nessun paziente). Due fatti visti nel diario delle icone di un
+turno vero, su cui la raccolta si appoggia: nelle righe della lista l'episodio della riga e il `PSO_ID` delle sue
+icone sono lo stesso numero (il controllo resta: una riga che non torna si salta); e una richiesta la cui icona
+sparisce mentre compare un `referto.gif` o un `foto.png` è refertata (84 + 74 + 22 casi, nessuno contrario).
+Il codice: `src/core/27-segue-esami.js` e
 `extension/segue-sw.js`; le prove `test/nodo/segue-*.mjs`.
 
 ### Chi c'è, e chi è stato dimesso

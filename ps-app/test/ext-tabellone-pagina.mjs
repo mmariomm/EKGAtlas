@@ -101,6 +101,13 @@ await ctx.route(`${ORIGIN}/**`, async (r) => {
 });
 const sw = ctx.serviceWorkers().find((w) => w.url().endsWith("bg.js")) || await ctx.waitForEvent("serviceworker", { timeout: 15000 });
 const EXTURL = (f) => `chrome-extension://${new URL(sw.url()).host}/${f}`;
+// «Aggiorna da solo» (segue-sw.js) è spento di norma: in tutta la prova nessuna lettura da sé — l'interruttore mai
+// toccato, il suo registro vuoto, nessuna richiesta contata, nessuna in corso
+const segueZero = async (w) => {
+  const o = await w.evaluate(() => Promise.all([chrome.storage.local.get("segue.acceso"), chrome.storage.session.get(["segue.registro", "segue.stato"])])).catch(() => null);
+  const st = (o && o[1]["segue.stato"]) || {};
+  return !!o && o[0]["segue.acceso"] === undefined && !(o[1]["segue.registro"] || []).length && !(st.storia || []).length && !st.corre;
+};
 const $p = (page, sel) => page.locator(`#psassist-host ${sel}`);
 const lsGest = (page, k) => page.evaluate((k) => JSON.parse(localStorage.getItem("psassist:" + k) || "null"), k);
 const spia = (page) => $p(page, ".tbspia").innerText().catch(() => "");
@@ -269,6 +276,7 @@ try {
 } catch (e) {
   check(false, "si è fermato: " + String(e.message || e).split("\n")[0]);
 }
+check(await segueZero(sw), "«Aggiorna da solo» spento (di norma): in tutta la prova nessuna lettura da sé");
 await ctx.close();
 rmSync(PROFILE, { recursive: true, force: true });
 console.log(fail ? `\nTABELLONE (pagina): ${fail} FALLITI\n` : "\nTABELLONE (pagina): TUTTO OK\n");

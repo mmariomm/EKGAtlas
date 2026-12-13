@@ -188,6 +188,13 @@ await ctx.route("https://smarthealth.multimedica.it/**", async (r) => {
 return ctx;
 }
 let ctx = await apriBrowser();
+// «Aggiorna da solo» (segue-sw.js) è spento di norma: in tutta la prova nessuna lettura da sé — l'interruttore mai
+// toccato, il suo registro vuoto, nessuna richiesta contata, nessuna in corso
+const segueZero = async (w) => {
+  const o = await w.evaluate(() => Promise.all([chrome.storage.local.get("segue.acceso"), chrome.storage.session.get(["segue.registro", "segue.stato"])])).catch(() => null);
+  const st = (o && o[1]["segue.stato"]) || {};
+  return !!o && o[0]["segue.acceso"] === undefined && !(o[1]["segue.registro"] || []).length && !(st.storia || []).length && !st.corre;
+};
 const swDi = async (c) => c.serviceWorkers().find((w) => w.url().endsWith("bg.js")) || c.waitForEvent("serviceworker", { timeout: 15000 });
 let sw = await swDi(ctx);
 const extId = new URL(sw.url()).host;
@@ -397,7 +404,9 @@ await doc.evaluate(({ CF_B, bUrl }) => {
   const m = 60e3, S = JSON.parse(localStorage.getItem("psassist:stato.v1") || "{}");
   S[999003] = { righe: [{ k: "a", rid: "a", ts: ora - 50 * m, fatto: "", quando: 0, esami: [["lab", "EMOCROMO"]] }, { k: "b", rid: "b", ts: ora - 100 * m, fatto: "", quando: 0, esami: [["img", "RX TORACE"]] }],
     vit: { p: { fr: 26, spo2: 90, fc: 118, pas: 95, t: 38.6 }, ts: ora - 20 * m,
-      storia: [{ ts: ora - 20 * m, p: { fr: 26, spo2: 90, fc: 118, pas: 95, t: 38.6 } }, { ts: ora - 80 * m, p: { fr: 18, spo2: 96, fc: 84, pas: 122, pad: 80, t: 36.8 } }, { ts: ora - 140 * m, p: { fr: 16, spo2: 97, fc: 80, pas: 120, t: 36.6 } }] }, agg: ora, letto: ora - 2 * m, esitiVisto: ora - 30 * m };
+      storia: [{ ts: ora - 20 * m, p: { fr: 26, spo2: 90, fc: 118, pas: 95, t: 38.6 } }, { ts: ora - 80 * m, p: { fr: 18, spo2: 96, fc: 84, pas: 122, pad: 80, t: 36.8 } }, { ts: ora - 140 * m, p: { fr: 16, spo2: 97, fc: 80, pas: 120, t: 36.6 } }] }, agg: ora, letto: ora - 2 * m, esitiVisto: ora - 30 * m,
+    // (3.98: lo stato raccolto da «Aggiorna da solo», 27 — il Lab in attesa da 50′, la RX refertata 10′ fa, dopo l'ultima apertura)
+    seg: { prima: ora - 120 * m, visto: ora - 60 * m, r: { a: { t: "lab", st: "att", p: ora - 50 * m, v: ora - 2 * m, n: ["EMOCROMO"] }, b: { t: "img", st: "ref", p: ora - 100 * m, x: ora - 10 * m, v: ora - 2 * m, n: ["RX TORACE (A701)"] } } } };
   localStorage.setItem("psassist:stato.v1", JSON.stringify(S));
   // «Febbre» ha imparato il suo pacchetto da un ordine confermato sul PC: emocromo POC e PCR
   localStorage.setItem("psassist:pacchettiImparati.v1", JSON.stringify({ febbre: [["00660001P", "320"], ["00720001P", "293"]] }));
@@ -613,6 +622,12 @@ check(!!sVerdi && /\bros\b/.test(sVerdi.cuore) && sVerdi.esami.length === 2 && /
 check(await tel.locator('.paz[data-ep="999003"] .st .cuorev').innerText() === "NEWS 11 · FR 26 · SpO2 90",
   "nella riga, accanto al cuore, come sul PC: «NEWS 11 · FR 26 · SpO2 90» (i due più fuori norma)");
 check(await tel.locator('.paz[data-ep="999001"] .cuorev').count() === 0, "senza cuore: niente testo");
+// (3.98) la riga di «Aggiorna da solo» sotto il nome, dallo stato che il PC manda già (stato.linea): in attesa · arrivati;
+// arrivato dopo l'ultima apertura, col pallino
+const lineaVerdi = await tel.locator('.paz[data-ep="999003"] .nota').allInnerTexts();
+check(lineaVerdi.some((t) => /^● in attesa: Lab \(da 5\d min\) · ✓ RX torace refertata \d\d:\d\d$/.test(t)),
+  `nella riga di VERDI, sotto il nome: «● in attesa: Lab (da 50 min) · ✓ RX torace refertata HH:MM» (${JSON.stringify(lineaVerdi)})`);
+check(await segueZero(sw), "«Aggiorna da solo» spento (di norma): fin qui nessuna lettura da sé");
 check(await statoRiga("998002") === null, "un episodio precedente: niente stato (il PC non lo dice)");
 await precRiga.click();
 check(await tel.locator('.paz[data-ep="998002"]').count() === 0, "un altro tocco li richiude");

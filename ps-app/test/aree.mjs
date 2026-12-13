@@ -155,6 +155,13 @@ async function contesto(srv, { seed } = {}) {
 }
 // un blocco che si pianta (un selettore che non arriva) è un check fallito, non la fine del test
 async function blocco(fn) { try { await fn(); } catch (e) { check(false, "si è fermato: " + String(e.message || e).split("\n")[0]); } }
+// «Aggiorna da solo» (segue-sw.js) è spento di norma: in tutta la prova nessuna lettura da sé — l'interruttore mai
+// toccato, il suo registro vuoto, nessuna richiesta contata, nessuna in corso
+const segueZero = async (w) => {
+  const o = await w.evaluate(() => Promise.all([chrome.storage.local.get("segue.acceso"), chrome.storage.session.get(["segue.registro", "segue.stato"])])).catch(() => null);
+  const st = (o && o[1]["segue.stato"]) || {};
+  return !!o && o[0]["segue.acceso"] === undefined && !(o[1]["segue.registro"] || []).length && !(st.storia || []).length && !st.corre;
+};
 const $p = (page, sel) => page.locator(`#psassist-host ${sel}`);
 const pannello = (page) => page.waitForSelector("#psassist-host .card", { state: "attached", timeout: 10000 });
 const ls = (page, k) => page.evaluate((k) => JSON.parse(localStorage.getItem("psassist:" + k) || "null"), k);
@@ -454,6 +461,8 @@ await blocco(async () => {
     await finoA(page, /EPISODIO_ID=700021/, 15000);
     check(/RISORSA_ID=00030001P/.test(srv.s.log.join(" ")) && /EPISODIO_ID=700021$/.test(page.url()),
       `estensione: GIALLI, sconosciuta, passa dai Codici minori e si apre dalla loro lista (got: ${JSON.stringify(srv.s.log)})`);
+    // le liste caricate qui (la sua navigazione) raccolgono lo stato degli esami gratis; da sé niente: è spento
+    check(await segueZero(sw), "«Aggiorna da solo» spento (di norma): nessuna lettura da sé");
   } finally {
     await ctx.close();
     rmSync(PROFILO, { recursive: true, force: true });
