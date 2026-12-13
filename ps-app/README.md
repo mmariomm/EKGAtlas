@@ -2293,6 +2293,22 @@ telefono), li stampa sulle sue stampanti e dice com'è andata.
   passata l'ora (e dieci minuti), il PC la toglie da sé dall'elenco, e — se era quella scelta — lo
   dice («Infermeria si è tolta da sola: ora si stampa su questo PC»). Un PC intero non si toglie mai:
   spento, «non risponde».
+- **Il nome delle stampanti (3.98.5).** Ogni stazione dice al PC del medico le sue due stampanti (i nomi veri di
+  Windows, nella risposta al saluto, cifrata come sempre: niente di nuovo al registro del ripetitore). Sul telefono in
+  ⋯ → Dispositivi → **Stampanti** (prima quelle di questo PC, poi «in Sala rossa», quelle di ogni postazione) e nelle
+  Impostazioni del PC (sotto le due tendine, e in ogni riga di «Stazione di stampa»), **Rinomina** dà a una stampante un
+  nome suo («Sala rossa etichette»): solo un nome da mostrare, sul PC del medico (`stampa.alias` per quelle di questo PC,
+  `stAlias` nella coppia di una stazione), legato al tipo di foglio e al nome VERO della stampante — mai il nome in
+  Windows, mai quale stampante si usa. Le regole di «Rinomina» delle stazioni (40 caratteri, testo semplice); vuoto,
+  torna il suo; sul telefono solo per il PC attivo collegato, mai con un invio in corso, e un PC di prima risponde
+  «Prima aggiorna PS Assist su …» (comando `stampanteRinomina`, nella sessione). Se la stampante vera cambia, il nome
+  **non** passa alla nuova: la nuova si mostra col suo (e se torna quella di prima, torna il suo nome). Si vede dovunque
+  il medico vede quella stampante — Dispositivi, le Impostazioni, la scelta di dove stampare («Questo PC · Etichette:
+  Sala rossa etichette (Zebra ZD421)»; sul telefono sotto ogni posto), gli esiti e gli errori: **prima il nome dato, il
+  vero tra parentesi** («la stampante «Sala rossa etichette» (Zebra ZD421) risulta spenta o offline»). Il giornale delle
+  stampe, il Registro e le registrazioni tengono il nome vero. E il nome che il medico dà a una **stazione** vale anche
+  per gli ordini già nati (la striscia, il telefono, «Stampa qui», la Ristampa): il PC li ridice col nome nuovo appena
+  cambia.
 - **Scegliere dove: la stampantina**, in intestazione, dice sempre dove vanno i fogli —
   «🖨 Questo PC · locale» o «🖨 Infermeria OBI» (rossa quando non risponde) —, e un tocco apre la
   scelta: prima «Questo PC · locale», poi ogni stazione com'è («risponde», «non risponde»,

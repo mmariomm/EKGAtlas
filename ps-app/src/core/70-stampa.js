@@ -129,7 +129,7 @@
     else {
       // (dove può essere uscito: la stazione per nome, o la stampante di qui per il suo ruolo)
       const etichette = jobs.some((j) => j.printer === "etichettatrice");
-      const dove = job.dest === "stazione" ? `in ${job.destNome || "Infermeria"}` : await stampaAutomatica().then((s) => `su ${(s && (etichette ? s.etichette : s.a4)) || "la stampante"}`);
+      const dove = job.dest === "stazione" ? `in ${job.destNome || "Infermeria"}` : await stampaAutomatica().then((s) => { const n = s && (etichette ? s.etichette : s.a4); return `su ${n ? panel.stNome(etichette ? "etichette" : "a4", n) : "la stampante"}`; });
       panel.segnala({ tag, testo: `${titoloForse(etichette, dove)}: ${invitoForse(etichette)}`, tono: "warn", paziente: job.paziente,
         azione: { label: "Ristampa", titolo: "Stampa di nuovo, dal dialogo", fn: () => openPrintWizard(jobs, opzioni) }, ...panel.avvisoVisto() });
     }

@@ -29,17 +29,20 @@ const dice = (testo, ok) => { const m = $("sm"); m.textContent = testo; m.classN
 
 // lo stato in una parola (e perché), le due tendine, i bottoni
 async function mostra() {
-  const { stampa: s = {}, stampaEsito: e = null } = await chrome.storage.local.get(["stampa", "stampaEsito"]);
+  const { stampa: s = {}, stampaEsito: e = null, "stampa.alias": al = null } = await chrome.storage.local.get(["stampa", "stampaEsito", "stampa.alias"]);
+  // (3.98.5) i nomi che il medico ha dato a queste stampanti: nei testi l'alias, col nome vero tra parentesi
+  const PAx = globalThis.PsaArchivio;
+  const vedi = (t) => (PAx ? PAx.stNeiTesti(t, PAx.stCoppie(al)) : String(t || ""));
   const pronta = !!(s.etichette && s.a4);
   // (la prova delle etichette confermata, per QUESTA etichettatrice)
   const provata = s.provata && s.provata.nome === s.etichette ? s.provata : null;
   const persa = stampanti.length ? [s.etichette, s.a4].find((x) => x && !stampanti.includes(x)) : "";
   const [testo, tono, perche] = !stampanti.length
     ? (/non è installato/.test(motivo) ? ["non installata", "", motivo] : ["errore", "ko", motivo])
-    : persa ? ["errore", "ko", `La stampante «${persa}» non c'è più su questo PC: scegline un'altra.`]
+    : persa ? ["errore", "ko", vedi(`La stampante «${persa}» non c'è più su questo PC: scegline un'altra.`)]
     : !pronta ? ["scegli le due stampanti", "warn", "Finché non ci sono tutt'e due, i fogli passano dal dialogo di stampa."]
     // (la Prova è un di più, non un cancello: senza, tutte le etichette escono da sole come sempre — lo si dice piano)
-    : ["attiva", "ok", e && e.ok === false ? `L'ultima stampa ${e.esito === "sconosciuto" ? "ha un esito sconosciuto" : "non è uscita"}: ${e.why}`
+    : ["attiva", "ok", e && e.ok === false ? `L'ultima stampa ${e.esito === "sconosciuto" ? "ha un esito sconosciuto" : "non è uscita"}: ${vedi(e.why)}`
       : !provata ? PROVA_FACOLTATIVA : provata.alta === "no" ? PAZIENTE_DIALOGO : ""];
   $("sst").textContent = `Stampa automatica: ${testo}`;
   $("sst").className = "stato " + tono;
@@ -55,6 +58,45 @@ async function mostra() {
   }
   for (const b of document.querySelectorAll("[data-prova]")) b.disabled = !stampanti.length || !sel[b.dataset.prova].value;
   $("sinst").open = !stampanti.length;
+  // (3.98.5) sotto ogni tendina, il nome che il medico ha dato a quella stampante («Rinomina»)
+  for (const tipo of ["etichette", "a4"]) {
+    const box = $("snome-" + tipo), reale = s[tipo] || "";
+    if (!box || !PAx) continue;
+    if (stRin && document.activeElement && box.contains(document.activeElement)) continue;   // (mai sopra chi scrive)
+    box.hidden = !reale;
+    box.replaceChildren(...(reale ? nomeStampante({ sta: "", tipo, nome: reale, alias: PAx.stAlias(al, tipo, reale) }, mostra) : []));
+  }
+}
+// (3.98.5) «Rinomina» una stampante — di questo PC (`sta` vuoto) o di una stazione: un nome solo su questo PC e sul
+// telefono, mai il suo nome in Windows né quale stampante si usa (stazione-sw.js, stampanteRinomina). Vuoto: torna il suo.
+let stRin = "";
+const stMsg = {};   // la chiave della stampante → l'errore dell'ultimo tentativo
+function nomeStampante(x, ridisegna) {
+  const k = `${x.sta || "qui"}|${x.tipo}`;
+  const crea = (tag, props = {}, ...figli) => { const e = Object.assign(document.createElement(tag), props); e.append(...figli); return e; };
+  const dove = crea("p", {}, ...(x.alias ? ["Nome qui: ", crea("b", { textContent: x.alias }), ` · in Windows: ${x.nome}`] : [`Nome qui: quello di Windows, «${x.nome}»`]));
+  const err = stMsg[k] ? [crea("p", { className: "perche", textContent: stMsg[k] })] : [];
+  if (stRin !== k) {
+    const b = crea("button", { className: "sec", textContent: "Rinomina" });
+    b.addEventListener("click", () => { stRin = k; delete stMsg[k]; ridisegna(); });
+    return [dove, ...err, b];
+  }
+  const campo = crea("input", { type: "text", maxLength: 40, value: x.alias || "", placeholder: x.nome, ariaLabel: `Il nome di «${x.nome}» su questo PC` });
+  const fatto = async (testo) => {
+    stRin = "";
+    const r = await chrome.runtime.sendMessage({ t: "stazioneStampanteRinomina", ...(x.sta ? { sta: x.sta } : {}), tipo: x.tipo, stampante: x.nome, nome: testo }).catch(() => null);
+    if (r && r.ok) delete stMsg[k]; else stMsg[k] = (r && (r.errore || r.why)) || "Non salvato: nessuna risposta";
+    ridisegna();
+  };
+  const salvaN = crea("button", { className: "sec", textContent: "Salva" });
+  salvaN.addEventListener("click", () => fatto(campo.value));
+  campo.addEventListener("keydown", (ev) => { if (ev.key === "Enter") fatto(campo.value); if (ev.key === "Escape") { stRin = ""; ridisegna(); } });
+  const suo = crea("button", { className: "sec", textContent: "Il suo nome" });
+  suo.addEventListener("click", () => fatto(""));
+  const annulla = crea("button", { className: "sec", textContent: "Annulla" });
+  annulla.addEventListener("click", () => { stRin = ""; ridisegna(); });
+  setTimeout(() => campo.focus(), 0);
+  return [dove, crea("p", {}, campo), crea("p", { className: "hint", textContent: `Il nome vale solo su questo PC e sul telefono: in Windows resta «${x.nome}», e si stampa sempre lì. Vuoto, torna il suo.` }), ...err, salvaN, suo, annulla];
 }
 
 // chiede all'aiutante se c'è e che stampanti vede
@@ -119,7 +161,7 @@ async function rispondi(stampante, risposta) {
 }
 $("sric").addEventListener("click", controlla);
 // le scelte cambiano anche a ogni stampa (l'esito), e «dove» dal menu ⋯ del pannello
-chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && (ch.stampa || ch.stampaEsito)) { mostra(); mostraStazione(); } });
+chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && (ch.stampa || ch.stampaEsito || ch["stampa.alias"])) { mostra(); mostraStazione(); } });
 controlla();
 
 // Le stazioni di stampa collegate (stazione-sw.js: le collega l'iPhone, col QR
@@ -160,7 +202,7 @@ async function mostraStazione() {
   $("stasi").hidden = !sta && !tolte.length;
   $("stano").hidden = !!sta;
   if (!sta && !tolte.length) return;
-  if (staRinomina && document.activeElement && document.activeElement.matches && document.activeElement.matches(".starig input") && !mostraStazione.forza) return;   // (mai sopra chi scrive)
+  if ((staRinomina || stRin) && document.activeElement && document.activeElement.matches && document.activeElement.matches(".starig input") && !mostraStazione.forza) return;   // (mai sopra chi scrive)
   const tolteEl = tolte.map((y) => {
     const h = salute({ ver: y.ver, tolta: { quando: Number(y.ts) || 0, come: y.come === "tolta" || y.come === "telefono" ? y.come : "scaduta" } }, ref);
     return el("div", { className: "starig tolta" }, el("span", { className: "stato", textContent: `${y.nome || "Infermeria"}${y.ver ? ` · v${y.ver}` : ""}` }), ...righeSalute(h));
@@ -183,6 +225,15 @@ async function mostraStazione() {
       mostraStazione();
     });
     const box = el("div", { className: "starig" }, stato, riga, ...(chi ? [el("p", { className: "hint", textContent: chi })] : []), ...righeSalute(h));
+    // (3.98.5) le sue stampanti, come le ha dette lei, col nome che il medico ha dato a ognuna — «Rinomina»
+    if (x.id && x.stampanti) {
+      for (const [tipo, parola] of [["etichette", "Etichette"], ["a4", "A4"]]) {
+        const y = x.stampanti[tipo];
+        if (!y || !y.nome) continue;
+        box.append(el("div", { className: "stastp stnome" }, el("p", {}, el("b", { textContent: `${nome} · ${parola}: ${y.alias ? `${y.alias} (${y.nome})` : y.nome}` })),
+          ...nomeStampante({ sta: x.id, tipo, nome: y.nome, alias: y.alias || "" }, () => { mostraStazione.forza = true; mostraStazione().finally(() => { mostraStazione.forza = false; }); })));
+      }
+    } else if (x.id && x.ver) box.append(el("p", { className: "hint", textContent: "Le sue stampanti: questa stazione non le dice — aggiornala per vederle e dar loro un nome." }));
     if (x.id && staRinomina === x.id) {
       const campo = el("input", { type: "text", maxLength: 40, value: x.alias || "", placeholder: x.nome, ariaLabel: `Il nome di «${nome}» su questo PC` });
       const fatto = async (testo) => { staRinomina = ""; await chrome.runtime.sendMessage({ t: "stazioneRinomina", id: x.id, nome: testo }).catch(() => null); mostraStazione(); };

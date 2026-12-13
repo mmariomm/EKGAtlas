@@ -50,6 +50,7 @@ globalThis.PsaArchivio = globalThis.PsaArchivio || (function () {
     stazioneAvviso: "stazione.avviso",   // local · stazione-sw.js (STA.avviso): { ts, testo } una stazione tolta da sé — letta dal pannello, stampanti.js
     stazionePubblico: "stazione",        // session · stazione-sw.js (STA.pubblico) — letta da ponte-sw.js, stampanti.js
     stampa: "stampa",                    // local · stampanti.js — le scelte di stampa, lette da bg.js, ponte-sw.js, etichetta-sw.js
+    stampaAlias: "stampa.alias",         // local · stazione-sw.js (3.98.5: stampanteRinomina) — i nomi che il medico dà alle stampanti di QUESTO PC
     stampaScelta: "stampa.scelta",       // session · bg.js (stampaPubblica): dove stampano gli ordini, deciso (staDecidi) — letta dal pannello
     aggiornaUltima: "aggiornaUltima",    // local · aggiorna.js — letta da ponte-sw.js, ponte.js
     stazioneTolte: "stazione.tolte",     // local · stazione-sw.js (3.96.7: le stazioni che si sono tolte da sole) — letta da stampanti.js
@@ -175,15 +176,90 @@ globalThis.PsaArchivio = globalThis.PsaArchivio || (function () {
     const s = (o && o[CHIAVE.stampa]) || {};
     const tutte = staNomi(stazioni(o, { ora })).map((c) => ({ id: c.id, nome: c.nome, etichetta: c.etichetta,
       presente: !!(presenti && presenti[c.id]), ...(Number.isFinite(c.fino) ? { fino: c.fino } : {}) }));
+    // (3.98.5) e le stampanti, col nome che il medico ha dato loro: quelle di questo PC e quelle che ogni stazione ha detto
+    const nomiSta = new Map(stazioni(o, { ora }).map((c) => [c.id, stDiStazione(c)]));
+    for (const x of tutte) { const n = nomiSta.get(x.id); if (n) x.stampanti = n; }
     const c = staScelta(s, tutte), v = c || tutte[0] || null;
     const pronta = !!(s.etichette && s.a4);
     const av = o && o[CHIAVE.stazioneAvviso], avTs = Number(av && av.ts) || 0;
     const avviso = av && typeof av.testo === "string" && av.testo && ora - avTs < STA_AVVISO_DURA ? { testo: av.testo, ts: avTs, fino: avTs + STA_AVVISO_DURA } : null;
     return { dest: c ? "stazione" : "qui", sta: c ? c.id : "", nome: v ? v.etichetta : "", vista: v ? v.id : "", presente: !!(c && c.presente),
-      pronta, dialogo: !c && !pronta, avviso, tutte };
+      pronta, dialogo: !c && !pronta, avviso, tutte, stampanti: stDiQui(o) };
   }
   // le chiavi di storage.local da cui dipende (chi la legge da sé, chi la ripubblica quando cambiano)
-  const STA_DECIDI_CHIAVI = Object.freeze([CHIAVE.stampa, CHIAVE.stazioneCoppie, CHIAVE.stazioneCoppia, CHIAVE.stazioneAvviso]);
+  const STA_DECIDI_CHIAVI = Object.freeze([CHIAVE.stampa, CHIAVE.stazioneCoppie, CHIAVE.stazioneCoppia, CHIAVE.stazioneAvviso, CHIAVE.stampaAlias]);
+
+  // ------------------------------------------------- il nome delle stampanti (3.98.5)
+  // Il medico può dare un nome suo a una stampante («Sala rossa etichette»): un nome da mostrare e basta — mai il nome
+  // vero in Windows, mai quale stampante si usa. Legato alla stampante VERA (il tipo di foglio e il suo nome in Windows):
+  // per questo PC in `stampa.alias` (storage.local), per una stazione nella sua coppia (`stAlias`), con le stampanti che
+  // la stazione ha detto (`stampanti`: { etichette, a4 }, nella risposta al saluto). Tutti e due così:
+  //   { etichette: [[nome vero, alias], …], a4: [[…], …] }   (al più ST_ALIAS_MAX per tipo: l'ultimo dato per primo)
+  // Se la stampante vera cambia, l'alias NON passa a quella nuova: la nuova si mostra col suo nome (e se torna quella di
+  // prima, torna il suo alias). Vuoto: via. Le regole del nome sono quelle di «Rinomina» delle stazioni (staPulito).
+  // Nei testi (gli esiti, gli errori) l'alias va prima e il nome vero tra parentesi: niente nascosto. Il giornale delle
+  // stampe, il Registro e le registrazioni tengono il nome vero.
+  const ST_TIPI = Object.freeze(["etichette", "a4"]);
+  const ST_ALIAS_MAX = 4;
+  const stTipo = (t) => (t === "etichette" || t === "etichetta" ? "etichette" : t === "a4" ? "a4" : "");
+  // il nome vero, come lo dice Windows (niente caratteri di controllo; quello che il PC tiene già: al più 80)
+  const stReale = (n) => String(n == null ? "" : n).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, "").trim().slice(0, 80);
+  const stLista = (m, tipo) => {
+    const t = stTipo(tipo), l = m && typeof m === "object" && t ? m[t] : null;
+    return Array.isArray(l) ? l.filter((y) => Array.isArray(y) && typeof y[0] === "string" && y[0] && typeof y[1] === "string" && y[1]) : [];
+  };
+  // l'alias di quella stampante (il tipo e il nome vero), o ""
+  function stAlias(m, tipo, reale) {
+    const r = stReale(reale);
+    const y = r ? stLista(m, tipo).find((z) => z[0] === r) : null;
+    return y ? staPulito(y[1]) : "";
+  }
+  // la mappa nuova, con l'alias di quella stampante (vuoto, o uguale al nome vero: via)
+  function stAliasMetti(m, tipo, reale, alias) {
+    const t = stTipo(tipo), r = stReale(reale), a = staPulito(alias);
+    const out = {};
+    for (const k of ST_TIPI) { const l = stLista(m, k); if (l.length) out[k] = l.slice(0, ST_ALIAS_MAX).map((y) => [y[0], y[1]]); }
+    if (!t || !r) return out;
+    const resto = (out[t] || []).filter((y) => y[0] !== r);
+    const l = a && a.toLowerCase() !== r.toLowerCase() ? [[r, a], ...resto].slice(0, ST_ALIAS_MAX) : resto;
+    if (l.length) out[t] = l; else delete out[t];
+    return out;
+  }
+  // come si mostra: «Sala rossa etichette (Zebra ZD421)», o il nome vero
+  const stMostra = (reale, alias) => (alias ? `${alias} (${reale})` : String(reale || ""));
+  // una stampante: { nome: il vero, alias? }, o null
+  const stUna = (m, tipo, reale) => { const r = stReale(reale); if (!r) return null; const a = stAlias(m, tipo, r); return { nome: r, ...(a ? { alias: a } : {}) }; };
+  // le stampanti di questo PC (le scelte, `stampa`), coi loro nomi
+  function stDiQui(o) {
+    const s = (o && o[CHIAVE.stampa]) || {}, m = o && o[CHIAVE.stampaAlias];
+    return { etichette: stUna(m, "etichette", s.etichette), a4: stUna(m, "a4", s.a4) };
+  }
+  // quelle di una stazione (quello che ha detto): null se non le ha dette (una stazione di prima della 3.98.5)
+  function stDiStazione(c) {
+    const s = c && c.stampanti && typeof c.stampanti === "object" ? c.stampanti : null;
+    if (!s) return null;
+    return { etichette: stUna(c.stAlias, "etichette", s.etichette), a4: stUna(c.stAlias, "a4", s.a4) };
+  }
+  // In un testo (un esito, un errore della stampante): «Zebra ZD421» → «Sala rossa etichette» (Zebra ZD421), e
+  // «su Zebra ZD421» → «su Sala rossa etichette (Zebra ZD421)». `coppie`: [[nome vero, alias], …]. Una volta sola per
+  // nome (un nome già seguito dal suo alias non si tocca), il nome intero (non dentro un altro nome).
+  const stEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  function stNeiTesti(testo, coppie) {
+    const t = String(testo == null ? "" : testo);
+    const l = (Array.isArray(coppie) ? coppie : []).filter((y) => Array.isArray(y) && y[0] && y[1]).sort((a, b) => b[0].length - a[0].length);
+    if (!t || !l.length) return t;
+    const alias = new Map(l.map((y) => [y[0], y[1]]));
+    const nomi = l.map((y) => stEsc(y[0])).join("|");
+    const re = new RegExp(`«(${nomi})»|(?<![\\p{L}\\p{N}])(${nomi})(?![\\p{L}\\p{N}])`, "gu");
+    return t.replace(re, (m, a, b, i, tutto) => {
+      const r = a || b, x = alias.get(r);
+      // (già detto: «Sala rossa etichette (Zebra ZD421)» — il nome vero tra parentesi resta com'è)
+      if (!a && tutto[i - 1] === "(" && tutto[i + r.length] === ")") return m;
+      return a ? `«${x}» (${r})` : `${x} (${r})`;
+    });
+  }
+  // tutte le coppie [nome vero, alias] di una mappa (di un tipo, o di tutti)
+  const stCoppie = (m, tipo = "") => (tipo ? stLista(m, tipo) : ST_TIPI.flatMap((t) => stLista(m, t))).map((y) => [y[0], staPulito(y[1])]).filter((y) => y[1]);
 
   // ------------------------------------------------- come sta un apparecchio (3.96.7)
   // Per «Dispositivi»: le Impostazioni di questo PC (stampanti.js) — le stesse regole e le stesse parole del telefono
@@ -232,5 +308,6 @@ globalThis.PsaArchivio = globalThis.PsaArchivio || (function () {
   }
 
   return Object.freeze({ CHIAVE, registro, cambia, STA_MAX, STA_FINO_MARGINE, staScaduta, stazioni, stazioniLeggi, staNomi, staScelta, staPulito, staDecidi, STA_DECIDI_CHIAVI,
+    ST_TIPI, stTipo, stReale, stAlias, stAliasMetti, stMostra, stDiQui, stDiStazione, stNeiTesti, stCoppie,
     salute, quando, verCmp });
 })();

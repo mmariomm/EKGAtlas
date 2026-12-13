@@ -49,6 +49,12 @@
   .salute .pill.ok { background: #1E7B45; color: #fff; } .salute .pill.warn { background: #FFF3DC; color: #9A5B00; }
   .salute .warn { color: #9A5B00; font-weight: 600; }
   .starig.tolta .stato { color: #5B6B7A; }
+  /* (3.98.5) il nome che il medico dà a una stampante: solo un nome da mostrare */
+  .stnome { margin-top: 8px; font-size: 13px; color: #35506B; }
+  .stnome b { color: #16232E; } .stnome button.sec { margin: 6px 8px 0 0; padding: 6px 12px; font-size: 13px; }
+  .stnome input { width: 16em; max-width: 100%; padding: 6px 8px; margin-top: 6px; }
+  .stastp { margin: 8px 0 0; padding: 8px 10px; border-left: 3px solid #D9E2EC; }
+  .stastp p { margin: 0; }
   @media (max-width: 520px) { body { padding: 16px; } .box { padding: 18px 16px 22px; } .riga { grid-template-columns: 1fr; } }
 </style></head><body>
 <div class="box" id="pannello">
@@ -66,11 +72,13 @@
     <div><label for="setic">Etichettatrice</label><select id="setic" disabled></select></div>
     <button class="sec" id="sprovaetic" data-prova="etichette" disabled>Prova</button>
   </div>
+  <div class="stnome" id="snome-etichette" hidden></div>
   <div id="sdom" class="domanda" role="group" aria-live="polite" hidden></div>
   <div class="riga">
     <div><label for="sa4">A4</label><select id="sa4" disabled></select></div>
     <button class="sec" id="sprovaa4" data-prova="a4" disabled>Prova</button>
   </div>
+  <div class="stnome" id="snome-a4" hidden></div>
   <div id="sm" class="msg"></div>
   <details id="sinst">
     <summary>Come si installa (una volta, senza amministratore)</summary>

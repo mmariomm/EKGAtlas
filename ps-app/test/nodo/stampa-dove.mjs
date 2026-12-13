@@ -137,7 +137,13 @@ if (process.argv.includes("--istantanea")) {
 let ko = 0, ok = 0;
 const check = (c, m) => { if (c) { ok++; console.log("  ✓ " + m); } else { ko++; console.log("  ✗ " + m); } };
 const ISTANTANEA = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "stampa-dove.json"), "utf8"));
-const ora = await calcola(fonti(daDisco));
+const oraPiena = await calcola(fonti(daDisco));
+// (3.98.5) sotto le voci della scelta, le stampanti coi nomi che il medico ha dato loro («Etichette: Zebra ZD421 · A4: HP A4»),
+// e nel catalogo del telefono `stampanti`: aggiunte, non cambiate — si tolgono per il confronto con prima, e si guardano a parte
+const RIGA_ST = "Etichette: Zebra ZD421 · A4: HP A4";
+const senzaSt = (v) => JSON.parse(JSON.stringify(v, (k, x) => (k === "stampanti" || k === "stazioneStampanti" ? undefined
+  : typeof x === "string" ? x.replace(/<small class="stst">[^<]*<\/small>/g, "").replace(/<span class="dovest">[^<]*<\/span>/g, "").split(" " + RIGA_ST).join("") : x)));
+const ora = senzaSt(oraPiena);
 console.log(`\nle stesse parole e le stesse destinazioni di ${BASE}, situazione per situazione (pannello, Conferma, etichetta libera, catalogo, telefono)`);
 const stesso = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 for (const [nome] of SITUAZIONI) {
@@ -146,6 +152,15 @@ for (const [nome] of SITUAZIONI) {
   const diversi = Object.keys({ ...a, ...b }).filter((k) => !stesso(a[k], b[k]));
   check(!diversi.length, `${nome}: «${b.chip}»${b.bottone ? ` · «…${b.bottone}»` : ""} · Conferma → ${b.conferma.dest}${b.conferma.destNome ? ` (${b.conferma.destNome})` : ""} · telefono «${b.tel["(niente)"].chip}»${
     diversi.length ? `\n      DIVERSI: ${diversi.map((k) => `${k}: prima ${JSON.stringify(a[k])}\n               ora   ${JSON.stringify(b[k])}`).join("\n      ")}` : ""}`);
+}
+
+console.log("\n(3.98.5) le stampanti di questo PC, coi loro nomi, sotto «Questo PC · locale» (pannello) e «PC · locale» (telefono)");
+{
+  const x = oraPiena["nessuna stazione"];
+  check(x.menuHtml.includes(`<small class="stst">${RIGA_ST}</small>`) && x.catalogo.stampanti && x.catalogo.stampanti.etichette === "Zebra ZD421"
+    && x.tel["(niente)"].foglioHtml.includes(`<span class="dovest">${RIGA_ST}</span>`), `«${RIGA_ST}»: nel menu del pannello e nel foglio «Dove stampa» del telefono`);
+  const y = oraPiena["nessuna stazione, senza stampanti qui"];
+  check(!/stst|dovest/.test(y.menuHtml + y.tel["(niente)"].foglioHtml), "senza stampanti scelte qui: niente riga");
 }
 
 console.log("\nla regola sta in un posto solo: gli altri la leggono");
