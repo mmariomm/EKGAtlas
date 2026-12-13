@@ -353,11 +353,19 @@
   //   2. «pdf», il primo passo: il rinvio di un referto che QUESTA pagina indica (il link «REFERTO» di una sua riga:
   //      …/Sa4ViewerExtRedirect.do?…, identico al link della pagina);
   //   3. «pdf», i passi dopo (al più due, dal visualizzatore che quel rinvio ha dato): un indirizzo dello stesso sito
-  //      che sa di documento (INF_PDF), mai un modulo che scrive (ccsForm, Insert, Delete, Update) né un'uscita.
+  //      che è un documento — uploaddownloadservlet, jasperservlet, get_pdf, refertostream, mimetype=application/pdf, o
+  //      un percorso che finisce in .pdf (INF_PDF) —, mai un modulo che scrive (ccsForm, Insert, Delete, Update) né
+  //      un'uscita. I passi si prendono solo dal meta refresh e dai src di frame/iframe/embed/object (fetchPdf), mai da
+  //      un link, un modulo, un window.open o il testo di uno script; e un rinvio HTTP non si segue mai da sé
+  //      (redirect: "manual": il rinvio è un'eccezione, annotata — infRinvio).
   // Tutto il resto: un'eccezione, nel Registro e in INF_RIFIUTI. Niente POST, niente moduli, niente clic sui bottoni
   // del gestionale, niente schede, niente portale (un rinvio fuori dal sito si ferma in fetchPdf, come sempre).
   const INF_RIFIUTI = [];
-  const INF_PDF = /uploaddownloadservlet|jasperservlet|get_pdf|refertostream|\.pdf(?:[?&#]|$)|viewer|report|stampa|mimetype=application\/pdf/i;
+  // chi è nel gestionale (un'impronta del nome della testata, mai il nome) e l'episodio della pagina: le chiavi di
+  // quello che il service worker tiene per questa build (infCache, i referti). Vuoti: niente si tiene.
+  let INF_OP = "", INF_EP = "";
+  // (i soli punti d'arrivo di un documento: niente «viewer», «report», «stampa» — nomi che anche una pagina qualunque ha)
+  const INF_PDF = /uploaddownloadservlet|jasperservlet|get_pdf|refertostream|mimetype=application\/pdf/i;
   const INF_SCRIVE = /[?&](ccsForm|Insert|Delete|Update|Save|Salva|Conferma)=|logout|logoff|signout|esci\b/i;
   function infRifiuta(cosa, dettaglio) {
     const d = String(dettaglio || "").slice(0, 160);
@@ -365,7 +373,7 @@
     if (INF_RIFIUTI.length > 50) INF_RIFIUTI.shift();
     try { console.warn(`PS Assist · Stampa Infermeria: rifiutato (${cosa}) — ${d}`); } catch { /* niente */ }
     try { if (PANNELLO) PANNELLO.log(`${now()}  Infermeria: rifiutato (${cosa}) — ${d}`); } catch { /* niente */ }
-    throw new StopError("Non in questa build", `${cosa}: ${d}`);
+    throw Object.assign(new StopError("Non in questa build", `${cosa}: ${d}`), { infermeria: true });
   }
   // Il solo indirizzo, senza i numeri del paziente: per il Registro e le eccezioni.
   const infDove = (u) => { try { const x = new URL(u, location.href); return x.origin + x.pathname; } catch { return "indirizzo non valido"; } };
@@ -393,7 +401,7 @@
         return "";
       }
       if (hop > 2) return "troppi passi";
-      if (!INF_PDF.test(u.href)) return "un passo che non è un documento";
+      if (!INF_PDF.test(u.href) && !/\.pdf$/i.test(u.pathname)) return "un passo che non è un documento";
       return "";
     }
     return `richiesta di tipo ${tipo}`;
@@ -403,6 +411,10 @@
     risultati: risultatiModel(document, location.href).map((r) => r.url),
     referti: refertiModel(document, location.href).map((r) => r.url),
   });
+  // un rinvio HTTP (302…) nella build Infermeria: non si segue (redirect: "manual" dà una risposta opaca), si dice
+  function infRinvio(res, url) {
+    if (INFERMERIA && res && (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400))) infRifiuta("rinvio", `il server rimanda altrove: non lo seguo · ${infDove(url)}`);
+  }
   function infPorta(o) {
     if (!INFERMERIA) return;
     const no = infPermessa({ ...o, pagina: infPagina() });
@@ -432,9 +444,10 @@
         method, body, signal: ctl.signal,
         credentials: "same-origin",
         cache: "no-store",
-        redirect: "follow",
+        redirect: INFERMERIA ? "manual" : "follow",   // (la build Infermeria: nessun rinvio seguito da sé — infRinvio)
         headers: method === "POST" ? { "Content-Type": "application/x-www-form-urlencoded" } : undefined,
       });
+      infRinvio(res, target.href);
       // La scadenza e lo STOP devono coprire ANCHE il corpo: il vecchio
       // finally li spegneva appena arrivavano le intestazioni, e un corpo che
       // non arriva mai lasciava la corsa appesa senza modo di fermarla.

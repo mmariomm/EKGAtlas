@@ -340,7 +340,7 @@
       const ts = Date.now();
       const tutte = tenute.length ? [...rows, ...tenute] : rows;
       tabStore.set(key, { ts, rows: tutte, scartate, cf, meta: risMeta(e) });
-      segRisLetto(this.episodeId, e.id, rows, e.url, risMeta(e));   // (il segno di «letta» per tutti: Aggiorna da solo non la rilegge, 27)
+      if (!this.soloQui()) segRisLetto(this.episodeId, e.id, rows, e.url, risMeta(e));   // (il segno di «letta» per tutti: Aggiorna da solo non la rilegge, 27; una pagina «solo Esami»: niente per gli altri)
       // in scheda PRIMA di rileggerla, o la riga «Storico» negli Esiti
       // comparirebbe solo alla prossima visita. Un archivio che fallisce non
       // è un prelievo non letto: i valori sono già qui sopra.

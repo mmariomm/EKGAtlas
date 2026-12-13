@@ -122,16 +122,21 @@
     }
     return t;
   }
-  // (3.99.3) La build Infermeria non scrive niente che resti nel sito del gestionale: il suo magazzino «di PC» sta nel
-  // sessionStorage della scheda, sotto un prefisso suo (INF_NS: muore con la scheda, e lo sgombero lo toglie da ogni
-  // scheda aperta — disPagine, disinstalla-sw.js), senza lo specchio del tabellone (niente in chrome.storage).
+  // (3.99.3) La build Infermeria non scrive NIENTE nel sito del gestionale: né localStorage, né sessionStorage. I suoi
+  // due magazzini (quello «di PC» e quello «di scheda») stanno in memoria, e quello che deve sopravvivere al
+  // ricaricarsi della pagina (il gestionale ricarica a ogni clic) va al service worker, nel SUO storage.session —
+  // per episodio E per chi è nel gestionale (infCache, infermeria-sw.js): un altro utente sullo stesso PC non
+  // ritrova niente. Senza sapere chi è nel gestionale, niente si tiene (resta in memoria finché la pagina c'è).
+  // (INF_NS: il prefisso che una copia 3.99.3 di prova usava nel sessionStorage — lo sgombero lo toglie ancora)
   const INF_NS = "psassist-inf:";
-  const depInfermeria = {
-    getItem: (k) => sessionStorage.getItem(INF_NS + k), setItem: (k, v) => sessionStorage.setItem(INF_NS + k, v),
-    removeItem: (k) => sessionStorage.removeItem(INF_NS + k),
-    chiavi: () => Object.keys(sessionStorage).filter((k) => k.startsWith(INF_NS)).map((k) => k.slice(INF_NS.length)),
+  const memInf = (segna) => {
+    const m = new Map();
+    return { m, dep: { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { m.set(k, String(v)); }, removeItem: (k) => { m.delete(k); }, chiavi: () => [...m.keys()] }, segna };
   };
-  const store = TABELLONE ? magazzino(MEM, inoltra) : INFERMERIA ? magazzino(depInfermeria) : magazzino(localStorage, specchia);
+  const INF_MEM = { s: memInf(), t: memInf() };
+  let infSalvaT = 0;
+  const infScritto = () => { clearTimeout(infSalvaT); infSalvaT = setTimeout(() => infSalva(), 400); };
+  const store = TABELLONE ? magazzino(MEM, inoltra) : INFERMERIA ? magazzino(INF_MEM.s.dep, infScritto) : magazzino(localStorage, specchia);
   // il presidio del giro: chi lo tiene, su quale richiesta, e da quando
   const presidioLibero = (rid, token) => {
     const p = store.get(PRESIDIO, null);
@@ -145,7 +150,7 @@
   // flag): sessionStorage survives the same-tab navigation but is invisible
   // to other tabs, so two patients in two tabs can never clobber or clear
   // each other's pending confirm.
-  const tabStore = magazzino(sessionStorage);
+  const tabStore = INFERMERIA ? magazzino(INF_MEM.t.dep, infScritto) : magazzino(sessionStorage);
 
   // ------------------------------------------------- IL CANCELLO DEL MOTORE
   // Mentre un motore manda gli esami di un ordine, nient'altro chiede pagine
@@ -172,7 +177,7 @@
   let MOTORE_SW = null;            // il motore che il service worker dice preso, da chi
   let MIA_SCHEDA = null;           // il numero di questa scheda, detto dal service worker
   const motoreAttivo = (x) => !!x && (x.stato === "avvio" || x.stato === "corre");
-  try {
+  if (!INFERMERIA) try {   // (la build Infermeria: storage.session non è della pagina — bg.js; niente ordini da seguire)
     chrome.storage.session.get(["ordini", "motore"]).then((o) => {
       if (Array.isArray(o && o.ordini)) ORDINI_VIVI = o.ordini;
       MOTORE_SW = (o && o.motore) || null;

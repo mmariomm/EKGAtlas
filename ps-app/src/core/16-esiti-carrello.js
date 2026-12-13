@@ -293,7 +293,7 @@
     let res, buf;
     try {
       try {
-        res = await fetch(target.href, { signal: ctl.signal, credentials: "same-origin", cache: "no-store", redirect: "follow" });
+        res = await fetch(target.href, { signal: ctl.signal, credentials: "same-origin", cache: "no-store", redirect: INFERMERIA ? "manual" : "follow" });
       } catch (e) {
         // Solo l'errore di rete (TypeError) si traduce: timeout e stop
         // restano quello che sono. Quasi sempre è un rinvio verso un ALTRO
@@ -303,6 +303,7 @@
         if (!(e instanceof TypeError)) throw e;
         throw new StopError("Non raggiungibile da qui", "rete, o rinvio a un altro server");
       }
+      infRinvio(res, target.href);   // (la build Infermeria: un rinvio HTTP non si segue)
       if (new URL(res.url || target.href).origin !== location.origin) {
         // si dice DOVE (solo il server: nell'indirizzo ci sono gli id del paziente)
         throw new StopError("Il documento sta su un altro server", `rimanda a ${new URL(res.url).origin}`);
@@ -344,12 +345,13 @@
         try {
           const r = await fetchPdf(u.href, { signal, hop: hop + 1, budget });
           return r ? { ...r, via: r.via || via } : r;
-        } catch (e) { if (e?.name === "AbortError") throw e; return null; }
+        } catch (e) { if (e?.name === "AbortError" || e?.infermeria) throw e; return null; }   // (un passo che la porta rifiuta ferma la lettura)
       };
 
       // 1. explicit references in the markup (old apps still use <frameset>)
+      // (la build Infermeria: solo i src di frame, iframe, embed e object — mai un link, un modulo, un window.open, uno script)
       const domCands = [];
-      for (const el of doc.querySelectorAll('frame[src], iframe[src], embed[src], object[data], a[href], form[action]')) {
+      for (const el of doc.querySelectorAll(INFERMERIA ? "frame[src], iframe[src], embed[src], object[data]" : 'frame[src], iframe[src], embed[src], object[data], a[href], form[action]')) {
         const v = el.getAttribute("src") || el.getAttribute("data") || el.getAttribute("href") || el.getAttribute("action");
         const loose = el.tagName === "FRAME" || el.tagName === "IFRAME" || el.tagName === "EMBED" || el.tagName === "OBJECT";
         if (v && (loose || /jasperservlet|uploaddownload|\.pdf|report|stampa/i.test(v))) domCands.push(v);
@@ -376,11 +378,12 @@
         }
       }
       domCands.push(rinvio ? rinvio[1].trim().replace(/^(["'])([\s\S]*)\1$/, "$2").trim() : undefined);
-      for (const m of text.matchAll(/window\.open\(\s*["']([^"']+)["']/gi)) domCands.push(m[1]);
+      if (!INFERMERIA) for (const m of text.matchAll(/window\.open\(\s*["']([^"']+)["']/gi)) domCands.push(m[1]);
       for (const c of domCands) { const r = await attempt(c, "link nella pagina"); if (r) return r; }
 
       // 2. a whole direct-pdf URL sitting in the viewer's own script
-      for (const c of pdfCandidates(text)) { const r = await attempt(c, "URL nello script"); if (r) return r; }
+      // (la build Infermeria no: il testo di uno script non è una pagina che il gestionale indica)
+      if (!INFERMERIA) for (const c of pdfCandidates(text)) { const r = await attempt(c, "URL nello script"); if (r) return r; }
 
       // Qui prima c'era una terza strada: prendere l'id del documento dalla
       // pagina e COSTRUIRE l'indirizzo del PDF. È stata tolta. Un indirizzo

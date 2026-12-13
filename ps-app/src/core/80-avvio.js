@@ -176,20 +176,45 @@
       chrome.storage.onChanged.addListener((ch, area) => {
         if (area !== "local") return;
         if (INF_VIA.some((k) => ch[k] && ch[k].newValue)) { INF_TAB_ACCESA = false; tabellaTogli(); infPulisciPagina(); return; }
-        if (ch[INF_TAB_ON]) { INF_TAB_ACCESA = ch[INF_TAB_ON].newValue === true; if (PANNELLO) tabellaEsami(PANNELLO); else if (INF_TAB_ACCESA) infMonta(); }
+        if (ch[INF_TAB_ON]) { INF_TAB_ACCESA = ch[INF_TAB_ON].newValue === true; if (PANNELLO) tabellaEsami(PANNELLO); else if (INF_TAB_ACCESA) infMonta().catch(() => {}); }
       });
     } catch { /* estensione ricaricata */ }
     INF_TAB_ACCESA = o[INF_TAB_ON] === true;
-    if (INF_TAB_ACCESA) infMonta();
+    if (INF_TAB_ACCESA) await infMonta();
   }
-  function infMonta() {
-    if (PANNELLO || document.getElementById("psassist-host")) return;
+  // l'impronta dell'operatore: SHA-256 del nome (in maiuscolo, spazi uniti), 24 cifre esadecimali — il nome non esce mai
+  async function infImpronta(nome) {
+    const b = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("psa-inf/" + String(nome).toUpperCase().replace(/\s+/g, " ").trim())));
+    return Array.from(b.slice(0, 12), (x) => x.toString(16).padStart(2, "0")).join("");
+  }
+  // i due magazzini in memoria (20-magazzino-cancello.js) → al service worker, per episodio e operatore
+  function infSalva() {
+    if (!INFERMERIA || !INF_OP || !INF_EP) return;
+    clearTimeout(infSalvaT);
+    ask({ t: "infCache", cosa: "scrivi", ep: INF_EP, kv: { s: Object.fromEntries(INF_MEM.s.m), t: Object.fromEntries(INF_MEM.t.m) } });
+  }
+  function infRimetti(kv) {
+    for (const [w, x] of [["s", INF_MEM.s], ["t", INF_MEM.t]]) {
+      const o = kv && kv[w] && typeof kv[w] === "object" ? kv[w] : {};
+      for (const [k, v] of Object.entries(o)) if (typeof k === "string" && k.startsWith(NS) && typeof v === "string") x.m.set(k, v);
+    }
+  }
+  let infMontando = false;
+  async function infMonta() {
+    if (PANNELLO || infMontando || document.getElementById("psassist-host")) return;
     if (classify(document) === "login") return;
     const pp = paginaPaziente(document, location.href);
     if (!pp.ep || pp.ep !== findEpisodeId(document, location.href) || eListaArea(document, location.href)) {
       try { console.info(`PS Assist · Stampa Infermeria: la Tabella esami non si mette — ${pp.motivo || "l'episodio della pagina non è certo"}`); } catch { /* niente */ }
       return;
     }
+    infMontando = true;
+    // chi è nel gestionale, e quello che il service worker tiene per lui e per questo episodio (niente, se non si legge)
+    INF_EP = pp.ep;
+    const nome = operatoreInPagina();
+    INF_OP = nome ? await infImpronta(nome).catch(() => "") : "";
+    if (INF_OP) { const r = await ask({ t: "infCache", cosa: "leggi", ep: INF_EP }); if (r && r.ok && r.kv) infRimetti(r.kv); }
+    window.addEventListener("pagehide", () => infSalva());
     const panel = infModello(pp);
     PANNELLO = panel;
     tabellaEsamiAvvia(panel, Promise.resolve());
@@ -304,18 +329,22 @@
   // («Salve! Sei connesso come Utente Medico: NOME»): lo si dice al service
   // worker per la testata «Sola lettura · gestionale di …» del telefono. Solo
   // il nome, e solo se si legge: non blocca mai una lettura.
-  function reportOperatore() {
-    if (!hasExt()) return;
+  // (3.99.3) il nome dell'operatore dalla testata («connesso come …»), solo dal suo testo; "" se non si legge
+  function operatoreInPagina() {
     try {
-      // (nel suo testo soltanto: il textContent di tutta la pagina incolla la cella dopo — l'episodio, il nome
-      // e il codice fiscale del paziente — come se fossero il nome dell'operatore)
       const giro = document.body ? document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT) : null;
       let testo = "";
       for (let n = giro && giro.nextNode(), k = 0; n && k < 4000; n = giro.nextNode(), k++) if (/connesso come/i.test(n.nodeValue)) { testo = n.nodeValue; break; }
       const m = /connesso come[^:]*:\s*([^<\n]{1,60})/i.exec(testo);
-      const nome = m ? m[1].replace(/\s+/g, " ").trim() : "";
-      if (nome) ask({ t: "ponteOperatore", nome }).catch(() => {});
-    } catch { /* niente: la testata è solo informativa */ }
+      return m ? m[1].replace(/\s+/g, " ").trim() : "";
+    } catch { return ""; }
+  }
+  function reportOperatore() {
+    if (!hasExt()) return;
+    // (nel suo testo soltanto: il textContent di tutta la pagina incolla la cella dopo — l'episodio, il nome
+    // e il codice fiscale del paziente — come se fossero il nome dell'operatore: operatoreInPagina)
+    const nome = operatoreInPagina();
+    if (nome) ask({ t: "ponteOperatore", nome }).catch(() => {});
   }
 
   // La scheda del gestionale nella build mini: nessun pannello degli ordini,

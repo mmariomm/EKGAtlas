@@ -3222,9 +3222,12 @@ col nome soltanto (mai mentre scrive).
    indica (`…/RcsAccessiRisultatiElenco.do` con il suo `RCS_ACCESSO_ID`, identica al link «Visualizza
    Risultati» di una sua riga), (2) il rinvio di un referto che QUESTA pagina indica
    (`…/Sa4ViewerExtRedirect.do?…`, identico al link «REFERTO» di una sua riga), e solo dopo «⭳ Carica i
-   referti», (3) al più due passi dopo quel rinvio, nello stesso sito, verso un documento
-   (`uploaddownloadservlet`, `jasperservlet`, `get_pdf`, `.pdf`, …), mai un modulo che scrive (`ccsForm`,
-   `Insert`, `Delete`, `Update`) né un'uscita. Tutto il resto è un'eccezione, annotata: niente POST, niente
+   referti», (3) al più due passi dopo quel rinvio, nello stesso sito, solo verso un documento
+   (`uploaddownloadservlet`, `jasperservlet`, `get_pdf`, `refertostream`, `mimetype=application/pdf`, o un
+   percorso che finisce in `.pdf`), presi **solo** dal meta refresh e dai `src` di frame, iframe, embed e object —
+   mai da un link, un modulo, un `window.open` o il testo di uno script —, mai un modulo che scrive (`ccsForm`,
+   `Insert`, `Delete`, `Update`) né un'uscita. Un rinvio HTTP (302) non si segue mai da sé (`redirect: "manual"`):
+   la lettura si ferma e lo si annota; così un passo rifiutato. Tutto il resto è un'eccezione, annotata: niente POST, niente
    moduli, niente clic sui bottoni del gestionale, niente schede (nemmeno di sottofondo), niente replica del
    visualizzatore, niente portale (un rinvio fuori dal sito si ferma lì: «Il referto si apre dall'icona del
    gestionale»). Al service worker la pagina chiede solo gli errori, pdf.js e i referti salvati su quel PC
@@ -3303,13 +3306,15 @@ col nome soltanto (mai mentre scrive).
     **per scheda**: pulisce la scheda in cui è comparso il login, non le altre schede aperte.
     **⋯ → Dimentica i dati…** toglie tutto questo in una volta, in tutte le schede aperte.
     Su un PC condiviso: usa un profilo Chrome tuo e chiudi il browser a fine turno.
-    **Sul PC dell'infermeria (la Stampa Infermeria, 3.99.3)** la Tabella esami non scrive niente che resti
-    nel sito del gestionale: tutto quello che tiene (i valori letti, il testo dei referti letti, quando ha
-    letto, l'altezza del riquadro) sta nel `sessionStorage` **della scheda** (chiavi `psassist:` e
-    `psassist-inf:`), che muore con la scheda — mai nel `localStorage`, mai nello specchio del tabellone,
-    mai nella scheda clinica dell'archivio. I **PDF dei referti** letti con «⭳ Carica i referti» stanno nella
-    memoria dell'estensione (`storage.local`, `ref:<id>`, per episodio, 24 ore), la **mappa condivisa** in
-    memoria e in `storage.session` (mai su disco nella memoria dell'estensione). Le **12 ore** (si toglie
+    **Sul PC dell'infermeria (la Stampa Infermeria, 3.99.3)** la Tabella esami non scrive **niente** nel sito del
+    gestionale (né `localStorage` né `sessionStorage`): i valori letti, il testo dei referti, il Registro e i **PDF
+    dei referti** letti con «⭳ Carica i referti» stanno in memoria nella pagina e, per ritrovarli quando il
+    gestionale ricarica, nello **`storage.session` del service worker** (che le pagine del gestionale non
+    leggono: in questa build non è aperto a loro; muore con Chrome) — **per episodio e per chi è nel gestionale**
+    (un'impronta del nome della testata, `infermeria-sw.js`): un altro utente sullo stesso PC non riceve niente di
+    quello che ha letto un altro, rilegge col suo accesso; senza sapere chi è, niente si tiene. Al più 30 episodi
+    e 30 referti (24 ore). Mai nello specchio del tabellone, mai nella scheda clinica dell'archivio, mai in
+    `storage.local`. La **mappa condivisa** sta in memoria e in `storage.session`. Le **12 ore** (si toglie
     da sola) e **«Disinstalla»** dal telefono tolgono tutto: le chiavi della Tabella da ogni scheda aperta del
     gestionale (`disPagine`, prima di svuotare) e, se nessuna è aperta ma una si carica prima che
     l'estensione se ne vada, da quella, prima di ogni altra cosa (`bootInfermeria`, `infermeria.tolta`); poi
@@ -3381,8 +3386,10 @@ col nome soltanto (mai mentre scrive).
     «Richieste Laboratorio/Radiologia» (un'infermiera nel gestionale del PC del medico) ma è **certa** — il
     modulo della scheda clinica (`AmbulatorioPSO`, `MVPG=PsoEpisodioClinicoAmbulatorio`) col suo episodio,
     l'indirizzo che non ne dice un altro, nessun altro episodio nella pagina (`paginaPaziente`) — la Tabella
-    esami c'è lo stesso, con **la sola scheda «Esami»** («Farmaci» solo se la pagina ha il suo pulsante
-    «Terapia»; «Richieste» mai), e all'apertura legge i valori come sempre (i referti solo da un clic). Il
+    esami c'è lo stesso, con **la sola scheda «Esami»** (niente Richieste, niente Farmaci), e all'apertura legge
+    i valori dalle finestre Risultati (i referti solo da un clic). Quello che legge **resta in quella scheda**: niente
+    portale in sottofondo, niente nell'archivio del PC (le schede cliniche), niente copie dei referti salvate, niente
+    per il telefono né per «Aggiorna da solo», e le copie che il medico ha già salvato non si mostrano lì. Il
     pannello resta quello della lista (nessun ordine, nessuna Richiesta, il telefono e la pausa come prima:
     `epDiQuesta` non cambia, la Tabella legge con `epLettura`). Il Registro dice sempre perché: «Tabella esami:
     montata — pagina senza i pulsanti delle richieste: solo Esami · pagina «MVPG» · …», o «non la metto: …»
@@ -3529,13 +3536,20 @@ col nome soltanto (mai mentre scrive).
     **«Mappa condivisa»** (le sue Impostazioni, spenta di default), il PC del medico le manda la mappa (cmd
     `mappa`, sul canale della stazione) quando cambia e ogni ~20 secondi (5 con la pagina della stazione aperta)
     finché la stazione c'è; la **risposta** della stazione porta i suoi spostamenti in coda `{aid, ep, dove,
-    base}` (al più 5); il PC li fa con la strada della coda del telefono (`ponteAzione`, **solo `posto`**: dalla
-    stazione nient'altro si accetta), una volta per numero, coi controlli su quello che la stazione aveva visto
-    (`base`): il primo vince, un secondo in conflitto (un'altra stazione, il medico sul PC) è rifiutato col
-    perché; l'esito torna col giro dopo («Non applicata: <motivo>»). La stazione non manda mai un comando. Il PC
-    smette (e una volta dice alla stazione di toglierla) quando il medico la spegne o quando è in **pausa** (un
-    altro utente nel gestionale); non manda più a una stazione scollegata, dimenticata, disinstallata o arrivata
-    all'ora in cui si toglie (`fino`). Sulla stazione la mappa sta in memoria e in `storage.session`; «Scollega»,
+    base}` (al più 5); il PC li fa nella scheda del gestionale (`ponteAzione` di 75-ponte.js, **solo `posto`**: dalla
+    stazione nient'altro si accetta), una volta per numero — in un registro **suo** (`stazione.mappa.aid` in
+    `storage.session`, al più 300 numeri, 12 ore; mai quello del telefono) —, coi controlli su quello che la
+    stazione aveva visto (`base`): il primo vince, un secondo in conflitto (un'altra stazione, il medico sul PC) è
+    rifiutato col perché; l'esito torna col giro dopo («Non applicata: <motivo>»), e un giro subito parte solo per
+    un esito nuovo (uno spostamento già visto, rimandato, non fa girare niente). Prima di **ogni** spostamento si
+    ricontrolla tutto: la mappa ancora accesa per quella stazione, non scollegata, prima della sua ora, il PC non in
+    sola lettura né in pausa; e al più **5 spostamenti ogni 20 secondi** per stazione (gli altri rifiutati, non in
+    coda). La stazione non manda mai un comando. **La pausa** vale anche senza iPhone: la mappa si accende per chi è
+    nel gestionale in quel momento (la testata delle sue pagine), e con un altro nome nella testata (o nessuno da
+    un'ora) il PC smette di mandarla e di fare spostamenti finché non torna lui. Il PC smette (e una volta dice alla
+    stazione di toglierla) quando il medico la spegne o in pausa; non manda più a una stazione scollegata,
+    dimenticata, disinstallata o arrivata all'ora in cui si toglie (`fino`). Nella mappa solo chi è adesso nella
+    lista del PS (né episodi precedenti, né chi non si vede da 12 ore) e chi è al triage sulla mappa. Sulla stazione la mappa sta in memoria e in `storage.session`; «Scollega»,
     la revoca, le 12 ore e «Disinstalla» la tolgono. Vecchia di un minuto: «non aggiornata dalle HH:MM», niente
     trascinamento. Prova: `test/nodo/mappa-condivisa.mjs`.
 22. **«Accetta in ambulatorio» dal telefono: la freccia della lista del triage, una volta, e vista.**

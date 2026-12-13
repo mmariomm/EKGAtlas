@@ -144,7 +144,7 @@ export function pannello(api, w, { esiti = [], conPortale = true } = {}) {
   const p = new api.Pannello();
   Object.assign(p, {
     episodeId: "EP1", esiti, storico: null, rottiTab: new Set(), refBusy: {}, soloAlterati: false, _refreshAll: null, notaPortale: "",
-    log: () => {}, render: () => {}, cfNoto: () => "", conPortale: () => conPortale, pageType: "patient", epDiQuesta: () => "EP1", epLettura: () => "EP1",
+    log: () => {}, render: () => {}, cfNoto: () => "", conPortale: () => conPortale, pageType: "patient", epDiQuesta: () => "EP1", epLettura: () => "EP1", soloQui: () => false,
     storicoAltri: "", storicoDaConfermare: false, storicoVia: "",
     vistoKey: (id) => `visto.EP1.${id}`, risKey: (id) => `ris.EP1.${id}`, segnaVisto: () => {},
     // (la scheda di questo paziente come la sceglie schedaMia: l'episodio, il codice fiscale, il nome)

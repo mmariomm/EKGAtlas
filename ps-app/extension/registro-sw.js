@@ -142,7 +142,7 @@ async function annForseOra(evento, aperta) {
 chrome.runtime.onMessage.addListener((msg, sender) => {
   if (!msg || typeof msg !== "object" || typeof msg.t !== "string") return;
   const pagina = !!sender && typeof sender.url === "string" && sender.url.startsWith(chrome.runtime.getURL(""));
-  if (msg.t === "ponteSveglia") annForse().catch(() => {});
+  if (msg.t === "ponteSveglia" && self.PSA_INFERMERIA !== true) annForse().catch(() => {});   // (la build Infermeria: le pagine del gestionale non svegliano niente)
   else if (pagina && (msg.t === "stazioneStato" || msg.t === "ponteStato")) annForse({ aperta: true }).catch(() => {});
 });
 chrome.storage.onChanged.addListener((ch, area) => {

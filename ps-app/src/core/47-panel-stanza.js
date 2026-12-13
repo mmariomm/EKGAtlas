@@ -16,6 +16,9 @@
     // (3.99.3) L'episodio da LEGGERE (la Tabella esami, la lettura del laboratorio all'apertura): quello di epDiQuesta,
     // o — sulla pagina di un paziente certa ma senza i pulsanti delle richieste (paginaPaziente: un login che non
     // ordina, o la build Infermeria) — il suo. Mai per ordinare: ordini, Richieste e telefono guardano epDiQuesta.
+    // (3.99.3) Una pagina «solo Esami» della build del medico (un login che non ordina): quello che si legge resta in
+    // questa scheda — niente portale, niente archivio del PC, niente copie dei referti salvate, niente per il telefono.
+    soloQui() { return !INFERMERIA && !!this.soloEsami && !this.epDiQuesta(); }
     epLettura() { return this.epDiQuesta() || (this.soloEsami && this.soloEsami.ep && this.soloEsami.ep === this.episodeId ? this.episodeId : ""); }
     listaPs() { return this.pageType === "patient" && !(this.entry && (this.entry.labUrl || this.entry.radioUrl)); }
     // Richieste | Esiti nella fila delle schede: dove c'è un paziente — la sua

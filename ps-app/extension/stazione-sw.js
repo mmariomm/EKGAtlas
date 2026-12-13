@@ -1327,12 +1327,30 @@ function staMossa(a) {
 }
 
 // ---- sul PC del medico
-const stmPausa = () => typeof pt !== "undefined" && !!pt && !!pt.coppia && !!pt.coppia.pausa;
-const stmMappaVuole = (x) => stmAttiva(x) && x.coppia.mappa === true;
+// La pausa: quella del telefono (un altro utente nel gestionale, con un iPhone associato: ponte-sw.js), e — anche senza
+// telefono — chi è nel gestionale su questo PC adesso (la testata delle sue pagine: «ponte.operatore» in storage.session,
+// che le pagine dicono a ogni caricamento) diverso da chi ha acceso la mappa (`mappaOp` nella coppia), o non saputo da
+// un'ora: allora niente mappa e niente spostamenti, finché non torna lui.
+const STA_OP_FRESCO = 3600e3;
+const stmChi = (n) => String(n || "").toUpperCase().replace(/[^A-ZÀ-Ý0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+async function stmOperatore() {
+  const o = (await chrome.storage.session.get("ponte.operatore").catch(() => ({})))["ponte.operatore"];
+  return o && typeof o.nome === "string" && staOra() - (Number(o.ts) || 0) < STA_OP_FRESCO ? stmChi(o.nome) : "";
+}
+const stmPausaTel = () => typeof pt !== "undefined" && !!pt && !!pt.coppia && !!pt.coppia.pausa;
+const stmSolaLettura = () => typeof ponteSolaLettura === "function" ? ponteSolaLettura() : (typeof self !== "undefined" && self.PSA_SOLA_LETTURA === true);
 // perché adesso no ("" = sì)
 // (all'ora che la stazione ha detto per togliersi, `fino`, niente più: senza aspettare il margine di staScaduta)
-const stmMappaPerche = (x) => (!stmAttiva(x) ? "stazione non attiva" : Number.isFinite(x.coppia.fino) && staOra() >= x.coppia.fino ? "si toglie"
-  : x.coppia.mappa !== true ? "spenta" : stmPausa() ? "pausa" : !x.presa.pari ? "assente" : "");
+async function stmMappaPerche(x) {
+  if (!stmAttiva(x)) return "stazione non attiva";
+  if (Number.isFinite(x.coppia.fino) && staOra() >= x.coppia.fino) return "si toglie";
+  if (x.coppia.mappa !== true) return "spenta";
+  if (stmSolaLettura()) return "sola lettura";
+  if (stmPausaTel()) return "pausa";
+  if (!x.coppia.mappaOp || (await stmOperatore()) !== x.coppia.mappaOp) return "pausa";
+  if (!x.presa.pari) return "assente";
+  return "";
+}
 // La mappa dal gestionale (una scheda del medico: mappaStazione, 75-ponte.js), al più una volta per giro
 async function stmMappaDalGestionale() {
   if (typeof ponteSuScheda !== "function") return null;
@@ -1347,12 +1365,12 @@ async function stmMappaGiroOra(forza) {
   await staCaricato;
   let m;   // (una lettura sola per giro, per tutte)
   for (const x of [...stm.stazioni.values()]) {
-    const perche = stmMappaPerche(x);
+    const perche = await stmMappaPerche(x);
     if (perche) {
       // spenta o in pausa: la stazione la toglie (una volta) — la stazione assente non la sente, e la sua si fa vecchia da sé
-      if ((perche === "spenta" || perche === "pausa") && x.mappaVista && x.presa.pari) {
+      if ((perche === "spenta" || perche === "pausa" || perche === "sola lettura") && x.mappaVista && x.presa.pari) {
         const s = await stmSessione(x);
-        const r = s ? await stmChiedi(x, s, { cmd: "mappa", spenta: perche }, STA_ATTESA.esito) : null;
+        const r = s ? await stmChiedi(x, s, { cmd: "mappa", spenta: perche === "spenta" ? "spenta" : "pausa" }, STA_ATTESA.esito) : null;
         if (r && r.ok) { x.mappaVista = false; x.mappaFirma = ""; }
       }
       continue;
@@ -1375,27 +1393,68 @@ async function stmMappaManda(x, m) {
   x.mappaGuarda = !!(r.dati && r.dati.guarda);
   const mosse = (Array.isArray(r.dati && r.dati.mosse) ? r.dati.mosse : []).slice(0, STA_MAPPA_CODA).map(staMossa).filter(Boolean);
   if (!mosse.length) return true;
-  for (const a of mosse) x.mappaEsiti = [...(x.mappaEsiti || []), await stmMappaFai(x, a)];
-  // gli esiti, e la mappa di adesso: subito, non fra 20 secondi
-  setTimeout(() => stmMappaGiro(true).catch(() => {}), 0);
+  let nuove = 0;
+  for (const a of mosse) {
+    const e = await stmMappaFai(x, a);
+    if (!e.rivisto) nuove++;
+    delete e.rivisto;
+    // (lo stesso esito già in coda per la stazione non si ripete)
+    if (!(x.mappaEsiti || []).some((y) => y.aid === e.aid)) x.mappaEsiti = [...(x.mappaEsiti || []), e];
+  }
+  // gli esiti, e la mappa di adesso: subito, non fra 20 secondi — solo se c'è qualcosa di NUOVO (spostamenti già visti,
+  // rimandati dalla stazione, non fanno un giro subito: niente ciclo stretto)
+  if (nuove) setTimeout(() => stmMappaGiro(true).catch(() => {}), 0);
   return true;
 }
-// Uno spostamento della stazione, sul PC: la strada della coda del telefono (ponteAzione, ponte-sw.js), solo `posto`.
+// I numeri degli spostamenti delle stazioni, e com'è finita: un registro SUO (mai quello del telefono, ponte.azioni), in
+// storage.session, al più STA_AID_MAX numeri e STA_AID_MS: rimandato, lo stesso esito, niente rifatto.
+const STA_AID = "stazione.mappa.aid", STA_AID_MAX = 300, STA_AID_MS = 12 * 3600e3;
+const STA_MAPPA_BUDGET = { n: 5, ms: 20e3 };   // al più 5 spostamenti ogni 20 secondi per stazione: gli altri rifiutati
+const stmAidFila = { p: Promise.resolve() };
+const stmAidLeggi = async () => (await chrome.storage.session.get(STA_AID).catch(() => ({})))[STA_AID] || {};
+const stmAidSegna = (aid, r) => staInFila(stmAidFila, async () => {
+  const t = await stmAidLeggi(), ora = staOra();
+  delete t[aid];
+  t[aid] = { ts: ora, r };   // (in fondo: l'ordine delle chiavi è quello d'arrivo — i più vecchi in cima)
+  const tutte = Object.keys(t).filter((k) => ora - (Number(t[k] && t[k].ts) || 0) < STA_AID_MS).slice(-STA_AID_MAX);
+  await chrome.storage.session.set({ [STA_AID]: Object.fromEntries(tutte.map((k) => [k, t[k]])) });
+});
+// Uno spostamento della stazione, sul PC: i cancelli di ponteRisposta per una scrittura dei dati di PS Assist (la sola
+// lettura, la pausa — anche senza telefono: chi è nel gestionale —), la mappa ancora accesa per QUESTA stazione (ogni
+// volta: lo spegnimento, la revoca o l'ora in cui si toglie che arrivano a metà valgono subito), il tetto; poi la scheda
+// del gestionale (ponteSuScheda «azione», ponteAzione in 75-ponte.js: solo `posto`, coi controlli su `base`).
 async function stmMappaFai(x, a) {
-  if (stmPausa()) return { aid: a.aid, ok: false, errore: "il PC del medico è in pausa: un altro utente nel gestionale" };
-  if (typeof ponteAzione !== "function") return { aid: a.aid, ok: false, errore: "il PC del medico non può farlo adesso" };
-  const r = await ponteAzione({ cmd: "azione", aid: a.aid, tipo: "posto", ep: a.ep, dove: a.dove, base: a.base }).catch(() => null);
+  const no = (errore) => ({ aid: a.aid, ok: false, rifiutata: true, errore });
+  const prima = (await stmAidLeggi())[a.aid];
+  if (prima && prima.r) return { ...prima.r, rivisto: true };
+  const perche = await stmMappaPerche(x);
+  if (perche && perche !== "assente") {
+    return no(perche === "pausa" ? "il PC del medico è in pausa: un altro utente nel gestionale" : perche === "sola lettura" ? "il PC del medico è in sola lettura"
+      : "la mappa non è più condivisa con questa stazione");
+  }
+  const ora = staOra();
+  x.mappaBudget = (x.mappaBudget || []).filter((t) => ora - t < STA_MAPPA_BUDGET.ms);
+  if (x.mappaBudget.length >= STA_MAPPA_BUDGET.n) return no("troppi spostamenti in pochi secondi: rifallo fra un momento");
+  x.mappaBudget.push(ora);
+  if (typeof ponteSuScheda !== "function") return no("il PC del medico non può farlo adesso");
+  const r = await ponteSuScheda("azione", { aid: a.aid, tipo: "posto", ep: a.ep, dove: a.dove, base: a.base }).catch(() => null);
+  let e;
   if (r && r.ok) {
     stmNota(`${stmEtichetta(x)}: un posto sulla mappa${r.dati && r.dati.esito === "gia" ? " (già così)" : ""}`);
-    return { aid: a.aid, ok: true };
-  }
-  return { aid: a.aid, ok: false, errore: corto((r && r.errore) || "il PC del medico non ha risposto", 160), ...(r && r.rifiutata ? { rifiutata: true } : {}) };
+    e = { aid: a.aid, ok: true };
+  } else e = { aid: a.aid, ok: false, errore: corto((r && r.errore) || "il PC del medico non ha risposto", 160), ...(r && r.rifiutata ? { rifiutata: true } : {}) };
+  // (si ricorda com'è finita: fatta, o rifiutata — un «non adesso» del gestionale no: la stazione lo vede, e lo rifà se vuole)
+  if (e.ok || e.rifiutata) await stmAidSegna(a.aid, e).catch(() => {});
+  return e;
 }
 // «Mappa condivisa» per una stazione (Impostazioni del PC del medico)
 async function stazioneMappa(id, si) {
   const x = stmDi(id);
   if (!x || !stmAttiva(x)) return { ok: false, why: "stazione non trovata" };
-  await stmSalva(x, { mappa: si === true });
+  // (chi l'accende: chi è nel gestionale adesso — con un altro utente la mappa si ferma, stmMappaPerche)
+  const op = si === true ? await stmOperatore() : "";
+  if (si === true && !op) return { ok: false, why: "Non so chi è nel gestionale su questo PC: apri una sua pagina, poi riprova" };
+  await stmSalva(x, si === true ? { mappa: true, mappaOp: op } : { mappa: false });
   await stmScriviStato();
   stmMappaGiro(true).catch(() => {});
   return { ok: true };
@@ -1454,6 +1513,8 @@ async function stzMappaSposta(msg) {
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!msg || typeof msg !== "object" || typeof msg.t !== "string" || !msg.t.startsWith("stazione")) return;
   if (!String(sender && sender.url || "").startsWith(chrome.runtime.getURL(""))) return reply({ ok: false, why: "non da qui" }), true;
+  // (3.99.3) la build Infermeria è solo stazione: niente di quello che fa il PC del medico (rinominare, la mappa per una stazione)
+  if (typeof self !== "undefined" && self.PSA_INFERMERIA === true && !["stazioneStato", "stazioneVisto", "stazioneOfferta", "stazioneNome", "stazioneScollega", "stazioneSposta"].includes(msg.t)) return reply({ ok: false, infermeria: true }), true;
   const fai = (fn) => { staCaricato.then(fn).then(reply, (e) => reply({ ok: false, why: corto(e && e.message || e, 80) })); return true; };
   // (la pagina della stazione aperta: la stazione sta sul ponte; e, ogni mezz'ora, la prova dell'aiutante)
   if (msg.t === "stazioneStato") {

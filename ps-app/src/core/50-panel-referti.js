@@ -101,10 +101,10 @@
       const storico = await this.storicoInSottofondo();
       return lette || !!storico;
     }
-    conPortale() { return !INFERMERIA && this.pageType !== "vista" && hasExt() && !!this.nomePaziente() && !!this.linkStorico(); }
+    conPortale() { return !INFERMERIA && !this.soloQui() && this.pageType !== "vista" && hasExt() && !!this.nomePaziente() && !!this.linkStorico(); }
 
     async caricaStorico() {
-      if (INFERMERIA) return;   // (la build Infermeria: niente scheda clinica né portale)
+      if (INFERMERIA || this.soloQui()) return;   // (né la build Infermeria, né una pagina «solo Esami»: niente archivio del PC)   // (la build Infermeria: niente scheda clinica né portale)
       // (anche su una pagina «altra» del suo paziente: la scheda in archivio, da leggere e basta)
       if (!(this.pageType === "patient" || (this.pageType === "vista" && this.epDiQuesta())) || !hasExt()) return;
       const prima = (this.storico?.letto || 0) + "|" + this.storicoAltri;
@@ -124,6 +124,7 @@
     }
 
     async refreshRefCache() {
+      if (this.soloQui()) return;   // (una pagina «solo Esami»: le copie salvate dal medico non si mostrano qui)
       const ids = this.refertiMostrati().map((e) => e.id);
       if (!hasExt() || !ids.length) return;
       const r = await ask({ t: "listRef", ep: this.episodeId, ids });
@@ -284,12 +285,13 @@
         // un sistema che si è già visto stare nel portale (ECG, RIS) ci va
         // diretto: chiedere di nuovo il link al gestionale solo per scoprire
         // che rimanda là sarebbe una richiesta in più
-        if (!INFERMERIA && nelPortale(e)) return { buf: await this.refertoDalPortale(e), salvato: true };
+        if (!INFERMERIA && !this.soloQui() && nelPortale(e)) return { buf: await this.refertoDalPortale(e), salvato: true };
         buf = await (await fetchPdf(e.url, {})).blob.arrayBuffer();
       } catch (err) {
         if (err?.name === "AbortError" || !hasExt()) throw err;
-        // (3.99.3) la build Infermeria: né il portale (una scheda dietro), né il service worker che segue l'indirizzo
-        if (INFERMERIA) throw err && err.portale ? new StopError("Il referto sta nel portale", "si apre dall'icona del gestionale") : err;
+        // (3.99.3) la build Infermeria, e una pagina «solo Esami» della build del medico: né il portale (una scheda dietro),
+        // né il service worker che segue l'indirizzo
+        if (INFERMERIA || this.soloQui()) throw err && err.portale ? new StopError("Il referto sta nel portale", "si apre dall'icona del gestionale") : err;
         if (err && err.portale) {
           segnaPortale(e);
           return { buf: await this.refertoDalPortale(e), salvato: true };
@@ -306,6 +308,9 @@
         return { buf: bufDaB64(g.data), salvato: true };
       }
       if (!hasExt()) return { buf, salvato: false };
+      // (la build Infermeria senza sapere chi è nel gestionale, o una pagina «solo Esami» della build del medico: letto,
+      // mostrato in questa pagina, e non tenuto — niente copia per il PC né per il telefono)
+      if ((INFERMERIA && !INF_OP) || this.soloQui()) return { buf, salvato: true, soloQui: true };
       const res = await ask({ t: "cacheRef", id, ep, pk, data: bufB64(buf), size: buf.byteLength });
       if (res && res.ok) {
         this.refCache = { ...(this.refCache || {}), [id]: res.size || 1 };
@@ -477,7 +482,7 @@
     // pagina lo scarica e lo mostra da sé, e lo script del portale ne passa
     // una copia; la scheda si chiude. Nessuna richiesta nostra.
     async refertoDalPortale(e) {
-      if (INFERMERIA) throw new StopError("Non in questa build", "il portale");
+      if (INFERMERIA || this.soloQui()) throw new StopError("Non in questa build", "il portale");
       // con chi è e cosa si è chiesto: là, fra i PDF che il portale mostra, si tiene il suo
       const chi = this.identitaPaz();
       const r = await ask({ t: "apriRefertoSotto", url: e.url, id: e.id, ep: this.episodeId, pk: this.chiavePaz(),
