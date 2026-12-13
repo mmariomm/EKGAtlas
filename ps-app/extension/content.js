@@ -69,7 +69,7 @@
 
   // ================================================================ CONFIG
   const APP = "PS Assist";
-  const VERSION = "3.98.1";
+  const VERSION = "3.98.2";
   const NS = "psassist:"; // storage namespace
   // La build «mini» (PS Assist · Lettura e stampa): sola lettura. La bandiera
   // la mette sola-lettura.js, caricato prima di content.js (vedi manifest). Qui
@@ -2935,9 +2935,20 @@
   const CF_UNO = /\b[A-Z]{6}[0-9LMNPQRSTUV]{2}[A-Z][0-9LMNPQRSTUV]{2}[A-Z][0-9LMNPQRSTUV]{3}[A-Z]\b/;
   const ICO_COPIA = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>';
   const ICO_FATTO = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5"/></svg>';
+  // (in stampa non c'è: un foglio stampato dal gestionale non porta niente di nostro. Il registratore la
+  // salta, come il pannello: data-psassist="cf", sull'icona e sulla sua regola di stampa — registra-pagina.js)
+  function iconaCfStampa(doc) {
+    if (doc.getElementById("psassist-cf-stampa")) return;
+    const st = doc.createElement("style");
+    st.id = "psassist-cf-stampa";
+    st.setAttribute("data-psassist", "cf");
+    st.textContent = "@media print { .psassist-cf { display: none !important; } }";
+    (doc.head || doc.documentElement).appendChild(st);
+  }
   function iconaCf(doc = document) {
     const r = riquadroPaziente(doc);
     if (!r || r.querySelector(".psassist-cf")) return;
+    iconaCfStampa(doc);
     const giro = doc.createTreeWalker(r, NodeFilter.SHOW_TEXT);
     for (let n = giro.nextNode(); n; n = giro.nextNode()) {
       const m = CF_UNO.exec((n.nodeValue || "").toUpperCase());
@@ -2946,6 +2957,7 @@
       const dopo = n.splitText(m.index + cf.length);
       const b = doc.createElement("span");
       b.className = "psassist-cf";
+      b.setAttribute("data-psassist", "cf");
       b.setAttribute("role", "button");
       b.tabIndex = 0;
       b.title = "Copia il codice fiscale";
@@ -7517,38 +7529,21 @@
     .tlab { flex: 1 1 auto; font-size: 12px; color: #35506B; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
     .ricetta .lbl { margin-top: 12px; }
     .ricetta .lbl:first-child { margin-top: 0; }
-    .ricpref, .ricris { display: flex; flex-wrap: wrap; gap: 5px; }
-    .ricchip { border: 1px solid #C4D0DC; background: #fff; color: var(--testo); border-radius: 999px; padding: 6px 11px; font: 600 11.5px/1.2 inherit; cursor: pointer; text-align: left; }
-    .ricchipw { display: inline-flex; align-items: center; gap: 1px; }
-    .ricchipw.fisso { cursor: grab; }
-    .ricpin { border: 0; background: none; cursor: pointer; padding: 2px 3px; font-size: 11px; opacity: .35; filter: grayscale(1); }
-    .ricpin.on, .ricpin:hover, .ricpin:focus-visible { opacity: 1; filter: none; }
-    .ricchip:hover, .ricrisv:hover { border-color: var(--azione); color: var(--azione); }
-    .ricchip.on, .ricrisv.on { background: var(--azione); border-color: var(--azione); color: #fff; }
+    .ricris { display: flex; flex-wrap: wrap; gap: 5px; }
+    .ricrisv:hover { border-color: var(--azione); color: var(--azione); }
+    .ricrisv.on { background: var(--azione); border-color: var(--azione); color: #fff; }
     .ricris { flex-direction: column; flex-wrap: nowrap; margin-top: 6px; max-height: 210px; overflow: auto; }
     .ricrisv { border: 1px solid #E3E8EF; background: #fff; color: var(--testo); border-radius: 8px; padding: 6px 9px; font: 12px/1.3 inherit; cursor: pointer; text-align: left; }
     .ricrisv b { font-variant-numeric: tabular-nums; margin-right: 4px; }
-    .rictipo { font-style: normal; font-size: 11px; font-weight: 700; color: #6A4C93; background: #F3EEFA; border-radius: 999px; padding: 1px 7px; white-space: nowrap; }
-    .ricrisv.on .rictipo { background: #fff; }
     .riccerca { display: flex; gap: 6px; }
-    .riccerca input, .ricquesito { flex: 1 1 auto; min-width: 0; border: 1px solid #D9E2EC; border-radius: 8px; padding: 7px 9px; font: 12.5px/1.3 inherit; color: var(--testo); }
-    .ricquesito { display: block; width: 100%; box-sizing: border-box; margin-bottom: 10px; }
-    .riccerca input:focus, .ricquesito:focus { outline: 2px solid var(--azione); outline-offset: 1px; }
+    .riccerca input { flex: 1 1 auto; min-width: 0; border: 1px solid #D9E2EC; border-radius: 8px; padding: 7px 9px; font: 12.5px/1.3 inherit; color: var(--testo); }
+    .riccerca input:focus { outline: 2px solid var(--azione); outline-offset: 1px; }
     .ricbtn { border: 1px solid var(--azione); background: #fff; color: var(--azione); border-radius: 8px; padding: 6px 12px; font: 700 12px/1 inherit; cursor: pointer; }
     .ricbtn:disabled, .ricetta .btn:disabled { opacity: .45; cursor: default; }
     .ricvoci { display: flex; flex-direction: column; gap: 4px; }
     .ricv { display: flex; align-items: center; gap: 8px; border: 1px solid #EDF1F6; border-radius: 8px; padding: 5px 6px 5px 9px; font-size: 12px; }
-    .ricv.concampi { flex-wrap: wrap; }
-    .ricv.concampi .ricvd { flex-basis: 0; }
-    .riccampi { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 4px; margin-top: -4px; }
-    .riccampo { display: inline-flex; align-items: center; max-width: 100%; background: var(--att-f); color: var(--testo); border-radius: 6px; padding: 0 0 0 6px; font-size: 11px; line-height: 18px; white-space: nowrap; }
-    .riccampot { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-    .riccampo .ricx { font-size: 11px; padding: 0 4px; }
     .ricvd { flex: 1 1 auto; min-width: 0; font-weight: 600; color: var(--testo); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .ricvd i { font-style: normal; font-weight: 400; color: var(--neutro); font-variant-numeric: tabular-nums; }
-    .ricq { display: flex; align-items: center; gap: 4px; color: var(--neutro); }
-    .ricq input { width: 46px; border: 1px solid #D9E2EC; border-radius: 6px; padding: 3px 5px; font: 12px/1.2 inherit; }
-    .ricns { display: flex; align-items: center; gap: 4px; color: #35506B; white-space: nowrap; }
     .ricx { border: 0; background: none; color: var(--neutro); cursor: pointer; font-size: 13px; padding: 2px 4px; }
     .ricnota { font-size: 11.5px; color: var(--neutro); margin-top: 6px; }
     .ricstato { margin-top: 8px; border-radius: 8px; padding: 8px 10px; font-size: 12.5px; background: #F4F8FB; color: var(--testo); border-left: 3px solid var(--azione); }
@@ -8700,7 +8695,6 @@
     // le voci del menu ⋯ (una per voce, stesso tratto) e i comandi che prima
     // erano emoji o glifi Unicode (🗑 🖨 ⟳ ↻ ↗): un dialetto solo
     affianca: ico('<rect x="1.8" y="2.8" width="12.4" height="10.4" rx="1.5"/><path d="M9.5 2.8v10.4M11.2 6h1.3M11.2 8.4h1.3"/>'),
-    ricetta: ico('<path d="M3.8 1.8h8.4v12.4H3.8z"/><path d="M6 5v5.2M6 5h1.8a1.5 1.5 0 0 1 0 3H6M7.6 8l2.6 3.2"/>'),
     terapia: ico('<g transform="rotate(-40 8 8)"><rect x="2" y="5.2" width="12" height="5.6" rx="2.8"/><path d="M8 5.2v5.6"/></g>'),
     esporta: ico('<path d="M8 10V2.5M5.2 5.3 8 2.5l2.8 2.8M2.5 10v3.5h11V10"/>'),
     importa: ico('<path d="M8 2.5V10M5.2 7.2 8 10l2.8-2.8M2.5 10v3.5h11V10"/>'),
@@ -8730,7 +8724,7 @@
   // Le schermate che si aprono dal menu ⋯: il nome e l'icona della loro voce,
   // in testa al posto delle schede. E il nome delle schede, per il ‹ che ci torna.
   const VISTE_MENU = { registrazioni: ["Registrazioni", "rec"],
-    iphone: ["iPhone", "tel"], ricetta: ["Ricetta SISS", "ricetta"], terapia: ["Terapia", "terapia"], consegne: ["Consegne", "dafare"],
+    iphone: ["iPhone", "tel"], terapia: ["Terapia", "terapia"], consegne: ["Consegne", "dafare"],
     etichetta: ["Etichetta", "etichetta"], diagnosi: ["Diagnosi", "diagnosi"] };
   const NOME_SCHEDA = { richieste: "Richieste", esiti: "Esiti", referto: "Esiti", eo: "EO", eotesto: "EO",
     dimissioni: "Dimissioni", dimtesto: "Dimissioni", dimimport: "Dimissioni", home: "Pazienti" };
@@ -9175,7 +9169,7 @@
     vistaMenu(v = this.view) {
       const m = VISTE_MENU[v];
       if (!m || this.runState || TABELLONE) return null;
-      if ((v === "ricetta" && !this.ricettaPossibile()) || (v === "terapia" && !this.terapiaPossibile()) || (v === "iphone" && !hasExt())) return null;
+      if ((v === "terapia" && !this.terapiaPossibile()) || (v === "iphone" && !hasExt())) return null;
       return { nome: m[0], ico: m[1] };
     }
     // …e il suo ‹ torna alla scheda da cui si è venuti (non a «Tutti i pazienti»)
@@ -11484,7 +11478,6 @@
       else if (this.view === "dimimport") body = this.viewDimImport();
       else if (this.view === "eo") body = this.viewEo();
       else if (this.view === "registrazioni") body = this.viewRegistrazioni();
-      else if (this.view === "ricetta" && this.ricettaPossibile()) body = this.viewRicetta();
       else if (this.view === "terapia" && this.terapiaPossibile()) body = this.viewTerapia();
       else if (this.view === "consegne") body = this.viewConsegne();
       else if (this.view === "diagnosi") body = this.viewDiagnosi();
@@ -11520,7 +11513,7 @@
       // whose data is on screen must be answerable at a glance, always:
       // patient in the title, episode always next to the section name.
       const inHome = (!this.runState || resoTab) && this.view === "home";
-      const section = this.runState && !resoTab ? "" : { richieste: "Richieste", esiti: "Esiti", referto: "Referto", dimissioni: "Dimissioni", dimtesto: "Dimissioni", dimimport: "Dimissioni", eo: "EO", eotesto: "EO", registrazioni: "Registrazioni", consegne: "Consegne", diagnosi: "Diagnosi", etichetta: "Etichetta", iphone: "iPhone", ricetta: "Ricetta", terapia: "Terapia" }[this.view] || "";
+      const section = this.runState && !resoTab ? "" : { richieste: "Richieste", esiti: "Esiti", referto: "Referto", dimissioni: "Dimissioni", dimtesto: "Dimissioni", dimimport: "Dimissioni", eo: "EO", eotesto: "EO", registrazioni: "Registrazioni", consegne: "Consegne", diagnosi: "Diagnosi", etichetta: "Etichetta", iphone: "iPhone", terapia: "Terapia" }[this.view] || "";
       // (i fogli di dimissione sono modelli, ma chi va a casa è questo paziente:
       // l'intestazione lo dice anche lì)
       const inDim = this.view === "dimissioni" || this.view === "dimtesto" || this.view === "dimimport";
@@ -12231,7 +12224,7 @@
     }
     // la schermata dei Pazienti: quella che non è nessun'altra
     inPazienti() {
-      return !this.runState && !["esiti", "referto", "dimissioni", "dimtesto", "dimimport", "eo", "eotesto", "registrazioni", "consegne", "etichetta", "iphone", "richieste", "stampa", "ricetta", "terapia", "diagnosi"].includes(this.view);
+      return !this.runState && !["esiti", "referto", "dimissioni", "dimtesto", "dimimport", "eo", "eotesto", "registrazioni", "consegne", "etichetta", "iphone", "richieste", "stampa", "terapia", "diagnosi"].includes(this.view);
     }
     // In fondo alla fila delle schede, solo in Modifica: + Letto, + Sedia,
     // + Area e Fine. Si entra in Modifica dal menu «⋯».
@@ -15923,11 +15916,7 @@
       return `
         ${this.icdHtml()}
         ${this.apertiHtml()}
-        ${this.ricettaPossibile() ? `
-        <div class="sec">
-          <div class="lbl">Ricetta SISS</div>
-          <button type="button" class="dnuovo" id="dimricetta" title="Farmaci (e visite) preparati nel Prescrittivo del SISS, fino all'Anteprima: Registra lo premi tu"><span class="dplus" aria-hidden="true">℞</span>Prepara la ricetta nel SISS</button>
-        </div>` : ""}
+        ${this.ricettaPossibile() ? this.ricettaHtml() : ""}
         <div class="sec">
           <div class="lbl">Fogli di dimissione (${chiavi.length})</div>
           <div class="dlist">${righe}
@@ -16490,47 +16479,44 @@
       this.render();
     }
 
-    // ⋯ → Ricetta SISS. Si scelgono i farmaci (i preferiti, che si imparano da
-    // soli dalle Anteprime del SISS, o la ricerca — quella del SISS, scritta
-    // nella sua scheda), quantità e «non sostituibile», un quesito; «Prepara
-    // nel SISS» li fa scrivere nel Prescrittivo (ricetta-sw.js, ricetta-siss.js)
-    // fino all'Anteprima. Registra lo preme il medico, nel SISS. Qui niente del
-    // paziente resta: codice fiscale e nome partono col tocco, e il service
-    // worker li butta appena la ricetta finisce.
+    // Dimissioni → «Apri SISS prescrizioni» (3.98, al posto della ricerca dei
+    // farmaci: la ricetta la fa il medico, nel SISS). Lo stesso giro che la
+    // ricerca faceva partire (ricetta-sw.js, ricetta-siss.js): la scheda del
+    // Prescrittivo già entrata, o il menu del SISS davanti per entrare con la
+    // carta e «Prescrittivo Regionale» dal suo link; lì Nuova Prescrizione, il
+    // codice fiscale, l'intestazione controllata — e la scheda davanti al
+    // medico. Nessun farmaco scelto né scritto da noi. Qui niente del paziente
+    // resta: codice fiscale e nome partono col tocco, e il service worker li
+    // butta appena la richiesta finisce.
     // (anche sulle altre pagine del paziente, la dimissione per prima: il codice fiscale lo dà la sua testata)
     ricettaPossibile() { return hasExt() && (this.pageType === "patient" || this.pageType === "vista") && !!this.epDiQuesta() && !TABELLONE; }
     seguiRicetta() {
-      this.ric = this.ric || { voci: [], q: "", quesito: null };
-      this.ricJob = null; this.ricPref = [];
-      const leggi = () => Promise.all([chrome.storage.session.get("ricetta").catch(() => ({})), chrome.storage.local.get("ricetta.preferiti.v1").catch(() => ({}))]).then(([a, b]) => {
-        const prima = JSON.stringify([this.ricJob, this.ricPref]);
+      this.ricJob = null;
+      const leggi = () => chrome.storage.session.get("ricetta").catch(() => ({})).then((a) => {
+        const prima = JSON.stringify(this.ricJob);
         this.ricJob = a.ricetta || null;
-        // (i preferiti: i fissati 📌 nel tuo ordine, poi i più usati, poi i più recenti)
-        this.ricPref = (Array.isArray(b["ricetta.preferiti.v1"]) ? b["ricetta.preferiti.v1"] : []).filter((x) => x && x.codice)
-          .sort((x, y) => (Number(x.pin) || 1e9) - (Number(y.pin) || 1e9) || (Number(y.n) || 1) - (Number(x.n) || 1) || (y.ts || 0) - (x.ts || 0));
-        if (this.view === "ricetta" && JSON.stringify([this.ricJob, this.ricPref]) !== prima) this.ricRidisegna();
+        if (this.view === "dimissioni" && JSON.stringify(this.ricJob) !== prima) this.ricRidisegna();
         this.stripRicetta();
       }).catch(() => {});
       try {
         leggi();
-        chrome.storage.onChanged.addListener((ch, area) => { if ((area === "session" && ch.ricetta) || (area === "local" && ch["ricetta.preferiti.v1"])) leggi(); });
+        chrome.storage.onChanged.addListener((ch, area) => { if (area === "session" && ch.ricetta) leggi(); });
       } catch { /* senza la memoria dell'estensione niente ricetta */ }
     }
-    // il ridisegno non toglie il campo sotto le dita
+    // il ridisegno non toglie il campo sotto le dita (la ricerca della diagnosi, nella stessa scheda)
     ricRidisegna() {
       const a = this.root.activeElement, id = a && a.id, sel = a && typeof a.selectionStart === "number" ? [a.selectionStart, a.selectionEnd] : null;
       this.render();
-      const el = id && /^ric/.test(id) && this.root.getElementById ? this.root.getElementById(id) : null;
-      if (el) { el.focus({ preventScroll: true }); if (sel) { try { el.setSelectionRange(sel[0], sel[1]); } catch { /* campo numerico */ } } }
+      const el = id && this.root.getElementById ? this.root.getElementById(id) : null;
+      if (el && el !== this.root.activeElement) { el.focus({ preventScroll: true }); if (sel) { try { el.setSelectionRange(sel[0], sel[1]); } catch { /* niente */ } } }
     }
-    ricAttiva(j) { return !!j && ["attesa", "login", "identifico", "pronto", "compilo"].includes(j.stato); }
-    // La ricetta nel SISS parla nella stessa striscia degli ordini (e, a
-    // pannello aperto, nel chip in intestazione), non solo in ⋯ → Ricetta: a
-    // che punto è, e ⏹ la ferma; finita, com'è andata sulla pagina di quel
-    // paziente — pronta in Anteprima, «apri il SISS» (la scheda del SISS viene
-    // davanti da sola; il tocco serve se non ci è arrivata, o se sei tornato
-    // qui). Gli ordini vengono prima: la
-    // ricetta prende la striscia quando non ha altro da dire.
+    ricAttiva(j) { return !!j && ["attesa", "login", "identifico"].includes(j.stato); }
+    // La richiesta al SISS parla nella stessa striscia degli ordini (e, a
+    // pannello aperto, nel chip in intestazione): a che punto è, e ⏹ la ferma;
+    // finita, com'è andata sulla pagina di quel paziente — il paziente aperto
+    // nel SISS, «apri il SISS» (la scheda del SISS viene davanti da sola; il
+    // tocco serve se non ci è arrivata, o se sei tornato qui). Gli ordini
+    // vengono prima: la ricetta prende la striscia quando non ha altro da dire.
     stripRicetta() {
       if (LAVORO || TABELLONE) return;
       const j = this.ricJob;
@@ -16540,13 +16526,12 @@
       const finita = !!j && !attiva && !!j.fine && Date.now() - j.fine < 10 * 60e3 && j.ep === this.epDiQuesta() && this._ricLetta !== j.id;
       if (!attiva && !finita) { if (mia) { this._firmaRic = ""; this.segnala(null); } return; }
       const v = j.vista || {};
-      const davanti = j.stato === "anteprima" || j.stato === "inserite";
-      const tono = j.grave || j.stato === "errore" ? "err" : attiva ? (j.stato === "login" ? "warn" : "run") : davanti || j.stato === "fermo" ? "warn" : "ok";
-      const s = { tag: "Ricetta", testo: j.stato === "anteprima" ? "pronta in Anteprima: Registra lo premi tu" : v.testo || "", tono,
+      const tono = j.grave || j.stato === "errore" ? "err" : attiva ? (j.stato === "login" ? "warn" : "run") : j.stato === "fermo" ? "warn" : "ok";
+      const s = { tag: "Ricetta", testo: v.testo || "", tono,
         paziente: j.nome || (finita ? nomeInPagina() : ""), daRicetta: j.id,
-        ...(attiva ? { onStop: () => ask({ t: "ricettaFerma", id: j.id }), ferma: true, titoloStop: "Ferma la ricetta" }
+        ...(attiva ? { onStop: () => ask({ t: "ricettaFerma", id: j.id }), ferma: true, titoloStop: "Ferma" }
           : { onStop: () => { this._ricLetta = j.id; this._firmaRic = ""; this.segnala(null); }, titoloStop: "Chiudi l'avviso" }),
-        ...(j.worker != null && (davanti || j.stato === "compilo" || j.stato === "fermo")
+        ...(j.worker != null && (j.stato === "aperta" || j.stato === "identifico" || j.stato === "fermo")
           ? { azione: { label: "Apri il SISS", titolo: "Porta davanti la scheda del SISS", fn: () => ask({ t: "ricettaApri", id: j.id }) } } : {}) };
       const firma = JSON.stringify(s);
       if (mia && firma === this._firmaRic) return;
@@ -16562,160 +16547,30 @@
       const tutti = [...new Set(parti.join(" ").toUpperCase().match(new RegExp(CF_UNO.source, "g")) || [])];
       return tutti.length === 1 ? tutti[0] : "";
     }
-    // la ricetta di QUESTO paziente (l'episodio), o nessuna
+    // la richiesta di QUESTO paziente (l'episodio), o nessuna
     ricQui() { const j = this.ricJob; return j && j.ep === this.epDiQuesta() ? j : null; }
-    // un quesito già scritto in un campo «Diagnosi» della pagina, se ce n'è uno solo
-    ricDiagnosi() {
-      const c = [...document.querySelectorAll('textarea[name="DIAGNOSI"], input[name="DIAGNOSI"], textarea[name^="DIAGNOSI_"], input[name^="DIAGNOSI_"]')]
-        .map((x) => String(x.value || "").replace(/\s+/g, " ").trim()).filter(Boolean);
-      return c.length === 1 ? c[0].slice(0, 256) : "";
-    }
-    // (`cerca`: che cosa scrivere nella ricerca del SISS per ritrovarlo — la
-    // ricerca fatta, o la prima parola della descrizione)
-    // Farmaci (codice AIC, 9 cifre) o visite/esami (il codice della
-    // prestazione): una ricetta alla volta, mai mescolati (non è provato che il
-    // SISS li tenga insieme). Una visita non ha quantità né «non sostituibile».
-    ricTipoDi(codice) { return /^\d{9}$/.test(String(codice || "")) ? "farmaco" : "visita"; }
-    // il nome di un campo imparato del SISS (formcontrolname), in parole
-    ricCampoNome(k) {
-      const s = String(k || "");
-      return /^note?s?$/i.test(s) ? "Nota" : /posolog|dosag|dose/i.test(s) ? "Posologia" : /durat/i.test(s) ? "Durata" : /freq/i.test(s) ? "Frequenza" : s;
-    }
-    ricVoce(codice, descr, qta, cerca) {
-      const r = this.ric;
-      if (r.voci.some((v) => v.codice === codice) || r.voci.length >= 10) return;
-      const tipo = this.ricTipoDi(codice);
-      if (r.voci.some((v) => (v.tipo || "farmaco") !== tipo)) { this.message = "Una ricetta alla volta: farmaci o visite"; return; }
-      const parola = cerca || String(descr || "").split(/[*\s]/)[0];
-      r.voci.push(tipo === "farmaco" ? { codice, descr, tipo, qta: Math.max(1, Math.min(99, Number(qta) || 1)), ns: false, cerca: parola } : { codice, descr, tipo, cerca: parola });
-      return r.voci[r.voci.length - 1];
-    }
-    ricConVisite() { return !!this.ric && this.ric.voci.some((v) => v.tipo === "visita"); }
-    // il quesito: con le visite solo quello scritto da te (il campo «Diagnosi» della pagina non vale)
-    ricQuesito() { const r = this.ric; return !r ? "" : this.ricConVisite() && !r.quesitoMio ? "" : r.quesito || ""; }
-    viewRicetta() {
-      const r = this.ric || (this.ric = { voci: [], q: "", quesito: null });
-      if (r.quesito == null) r.quesito = this.ricDiagnosi();
+    // Il riquadro nelle Dimissioni: il bottone, la riga che dice che cosa fa, e
+    // com'è andata (le frasi di sempre: senza codice fiscale, un'altra in
+    // corso, «Entra nel SISS con la carta…», fermo, errore).
+    ricettaHtml() {
       const j = this.ricQui(), altro = this.ricAttiva(this.ricJob) && !j;
       const attiva = this.ricAttiva(j);
-      const cf = this.ricCf(), nome = nomeInPagina();
-      const scelti = new Set(r.voci.map((v) => v.codice));
-      const visite = this.ricConVisite();
-      const pref = (this.ricPref || []).map((p) => `<span class="ricchipw${p.pin ? " fisso" : ""}" data-ricw="${esc(p.codice)}"${p.pin ? ` draggable="true" title="Trascina per cambiare l'ordine (o Alt+← →)"` : ""}><button class="ricchip${scelti.has(p.codice) ? " on" : ""}" data-ricpref="${esc(p.codice)}" aria-pressed="${scelti.has(p.codice)}" title="${esc(p.codice)}${this.ricTipoDi(p.codice) === "visita" ? " · visita/esame" : ` · quantità ${esc(p.qta || 1)}${p.ns ? " · non sostituibile" : ""}${Object.entries(p.campi || {}).map(([k, v]) => ` · ${esc(this.ricCampoNome(k))}: ${esc(v)}`).join("")}`} · ${esc(p.n || 1)} volte">${esc(p.descr)}</button><button class="ricpin${p.pin ? " on" : ""}" data-ricpin="${esc(p.codice)}" aria-pressed="${!!p.pin}" aria-label="${p.pin ? "Togli da" : "Fissa fra"} i preferiti: ${esc(p.descr)}" title="${p.pin ? "Fissato: tocca per toglierlo (Alt+← → lo sposta)" : "Fissa in testa"}">📌</button></span>`).join("");
-      const ris = attiva && j.risultati && j.cerca && j.risultati.n === j.cerca.n ? j.risultati : null;
-      const risHtml = !ris ? "" : `<div class="ricris">${ris.voci.map((v) => `<button class="ricrisv${scelti.has(v.codice) ? " on" : ""}" data-ricadd="${esc(v.codice)}" data-descr="${esc(v.descr)}" data-tipo="${this.ricTipoDi(v.codice)}"><b>${esc(v.codice)}</b> ${esc(v.descr)}${this.ricTipoDi(v.codice) === "visita" ? ` <i class="rictipo">visita/esame</i>` : ""}</button>`).join("")
-        || `<div class="ricnota">Niente per «${esc(ris.q)}»${ris.why ? ` (${esc(ris.why)})` : ""}.</div>`}</div>`;
-      const righe = r.voci.map((v, i) => `
-        <div class="ricv${v.tipo !== "visita" && v.campi && Object.keys(v.campi).length ? " concampi" : ""}" data-ricriga="${esc(v.codice)}">
-          <span class="ricvd" title="${esc(v.codice)}">${esc(v.descr || v.codice)} <i>${esc(v.codice)}</i></span>
-          ${v.tipo === "visita" ? `<i class="rictipo">visita/esame</i>` : `
-          <label class="ricq">Qtà <input type="number" min="1" max="99" id="ricqta${i}" data-ricqta="${i}" value="${esc(v.qta)}" aria-label="Quantità di ${esc(v.descr)}"></label>
-          <label class="ricns"><input type="checkbox" id="ricns${i}" data-ricns="${i}"${v.ns ? " checked" : ""}> non sostituibile</label>`}
-          <button class="ricx" data-ricvia="${i}" title="Togli" aria-label="Togli ${esc(v.descr)}">✕</button>
-          ${v.tipo !== "visita" && v.campi && Object.keys(v.campi).length ? `<div class="riccampi">${Object.entries(v.campi).map(([k, val]) => `<span class="riccampo" title="${esc(this.ricCampoNome(k))}: ${esc(val)} (imparato: va nella ricetta)"><span class="riccampot">${esc(this.ricCampoNome(k))}: ${esc(val)}</span><button class="ricx" data-riccampo="${i}" data-k="${esc(k)}" title="Non metterlo in questa ricetta (e non ricordarlo più)" aria-label="Togli ${esc(this.ricCampoNome(k))} da ${esc(v.descr)}">✕</button></span>`).join("")}</div>` : ""}
-        </div>`).join("");
-      const puo = !!cf && !!nome && r.voci.length > 0 && !altro && !(attiva && j.voci);
+      const cf = this.ricCf();
+      const puo = !!cf && !altro && !attiva;
       const tono = !j ? "" : j.grave || j.stato === "errore" ? "err" : (j.vista && j.vista.tono) || "";
       return `
         <div class="sec ricetta">
+          <div class="lbl">Ricetta SISS</div>
+          <button type="button" class="btn primary" id="dimricetta"${puo ? "" : " disabled"} title="Il Prescrittivo Regionale del SISS, col paziente già cercato: la ricetta (e Registra) li fai tu">Apri SISS prescrizioni</button>
+          <div class="ricnota">Si apre la pagina delle prescrizioni del SISS: la ricetta la fai lì</div>
           ${!cf ? `<div class="ricstato warn">Codice fiscale non trovato nella pagina: la ricetta si fa a mano nel SISS.</div>` : ""}
           ${altro ? `<div class="ricstato warn">C'è una ricetta in preparazione nel SISS per un altro paziente: aspetta che finisca.</div>` : ""}
-          <div class="lbl">Preferiti</div>
-          <div class="ricpref">${pref || `<span class="ricnota">Ancora nessuno: si imparano da soli dalle ricette che arrivano in Anteprima nel SISS.</span>`}</div>
-          <div class="lbl">Cerca nel SISS</div>
-          <div class="riccerca">
-            <input id="ricq" type="search" autocomplete="off" spellcheck="false" value="${esc(r.q)}" placeholder="Farmaco o visita: augmentin, tachipirina…" aria-label="Cerca nel SISS: un farmaco, una visita, un esame">
-            <button class="ricbtn" id="riccerca"${!cf || altro || (attiva && j.voci) ? " disabled" : ""}>Cerca</button>
-          </div>
-          ${attiva && j.cerca && !ris ? `<div class="ricnota">Cerco «${esc(j.cerca.q)}» nel SISS…</div>` : risHtml}
-          <div class="lbl">Nella ricetta${r.voci.length ? ` (${r.voci.length})` : ""}</div>
-          <div class="ricvoci">${righe || `<span class="ricnota">Scegli un preferito o un risultato della ricerca.</span>`}</div>
-          <div class="lbl">Quesito diagnostico</div>
-          <input id="ricquesito" class="ricquesito" maxlength="256" autocomplete="off" value="${esc(this.ricQuesito())}" placeholder="(facoltativo)" aria-label="Quesito diagnostico">
-          <button class="btn primary" id="ricprepara"${puo ? "" : " disabled"}>Prepara nel SISS</button>
-          ${j && j.vista ? `<div class="ricstato ${esc(tono)}" id="ricstato" role="status">${esc(j.vista.testo)}${attiva ? ` <button class="ricbtn" id="ricferma">Ferma</button>` : ""}</div>` : ""}
-          ${j && !attiva && j.fine ? `<button class="ricreso" id="riccopia" title="La traccia di questo giro, passo per passo, negli appunti: senza dati del paziente (anche in ⋯ → Registrazioni)">Resoconto dell'ultimo giro ⧉</button>` : ""}
-          <div class="ricnota">${visite ? "Con una visita si ferma prima dell'Anteprima: quesito, durata e Anteprima li fai tu nel SISS."
-            : "Si ferma sull'Anteprima del SISS: Registra (e la stampa) li premi tu."}</div>
+          ${j && j.vista ? `<div class="ricstato ${esc(tono)}" id="ricstato" role="status">${esc(j.vista.testo)}${attiva ? ` <button type="button" class="ricbtn" id="ricferma">Ferma</button>` : ""}</div>` : ""}
+          ${j && !attiva && j.fine ? `<button type="button" class="ricreso" id="riccopia" title="La traccia di questo giro, passo per passo, negli appunti: senza dati del paziente (anche in ⋯ → Registrazioni)">Resoconto dell'ultimo giro ⧉</button>` : ""}
         </div>`;
     }
     legaRicetta($) {
-      const r = this.ric;
-      if (!r) return;
-      const ridisegna = () => this.ricRidisegna();
-      $("#ricq")?.addEventListener("input", (e) => { r.q = e.target.value; });
-      $("#ricq")?.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); this.ricCerca(); } });
-      $("#riccerca")?.addEventListener("click", () => this.ricCerca());
-      $("#ricquesito")?.addEventListener("input", (e) => { r.quesito = e.target.value; r.quesitoMio = true; });
-      this.root.querySelectorAll("[data-ricpref]").forEach((b) => b.addEventListener("click", () => {
-        const c = b.getAttribute("data-ricpref"), p = (this.ricPref || []).find((x) => x.codice === c);
-        this.message = null;
-        if (r.voci.some((v) => v.codice === c)) r.voci = r.voci.filter((v) => v.codice !== c);
-        else if (p) {
-          const v = this.ricVoce(p.codice, p.descr, p.qta);
-          if (v && v.tipo === "farmaco") { v.ns = !!p.ns; if (p.campi && typeof p.campi === "object") v.campi = { ...p.campi }; v.freq = (this.ricPref || []).indexOf(p) + 1; }
-        }
-        ridisegna();
-      }));
-      // 📌 fissa/togli; i fissati si riordinano trascinandoli (o Alt+← → sul 📌)
-      const fissi = () => (this.ricPref || []).filter((x) => x.pin).map((x) => x.codice);
-      const ordina = (l) => ask({ t: "ricettaFissa", ordine: l });
-      this.root.querySelectorAll("[data-ricpin]").forEach((b) => {
-        const c = b.getAttribute("data-ricpin");
-        b.addEventListener("click", () => ask({ t: "ricettaFissa", codice: c, pin: b.getAttribute("aria-pressed") !== "true" }));
-        b.addEventListener("keydown", (e) => {
-          if (!e.altKey || !/^Arrow(Left|Right|Up|Down)$/.test(e.key)) return;
-          const l = fissi(), i = l.indexOf(c), k = i + (/Left|Up/.test(e.key) ? -1 : 1);
-          if (i < 0 || k < 0 || k >= l.length) return;
-          e.preventDefault();
-          [l[i], l[k]] = [l[k], l[i]];
-          this._ricFuoco = c;
-          ordina(l);
-        });
-        if (this._ricFuoco === c) { this._ricFuoco = null; b.focus({ preventScroll: true }); }
-      });
-      let tirato = null;
-      this.root.querySelectorAll(".ricchipw.fisso").forEach((w) => {
-        const c = w.getAttribute("data-ricw");
-        w.addEventListener("dragstart", (e) => { tirato = c; try { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", c); } catch { /* niente */ } });
-        w.addEventListener("dragover", (e) => { if (tirato && tirato !== c) e.preventDefault(); });
-        w.addEventListener("drop", (e) => {
-          e.preventDefault();
-          const da = tirato || (e.dataTransfer && e.dataTransfer.getData("text/plain"));
-          tirato = null;
-          const l = fissi(), i = l.indexOf(da), k = l.indexOf(c);
-          if (i < 0 || k < 0 || i === k) return;
-          l.splice(i, 1); l.splice(k, 0, da);
-          ordina(l);
-        });
-        w.addEventListener("dragend", () => { tirato = null; });
-      });
-      this.root.querySelectorAll("[data-ricadd]").forEach((b) => b.addEventListener("click", () => {
-        const j = this.ricQui(), c = b.getAttribute("data-ricadd");
-        this.message = null;
-        if (r.voci.some((v) => v.codice === c)) r.voci = r.voci.filter((v) => v.codice !== c);
-        else this.ricVoce(c, b.getAttribute("data-descr"), 1, (j && j.cerca && j.cerca.q) || "");
-        ridisegna();
-      }));
-      this.root.querySelectorAll("[data-ricqta]").forEach((x) => x.addEventListener("input", () => {
-        const v = r.voci[Number(x.getAttribute("data-ricqta"))];
-        if (v) v.qta = Math.max(1, Math.min(99, Math.round(Number(x.value) || 1)));
-      }));
-      this.root.querySelectorAll("[data-ricns]").forEach((x) => x.addEventListener("change", () => {
-        const v = r.voci[Number(x.getAttribute("data-ricns"))];
-        if (v) v.ns = !!x.checked;
-      }));
-      this.root.querySelectorAll("[data-ricvia]").forEach((b) => b.addEventListener("click", () => { r.voci.splice(Number(b.getAttribute("data-ricvia")), 1); ridisegna(); }));
-      // ✕ su un campo imparato: fuori da questa ricetta, e il farmaco non lo ricorda più
-      this.root.querySelectorAll("[data-riccampo]").forEach((b) => b.addEventListener("click", () => {
-        const v = r.voci[Number(b.getAttribute("data-riccampo"))], k = b.getAttribute("data-k");
-        if (!v || !v.campi) return;
-        delete v.campi[k];
-        if (!Object.keys(v.campi).length) delete v.campi;
-        ask({ t: "ricettaDimentica", codice: v.codice, campo: k });
-        ridisegna();
-      }));
-      $("#ricprepara")?.addEventListener("click", () => this.ricPrepara());
+      $("#dimricetta")?.addEventListener("click", () => this.ricApri());
       $("#ricferma")?.addEventListener("click", () => { const j = this.ricQui(); if (j) ask({ t: "ricettaFerma", id: j.id }); });
       $("#riccopia")?.addEventListener("click", (e) => this.copiaResoconto("ricetta", e.currentTarget));
     }
@@ -16732,30 +16587,14 @@
       if (!(x && x.ok)) { this.message = (x && x.why) || "PS Assist non risponde: ricarica la pagina e riprova."; this.ricRidisegna(); }
       return x;
     }
-    async ricCerca() {
-      const r = this.ric, q = String((r && r.q) || "").trim();
-      if (q.length < 3) { this.message = "Scrivi almeno 3 lettere da cercare nel SISS."; return this.ricRidisegna(); }
-      this.message = null;
-      const j = this.ricQui();
-      if (this.ricAttiva(j) && !j.voci) return this.ricChiedi({ t: "ricettaCerca", id: j.id, q });
-      const cf = this.ricCf(), nome = nomeInPagina();
-      if (!cf || !nome) return;
-      return this.ricChiedi({ t: "ricettaNuova", job: { id: this.ricNuovoId(), ep: this.epDiQuesta(), cf, nome, voci: null, cerca: q } });
-    }
-    async ricPrepara() {
-      const r = this.ric;
-      if (!r || !r.voci.length) return;
+    // «Apri SISS prescrizioni»: la stessa richiesta che partiva dalla ricerca, senza farmaci
+    async ricApri() {
       if (this._ricVia && Date.now() - this._ricVia < 1500) return;   // (un doppio tocco è un tocco)
       this._ricVia = Date.now();
-      const voci = r.voci.map((v) => ({ codice: v.codice, tipo: v.tipo || "farmaco", descr: v.descr, qta: v.qta, ns: v.ns, cerca: v.cerca, ...(v.campi ? { campi: v.campi } : {}) }));
-      for (const v of r.voci) if (v.freq) this.log(`${now()}  ricetta: farmaco frequente ${v.freq}`);   // (mai il paziente)
-      if (new Set(voci.map((v) => v.tipo)).size > 1) { this.message = "Una ricetta alla volta: farmaci o visite"; return this.ricRidisegna(); }
-      const j = this.ricQui(), quesito = String(this.ricQuesito() || "").trim();
       this.message = null;
-      if (this.ricAttiva(j) && !j.voci) return this.ricChiedi({ t: "ricettaPrepara", id: j.id, voci, quesito });
       const cf = this.ricCf(), nome = nomeInPagina();
-      if (!cf || !nome) return;
-      return this.ricChiedi({ t: "ricettaNuova", job: { id: this.ricNuovoId(), ep: this.epDiQuesta(), cf, nome, voci, quesito } });
+      if (!cf || !nome || this.ricAttiva(this.ricJob)) return this.ricRidisegna();
+      return this.ricChiedi({ t: "ricettaNuova", job: { id: this.ricNuovoId(), ep: this.epDiQuesta(), cf, nome } });
     }
 
     // ⋯ → Terapia. I farmaci da mettere nella pagina Terapia del gestionale
@@ -17920,8 +17759,7 @@
           : "Esportazione non riuscita.";
         this.render();
       });
-      $("#dimricetta")?.addEventListener("click", () => this.setView("ricetta"));   // (solo dalle Dimissioni: chi va a casa porta la ricetta)
-      if (this.view === "ricetta") this.legaRicetta($);
+      if (this.view === "dimissioni") this.legaRicetta($);   // «Apri SISS prescrizioni» (solo dalle Dimissioni: chi va a casa porta la ricetta)
       $("#termenu")?.addEventListener("click", () => { this.menuAperto = false; this.setView("terapia"); });
       if (this.view === "terapia") this.legaTerapia($);
       if (this.view === "dimissioni") this.legaIcd($); else this._icdVisto = false;
@@ -18118,11 +17956,11 @@
         this.render();
       }));
       // Ctrl+Invio: la Conferma (quando c'è qualcosa da confermare); nella
-      // Ricetta SISS e nella Terapia, «Prepara» (Registra e Conferma restano del medico)
+      // Terapia, «Prepara» (Conferma resta del medico)
       if (pannello && !this._ctrlInvio) {
         this._ctrlInvio = true;
         this.root.addEventListener("keydown", (e) => {
-          const id = { richieste: "#goconfirm", ricetta: "#ricprepara", terapia: "#terprepara" }[this.view];
+          const id = { richieste: "#goconfirm", terapia: "#terprepara" }[this.view];
           if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey) || !id || this.runState) return;
           const b = root.querySelector(id);
           if (!b || b.disabled) return;
@@ -24139,6 +23977,13 @@
   const diagNorm = (t) => String(t ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
   // un testo del catalogo per mostrarlo e cercarlo: NBSP, a capo e spazi doppi diventano uno spazio, i bordi via
   const icdPulito = (t) => String(t ?? "").replace(/[\s ]+/g, " ").trim();
+  // Il titolo di una voce come lo vede il medico: pulito, e senza «(+ possibile)». Nell'Elenco sistematico
+  // ICD-10-IM (3825 voci, sempre in coda al titolo) è il segno del sistema croce/asterisco — la croce † scritta «+»:
+  // la voce PUÒ fare da codice d'eziologia accanto a un codice asterisco. Non vuol dire diagnosi «possibile», e al
+  // medico in PS non serve (decisione del medico, 3.98): si toglie dove si mostra, si cerca, si copia e si
+  // annota; il catalogo resta alla lettera (la licenza vuole i testi senza modifiche) e il codice non cambia.
+  // «(+)» da solo (75 voci: la croce sempre) resta. Anche le «Le tue» annotate prima passano di qui.
+  const icdTitolo = (t) => icdPulito(String(t ?? "").replace(/\s*\(\s*\+\s*possibile\s*\)/gi, " "));
   // Le parole scritte: { o: com'è scritta (maiuscola), n: normalizzata }, ≥2 caratteri, senza doppioni. Si spezza
   // su tutto quello che non è lettera, cifra o punto (il punto dei codici); l'apostrofo spezza («dell'arto»).
   function diagParole(q) {
@@ -24213,7 +24058,7 @@
       for (let p = typeof v[4] === "string" ? v[4] : "", giri = 0; p && padri[p] && giri < 8; p = padri[p][1], giri++) {
         if (typeof padri[p][0] === "string" && padri[p][0].trim()) su.push(padri[p][0]);
       }
-      const x = { c: v[0], t: icdPulito(v[1]), i9: typeof v[2] === "string" ? v[2] : "", inc: typeof v[3] === "string" ? v[3] : "",
+      const x = { c: v[0], t: icdTitolo(v[1]), i9: typeof v[2] === "string" ? v[2] : "", inc: typeof v[3] === "string" ? v[3] : "",
         su: su.join("\n"), segno: v[5] === 1 || v[5] === 2 ? v[5] : 0 };
       voci.push(x);
       cod.push(icdCodiceN(x.c));
@@ -24275,7 +24120,7 @@
   function diagAnnota(tue, giorni, scelta, ora) {
     const c = String(scelta?.codice || "").trim().slice(0, 16);
     if (!c) return null;
-    const d = String(scelta?.desc || "").replace(/\s+/g, " ").trim().slice(0, 300);
+    const d = icdTitolo(scelta?.desc).slice(0, 300);
     const t = { ...(tue && typeof tue === "object" ? tue : {}) };
     const p = t[c] || {};
     t[c] = { c, d: d || p.d || "", n: (p.n || 0) + 1, ts: ora };
@@ -24292,7 +24137,7 @@
   // «Le tue» a casella vuota: le più usate, a parità le più recenti
   function diagChip(tue, n = DIAG_CHIP) {
     return Object.values(tue && typeof tue === "object" ? tue : {}).filter((v) => v && v.c)
-      .sort((a, b) => (b.n || 0) - (a.n || 0) || (b.ts || 0) - (a.ts || 0)).slice(0, n);
+      .sort((a, b) => (b.n || 0) - (a.n || 0) || (b.ts || 0) - (a.ts || 0)).slice(0, n).map((v) => ({ ...v, d: icdTitolo(v.d) }));
   }
   // i conteggi degli ultimi `n` giorni (oggi compreso): [{ c, d, n }], le più copiate in cima
   function diagConta(giorni, ora, n) {
@@ -24302,7 +24147,7 @@
       for (const [c, x] of Object.entries(v)) {
         const y = m.get(c) || { c, d: "", n: 0 };
         y.n += Number(x?.n) || 0;
-        if (x?.d) y.d = x.d;
+        if (x?.d) y.d = icdTitolo(x.d);
         m.set(c, y);
       }
     }
@@ -25371,11 +25216,16 @@
       panel.aggiornaDaFuori();
     });
     panel.mostraDimessi(true);
-    if (hasExt()) { panel.seguiStampa(); panel.seguiRec(); panel.seguiAggiorna(); panel.seguiForma(); }
+    // (seguiRicetta: «Apri SISS prescrizioni» sta nelle Dimissioni, e la pagina di dimissione è una di queste)
+    if (hasExt()) { panel.seguiStampa(); panel.seguiRec(); panel.seguiAggiorna(); panel.seguiRicetta(); panel.seguiForma(); }
     panel.restoreUi();
     panel.render();
     // la pagina di dimissione: i nomi dei suoi campi nel Registro, la prima volta (78-diagnosi.js, campiDimissione)
-    if (/^PsoEpisodioConclusione/.test(param(location.href, "MVPG") || "")) campiDimissione(panel);
+    if (/^PsoEpisodioConclusione/.test(param(location.href, "MVPG") || "")) {
+      campiDimissione(panel);
+      // la sua testata è il riquadro del paziente, come sulla pagina del paziente: l'icona che copia il codice fiscale
+      if (!LAVORO && !PONTE_VALORI) iconaCf(document);
+    }
     panel.caricaStorico();
     ponteRispondiQui(panel);   // (dentro /sa4pso/: risponde al telefono questo pannello, come la lista)
   }
