@@ -230,6 +230,20 @@
     if (f === "colonna") { store.set(FORMA, "affianca"); store.set("win.v1", { ...AFFIANCA }); }
     else if (f === "finestra") store.set(FORMA, eAffiancata(store.get("win.v1", null)) ? "affianca" : "passaggio");
   } catch { /* niente */ }
+  // La pagina che si vede davvero, senza la barra di scorrimento: clientWidth/Height della radice (del <body>
+  // nelle pagine in quirks mode, come certe del gestionale). innerWidth la comprende: una pill messa a
+  // innerWidth − 80 finiva sotto la barra e fuori dal bordo (3.97.1, una striscia a zoom 150%).
+  function vistaPagina() {
+    const d = document, el = d.compatMode === "BackCompat" ? d.body || d.documentElement : d.documentElement;
+    const iw = window.innerWidth || 1000, ih = window.innerHeight || 800;
+    return { w: el && el.clientWidth > 0 ? Math.min(el.clientWidth, iw) : iw, h: el && el.clientHeight > 0 ? Math.min(el.clientHeight, ih) : ih };
+  }
+  const BORDO_PILL = 8;   // px fra la pill (con la striscia e le righe dei fogli) e il bordo della pagina
+  // Dove mettere un riquadro (left/top, largo w, alto h) perché stia tutto nella vista, spostandolo il meno
+  // possibile; più grande della vista: dal margine. (pura: test/nodo/pill-dentro.mjs)
+  function dentroVista({ left = 0, top = 0, w = 0, h = 0 } = {}, vista = { w: 1000, h: 800 }, m = BORDO_PILL) {
+    return { left: Math.max(m, Math.min(left, vista.w - m - w)), top: Math.max(m, Math.min(top, vista.h - m - h)) };
+  }
   const PASSAGGIO_APRE_MS = 250, PASSAGGIO_CHIUDE_MS = 500;
   const geometriaPropria = (win) => !!win && [win.x, win.y, win.w, win.h].every(Number.isFinite);
   function geometriaFinestra(win) {

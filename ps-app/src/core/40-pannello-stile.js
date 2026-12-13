@@ -17,6 +17,10 @@
     [hidden] { display: none !important; }
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
     .wrap { position: fixed; top: 10px; right: 10px; z-index: 2147483647; color: var(--testo); }
+    /* la pill e la striscia: mai più larghe della pagina che si vede (100% di un fixed: la finestra SENZA la barra di
+       scorrimento); quello che non ci sta va a capo o si accorcia coi puntini — dentroSchermo() fa il resto */
+    .wrap:not(.win) { max-width: calc(100% - 16px); }
+    .wrap:not(.win) > .pill { max-width: 100%; }
     .pill { display: flex; align-items: center; gap: 8px; background: var(--azione); color: #fff; border: 0; border-radius: 999px;
             padding: 9px 15px 9px 11px; font-size: 13px; font-weight: 600; cursor: pointer; box-shadow: 0 4px 14px rgba(9,42,74,.22);
             touch-action: none; }
@@ -27,8 +31,9 @@
     .pill.run .dot { animation: none; }   /* durante un ordine si muove solo il pallino della striscia: il resto sta fermo */
     /* La striscia del giro in corso: due righe in un angolo, e sotto ci lavori
        come se il pannello non ci fosse. */
-    .strip { display: flex; align-items: center; gap: 6px; }
-    .pill.run { border-radius: 12px; padding: 7px 13px 7px 11px; max-width: min(380px, 82vw); text-align: left; }
+    .strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: 100%; }
+    /* (un tetto in px e vw, non in %: un max-width in % non conta nella misura della pill, che si allargava a tutto il testo) */
+    .pill.run { border-radius: 12px; padding: 7px 13px 7px 11px; max-width: min(380px, calc(100vw - 40px)); min-width: 0; text-align: left; }
     .pill.run.alt, .pill.run.warn { background: var(--att); }
     .pill.run.alt:hover, .pill.run.warn:hover { background: #764d00; }
     /* errore: si completa a mano, nel gestionale */
@@ -58,7 +63,7 @@
     .stopmini:hover { background: var(--err); }
     /* Sotto la striscia, una riga per foglio (e per la richiesta che gira):
        il nome corto, una barretta, il ✕ — o la stampantina, se è già dell'aiutante. */
-    .pjobs { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; width: 168px; }
+    .pjobs { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; width: 168px; max-width: 100%; }
     .pjob { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 6px; row-gap: 2px;
             background: #fff; border: 1px solid #C4D0DC; border-radius: 8px; padding: 3px 4px 4px 8px;
             font-size: 11.5px; font-weight: 700; color: #0B2A4A; box-shadow: 0 4px 14px rgba(9,42,74,.14); }

@@ -177,6 +177,42 @@
       }, 650);
     }
 
+    // Tutto dentro la pagina che si vede (3.97.1): la pill — con la striscia, i suoi bottoni e le righe dei
+    // fogli — e la finestra. A ogni disegno e a ogni cambio di misura (anche lo zoom: Chrome manda «resize»)
+    // si riparte dalla posizione voluta (quella del disegno: la tua, salvata, o l'angolo in alto a destra) e
+    // la si sposta il meno possibile perché stia tutta dentro, contro la larghezza VERA (vistaPagina: senza la
+    // barra di scorrimento). La posizione salvata non si tocca: tornati su una finestra larga, è di nuovo lì.
+    dentroSchermo() {
+      if (TABELLONE || !this.root) return;
+      const vista = vistaPagina();
+      for (const wrap of this.root.querySelectorAll(".wrap")) {
+        if (wrap.dataset.base == null) wrap.dataset.base = wrap.getAttribute("style") || "";
+        else if ((wrap.getAttribute("style") || "") !== wrap.dataset.base) wrap.setAttribute("style", wrap.dataset.base);
+        const r = wrap.getBoundingClientRect();
+        if (!r.width && !r.height) continue;
+        if (wrap.classList.contains("win")) {
+          // la finestra: mai più grande della pagina, e tutta dentro (la misura minima, 380 px, a zoom 200% non ci stava)
+          const w = Math.min(r.width, vista.w), h = Math.min(r.height, vista.h);
+          const p = dentroVista({ left: r.left, top: r.top, w, h }, vista, 0);
+          if (w < r.width) wrap.style.width = `${w}px`;
+          if (h < r.height) wrap.style.height = `${h}px`;
+          if (Math.abs(p.left - r.left) > 0.5 || Math.abs(p.top - r.top) > 0.5) { wrap.style.left = `${p.left}px`; wrap.style.top = `${p.top}px`; wrap.style.right = "auto"; }
+          continue;
+        }
+        // la pill: il rettangolo di tutto quello che mostra (la striscia e i suoi bottoni, le righe dei fogli sotto)
+        let a = { l: r.left, t: r.top, rr: r.right, b: r.bottom };
+        for (const el of wrap.querySelectorAll(":scope > *, .strip > *, .pjobs")) {
+          const q = el.getBoundingClientRect();
+          if (!q.width && !q.height) continue;
+          if (el.classList.contains("dfnota")) continue;   // (la nota del Da fare si gira da sé: .sx, .su)
+          a = { l: Math.min(a.l, q.left), t: Math.min(a.t, q.top), rr: Math.max(a.rr, q.right), b: Math.max(a.b, q.bottom) };
+        }
+        const p = dentroVista({ left: a.l, top: a.t, w: a.rr - a.l, h: a.b - a.t }, vista);
+        const dx = p.left - a.l, dy = p.top - a.t;
+        if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) { wrap.style.left = `${r.left + dx}px`; wrap.style.top = `${r.top + dy}px`; wrap.style.right = "auto"; }
+      }
+    }
+
     // Trascinare: la pill (ridotta) si sposta dove vuoi e resta lì; la
     // finestra (aperta) si sposta intera dall'intestazione. Un clic vero
     // sulla pill la apre comunque; il doppio clic sull'intestazione rimette
@@ -195,20 +231,29 @@
           if (!moved && Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < 5) return;
           moved = true;
           const vw = window.innerWidth, vh = window.innerHeight;
+          // (tutta dentro la pagina che si vede, senza la barra di scorrimento: dove la lasci è dove resta)
+          const vista = vistaPagina();
           if (finestra) {
             const g = geometriaFinestra(this.win);
-            this.win = geometriaFinestra({ ...g, x: (ox + ev.clientX - sx) / vw, y: (oy + ev.clientY - sy) / vh });
+            const p = dentroVista({ left: ox + ev.clientX - sx, top: oy + ev.clientY - sy, w: Math.min(r.width, vista.w), h: Math.min(r.height, vista.h) }, vista, 0);
+            this.win = geometriaFinestra({ ...g, x: p.left / vw, y: p.top / vh });
             wrap.style.left = this.win.x * 100 + "vw";
             wrap.style.top = this.win.y * 100 + "vh";
           } else {
-            this.pillPos = {
-              left: Math.max(0, Math.min(vw - 80, ox + ev.clientX - sx)),
-              top: Math.max(0, Math.min(vh - 48, oy + ev.clientY - sy)),
-            };
+            // (la misura di tutto: la striscia coi suoi bottoni, le righe dei fogli — mai un pezzo oltre il bordo)
+            const c = wrap.getBoundingClientRect();
+            let w = c.width, h = c.height;
+            for (const el of wrap.querySelectorAll(":scope > *:not(.dfnota), .strip > *, .pjobs")) {
+              const q = el.getBoundingClientRect();
+              if (q.width || q.height) { w = Math.max(w, q.right - c.left); h = Math.max(h, q.bottom - c.top); }
+            }
+            const p = dentroVista({ left: ox + ev.clientX - sx, top: oy + ev.clientY - sy, w, h }, vista);
+            this.pillPos = { left: p.left, top: p.top };
             wrap.style.left = this.pillPos.left + "px";
             wrap.style.top = this.pillPos.top + "px";
             wrap.style.right = "auto";
           }
+          wrap.dataset.base = wrap.getAttribute("style") || "";
         };
         const up = () => {
           window.removeEventListener("pointermove", mm, true);
