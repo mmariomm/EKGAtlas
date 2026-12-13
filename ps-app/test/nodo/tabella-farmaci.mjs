@@ -54,7 +54,7 @@ const P = new Function(`${PURE}\nreturn { farmacoScelto, farmacoComando, farmaco
   check(/msg: \{ id, cmd, \.\.\.args, \.\.\.\(auto \? \{ auto: true \} : \{\}\), \.\.\.\(o\.rq \? \{ rq: o\.rq \} : \{\}\) \}/.test(APP),
     "il telefono manda { id, cmd, …args, rq } (chiediUna): il PC manda lo stesso senza `id`, che è solo della presa");
   // il telefono: scegliFarmaco e confermaFarmaco così come sono, su uno stato finto; chiedi raccoglie il messaggio
-  const telefono = new Function("S", "paziente", "chiedi", `const render = () => {}, nuovoRq = () => "rq-del-numero-1", terapieDalPc = () => {}, caricaTerapie = () => {},
+  const telefono = new Function("S", "paziente", "chiedi", `const render = () => {}, nuovoRq = () => "rq-del-numero-1", terapieDalPc = () => {}, caricaTerapie = () => {}, gOffline = () => false, gMetti = () => null,
     avviso = () => {}, errDa = (d) => new Error(d.errore), nonSo = () => "", ATTESA_TERAPIA = 130e3;
     ${LIBERO_TEL}
     ${funzione(APP, "  function scegliFarmaco(v) {")}\n${funzione(APP, "  async function confermaFarmaco(ep) {")}\nreturn { scegliFarmaco, confermaFarmaco, farmacoLibero, farmacoDaLibero };`);

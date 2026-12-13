@@ -97,7 +97,7 @@ const etiNota = (st, e) => `${ETI_NOME}, ${st.righe} ${st.righe === 1 ? "riga" :
 // Dal telefono (ponte-sw.js, cmd «etichetta»): una scrittura col suo numero (rq), fresca (30 s)
 async function ponteEtichetta(d) {
   const eta = ponteOra() - d.nato;
-  if (!Number.isFinite(d.nato) || eta > ETI_FRESCA || eta < -ETI_FRESCA) {
+  if (!d.__coda && (!Number.isFinite(d.nato) || eta > ETI_FRESCA || eta < -ETI_FRESCA)) {   // (3.98.5: dalla coda del telefono, ha passato la porta dei 10 minuti — ponteCodaGate)
     ponteNota(`iPhone · ${ETI_NOME.toLowerCase()} arrivata tardi: scaduta, non stampata`);
     await ponteScriviStato();
     return { ok: false, scaduto: true, errore: "Scaduta: non inviata" };
