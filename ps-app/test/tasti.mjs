@@ -290,6 +290,25 @@ await blocco("Da fare e Dimissioni (nel pannello)", async () => {
   await context.close();
 });
 
+// (3.99.0) i gesti dopo le lettere non aspettano la pausa: Esc e F2 si fermano alla finestra (prima della radice
+// del pannello), e il ridisegno che ne segue è subito
+await blocco("Esc e F2 subito, anche appena scritto", async () => {
+  const { context, page, mock } = await pagina();
+  await page.goto(mock.worklistUrl);
+  await apri(page);
+  await $p(page, "#tbcerca").click();
+  await page.keyboard.type("ros", { delay: RITMO });
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(150);
+  check((await $p(page, "#pzcerca").count()) === 0 && (await $p(page, ".card").count()) === 1, "Esc appena scritto nel filtro: il filtro se ne va subito, la finestra resta");
+  await $p(page, "#tbcerca").click();
+  await page.keyboard.type("ro", { delay: RITMO });
+  await page.keyboard.press("F2");
+  await page.waitForTimeout(150);
+  check((await $p(page, ".card").count()) === 0, "F2 appena scritto: la finestra si richiude subito");
+  await context.close();
+});
+
 await blocco("La Tabella esami nella pagina: Richieste e Farmaci", async () => {
   const { context, page } = await pagina({ seme: { "tabEsami.v1": true, "tabEsami.fissa.v1": true }, servi: P1 });
   await page.goto(URL_P1);
