@@ -157,6 +157,8 @@ const disRipresa = (async () => {
   try { o = await chrome.storage.local.get(DIS_SEGNO); } catch { return false; }
   if (!o || !o[DIS_SEGNO]) return false;
   try { annSpento = true; } catch { /* niente */ }
+  // (3.99.3) quello che resta nelle schede del gestionale aperte (la build intera e la Stampa Infermeria)
+  await disEntro(disPagine(), 15e3);
   await disDati();
   await disEntro(chrome.storage.local.set({ [DIS_SEGNO]: { ts: disOra() } }), 5e3);
   try { await chrome.management.uninstallSelf({ showConfirmDialog: false }); } catch (e) { console.error("PS Assist: non si toglie da Chrome", e); }

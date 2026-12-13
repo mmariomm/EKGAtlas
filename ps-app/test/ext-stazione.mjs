@@ -931,6 +931,8 @@ sezione("(3.99.3) la mappa condivisa: spenta di default, accesa dal medico; tras
   const mappaSta = () => staSw.evaluate(() => chrome.storage.session.get("stazione.mappa").then((o) => o["stazione.mappa"] || null));
   const giro = () => sw.evaluate(() => stmMappaGiro(true)).catch(() => {});
   await suPagina(doc, A.patientUrl);   // (una scheda del gestionale sul PC del medico: la mappa si legge da lì)
+  // (chi è nel gestionale: la testata del gestionale finto, se lo dice; se no, come lo direbbe — la mappa la lega a lui)
+  await sw.evaluate(() => chrome.storage.session.get("ponte.operatore").then((o) => o["ponte.operatore"] || chrome.storage.session.set({ "ponte.operatore": { nome: "MEDICO PROVA", ts: Date.now() } })));
   await giro();
   await sospendi(1500);
   check(!(await mappaSta()), "spenta di default: alla stazione non arriva niente");

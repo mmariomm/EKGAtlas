@@ -420,12 +420,15 @@
     if (!epForm) return { motivo: `${nome}: il modulo AmbulatorioPSO senza EPISODIO_ID`, tipo };
     const epUrl = param(baseUrl, "EPISODIO_ID");
     if (epUrl && epUrl !== epForm) return { motivo: `${nome}: l'episodio dell'indirizzo non è quello del modulo`, tipo };
-    for (const el of doc.querySelectorAll('a[href*="EPISODIO_ID="], form[action*="EPISODIO_ID="]')) {
-      const m = /[?&]EPISODIO_ID=([^&#]*)/.exec(el.getAttribute("href") || el.getAttribute("action") || "");
-      let v = "";
-      try { v = m ? decodeURIComponent(m[1]) : ""; } catch { v = m ? m[1] : ""; }
-      if (v && v !== epForm) return { motivo: `${nome}: la pagina nomina più di un episodio`, tipo };
+    // gli episodi che la pagina nomina: nei link, nelle azioni dei moduli, negli onclick (window.open(…)), nei campi
+    // nascosti EPISODIO_ID — uno diverso, e la pagina non è certa
+    const altro = (v) => { let x = ""; try { x = decodeURIComponent(v); } catch { x = v; } return !!x && x !== epForm; };
+    for (const el of doc.querySelectorAll('a[href*="EPISODIO_ID="], form[action*="EPISODIO_ID="], [onclick*="EPISODIO_ID="]')) {
+      for (const at of ["href", "action", "onclick"]) {
+        for (const m of String(el.getAttribute(at) || "").matchAll(/[?&]EPISODIO_ID=([^&#'"\s;)]*)/g)) if (altro(m[1])) return { motivo: `${nome}: la pagina nomina più di un episodio`, tipo };
+      }
     }
+    for (const el of doc.querySelectorAll('input[name="EPISODIO_ID"]')) if (altro(String(el.getAttribute("value") ?? el.value ?? "").trim())) return { motivo: `${nome}: un campo EPISODIO_ID della pagina dice un altro episodio`, tipo };
     return { ep: epForm, tipo: tipo || mvpgForm };
   }
 

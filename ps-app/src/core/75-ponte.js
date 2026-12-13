@@ -174,11 +174,12 @@
     const M = ponteMappe(), P = pannelloPonte();
     const dove = new Map();
     for (const m of M.mappe) for (const x of [...(m.posti || []), ...(m.ospiti || [])]) dove.set(x.ep, `${x.tipo}:${x.id}@${m.k}`);
-    const pazienti = pontePazienti().filter((x) => !x.prec).map((x) => ({ ep: x.ep, nome: x.breve, triage: x.triage || "", dove: dove.get(x.ep) || "tray" }));
+    // (solo chi è adesso nella lista del PS: non un episodio precedente, non uno «spento» — non più visto nelle liste)
+    const pazienti = pontePazienti().filter((x) => !x.prec && !x.spento).map((x) => ({ ep: x.ep, nome: x.breve, triage: x.triage || "", dove: dove.get(x.ep) || "tray" }));
     const noti = new Set(pazienti.map((x) => x.ep));
     for (const r of triageOspiti(P.pazModello().pazienti)) {
-      if (!r.k || noti.has(r.k) || !dove.has(r.k)) continue;
-      pazienti.push({ ep: r.k, nome: r.breve || r.nome || "", triage: TRIAGE_COLORI.includes(r.triage) ? r.triage : "", dove: dove.get(r.k) });
+      if (!r.k || noti.has(r.k) || !dove.has(r.k) || !(r.breve || r.nome)) continue;   // (al triage: solo chi è sulla mappa, col suo nome)
+      pazienti.push({ ep: r.k, nome: r.breve || r.nome, triage: TRIAGE_COLORI.includes(r.triage) ? r.triage : "", dove: dove.get(r.k) });
     }
     return { cols: M.cols, rows: M.rows, mappe: M.mappe.map((m) => ({ k: m.k, nome: m.nome, letti: m.letti, aree: m.aree })), pazienti };
   }

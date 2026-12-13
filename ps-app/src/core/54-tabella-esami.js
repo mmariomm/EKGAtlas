@@ -431,8 +431,8 @@
   // `tabellaPerche`: "" se può, se no quale pezzo manca (per il Registro).
   // (3.99.3) Senza i pulsanti delle richieste («Richieste Laboratorio/Radiologia»: un login che non ordina, o la build
   // Infermeria) la Tabella c'è lo stesso, sulla pagina di un paziente CERTA (paginaPaziente, 10-pagine.js), con la
-  // sola scheda «Esami»: niente Richieste; «Farmaci» solo se la pagina ha il suo pulsante «Terapia» (e mai nella build
-  // Infermeria). Il perché sta nel Registro: «pagina senza i pulsanti delle richieste: solo Esami», e l'MVPG.
+  // sola scheda «Esami»: niente Richieste, niente Farmaci. Il perché sta nel Registro: «pagina senza i pulsanti delle
+  // richieste: solo Esami», e l'MVPG.
   function tabellaPerche(panel) {
     if (!panel) return "nessun pannello";
     if (!hasExt()) return "senza estensione";
@@ -453,13 +453,13 @@
     if (!panel.epLettura()) return `nessun episodio della pagina (pagina «${tipo || "senza MVPG"}»)`;
     return "";
   }
-  // Le schede del riquadro: «Esami» sempre; «Richieste» solo dove la pagina ordina (i suoi pulsanti); «Farmaci» dove la
-  // pagina ordina, o — senza — se ha il suo pulsante «Terapia». Nella build Infermeria solo «Esami».
-  const terapiaInPagina = () => !!document.querySelector('a[title="Terapia"]');
+  // Le schede del riquadro: «Esami» sempre; «Richieste» e «Farmaci» solo dove la pagina ordina (i suoi pulsanti): su una
+  // pagina «solo Esami» Farmaci non farebbe niente (farmaciIncerto non riconosce l'episodio), e non c'è. Nella build
+  // Infermeria solo «Esami».
   function tabellaSchede(panel) {
     if (INFERMERIA) return ["esami"];
     const ordina = !!(panel && panel.entry && (panel.entry.labUrl || panel.entry.radioUrl));
-    return ["esami", ...(ordina ? ["richieste"] : []), ...(ordina || terapiaInPagina() ? ["farmaci"] : [])];
+    return ordina ? ["esami", "richieste", "farmaci"] : ["esami"];
   }
   // una scheda che qui non c'è: mai costruita, mai raggiunta (le prove ci provano)
   function tabellaSchedaQui(panel, k) {
@@ -1201,7 +1201,7 @@
         p.dopo.parentNode.insertBefore(host, p.dopo);
         const solo = tabellaSchede(panel);
         tabellaDice(panel, `montata — ${INFERMERIA ? "build Infermeria, solo Esami (sola lettura) · " : solo.length === 1 || !solo.includes("richieste")
-          ? `pagina senza i pulsanti delle richieste: solo Esami${solo.includes("farmaci") ? " (e Farmaci: la pagina ha «Terapia»)" : ""} · ` : ""}pagina «${
+          ? "pagina senza i pulsanti delle richieste: solo Esami · " : ""}pagina «${
           param(location.href, "MVPG") || (panel.soloEsami && panel.soloEsami.tipo) || "senza MVPG"}» · ${p.via}`);
         if (typeof ResizeObserver === "function") { try { new ResizeObserver(() => tabellaAdatta()).observe(TB.bar); } catch { /* niente */ } }
       }

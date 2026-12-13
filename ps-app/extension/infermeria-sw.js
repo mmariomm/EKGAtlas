@@ -169,3 +169,96 @@ if (infVale()) {
   // a ogni avvio del service worker (all'avvio di Chrome, a un risveglio, dopo un aggiornamento)
   infControlla().catch(() => {});
 }
+
+// ================================================================ quello che la Tabella esami ha letto (3.99.3)
+// La Tabella esami della build Infermeria (bootInfermeria, 80-avvio.js) non scrive niente nel sito del gestionale: quello
+// che deve sopravvivere al ricaricarsi della pagina sta QUI, nello storage.session del service worker (le pagine del
+// gestionale non lo leggono: bg.js non lo apre a loro), e muore con Chrome. Sempre per episodio E per chi è nel
+// gestionale (`op`: un'impronta del nome dell'operatore della testata, calcolata dalla pagina): un altro utente sullo
+// stesso PC non riceve niente di quello che ha letto un altro — legge di nuovo, col suo accesso.
+//  - infCache: i due magazzini della pagina (i valori letti, il testo dei referti, il Registro, le decisioni della
+//    lettura all'apertura), al più INF_CACHE_MAX episodi, al più INF_CACHE_BYTE ciascuno;
+//  - i referti salvati (cacheRef coi byte già letti dalla pagina — mai un indirizzo —, getRef, listRef, chiRef, delRef):
+//    al più INF_REF_MAX, INF_REF_BYTE in tutto, 24 ore.
+// Lo sgombero (le 12 ore, «Disinstalla») svuota storage.session: tutto se ne va in un colpo.
+const INF_CACHE = "inf.cache:", INF_REF = "inf.ref:", INF_REF_IND = "inf.ref.indice", INF_CACHE_IND = "inf.cache.indice";
+const INF_CACHE_MAX = 30, INF_CACHE_BYTE = 1.5e6, INF_REF_MAX = 30, INF_REF_BYTE = 6e6, INF_REF_TTL = 24 * 3600e3;
+const INF_TIPI_DATI = new Set(["infCache", "cacheRef", "getRef", "listRef", "chiRef", "delRef"]);
+const infOp = (x) => (typeof x === "string" && /^[0-9a-f]{24}$/.test(x) ? x : "");
+const infEp = (x) => (typeof x === "string" && /^[\w.-]{1,40}$/.test(x) ? x : "");
+const infId = (x) => (typeof x === "string" && /^[\w.:-]{1,120}$/.test(x) ? x : "");
+// solo la scheda del gestionale, nella cornice in alto
+const infDalGestionale = (s) => {
+  try { return !!s && s.id === chrome.runtime.id && !!s.tab && !s.frameId && new URL(String(s.url || "")).origin === "https://smarthealth.multimedica.it"; } catch { return false; }
+};
+let infFilaDati = Promise.resolve();
+const infInFila = (fn) => { const p = infFilaDati.then(fn); infFilaDati = p.catch(() => {}); return p; };
+const infSess = chrome.storage.session;
+async function infIndiceTieni(chiave, k, peso, max, byte) {
+  const i = (await infSess.get(chiave))[chiave] || {};
+  i[k] = { ts: infOra(), b: peso };
+  const tutte = Object.entries(i).sort((a, b) => b[1].ts - a[1].ts);
+  const via = [];
+  let somma = 0;
+  tutte.forEach(([kk, v], n) => { somma += v.b || 0; if (n >= max || (byte && somma > byte && kk !== k)) via.push(kk); });
+  for (const kk of via) delete i[kk];
+  if (via.length) await infSess.remove(via);
+  await infSess.set({ [chiave]: i });
+}
+async function infDati(msg) {
+  const op = infOp(msg.op);
+  if (!op) return { ok: false, why: "non so chi è nel gestionale: niente si tiene" };
+  if (msg.t === "infCache") {
+    const ep = infEp(msg.ep), k = INF_CACHE + op + ":" + ep;
+    if (!ep) return { ok: false };
+    if (msg.cosa === "leggi") return { ok: true, kv: (await infSess.get(k))[k] || null };
+    if (msg.cosa !== "scrivi" || !msg.kv || typeof msg.kv !== "object") return { ok: false };
+    const kv = { s: msg.kv.s && typeof msg.kv.s === "object" ? msg.kv.s : {}, t: msg.kv.t && typeof msg.kv.t === "object" ? msg.kv.t : {} };
+    const peso = JSON.stringify(kv).length;
+    if (peso > INF_CACHE_BYTE) return { ok: false, why: "troppo grande" };
+    return infInFila(async () => { await infSess.set({ [k]: kv }); await infIndiceTieni(INF_CACHE_IND, k, peso, INF_CACHE_MAX, 0); return { ok: true }; });
+  }
+  const id = infId(msg.id), k = INF_REF + op + ":" + id;
+  if (msg.t === "listRef") {
+    const ids = (Array.isArray(msg.ids) ? msg.ids : []).map(String).filter(infId).slice(0, 200);
+    const o = ids.length ? await infSess.get(ids.map((x) => INF_REF + op + ":" + x)) : {};
+    const cached = {}, chi = {};
+    for (const x of ids) {
+      const r = o[INF_REF + op + ":" + x];
+      if (!r || infOra() - (r.ts || 0) > INF_REF_TTL || String(msg.ep || "") !== String(r.ep || "")) continue;
+      cached[x] = r.size || 1;
+      if (r.chi) chi[x] = r.chi;
+    }
+    return { ok: true, cached, chi };
+  }
+  if (!id) return { ok: false };
+  if (msg.t === "cacheRef") {
+    if (typeof msg.data !== "string" || !/^JVBERi/.test(msg.data)) return { ok: false, why: "non è un PDF" };
+    if (msg.data.length > INF_REF_BYTE) return { ok: false, why: "troppo grande" };
+    return infInFila(async () => {
+      await infSess.set({ [k]: { data: msg.data, ts: infOra(), size: msg.size || 1, ep: String(msg.ep || "") } });
+      await infIndiceTieni(INF_REF_IND, k, msg.data.length, INF_REF_MAX, INF_REF_BYTE);
+      return { ok: true, size: msg.size || 1 };
+    });
+  }
+  const r = (await infSess.get(k))[k];
+  const suo = !!r && String(msg.ep || "") === String(r.ep || "") && infOra() - (r.ts || 0) <= INF_REF_TTL;
+  if (msg.t === "getRef") return suo ? { ok: true, data: r.data } : { ok: false };
+  if (msg.t === "delRef") { if (suo) await infSess.remove(k); return { ok: true }; }
+  if (msg.t === "chiRef") {
+    const d = suo ? r.data : "", byte = Math.floor(d.length * 3 / 4) - (d.endsWith("==") ? 2 : d.endsWith("=") ? 1 : 0);
+    if (!d || !["ok", "nv", "vuoto"].includes(msg.chi) || byte !== msg.size) return { ok: false };
+    if (msg.chi === "vuoto" && r.chi) return { ok: true };
+    if (r.chi !== msg.chi) await infSess.set({ [k]: { ...r, chi: msg.chi } });
+    return { ok: true };
+  }
+  return { ok: false };
+}
+if (typeof self !== "undefined" && self.PSA_INFERMERIA === true) {
+  chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+    if (!msg || typeof msg !== "object" || !INF_TIPI_DATI.has(msg.t)) return;
+    if (!infDalGestionale(sender)) return reply({ ok: false, why: "non da qui" }), true;
+    infDati(msg).then(reply, (e) => reply({ ok: false, why: String(e && e.message || e).slice(0, 80) }));
+    return true;
+  });
+}

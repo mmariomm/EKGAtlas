@@ -273,8 +273,34 @@ sezione("(3.99.3) la Tabella esami nel gestionale: solo «Esami», solo le fines
   const dopo = viste.slice(1);
   check(dopo.length >= 2 && dopo.every((x) => x === `GET ${URL_PAZ}` || /^GET https:\/\/smarthealth\.multimedica\.it\/sa4rcs\/restrict\/RcsAccessiRisultatiElenco\.do\?RCS_ACCESSO_ID=\d+$/.test(x)),
     `all'apertura solo GET delle finestre Risultati (${dopo.length - 1}), nessun referto (${JSON.stringify(dopo)})`);
-  const ls = await pg.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("psassist")).length);
-  check(ls === 0, "niente nel localStorage del gestionale");
+  const pagina = await pg.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)].filter((k) => /psassist/i.test(k)));
+  check(pagina.length === 0, `niente nel localStorage né nel sessionStorage del gestionale (${JSON.stringify(pagina)})`);
+  // ogni messaggio della scheda al service worker, all'apertura: solo quelli dell'elenco (bgInfVisti)
+  const visti = await staSw.evaluate(() => bgInfVisti.slice());
+  check(visti.length > 0 && visti.every((t) => ["errore", "pdfjs", "infCache", "listRef", "getRef", "chiRef", "delRef", "cacheRef"].includes(t)), `dalla scheda al service worker solo: ${JSON.stringify([...new Set(visti)])}`);
+  const tenuti = await staSw.evaluate(() => chrome.storage.session.get(null).then((o) => Object.keys(o).filter((k) => k.startsWith("inf.")))), loc = await staSw.evaluate(() => chrome.storage.local.get(null).then((o) => Object.keys(o).filter((k) => /^ref:|^inf\./.test(k))));
+  check(loc.length === 0, `niente dei pazienti in storage.local (${JSON.stringify(loc)}); in storage.session: ${JSON.stringify(tenuti)}`);
+  await pg.close();
+}
+
+// ===========================================================================
+sezione("(3.99.3) un messaggio fuori dall'elenco: rifiutato, nessuna scheda, nessun executeScript");
+{
+  await staSw.evaluate(() => {
+    self.__conti = { schede: 0, script: 0 };
+    const c = chrome.tabs.create.bind(chrome.tabs), e = chrome.scripting.executeScript.bind(chrome.scripting);
+    chrome.tabs.create = (...a) => { self.__conti.schede++; return c(...a); };
+    chrome.scripting.executeScript = (...a) => { self.__conti.script++; return e(...a); };
+  });
+  const pg = await staCtx.newPage();
+  await pg.goto(`chrome-extension://${ID_INF}/stazione.html`);
+  const pagine0 = staCtx.pages().length;
+  const r = await pg.evaluate(async () => Promise.all([{ t: "apriImpostazioni" }, { t: "tabelloneApriPagina", url: "https://smarthealth.multimedica.it/sa4pso/x" }, { t: "ordineNuovo" }, { t: "anonimo" }, { t: "smartSotto" }]
+    .map((m) => chrome.runtime.sendMessage(m).catch((e) => ({ errore: String(e) })))));
+  await sospendi(1500);
+  const conti = await staSw.evaluate(() => self.__conti);
+  check(r.every((x) => x && x.ok === false && x.infermeria === true), `rifiutati tutti, con «non in questa build» (${JSON.stringify(r)})`);
+  check(conti.schede === 0 && conti.script === 0 && staCtx.pages().length === pagine0, `nessuna scheda creata, nessun executeScript (${JSON.stringify(conti)})`);
   await pg.close();
 }
 

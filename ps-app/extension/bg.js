@@ -26,20 +26,24 @@ try { importScripts("sola-lettura.js"); } catch (e) { self.PSA_SOLA_LETTURA = fa
 // rifiutato qui, prima di ogni ascoltatore: risponde {ok:false, infermeria:true}, e si conta (bgInfRifiuti, per le prove).
 //  - la pagina della stazione (stazione.html): il suo stato, il QR, il nome, «Scollega», le stampanti con la prova, la mappa;
 //  - il documento fuori schermo (fuori.html): le prese verso il ripetitore;
-//  - la Tabella esami nel gestionale (bootInfermeria): gli errori, pdf.js, i referti salvati su questo PC (cacheRef solo
-//    coi byte già letti dalla pagina: mai un indirizzo da seguire), di chi è una copia, quali ci sono, via una copia sbagliata.
+//  - la Tabella esami nel gestionale (bootInfermeria): gli errori, pdf.js, e (infermeria-sw.js) quello che ha letto —
+//    infCache, e i referti salvati (cacheRef solo coi byte già letti dalla pagina: mai un indirizzo da seguire), di chi è
+//    una copia, quali ci sono, via una copia sbagliata — per episodio e per chi è nel gestionale, in storage.session.
+// Il primo muro sono i ritorni espliciti in ogni ascoltatore che resta caricato (bgComandi, ordMessaggio, la stampa,
+// registro-sw.js, stazione-sw.js); questo elenco e l'avvolgimento di addListener sono il secondo.
 const BG_INFERMERIA = typeof self !== "undefined" && self.PSA_INFERMERIA === true;
 const BG_INF_TIPI = new Set([
   "stazioneStato", "stazioneOfferta", "stazioneNome", "stazioneScollega", "stazioneVisto", "stazioneSposta",
   "stampaStato", "stampaProva", "stampaProvaRisposta",
   "fuoriDati", "fuoriStato", "fuoriLibero",
-  "errore", "pdfjs", "cacheRef", "getRef", "listRef", "chiRef", "delRef",
+  "errore", "pdfjs", "infCache", "cacheRef", "getRef", "listRef", "chiRef", "delRef",
 ]);
-const bgInfRifiuti = [];
+const bgInfRifiuti = [], bgInfVisti = [];   // (i rifiuti, e — per le prove — ogni tipo arrivato da una scheda del gestionale)
 if (BG_INFERMERIA) {
   // il primo ascoltatore: il no, detto una volta sola
   chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     const t = msg && typeof msg === "object" && typeof msg.t === "string" ? msg.t : "";
+    if (sender && sender.tab && /^https:\/\/smarthealth\.multimedica\.it\//.test(String(sender.url || ""))) { bgInfVisti.push(t.slice(0, 40) || "?"); if (bgInfVisti.length > 200) bgInfVisti.shift(); }
     if (BG_INF_TIPI.has(t)) return;
     bgInfRifiuti.push(t.slice(0, 40) || "?");
     if (bgInfRifiuti.length > 50) bgInfRifiuti.shift();
@@ -461,6 +465,8 @@ function bgMittente(s) {
 }
 chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   if (!msg || typeof msg !== "object" || !BG_TIPI.has(msg.t)) return;
+  // (la build Infermeria: di qui solo gli errori e pdf.js; i referti li tiene infermeria-sw.js, il resto non c'è)
+  if (BG_INFERMERIA && msg.t !== "errore" && msg.t !== "pdfjs") return;
   const chi = BG_SOLO_ESTENSIONE.has(msg.t) ? bgDaEstensione(_sender) : bgMittente(_sender);
   if (chi === true) return bgComandi(msg, _sender, reply);
   const no = () => reply({ ok: false, why: "non da qui" });
@@ -1273,7 +1279,9 @@ let codaOrd = Promise.resolve();
 const inFilaOrd = (fn) => (codaOrd = codaOrd.then(fn, fn));
 // Le schede del gestionale leggono lo stato dell'ordine da sole, e ascoltano
 // quando cambia: storage.session, che muore col browser, non sta su disco.
-try { chrome.storage.session.setAccessLevel?.({ accessLevel: "TRUSTED_AND_UNTRUSTED_CONTEXTS" })?.catch?.(() => {}); } catch { /* Chrome vecchio: niente ordini in sottofondo */ }
+// (3.99.3) la build Infermeria no: la scheda del gestionale non legge storage.session (la mappa, lo stato della stazione,
+// i valori e i referti letti — infermeria-sw.js): li ha solo il service worker, e la pagina della stazione
+if (!BG_INFERMERIA) try { chrome.storage.session.setAccessLevel?.({ accessLevel: "TRUSTED_AND_UNTRUSTED_CONTEXTS" })?.catch?.(() => {}); } catch { /* Chrome vecchio: niente ordini in sottofondo */ }
 const sulGestionale = (u) => { try { return new URL(u).origin === SA4; } catch { return false; } };
 // solo l'indirizzo di una pagina da LEGGERE: mai quello di un modulo inviato,
 // di un inserimento o di una cancellazione
@@ -2143,6 +2151,7 @@ const ORD_SCRITTURE = new Set(["ordineNuovo", "ordineParto", "ordineRiconferma"]
 // (con un nome: i test lo chiamano due volte con la stessa domanda)
 function ordMessaggio(msg, sender, reply) {
   if (!msg || typeof msg !== "object" || typeof msg.t !== "string" || !msg.t.startsWith("ordin")) return;
+  if (BG_INFERMERIA) return reply({ ok: false, no: true, infermeria: true, why: "non in questa build" }), true;   // (la build Infermeria non ordina)
   const tab = sender && sender.tab;
   const daGestionale = !!tab && sulGestionale(sender.url);
   if (!daGestionale) return reply({ ok: false, no: true, why: "non dal gestionale" }), true;
@@ -2825,6 +2834,7 @@ async function stampaVerifica() {
 }
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!msg || typeof msg !== "object" || !["stampaStato", "stampaProva", "stampaProvaRisposta", "stampaVerifica"].includes(msg.t)) return;
+  if (BG_INFERMERIA && msg.t === "stampaVerifica") return reply({ ok: false, infermeria: true }), true;   // (dal gestionale: non in questa build)
   const tipo = msg.tipo === "etichette" ? "etichette" : "a4";
   // (i fogli dei pazienti non arrivano da qui: li stampa ordStampaFogli)
   if (msg.t === "stampaVerifica") {

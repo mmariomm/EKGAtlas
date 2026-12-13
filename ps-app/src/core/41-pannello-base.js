@@ -159,7 +159,8 @@
   // (3.99.3) La build Infermeria chiede al service worker solo questo (il secondo muro: il primo è bg.js, BG_INF_TIPI):
   // gli errori, pdf.js per leggere un referto, e i referti salvati su questo PC (cacheRef coi byte già letti, mai un
   // indirizzo). Tutto il resto non parte: {ok:false, infermeria:true}, e si annota (INF_RIFIUTI).
-  const INF_ASK = new Set(["errore", "pdfjs", "cacheRef", "getRef", "listRef", "chiRef", "delRef"]);
+  const INF_ASK = new Set(["errore", "pdfjs", "infCache", "cacheRef", "getRef", "listRef", "chiRef", "delRef"]);
+  const INF_CON_OP = new Set(["infCache", "cacheRef", "getRef", "listRef", "chiRef", "delRef"]);
   const infAskPermesso = (msg) => !!msg && typeof msg === "object" && INF_ASK.has(msg.t) && !(msg.t === "cacheRef" && typeof msg.data !== "string");
   const ask = (msg) => new Promise((res) => {
     if (INFERMERIA && !infAskPermesso(msg)) {
@@ -167,6 +168,11 @@
       INF_RIFIUTI.push({ ts: Date.now(), cosa: "messaggio", dettaglio: t });
       if (INF_RIFIUTI.length > 50) INF_RIFIUTI.shift();
       return res({ ok: false, infermeria: true, why: "non in questa build" });
+    }
+    // (quello che si tiene, si tiene per chi è nel gestionale: senza saperlo, niente)
+    if (INFERMERIA && INF_CON_OP.has(msg.t)) {
+      if (!INF_OP) return res({ ok: false, infermeria: true, why: "non so chi è nel gestionale: niente si tiene" });
+      msg = { ...msg, op: INF_OP };
     }
     try { chrome.runtime.sendMessage(msg, (r) => { void chrome.runtime.lastError; res(r || { ok: false, perso: true }); }); }
     catch { res({ ok: false, perso: true }); }

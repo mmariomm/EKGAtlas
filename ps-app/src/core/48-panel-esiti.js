@@ -776,7 +776,7 @@
     // quello che il programma sa di lui, non solo i numeri.
     // (`verificato`: l'intestazione del PDF è stata confrontata col paziente; `letto`: quando — la copia lo dice)
     async archiviaReferto(e, righe, verificato = false) {
-      if (INFERMERIA) return;   // (la build Infermeria: nessuna scheda clinica nell'archivio dell'estensione)
+      if (INFERMERIA || this.soloQui()) return;   // (la build Infermeria: nessuna scheda clinica nell'archivio dell'estensione)
       if (!hasExt() || !righe || !righe.length) return;
       const chiave = this.chiavePaz();
       if (!chiave || chiave === "nome:") return;
@@ -792,7 +792,7 @@
     }
     // …e la toglie, se il PDF si è rivelato di un altro paziente
     togliRefertoDaScheda(id) {
-      if (INFERMERIA) return Promise.resolve();
+      if (INFERMERIA || this.soloQui()) return Promise.resolve();
       if (this.storico && Array.isArray(this.storico.referti)) this.storico = { ...this.storico, referti: this.storico.referti.filter((r) => r && r.id !== id) };
       const chiave = this.chiavePaz();
       if (!hasExt() || !chiave || chiave === "nome:") return Promise.resolve();
@@ -803,7 +803,7 @@
     // quello che il pannello sa di lui sta in un posto solo: la tabella del
     // portale e le finestre Risultati del gestionale, parziali comprese.
     async archiviaPrelievo(e, rows, cf, scartate, letto = 0) {
-      if (INFERMERIA || !hasExt() || !rows || !rows.length) return;   // (la build Infermeria: i valori restano nella scheda, sessionStorage)
+      if (INFERMERIA || this.soloQui() || !hasExt() || !rows || !rows.length) return;   // (la build Infermeria: i valori restano nella scheda, sessionStorage)
       // (l'episodio: la finestra è della pagina di questo episodio — le letture dello stesso episodio si sommano,
       // unisciStorico; e il codice fiscale che l'episodio ha già, se la finestra non lo scrive: la stessa scheda
       // del portale, non una seconda «per nome» che nessuno avrebbe più mostrato)

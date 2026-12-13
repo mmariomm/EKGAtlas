@@ -108,9 +108,10 @@ const QUI = ["presa.js", "fuori-sw.js", "cassa.js", "ponte-host.js", "ponte-crip
   check([r1, r2, r3, r4].every((r) => r && r.ok === false && r.infermeria === true), `un tipo fuori dall'elenco è rifiutato (ordineNuovo, ponteSveglia, apriRefertoSotto, tabellone: ${json([r1, r2, r3, r4].map((r) => r && r.why))})`);
   check(json(I.sw.ev("bgInfRifiuti")) === json(["ordineNuovo", "ponteSveglia", "apriRefertoSotto", "tabellone"]), "…e annotato (bgInfRifiuti)");
   const r5 = await I.sw.manda({ t: "cacheRef", id: "R1", url: "https://smarthealth.multimedica.it/sa4/restrict2/Sa4ViewerExtRedirect.do?REFERTO_ID=R1", ep: "1" }, { id: "psassist", url: "https://smarthealth.multimedica.it/sa4pso/x", tab: { id: 3 }, frameId: 0 });
-  check(r5 && r5.ok === false && r5.infermeria === true, "cacheRef con un indirizzo (il service worker che segue il link): rifiutato");
+  const r5b = await I.sw.manda({ t: "cacheRef", id: "R1", url: "https://smarthealth.multimedica.it/sa4/restrict2/Sa4ViewerExtRedirect.do?REFERTO_ID=R1", ep: "1", op: "0123456789abcdef01234567" }, { id: "psassist", url: "https://smarthealth.multimedica.it/sa4pso/x", tab: { id: 3 }, frameId: 0 });
+  check(r5 && r5.ok === false && r5b && r5b.ok === false && /non è un PDF/.test(r5b.why), "cacheRef con un indirizzo (il service worker che segue il link): rifiutato, con o senza operatore");
   const tipi = I.sw.ev("[...BG_INF_TIPI]");
-  check(json(tipi.sort()) === json(["cacheRef", "chiRef", "delRef", "errore", "fuoriDati", "fuoriLibero", "fuoriStato", "getRef", "listRef", "pdfjs", "stampaProva", "stampaProvaRisposta",
+  check(json(tipi.sort()) === json(["cacheRef", "chiRef", "delRef", "errore", "fuoriDati", "fuoriLibero", "fuoriStato", "getRef", "infCache", "listRef", "pdfjs", "stampaProva", "stampaProvaRisposta",
     "stampaStato", "stazioneNome", "stazioneOfferta", "stazioneScollega", "stazioneSposta", "stazioneStato", "stazioneVisto"].sort()), `l'elenco esplicito: ${tipi.join(", ")}`);
   const r6 = await I.sw.manda({ t: "getRef", id: "R1", ep: "1" }, { id: "psassist", url: "https://smarthealth.multimedica.it/sa4pso/x", tab: { id: 3 }, frameId: 0 });
   check(r6 && r6.infermeria !== true, "un tipo dell'elenco passa (getRef)");
@@ -148,6 +149,8 @@ const porta = (inf = true) => new Function("INFERMERIA", "StopError", "PANNELLO"
   check(no({ url: REF, tipo: "pdf" }) === "", "il rinvio di un referto che la pagina indica: sì");
   check(/referto che questa pagina non indica/.test(no({ url: REF.replace("aaaa", "bbbb"), tipo: "pdf" })), "il rinvio di un altro referto: no");
   check(no({ url: "https://smarthealth.multimedica.it/x/uploaddownloadservlet.rra2?blobfield=1", tipo: "pdf", hop: 1 }) === "", "il passo dopo, un documento dello stesso sito: sì");
+  check(["https://smarthealth.multimedica.it/sa4/viewer.jsp?x=1", "https://smarthealth.multimedica.it/sa4/report.do", "https://smarthealth.multimedica.it/sa4/stampaReferto.do", "https://smarthealth.multimedica.it/a/b.pdfx"]
+    .every((u) => /non è un documento/.test(no({ url: u, tipo: "pdf", hop: 1 }))) && no({ url: "https://smarthealth.multimedica.it/a/b.pdf", tipo: "pdf", hop: 1 }) === "", "«viewer», «report», «stampa» non bastano; un percorso che finisce in .pdf sì");
   check(/non è un documento/.test(no({ url: "https://smarthealth.multimedica.it/sa4pso/restrict/menuPsoEpisodio.do?MVPG=X", tipo: "pdf", hop: 1 })) && /troppi passi/.test(no({ url: "https://smarthealth.multimedica.it/a.pdf", tipo: "pdf", hop: 3 })), "un passo che non è un documento, o il terzo: no");
   let tiro = null;
   try { P.infPorta({ url: RIS, method: "POST", tipo: "pagina" }); } catch (e) { tiro = e; }
@@ -164,7 +167,7 @@ const porta = (inf = true) => new Function("INFERMERIA", "StopError", "PANNELLO"
   // ask: il secondo muro, nella pagina
   const A41 = C("41-pannello-base.js");
   const { infAskPermesso, INF_ASK } = new Function(`${taglia(A41, "  const INF_ASK = ", "  const ask = ")}\nreturn { infAskPermesso, INF_ASK };`)();
-  check(json([...INF_ASK].sort()) === json(["cacheRef", "chiRef", "delRef", "errore", "getRef", "listRef", "pdfjs"]), `la pagina chiede solo: ${[...INF_ASK].join(", ")}`);
+  check(json([...INF_ASK].sort()) === json(["cacheRef", "chiRef", "delRef", "errore", "getRef", "infCache", "listRef", "pdfjs"]), `la pagina chiede solo: ${[...INF_ASK].join(", ")}`);
   check(["ordineNuovo", "ordineChi", "smartChi", "ponteOperatore", "apriRefertoSotto", "tabellone", "portale", "segueStato", "schedaNostra"].every((t) => !infAskPermesso({ t }))
     && !infAskPermesso({ t: "cacheRef", url: REF }) && infAskPermesso({ t: "cacheRef", data: "JVBERi0" }), "tutto il resto no (ordini, smart, telefono, portale, schede); cacheRef solo coi byte");
 }
@@ -180,7 +183,7 @@ function memoria(iniziale = {}) {
   const o = { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), m };
   return new Proxy(o, { ownKeys: () => [...m.keys()], getOwnPropertyDescriptor: (t, k) => (m.has(k) ? { enumerable: true, configurable: true, value: m.get(k) } : Reflect.getOwnPropertyDescriptor(t, k)) });
 }
-async function provaBoot({ locale = {}, pagina = { ep: "700003", tipo: "PsoEpisodioClinicoAmbulatorio" }, lista = false, login = false } = {}) {
+async function provaBoot({ locale = {}, pagina = { ep: "700003", tipo: "PsoEpisodioClinicoAmbulatorio" }, lista = false, login = false, operatore = "INF. ROSSI ANNA", cache = null } = {}) {
   const spie = { smartSync: 0, segueAvvia: 0, bootGestionale: 0, ask: 0, ascoltaPdf: 0, costruttore: 0, autoCarica: [], refreshRefCache: 0, tabellaEsamiAvvia: 0, tabella: 0, pulita: false };
   class Panel { constructor() { spie.costruttore++; throw new Error("il costruttore del pannello non si chiama"); } }
   Panel.prototype.autoCarica = async function (o) { spie.autoCarica.push(o); };
@@ -189,32 +192,53 @@ async function provaBoot({ locale = {}, pagina = { ep: "700003", tipo: "PsoEpiso
   const ascolti = [];
   const chrome = { storage: { local: { get: async () => locale }, onChanged: { addListener: (f) => ascolti.push(f) } } };
   const doc = { getElementById: () => null, createElement: () => ({ attachShadow: () => ({ querySelector: () => null }) }) };
+  const mem = () => ({ m: new Map() });
+  const INF_MEM = { s: mem(), t: mem() };
+  spie.chiesti = [];
   const f = new Function("INFERMERIA", "INF_NS", "NS", "sessionStorage", "localStorage", "self", "caches", "Panel", "findEpisodeId", "document", "location", "esitiModel",
     "tabellaEsami", "chrome", "INF_TAB_ON", "SA4PSO", "IN_PSO", "tabellaTogli", "classify", "paginaPaziente", "eListaArea", "tabellaEsamiAvvia", "TABELLONE",
-    "bootTabellone", "smartSync", "segueAvvia", "bootGestionale", "ask", "ascoltaPdf", "haStorico", "console",
-    `let INF_TAB_ACCESA = false, PANNELLO = null;\n${BOOT}\nreturn { boot, stato: () => ({ INF_TAB_ACCESA, PANNELLO }) };`)(
+    "bootTabellone", "smartSync", "segueAvvia", "bootGestionale", "ask", "ascoltaPdf", "haStorico", "console", "operatoreInPagina", "INF_MEM", "window", "crypto", "TextEncoder",
+    `let INF_TAB_ACCESA = false, PANNELLO = null, INF_OP = "", INF_EP = "", infSalvaT = 0;\n${BOOT}\nreturn { boot, stato: () => ({ INF_TAB_ACCESA, PANNELLO, INF_OP, INF_EP }), infSalva };`)(
     true, "psassist-inf:", "psassist:", ss, ls, {}, undefined, Panel, () => "700003", doc, { href: PG }, () => [],
     () => { spie.tabella++; }, chrome, "infermeria.tabella", true, true, () => {}, () => (login ? "login" : "patient"), () => pagina, () => lista,
     (p) => { spie.tabellaEsamiAvvia++; p.render(); }, false, () => {}, () => { spie.smartSync++; }, () => { spie.segueAvvia++; }, () => { spie.bootGestionale++; },
-    () => { spie.ask++; }, () => { spie.ascoltaPdf++; }, () => false, { info() {} });
+    async (m) => { spie.chiesti.push(m); if (m.t !== "infCache") spie.ask++; return m.cosa === "leggi" ? { ok: true, kv: cache } : { ok: true }; }, () => { spie.ascoltaPdf++; }, () => false, { info() {} },
+    () => operatore, INF_MEM, { addEventListener() {} }, globalThis.crypto, TextEncoder);
   f.boot();
   await giri(10);
-  return { spie, get stato() { return f.stato(); }, ss, ls, ascolti };
+  await new Promise((r) => setTimeout(r, 20)); await giri(10);
+  return { spie, get stato() { return f.stato(); }, ss, ls, ascolti, INF_MEM, f };
 }
 {
   const a = await provaBoot({ locale: { "infermeria.tabella": true } });
   const p = a.stato.PANNELLO;
-  check(a.spie.smartSync === 0 && a.spie.segueAvvia === 0 && a.spie.bootGestionale === 0 && a.spie.ask === 0 && a.spie.ascoltaPdf === 0, "niente smartSync, niente segue, niente bootGestionale (ordini, conferme, stampe, telefono), nessuna domanda al service worker");
+  check(a.spie.smartSync === 0 && a.spie.segueAvvia === 0 && a.spie.bootGestionale === 0 && a.spie.ask === 0 && a.spie.ascoltaPdf === 0,
+    "niente smartSync, niente segue, niente bootGestionale (ordini, conferme, stampe, telefono), e al service worker solo infCache");
+  check(/^[0-9a-f]{24}$/.test(a.stato.INF_OP) && a.stato.INF_EP === "700003" && json(a.spie.chiesti.map((m) => [m.t, m.cosa, m.ep])) === json([["infCache", "leggi", "700003"]]) && !JSON.stringify(a.spie.chiesti).includes("ROSSI"),
+    "chi è nel gestionale: un'impronta (mai il nome); quello che il service worker tiene per lui e per questo episodio, chiesto una volta");
   check(a.spie.costruttore === 0 && p && Object.getPrototypeOf(p).autoCarica && p.soloEsami && p.soloEsami.ep === "700003" && json(p.entry) === json({ labUrl: null, radioUrl: null }),
     "il modello del pannello senza il suo costruttore (nessun ospite, nessun tasto), l'episodio da paginaPaziente, mai i pulsanti delle richieste");
   check(a.spie.tabellaEsamiAvvia === 1 && a.spie.tabella >= 1 && p.render.toString().includes("tabellaEsami"), "il suo render è la Tabella, e basta");
   check(json(a.spie.autoCarica) === json([{ referti: false, apertura: true }]) && a.spie.refreshRefCache === 1, "all'apertura: i valori (autoCarica, referti: false) e quali referti sono già salvati qui");
 }
 {
+  const c = await provaBoot({ locale: { "infermeria.tabella": true }, cache: { s: { "psassist:x": "1" }, t: { "psassist:ris.700003.R1": "{\"rows\":[1]}", "altro": "no" } } });
+  check(c.INF_MEM.t.m.get("psassist:ris.700003.R1") && !c.INF_MEM.t.m.has("altro") && c.INF_MEM.s.m.get("psassist:x") === "1", "quello che il service worker teneva torna in memoria (solo le chiavi di PS Assist)");
+  c.INF_MEM.t.m.set("psassist:log.700003", "{}");
+  c.f.infSalva();
+  const sc = c.spie.chiesti.find((m) => m.cosa === "scrivi");
+  check(sc && sc.ep === "700003" && sc.kv.t["psassist:log.700003"] === "{}" && sc.kv.s["psassist:x"] === "1", "e torna al service worker: i due magazzini, per episodio (l'operatore lo aggiunge ask)");
+  check(c.ss.m.size === 3 && c.ls.m.size === 1, "nella pagina (sessionStorage, localStorage) niente di nuovo");
+  const n = await provaBoot({ locale: { "infermeria.tabella": true }, operatore: "" });
+  check(!!n.stato.PANNELLO && n.stato.INF_OP === "" && n.spie.chiesti.length === 0, "senza sapere chi è nel gestionale: la Tabella c'è, ma niente si chiede né si tiene");
+  n.f.infSalva();
+  check(n.spie.chiesti.length === 0, "…e niente si salva");
+}
+{
   const a = await provaBoot({ locale: {} });
   check(!a.stato.PANNELLO && a.spie.tabella === 0 && a.spie.autoCarica.length === 0, "interruttore spento (la pagina della stazione): niente, nemmeno una lettura");
   a.ascolti.forEach((f) => f({ "infermeria.tabella": { newValue: true } }, "local"));
-  await giri(5);
+  await new Promise((r) => setTimeout(r, 20)); await giri(10);
   check(!!a.stato.PANNELLO && a.spie.autoCarica.length === 1, "acceso dalla pagina della stazione: la Tabella arriva senza ricaricare");
 }
 {
@@ -231,8 +255,18 @@ async function provaBoot({ locale = {}, pagina = { ep: "700003", tipo: "PsoEpiso
   b.ascolti.forEach((f) => f({ "disinstalla.via": { newValue: { ts: 1 } } }, "local"));
   check(!b.ss.m.has("psassist:ris.700003.1") && b.stato.INF_TAB_ACCESA === false, "«Disinstalla» con la pagina aperta: la Tabella via, le chiavi via");
 }
-check(/const store = TABELLONE \? magazzino\(MEM, inoltra\) : INFERMERIA \? magazzino\(depInfermeria\)/.test(C("20-magazzino-cancello.js")) && /sessionStorage\.setItem\(INF_NS \+ k, v\)/.test(C("20-magazzino-cancello.js")),
-  "il magazzino «di PC» della build Infermeria sta nel sessionStorage della scheda (niente localStorage, niente specchio)");
+{
+  // i due magazzini della build Infermeria: in memoria, MAI nel sito del gestionale
+  const M20 = C("20-magazzino-cancello.js");
+  const ls = memoria(), ss = memoria();
+  let salvati = 0;
+  const z = new Function("INFERMERIA", "TABELLONE", "NS", "localStorage", "sessionStorage", "MEM", "inoltra", "specchia", "setTimeout", "clearTimeout", "infSalva",
+    `${taglia(M20, "  const magazzino = ", "  // ------------------------------------------------ IL TABELLONE IN UNA SCHEDA")}\n${taglia(M20, "  const INF_NS = ", "  // il presidio del giro")}
+    const tabStore = ${/const tabStore = (.*);/.exec(M20)[1]};\nreturn { store, tabStore, INF_MEM };`)(true, false, "psassist:", ls, ss, null, null, null, (f) => { f(); return 1; }, () => {}, () => { salvati++; });
+  z.store.set("autoCarica.v1", { "700003": { lab: "F" } }); z.tabStore.set("ris.700003.R1", { rows: [{ nome: "K", valore: "3.2" }] }); z.tabStore.set("log.700003", { lines: ["x"] });
+  check(ls.m.size === 0 && ss.m.size === 0, "dopo una lettura intera: niente nel localStorage né nel sessionStorage del gestionale");
+  check(z.INF_MEM.s.m.has("psassist:autoCarica.v1") && z.INF_MEM.t.m.has("psassist:ris.700003.R1") && z.INF_MEM.t.m.has("psassist:log.700003") && salvati === 3, "…tutto in memoria (i valori, il Registro), e ogni scrittura va al service worker (infSalva)");
+}
 
 // ------------------------------------------------------------------ 5. la Tabella: dove monta, quali schede
 console.log("\n5. la Tabella: dove monta, quali schede");
@@ -247,7 +281,8 @@ const docDa = (html) => ({
     if (sel === 'a[title="Terapia"]') return /<a[^>]*title="Terapia"/.test(html) ? {} : null;
     return null;
   },
-  querySelectorAll: () => [...html.matchAll(/<(a|form)\b[^>]*(?:href|action)="[^"]*EPISODIO_ID=[^"]*"[^>]*>/g)].map((m) => ({ getAttribute: (k) => attr(m[0], k) })),
+  querySelectorAll: (sel) => (/input\[name="EPISODIO_ID"\]/.test(sel) ? [...html.matchAll(/<input\b[^>]*name="EPISODIO_ID"[^>]*>/g)]
+    : [...html.matchAll(/<(\w+)\b[^>]*(?:href|action|onclick)="[^"]*EPISODIO_ID=[^"]*"[^>]*>/g)]).map((m) => ({ getAttribute: (k) => attr(m[0], k) })),
 });
 const param = (u, k) => { try { return new URL(u, "https://x").searchParams.get(k); } catch { return null; } };
 const { paginaPaziente } = new Function("param", `${taglia(P10, "  const PAGINA_SCHEDA = ", "  // Patient page: entry links")}\nreturn { paginaPaziente };`)(param);
@@ -267,6 +302,17 @@ try { paz1 = readEs("paziente-1.html"); } catch { paz1 = ""; }
   check(!c.ep && /PsoPazientiAmbulatorio/.test(c.motivo) && /AmbulatorioPSO/.test(c.motivo), `la lista dell'area: no, e il perché dice la pagina («${c.motivo}»)`);
   const d = paginaPaziente(docDa(senza.replace(/EPISODIO_ID=700001(?=[&"#])/, "EPISODIO_ID=700099")), "https://smarthealth.multimedica.it/sa4pso/x.do");
   check(!d.ep && /più di un episodio/.test(d.motivo), "la pagina nomina due episodi: no");
+  for (const f of ["paziente-1.html", "paziente-2.html", "paziente-attesa.html", "paziente-presa-carico.html"]) {
+    const h = readEs(f), ep = /EPISODIO_ID=(\d+)/.exec(h)[1];
+    const x = paginaPaziente(docDa(h), `https://smarthealth.multimedica.it/sa4pso/restrict/menuPsoEpisodio.do?MVPG=PsoEpisodioClinicoAmbulatorio&EPISODIO_ID=${ep}`);
+    check(x.ep === ep, `${f}: certa (i link, gli onclick e i campi del diario dicono lo stesso episodio)`);
+  }
+  const conOnclick = senza.replace("</body>", `<a href="#" onclick="window.open('menuPsoEpisodio.do?MVPG=PsoEpisodioDiario&amp;EPISODIO_ID=700777','x')">x</a></body>`);
+  const f1 = paginaPaziente(docDa(conOnclick), "https://smarthealth.multimedica.it/sa4pso/x.do?EPISODIO_ID=700001");
+  check(!f1.ep && /più di un episodio/.test(f1.motivo), "un onclick (window.open) con un altro episodio: non certa");
+  const conCampo = senza.replace("</body>", `<input type="hidden" name="EPISODIO_ID" value="700778"></body>`);
+  const f2 = paginaPaziente(docDa(conCampo), "https://smarthealth.multimedica.it/sa4pso/x.do?EPISODIO_ID=700001");
+  check(!f2.ep && /campo EPISODIO_ID/.test(f2.motivo), "un campo nascosto EPISODIO_ID con un altro episodio: non certa");
   const e = paginaPaziente(docDa("<html><body>Triage</body></html>"), "https://smarthealth.multimedica.it/sa4pso/restrict/menuPsoEpisodio.do?MVPG=PsoEpisodioClinicoTriage&EPISODIO_ID=700001");
   check(!e.ep && /PsoEpisodioClinicoTriage/.test(e.motivo), `un'altra pagina dell'episodio (il Triage, la cui struttura non conosciamo): no, col suo nome («${e.motivo}»)`);
 }
@@ -284,7 +330,7 @@ const pan = (o = {}) => ({ pageType: "patient", entry: { labUrl: "u", radioUrl: 
   check(full.tabellaPerche(pan()) === "" && json(full.tabellaSchede(pan())) === json(["esami", "richieste", "farmaci"]), "build del medico, coi pulsanti: monta, Esami · Richieste · Farmaci (come prima)");
   const senza = pan({ entry: { labUrl: null, radioUrl: null }, soloEsami: { ep: "700001", tipo: "PsoEpisodioClinicoAmbulatorio" } });
   check(full.tabellaPerche(senza) === "" && json(full.tabellaSchede(senza)) === json(["esami"]), "build del medico, SENZA i pulsanti (un login che non ordina), pagina certa: monta, solo Esami");
-  check(json(fullT.tabellaSchede(senza)) === json(["esami", "farmaci"]), "…e Farmaci solo se la pagina ha il suo «Terapia»");
+  check(json(fullT.tabellaSchede(senza)) === json(["esami"]), "…e niente Farmaci, nemmeno se la pagina ha il suo «Terapia» (non farebbe niente)");
   const incerta = pan({ entry: { labUrl: null, radioUrl: null }, soloEsami: null, soloEsamiPerche: "pagina «X»: la pagina nomina più di un episodio" });
   const pi = full.tabellaPerche(incerta);
   check(/pagina senza i pulsanti delle richieste/.test(pi) && /più di un episodio/.test(pi), `senza i pulsanti e non certa: non monta, e il Registro dice perché («${pi}»)`);
@@ -351,9 +397,9 @@ const P50 = C("50-panel-referti.js");
   // scaricaReferto nella build Infermeria: il portale (una scheda dietro) no; il service worker che segue l'indirizzo no
   const SCARICA = taglia(P50, "    async scaricaReferto(e) {", "    // Il perché di un referto non letto");
   const chiesti = [];
-  const mk = (fetchPdf) => Object.assign(new Function("hasExt", "ask", "bufDaB64", "nelPortale", "fetchPdf", "segnaPortale", "StopError", "INFERMERIA", "bufB64",
-    `return ({ ${SCARICA.replace(/\n    \}\s*$/, "\n    }")} });`)(() => true, async (m) => { chiesti.push(m); return { ok: true, size: 9 }; }, (x) => x, () => true, fetchPdf, () => {}, StopError, true, () => "JVBERi0"),
-    { episodeId: "700003", refCache: {}, chiavePaz: () => "cf:x", refertoDalPortale: async () => { chiesti.push({ t: "PORTALE" }); return new ArrayBuffer(1); } });
+  const mk = (fetchPdf, { inf = true, op = "0123456789abcdef01234567", soloQui = false } = {}) => Object.assign(new Function("hasExt", "ask", "bufDaB64", "nelPortale", "fetchPdf", "segnaPortale", "StopError", "INFERMERIA", "bufB64", "INF_OP",
+    `return ({ ${SCARICA.replace(/\n    \}\s*$/, "\n    }")} });`)(() => true, async (m) => { chiesti.push(m); return { ok: true, size: 9 }; }, (x) => x, () => true, fetchPdf, () => {}, StopError, inf, () => "JVBERi0", op),
+    { episodeId: "700003", refCache: {}, chiavePaz: () => "cf:x", soloQui: () => soloQui, refertoDalPortale: async () => { chiesti.push({ t: "PORTALE" }); return new ArrayBuffer(1); } });
   let e1 = null;
   try { await mk(async () => { const x = new StopError("Il referto si apre nel portale", "rimanda a http://10.11.0.151:9080"); x.portale = "http://10.11.0.151:9080"; throw x; }).scaricaReferto({ id: "R9", url: REF }); } catch (e) { e1 = e; }
   check(e1 && /sta nel portale/.test(e1.head) && /icona del gestionale/.test(e1.body) && !chiesti.some((m) => m.t === "PORTALE" || (m.t === "cacheRef" && m.url)), "un referto che rimanda al portale: «Il referto sta nel portale — si apre dall'icona del gestionale», nessuna scheda, nessun service worker");
@@ -361,6 +407,12 @@ const P50 = C("50-panel-referti.js");
   const r = await mk(async () => ({ blob: { arrayBuffer: async () => new ArrayBuffer(4) } })).scaricaReferto({ id: "R8", url: REF });
   check(r.salvato && chiesti.length === 1 && chiesti[0].t === "cacheRef" && typeof chiesti[0].data === "string" && !chiesti[0].url && !nelPortaleUsato(), "letto dalla pagina: salvato su questo PC coi suoi byte (cacheRef con `data`, mai con `url`)");
   function nelPortaleUsato() { return chiesti.some((m) => m.t === "PORTALE"); }
+  chiesti.length = 0;
+  const pdfOk = async () => ({ blob: { arrayBuffer: async () => new ArrayBuffer(4) } });
+  const r2 = await mk(pdfOk, { op: "" }).scaricaReferto({ id: "R6", url: REF });
+  check(r2.salvato && r2.soloQui && chiesti.length === 0, "senza sapere chi è nel gestionale: letto e mostrato, mai tenuto (nessun cacheRef)");
+  const r3 = await mk(pdfOk, { inf: false, soloQui: true }).scaricaReferto({ id: "R5", url: REF });
+  check(r3.salvato && r3.soloQui && chiesti.length === 0, "build del medico, pagina «solo Esami»: letto e mostrato in quella scheda, nessuna copia per il PC né per il telefono");
   // un referto di un altro paziente: non si tiene e non si mostra (regola 18, leggiTesto; nella Tabella: GRAVE_ALTRO)
   const LT = taglia(P50, "    async leggiTesto(e, buf, { soloIdentita = false } = {}) {", "    // Cosa si mostra di un referto letto.");
   const tab = { m: {}, get(k, d) { return k in this.m ? this.m[k] : d; }, set(k, v) { this.m[k] = v; } };
@@ -373,7 +425,7 @@ const P50 = C("50-panel-referti.js");
   check(z.altro && tab.m["t.R7"] && tab.m["t.R7"].altro && det.includes("delRef") && det.includes("ERRORE") && !("R7" in p.refCache) && !det.includes("ARCHIVIO"),
     "un referto di un altro paziente: la copia tolta (delRef), il testo mai tenuto, l'errore detto");
   check(/const concl = grave \? GRAVE_ALTRO/.test(T54), "…e nella Tabella al suo posto «Errore grave» (GRAVE_ALTRO), mai il testo");
-  check(/archiviaReferto\(e, righe, verificato = false\) \{\n      if \(INFERMERIA\) return;/.test(C("48-panel-esiti.js")) && /archiviaPrelievo\(e, rows, cf, scartate, letto = 0\) \{\n      if \(INFERMERIA/.test(C("48-panel-esiti.js")),
+  check(/archiviaReferto\(e, righe, verificato = false\) \{\n      if \(INFERMERIA \|\| this\.soloQui\(\)\) return;/.test(C("48-panel-esiti.js")) && /archiviaPrelievo\(e, rows, cf, scartate, letto = 0\) \{\n      if \(INFERMERIA \|\| this\.soloQui\(\)/.test(C("48-panel-esiti.js")),
     "nella build Infermeria niente scheda clinica nell'archivio dell'estensione (referti e prelievi restano nella scheda)");
   check(/stampa: INFERMERIA \? null : \(\) => this\.stampaReferto\(e, buf\)/.test(C("52-panel-eo-esami.js")) && /if \(INFERMERIA\) \{ panel\.log\(/.test(taglia(T54, "  async function tabellaApri(", "  // Lo stile del riquadro")),
     "«Apri»: il visore in sola lettura (niente «Stampa»), mai una scheda col PDF");
@@ -406,6 +458,112 @@ console.log("\n7. lo sgombero");
   check(/await fai\(chrome\.storage\.local\.clear\(\)\)/.test(D) && /const KEY = /.test(leggi("extension/bg.js")) && /chrome\.storage\.local\.get\(KEY\(msg\.id\)\)/.test(leggi("extension/bg.js")),
     "i referti salvati stanno in chrome.storage.local (KEY): lo svuotano le 12 ore e «Disinstalla»");
   check(/if \(m\.revoca\) \{   \/\/ il PC ha scollegato questa stazione\n    await stzMappaTogli\(\);/.test(leggi("extension/stazione-sw.js")), "la mappa (storage.session) va via anche quando il PC del medico la scollega");
+}
+
+// ------------------------------------------------------------------ 8. una pagina «solo Esami» della build del medico
+console.log("\n8. la build del medico, pagina «solo Esami»: quello che legge resta nella scheda");
+{
+  const P50b = C("50-panel-referti.js"), P48 = C("48-panel-esiti.js");
+  const conPortale = new Function("INFERMERIA", "hasExt", `return ({ ${taglia(P50b, "    conPortale() {", "\n").trim()} });`)(false, () => true);
+  const pag = (soloQui) => Object.assign(Object.create(conPortale), { soloQui: () => soloQui, pageType: "patient", nomePaziente: () => "ROSSI", linkStorico: () => "https://x/clin-port" });
+  check(pag(false).conPortale() === true && pag(true).conPortale() === false, "il portale in sottofondo: sì sulla pagina che ordina, no su una pagina «solo Esami»");
+  const scrivi = [];
+  const arch = new Function("INFERMERIA", "hasExt", "prelievoComeTabella", "risMeta", "chiaveArchivio", "segnaChiave", "mettiInScheda",
+    `return ({ ${taglia(P48, "    async archiviaPrelievo(", "\n    }\n")}\n    } });`)(false, () => true, () => ({ righe: [1] }), (x) => x, () => "cf:x", () => {}, async (k) => { scrivi.push(k); });
+  await Object.assign(Object.create(arch), { soloQui: () => true, episodeId: "1", cfNoto: () => "", storico: null }).archiviaPrelievo({ id: "R" }, [{ nome: "K" }], "", []);
+  await Object.assign(Object.create(arch), { soloQui: () => false, episodeId: "1", cfNoto: () => "", storico: null }).archiviaPrelievo({ id: "R" }, [{ nome: "K" }], "", []);
+  check(scrivi.length === 1, "i valori letti: nell'archivio del PC solo dalla pagina che ordina, mai da una «solo Esami»");
+  check(/async refreshRefCache\(\) \{\n      if \(this\.soloQui\(\)\) return;/.test(P50b) && /if \(INFERMERIA \|\| this\.soloQui\(\)\) return;   \/\/ \(né la build Infermeria/.test(P50b)
+    && /if \(!this\.soloQui\(\)\) segRisLetto\(/.test(C("52-panel-eo-esami.js")), "né le copie salvate dal medico, né la scheda clinica, né il segno «letta» per Aggiorna da solo e il telefono");
+  check(/soloQui\(\) \{ return !INFERMERIA && !!this\.soloEsami && !this\.epDiQuesta\(\); \}/.test(C("47-panel-stanza.js")), "«solo Esami» = una pagina certa senza i pulsanti delle richieste (epDiQuesta vuoto)");
+}
+
+// ------------------------------------------------------------------ 9. il service worker tiene per episodio E operatore
+console.log("\n9. quello che il service worker tiene: per episodio e per chi è nel gestionale");
+{
+  const disco = discoNuovo();
+  const sw = swNuovo(disco, {
+    chrome: () => ({ runtime: { id: "abc", onMessage: { addListener() {} }, onInstalled: { addListener() {} }, onStartup: { addListener() {} }, getURL: (p) => "chrome-extension://abc/" + p }, alarms: { onAlarm: { addListener() {} } } }),
+    globali: () => ({ self: { PSA_INFERMERIA: true }, fetch: async () => ({ ok: false }) }),
+  });
+  sw.carica("extension/infermeria-sw.js");
+  const A = "aaaaaaaaaaaaaaaaaaaaaaaa", B = "bbbbbbbbbbbbbbbbbbbbbbbb", dati = (m) => sw.ev("infDati")(m);
+  await dati({ t: "infCache", cosa: "scrivi", op: A, ep: "700003", kv: { s: {}, t: { "psassist:ris.700003.R1": "{\"rows\":[1]}" } } });
+  const ra = await dati({ t: "infCache", cosa: "leggi", op: A, ep: "700003" }), rb = await dati({ t: "infCache", cosa: "leggi", op: B, ep: "700003" });
+  check(ra.ok && ra.kv && ra.kv.t["psassist:ris.700003.R1"] && rb.ok && rb.kv === null, "i valori letti dall'operatore A non arrivano all'operatore B (stesso PC, stesso episodio): B rilegge col suo accesso");
+  const senza = await dati({ t: "infCache", cosa: "leggi", ep: "700003" });
+  check(!senza.ok, "senza operatore: niente");
+  await dati({ t: "cacheRef", op: A, id: "R9", ep: "700003", data: "JVBERi0xLjQK", size: 9 });
+  const ga = await dati({ t: "getRef", op: A, id: "R9", ep: "700003" }), gb = await dati({ t: "getRef", op: B, id: "R9", ep: "700003" }), ge = await dati({ t: "getRef", op: A, id: "R9", ep: "700004" });
+  const la = await dati({ t: "listRef", op: A, ids: ["R9"], ep: "700003" }), lb = await dati({ t: "listRef", op: B, ids: ["R9"], ep: "700003" });
+  check(ga.ok && ga.data && !gb.ok && !ge.ok && la.cached.R9 && !lb.cached.R9, "un referto salvato da A: ad A e solo per quell'episodio; B non lo vede nemmeno nell'elenco");
+  check(Object.keys(disco.local).length === 0 && Object.keys(disco.session).some((k) => k.startsWith("inf.ref:" + A)), "tutto in storage.session del service worker; storage.local vuoto");
+  for (let i = 0; i < 35; i++) await dati({ t: "cacheRef", op: A, id: "Q" + i, ep: "1", data: "JVBERi0x", size: 6 });
+  check(Object.keys(disco.session).filter((k) => k.startsWith("inf.ref:")).length === 30, "i referti tenuti: al più 30");
+}
+
+// ------------------------------------------------------------------ 10. lo sgombero dopo un riavvio a metà
+console.log("\n10. «Disinstalla» interrotto (il service worker riparte): le schede, storage.session, via da Chrome");
+{
+  const disco = discoNuovo();
+  disco.local["disinstalla.via"] = { ts: 1 };
+  disco.session["inf.cache:aaaaaaaaaaaaaaaaaaaaaaaa:700003"] = { s: {}, t: { x: "1" } };
+  disco.session["stazione.mappa"] = { m: {} };
+  const passi = [];
+  const sw = swNuovo(disco, {
+    chrome: () => ({ runtime: { id: "abc", getManifest: () => m, onMessage: { addListener() {} } }, tabs: { query: async () => { passi.push("schede"); return [{ id: 7 }]; } },
+      scripting: { executeScript: async () => { passi.push("pagina pulita"); return [{ result: true }]; } }, management: { uninstallSelf: async () => { passi.push("via da Chrome"); } } }),
+    globali: () => ({ self: { PSA_INFERMERIA: true, PSA_SOLO_STAZIONE: true }, indexedDB: undefined, caches: { keys: async () => [], delete: async () => true }, corto: (x) => String(x), annSpento: false }),
+  });
+  sw.carica("extension/disinstalla-sw.js");
+  await sw.ev("disRipresa");
+  check(passi.join(" → ") === "schede → pagina pulita → via da Chrome" && Object.keys(disco.session).length === 0, `ripartito a metà: le schede del gestionale pulite, storage.session vuoto, poi via (${passi.join(" → ")})`);
+}
+
+// ------------------------------------------------------------------ 11. fetchPdf attraverso un visualizzatore
+console.log("\n11. fetchPdf, nella build Infermeria, attraverso un visualizzatore");
+{
+  const S16 = C("16-esiti-carrello.js"), U = C("05-utili.js");
+  const FETCHPDF = taglia(S16, "  const MAX_TENTATIVI = 6;", "  // Exam page: everything the engine needs");
+  const VISORE = `<html><head><meta http-equiv="refresh" content="5;URL=/sa4/restrict2/altro.do?x=1"></head><body>
+    <a href="/sa4/stampa/uploaddownloadservlet.rra2?blobfield=STAMPA">Stampa</a>
+    <form action="/sa4/stampaReferto/uploaddownloadservlet.rra2?go=1"><input type="submit" value="Stampa"></form>
+    <script>var u = "/sa4/js/uploaddownloadservlet.rra2?blobfield=SCRIPT"; window.open('/sa4/finestra/referto.pdf');</script>
+    <iframe src="/sa4/doc/uploaddownloadservlet.rra2?blobfield=DOC1"></iframe></body></html>`;
+  const fakeDoc = (html) => ({
+    querySelectorAll: (sel) => [...html.matchAll(/<(frame|iframe|embed|object|a|form)\b[^>]*>/gi)].filter((x) => sel.split(",").map((y) => y.trim().split("[")[0]).includes(x[1].toLowerCase()))
+      .map((x) => ({ tagName: x[1].toUpperCase(), getAttribute: (k) => attr(x[0], k) })),
+    querySelector: (sel) => (/meta/.test(sel) ? (() => { const x = /<meta[^>]*http-equiv="refresh"[^>]*>/i.exec(html); return x ? { getAttribute: (k) => attr(x[0], k) } : null; })() : null),
+  });
+  const ORIG = "https://smarthealth.multimedica.it";
+  const giro = async (risposte, inizio = REF) => {
+    const chieste = [];
+    const fetchFinto = async (u, o) => {
+      chieste.push(`${o.redirect} ${u}`);
+      const r = risposte(u);
+      return { ok: r.status === 200, status: r.status, type: r.type || "basic", url: u, headers: { get: () => r.ct || "" }, arrayBuffer: async () => new TextEncoder().encode(r.body || "").buffer };
+    };
+    const ctx = new Function("INFERMERIA", "StopError", "PANNELLO", "now", "location", "document", "risultatiModel", "refertiModel", "console", "fetch", "cancelloMotore", "TIMEOUT_MS",
+      "classify", "pdfCandidates", "harvestInlinePdf", "DOMParser", "TextDecoder", "Blob", "DOMException", "AbortController", "setTimeout", "clearTimeout",
+      `${PORTA}\nclass ViewerError extends StopError { constructor(u) { super("È un visualizzatore"); this.viewerUrl = u; } }\n${FETCHPDF}\nreturn { fetchPdf, INF_RIFIUTI };`)(
+      true, StopError, null, () => "10:00", { href: PG, origin: ORIG }, {}, () => [], () => [{ url: REF }], { warn() {} }, fetchFinto, async () => {}, 20000,
+      () => "other", () => { throw new Error("pdfCandidates non si usa"); }, () => { throw new Error("la replica non si usa"); },
+      class { parseFromString(t) { return fakeDoc(t); } }, TextDecoder, Blob, DOMException, AbortController, setTimeout, clearTimeout);
+    let esito = null, errore = null;
+    try { esito = await ctx.fetchPdf(inizio); } catch (e) { errore = e; }
+    return { chieste, esito, errore, rifiuti: ctx.INF_RIFIUTI };
+  };
+  // 1. il rinvio dà il visualizzatore: solo il src dell'iframe, che è il PDF
+  const a = await giro((u) => (u === REF ? { status: 200, ct: "text/html", body: VISORE } : /blobfield=DOC1/.test(u) ? { status: 200, ct: "application/pdf", body: "%PDF-1.4" } : { status: 200, ct: "text/html", body: "x" }));
+  check(a.esito && a.esito.blob && a.chieste.length === 2 && /blobfield=DOC1/.test(a.chieste[1]) && a.chieste.every((x) => x.startsWith("manual ")),
+    `dal visualizzatore solo l'iframe (il documento), mai il link «Stampa», il modulo, lo script, il window.open: ${JSON.stringify(a.chieste)}`);
+  check(!a.chieste.some((x) => /blobfield=STAMPA|go=1|SCRIPT|referto\.pdf/.test(x)), "…nessuno di quelli chiesto");
+  // 2. un rinvio HTTP: non seguito, la lettura si ferma, annotato
+  const b = await giro(() => ({ status: 0, type: "opaqueredirect" }));
+  check(b.chieste.length === 1 && b.errore && b.errore.infermeria && /rimanda altrove/.test(b.rifiuti[0].dettaglio), "un rinvio HTTP (302): non seguito (redirect «manual»), la lettura si ferma, annotata");
+  // 3. il primo passo verso qualcosa che non è un documento: ferma tutto
+  const c = await giro((u) => (u === REF ? { status: 200, ct: "text/html", body: `<iframe src="/sa4pso/restrict/menuPsoEpisodio.do?MVPG=X"></iframe><iframe src="/sa4/doc/uploaddownloadservlet.rra2?blobfield=DOC2"></iframe>` } : { status: 200, ct: "application/pdf", body: "%PDF-1.4" }));
+  check(c.errore && c.errore.infermeria && c.chieste.length === 1 && /non è un documento/.test(c.rifiuti[0].dettaglio), "un passo che la porta rifiuta ferma la lettura (niente dopo), annotato");
 }
 
 await giri(5);

@@ -43,9 +43,9 @@ function sw({ stampa = {}, risponde } = {}) {
     chiesti.push(JSON.stringify(msg));
     return risponde ? risponde(msg) : { ok: true, esito: "stampato", stampante: msg.stampante, copie: msg.copie || 1, pagina: [142, 105] };
   };
-  const f = new Function("chrome", "ospite", "corto", "STAMPA_ATTESA", "sulGestionale", "stampaScelte",
+  const f = new Function("chrome", "ospite", "corto", "STAMPA_ATTESA", "sulGestionale", "stampaScelte", "BG_INFERMERIA",
     `${STAMPA}\nreturn { ruotaDi, altaDi, paginaDi, stampaPdf, paginaDiProva, ALTA_NO, ALTA_NO_VECCHIO, ALTA_DIALOGO };`);
-  const api = f(chrome, ospite, (s, n = 160) => String(s == null ? "" : s).slice(0, n), 90e3, () => false, async () => null);
+  const api = f(chrome, ospite, (s, n = 160) => String(s == null ? "" : s).slice(0, n), 90e3, () => false, async () => null, false);
   // una domanda dalla pagina delle impostazioni, com'è
   const chiedi = (msg) => new Promise((r) => {
     let detto = false;
