@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /*
- * Il motore della Terapia (riempiTerapia, rilettaTer: 85-terapia.js) col farmaco scritto a mano (3.98.2), sulla
+ * Il motore della Terapia (riempiTerapia, rilettaTer: 85-terapia.js) col farmaco scritto a mano (3.98.3), sulla
  * pagina Terapia d'esempio (test/fixtures/terapie.mjs), in Chromium semplice: niente estensione, niente rete (un
  * indirizzo .invalid servito dalla prova). Si prova: la descrizione scritta così com'è, senza cercare né scegliere
  * nella tendina; la tendina che la pagina apre da sé chiusa senza scegliere (e una che non si chiude: tocca al
@@ -74,7 +74,9 @@ const tendina = (o) => `<script>
 </script>`;
 
 const ORIGIN = "http://gestionale.invalid";
-const browser = await chromium.launch({ headless: true, executablePath: chromiumPath(), args: ["--proxy-server=direct://", "--host-resolver-rules=MAP * ~NOTFOUND"] });
+// (solo nel giro col browser — prove-browser.yml, tools/prove.mjs —, mai in npm run test:nodo: lì Chromium non c'è)
+const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || chromiumPath(),
+  args: ["--proxy-server=direct://", "--host-resolver-rules=MAP * ~NOTFOUND", ...(process.env.PSA_CHROMIUM_ARGS || "").split(/\s+/).filter(Boolean)] });
 const page = await browser.newPage();
 let corrente = "";
 await page.route(`${ORIGIN}/**`, (r) => r.fulfill({ status: 200, headers: { "content-type": "text/html" }, body: corrente }));

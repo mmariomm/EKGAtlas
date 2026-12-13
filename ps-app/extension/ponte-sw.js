@@ -2290,7 +2290,7 @@ function ponteTerapiaPulita(l) {
   };
 }
 // un farmaco (dal telefono, o un preferito): la scritta della voce e la dose; niente note, niente ora. Un campo storto: null
-// (`nuovo`, dalla 3.98.2: scritto a mano — la descrizione si scrive così com'è, senza la tendina, e senza codice.
+// (`nuovo`, dalla 3.98.3: scritto a mano — la descrizione si scrive così com'è, senza la tendina, e senza codice.
 // Un PC di prima lo toglieva e cercava nella tendina: per questo il telefono lo manda solo a chi dice `libero`)
 function ponteTerapiaVoce(x) {
   if (!x || typeof x !== "object" || typeof x.descr !== "string") return null;
@@ -2362,7 +2362,7 @@ function ponteTerapiaNo(e, cosa) {
   if (e.grave) { ponteTerapiaErrore(e.grave, true); return { ok: false, errore: `${PONTE_TERAPIA_GRAVE} — non mostrata` }; }
   return { ok: false, errore: `${cosa}: ${e.testo || "la pagina Terapia sul PC non risponde"}` };
 }
-// Leggere. Senza paziente il telefono chiede solo se il PC conosce il comando (e, dalla 3.98.2, se sa inserire
+// Leggere. Senza paziente il telefono chiede solo se il PC conosce il comando (e, dalla 3.98.3, se sa inserire
 // un farmaco scritto a mano: `libero`).
 async function ponteTerapie(a) {
   if (!a.ep) return { ok: true, dati: { libero: true } };

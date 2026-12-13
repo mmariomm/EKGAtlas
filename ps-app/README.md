@@ -1244,7 +1244,7 @@ non c'è niente; spegnerlo la toglie subito anche dalle altre schede.
   provarla da qui esattamente come se venisse dall'iPhone. Lo stesso schermo, in una colonna stretta: chi è e
   le allergie (le parole del PC: `pontePazienti`, `ponteAllergie`), le terapie confermate («Letto sul PC alle
   …», ↻ Rileggi; aprire la scheda è il tocco sulla Terapia del telefono, e legge), **＋ Farmaco** coi preferiti
-  e il farmaco scritto a mano («Inserisci: …», 3.98.2 — la tendina del gestionale solo a richiesta, col nome; due
+  e il farmaco scritto a mano («Inserisci: …», 3.98.3 — la tendina del gestionale solo a richiesta, col nome; due
   voci uguali non si scelgono da qui), poi dose, unità, via e
   «Altro», il riepilogo col nome e le allergie — che resta in vista in fondo al corpo — e **«Conferma per ROSSI
   M.»**. Gli stessi comandi del telefono (`terapie`, `terapiaCerca`, `terapiaAggiungi` col suo numero,
@@ -2723,7 +2723,7 @@ senza la tendina») — poi **Prepara nel gestionale** (o Ctrl+Invio).
   pagina** e si sceglie la sua voce con la **stessa scritta**, una sola (due voci uguali: la
   scegli tu); dose, unità, via, diluizione, spunte, frequenza e durata nei campi della riga, e
   ogni campo si rilegge. Note e ora mai. Un farmaco nuovo (scritto a mano) si inserisce così com'è:
-  vedi [Il farmaco scritto a mano](#il-farmaco-scritto-a-mano-3982). La riga nuova già toccata da te non si tocca; se scrivi nella pagina mentre lavora,
+  vedi [Il farmaco scritto a mano](#il-farmaco-scritto-a-mano-3983). La riga nuova già toccata da te non si tocca; se scrivi nella pagina mentre lavora,
   si ferma.
 - **La regola** (dal pannello): si ferma con la riga scritta e «**Controlla e premi Conferma**» in fondo alla
   pagina. **Conferma, Chiudi, i campi nascosti e `TERAPIA_SERIALIZED` non li tocca mai.** Dopo
@@ -2745,7 +2745,7 @@ senza la tendina») — poi **Prepara nel gestionale** (o Ctrl+Invio).
   **Terapia**: le terapie confermate, le più recenti in cima, una riga ciascuna (farmaco, dose e
   unità, via, diluizione, continua/al bisogno, frequenza, l'ora), «Letto sul PC alle … · Rileggi».
   **＋ Farmaco**: i preferiti (un tocco: già pieno, com'era confermato) e una casella dove si scrive il farmaco
-  (dalla 3.98.2 «Inserisci: …», scritto a mano: vedi sotto; la tendina della pagina solo a richiesta, col nome —
+  (dalla 3.98.3 «Inserisci: …», scritto a mano: vedi sotto; la tendina della pagina solo a richiesta, col nome —
   con un PC di prima, da 3 lettere: una scheda del PC scrive nel campo come una persona e
   riporta solo le scritte delle voci; due voci uguali dal telefono non si scelgono). Dose, unità e
   via in vista; diluizione, frequenza, durata, continua e al bisogno dietro «Altro»; mai le note,
@@ -2774,13 +2774,13 @@ senza la tendina») — poi **Prepara nel gestionale** (o Ctrl+Invio).
   conferma riuscita impara il preferito, come la tua. L'ultima lettura sta in memoria
   (`storage.session`), solo con un iPhone associato, e se ne va con la sessione del telefono.
   Un PC più vecchio: niente scheda.
-- **Il farmaco scritto a mano (3.98.2)** — deciso dal medico: «non va cercato nella tendina: va inserito; e mg
-  eccetera li metti dove vanno». Vedi [Il farmaco scritto a mano](#il-farmaco-scritto-a-mano-3982).
+- **Il farmaco scritto a mano (3.98.3)** — deciso dal medico: «non va cercato nella tendina: va inserito; e mg
+  eccetera li metti dove vanno». Vedi [Il farmaco scritto a mano](#il-farmaco-scritto-a-mano-3983).
 - **Dal PC, come dal telefono (3.96.6)**: **«Farmaci»** nella Tabella esami della pagina del paziente è
   questo stesso schermo e manda questi stessi comandi, per la stessa strada (`ponteTerapiaDalPc` →
   `ponteRisposta`), anche senza un iPhone. Vedi [Tabella esami](#tabella-esami-dentro-la-pagina-del-paziente).
 
-### Il farmaco scritto a mano (3.98.2)
+### Il farmaco scritto a mano (3.98.3)
 
 Nella scheda «Farmaci» della Tabella esami e nel foglio «＋ Farmaco» del telefono il medico **scrive il farmaco come
 va nella terapia** («furosemide 20mg», «ceftriaxone 2 g ev in 100 ml sf»), e la prima riga, subito e senza chiedere
@@ -2819,7 +2819,7 @@ col nome soltanto (mai mentre scrive).
 - **Il comando** è quello di sempre (`terapiaAggiungi`), con la voce `nuovo: true` e senza codice — uguale, byte per
   byte, dal PC e dal telefono. Il service worker lo tiene (`ponteTerapiaVoce`; scritto a mano con un codice:
   rifiutato). Un PC di prima toglieva `nuovo` e avrebbe cercato nella tendina: per questo il telefono mostra
-  «Inserisci» solo a un PC che, alla domanda «terapie» senza paziente, risponde `libero` (dalla 3.98.2); con un PC
+  «Inserisci» solo a un PC che, alla domanda «terapie» senza paziente, risponde `libero` (dalla 3.98.3); con un PC
   di prima la casella cerca nella tendina, come prima.
 - **Nella pagina** (`riempiTerapia`): la descrizione si scrive così com'è in `#DESCRIZIONE`, **senza cercare né
   scegliere nella tendina**; se la pagina apre la sua tendina, si chiude con Esc, senza scegliere (una che non si

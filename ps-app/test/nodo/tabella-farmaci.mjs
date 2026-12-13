@@ -68,7 +68,7 @@ const P = new Function(`${PURE}\nreturn { farmacoScelto, farmacoComando, farmaco
       (v) => { v.qta = " 2 "; v.um = um; v.via = via; v.freq = "   "; v.durata = ""; }],
     ["un preferito senza dose, poi «continua» e la durata", { descr: "SODIO CLORURO 0,9% 500 ML", codice: "", qta: "", um: null, via: null, dil: null, continua: false, bisogno: false, freq: "", durata: "" },
       (v) => { v.continua = true; v.durata = " 1"; v.via = via; }],
-    // il farmaco scritto a mano (3.98.2): la riga «Inserisci» del telefono e del PC, letta con le stesse voci
+    // il farmaco scritto a mano (3.98.3): la riga «Inserisci» del telefono e del PC, letta con le stesse voci
     ["scritto a mano «furosemide 20mg» (via EV di serie)", "furosemide 20mg", () => {}],
     ["scritto a mano «ceftriaxone 2 g ev in 100 ml sf»", "ceftriaxone 2 g ev in 100 ml sf", () => {}],
     ["scritto a mano, poi la dose cambiata e la descrizione corretta (minuscole, spazi)", "furosemide 20mg", (v) => { v.qta = "40"; v.descr = "  furosemide   20 mg fiale "; v.via = { v: "IM", t: "IM" }; }],
@@ -295,7 +295,7 @@ console.log("\n5. il corpo sovrapposto resta aperto mentre la terapia parte");
     "la fine della traccia: errore grave → errore, non confermata → fermo, non si sa → tocca al medico");
 }
 
-// ------------------------------------------------------------------ 6. il farmaco scritto a mano (3.98.2)
+// ------------------------------------------------------------------ 6. il farmaco scritto a mano (3.98.3)
 console.log("\n6. il farmaco scritto a mano: il PC lo dice, il service worker lo porta, la scheda non chiede niente mentre si scrive");
 {
   // il telefono lo manda solo a un PC che dice `libero` (un PC di prima toglieva `nuovo` e cercava nella tendina)
@@ -310,7 +310,7 @@ console.log("\n6. il farmaco scritto a mano: il PC lo dice, il service worker lo
   const voce = sw.ev("ponteTerapiaVoce");
   const lib = { descr: "FUROSEMIDE 20MG", codice: "", qta: "20", um: { v: "MG", t: "MG" }, via: { v: "EV", t: "EV" }, dil: null, continua: false, bisogno: false, nuovo: true };
   check(json(voce(lib)) === json({ descr: "FUROSEMIDE 20MG", codice: "", qta: "20", um: { v: "MG", t: "MG" }, via: { v: "EV", t: "EV" }, dil: null, continua: false, bisogno: false, nuovo: true }),
-    "il service worker tiene `nuovo` (dalla 3.98.2), e il resto come prima");
+    "il service worker tiene `nuovo` (dalla 3.98.3), e il resto come prima");
   check(voce({ ...lib, codice: "AIC1" }) === null && !("nuovo" in voce({ ...lib, nuovo: "sì" })) && !("nuovo" in voce({ ...lib, nuovo: undefined })),
     "…scritto a mano con un codice: rifiutato; `nuovo` che non è true: non c'è");
   // la stessa strada: il comando scritto a mano arriva alla scheda dietro con `nuovo`
