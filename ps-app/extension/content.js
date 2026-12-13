@@ -69,7 +69,7 @@
 
   // ================================================================ CONFIG
   const APP = "PS Assist";
-  const VERSION = "3.98.4";
+  const VERSION = "3.98.5";
   const NS = "psassist:"; // storage namespace
   // La build «mini» (PS Assist · Lettura e stampa): sola lettura. La bandiera
   // la mette sola-lettura.js, caricato prima di content.js (vedi manifest). Qui
@@ -9390,11 +9390,29 @@
         const titolo = tolta ? `${tolta}. Tocca per scegliere dove stampare`
           : !pronta ? "I fogli su questo PC, col dialogo di stampa. Tocca per scegliere dove stampare"
           : no ? `Stampa automatica non installata: ${esito.why}`
-          : `Stampa automatica attiva: etichette su ${s.etichette}, A4 su ${s.a4}${ko ? ` · l'ultima stampa ${esito.esito === "sconosciuto" ? "forse è uscita, guarda lì prima di ristamparla" : "non è uscita"} · ${esito.why}` : ""}. Tocca per scegliere dove stampare`;
+          : `Stampa automatica attiva: etichette su ${this.stNome("etichette", s.etichette)}, A4 su ${this.stNome("a4", s.a4)}${ko ? ` · l'ultima stampa ${esito.esito === "sconosciuto" ? "forse è uscita, guarda lì prima di ristamparla" : "non è uscita"} · ${this.stNeiTesti(esito.why)}` : ""}. Tocca per scegliere dove stampare`;
         chip = `<button class="iconbtn stauto sta loc${ko ? " ko" : ""}${no ? " no" : ""}${tolta ? " tolta" : ""}" id="stauto" aria-haspopup="true" aria-expanded="${aperta}" title="${esc(titolo)}" aria-label="${esc(titolo)}">${ICO.stampante}${tolta ? esc(this.staToltaChip(tolta)) : `${esc(this.chipPC(pronta))}${no ? " · non installata" : ""}`}</button>`;
       }
       return `<span class="stapopw">${chip}${aperta ? this.staPopHtml() : ""}</span>`;
     }
+    // (3.98.5) Le stampanti col nome che il medico ha dato loro («Rinomina», in Dispositivi sul telefono o nelle Impostazioni):
+    // l'alias, poi il nome vero tra parentesi — come le pubblica il service worker (`stampa.scelta`: `stampanti` di questo PC,
+    // `tutte[].stampanti` di ogni stazione). Il nome vero resta nei fogli e nel Registro.
+    stMostra(x) { return x && x.nome ? (x.alias ? `${x.alias} (${x.nome})` : x.nome) : ""; }
+    stNome(tipo, reale) {
+      const x = (this.scelta().stampanti || {})[tipo];
+      return x && x.nome === reale ? this.stMostra(x) : reale;
+    }
+    // un testo dell'aiutante («la stampante «Zebra ZD421» risulta spenta o offline»), con l'alias davanti
+    stNeiTesti(t) {
+      let out = String(t == null ? "" : t);
+      for (const x of Object.values(this.scelta().stampanti || {})) {
+        if (x && x.alias && x.nome) out = out.split(`«${x.nome}»`).join(`«${x.alias}» (${x.nome})`);
+      }
+      return out;
+    }
+    // sotto una voce della scelta: «Etichette: Sala rossa etichette (Zebra ZD421) · A4: HP LaserJet A4»
+    stRiga(n) { return n && typeof n === "object" ? [n.etichette ? `Etichette: ${this.stMostra(n.etichette)}` : "", n.a4 ? `A4: ${this.stMostra(n.a4)}` : ""].filter(Boolean).join(" · ") : ""; }
     // «Questo PC · locale» se stampa da solo, «Questo PC · col dialogo» se non ha stampanti scelte (si apre il dialogo)
     chipPC(pronta = this.stampaPronta()) { return pronta ? "Questo PC · locale" : "Questo PC · col dialogo"; }
     // l'avviso della stazione (stazione-sw.js: «Infermeria si è tolta da sola: ora si stampa su questo PC»), detto sul chip
@@ -9406,10 +9424,10 @@
     staPopHtml() {
       const l = this.stazioni(), sc = this.staScelta(), a = this.stampaAuto || {};
       const hh = (ts) => { const d = new Date(ts); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
-      const voce = (k, nome, stato, on) => `<button role="menuitemradio" aria-checked="${on}" data-stsc="${esc(k)}"${on ? ' class="on"' : ""}><b>${on ? "✓ " : ""}${esc(nome)}</b>${stato ? `<small>${esc(stato)}</small>` : ""}</button>`;
+      const voce = (k, nome, stato, on, stp = "") => `<button role="menuitemradio" aria-checked="${on}" data-stsc="${esc(k)}"${on ? ' class="on"' : ""}><b>${on ? "✓ " : ""}${esc(nome)}</b>${stato ? `<small>${esc(stato)}</small>` : ""}${stp ? `<small class="stst">${esc(stp)}</small>` : ""}</button>`;
       const stato = (x) => `${x.presente ? "risponde" : "non risponde"}${Number.isFinite(x.fino) ? ` · si toglie alle ${hh(x.fino)}` : ""}`;
-      return `<div class="stapop" role="menu" aria-label="Dove stampano gli ordini">${voce("qui", "Questo PC · locale", this.stampaPronta() ? "stampa da solo" : "col dialogo di stampa", !sc)}${
-        l.map((x) => voce(x.id || "uno", x.etichetta || x.nome, stato(x), !!sc && sc.id === x.id)).join("")}${
+      return `<div class="stapop" role="menu" aria-label="Dove stampano gli ordini">${voce("qui", "Questo PC · locale", this.stampaPronta() ? "stampa da solo" : "col dialogo di stampa", !sc, this.stampaPronta() ? this.stRiga(this.scelta().stampanti) : "")}${
+        l.map((x) => voce(x.id || "uno", x.etichetta || x.nome, stato(x), !!sc && sc.id === x.id, this.stRiga(x.stampanti))).join("")}${
         a.avviso ? `<p class="stanota">${esc(a.avviso)}</p>` : ""}${
         l.length ? "" : `<p class="stanota">Per aggiungere una stazione: sul suo PC apri «Stazione di stampa», e sull'iPhone ⋯ → Scansiona il QR.</p>`}<button class="stimp" data-stimp="1">Stampanti e stazioni…</button></div>`;
     }
@@ -16103,7 +16121,8 @@
     viewEtichetta() {
       const e = this._eti || (this._eti = { testo: "", copie: 1, dest: "", ant: null, occ: false, esito: null, rid: "" });
       const d = (e.ant && e.ant.dove) || {};
-      const dove = [d.qui ? ["qui", `Questo PC · locale (${d.qui})`] : null, d.stazione ? ["stazione", d.stazione] : null, d.qui && d.stazione ? ["entrambi", "Tutt'e due"] : null].filter(Boolean);
+      // (3.98.5) il posto, poi il foglio, poi la stampante col nome che il medico le ha dato: «Questo PC · Etichette: Sala rossa etichette (Zebra ZD421)»
+      const dove = [d.qui ? ["qui", `Questo PC · Etichette: ${d.quiNome || d.qui}`] : null, d.stazione ? ["stazione", d.staStampante ? `${d.stazione} · Etichette: ${d.staStampante}` : d.stazione] : null, d.qui && d.stazione ? ["entrambi", "Tutt'e due"] : null].filter(Boolean);
       const x = e.esito;
       return `
         <div class="sec eti">
@@ -21610,7 +21629,7 @@
     else {
       // (dove può essere uscito: la stazione per nome, o la stampante di qui per il suo ruolo)
       const etichette = jobs.some((j) => j.printer === "etichettatrice");
-      const dove = job.dest === "stazione" ? `in ${job.destNome || "Infermeria"}` : await stampaAutomatica().then((s) => `su ${(s && (etichette ? s.etichette : s.a4)) || "la stampante"}`);
+      const dove = job.dest === "stazione" ? `in ${job.destNome || "Infermeria"}` : await stampaAutomatica().then((s) => { const n = s && (etichette ? s.etichette : s.a4); return `su ${n ? panel.stNome(etichette ? "etichette" : "a4", n) : "la stampante"}`; });
       panel.segnala({ tag, testo: `${titoloForse(etichette, dove)}: ${invitoForse(etichette)}`, tono: "warn", paziente: job.paziente,
         azione: { label: "Ristampa", titolo: "Stampa di nuovo, dal dialogo", fn: () => openPrintWizard(jobs, opzioni) }, ...panel.avvisoVisto() });
     }
