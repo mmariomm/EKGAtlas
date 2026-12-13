@@ -119,12 +119,12 @@ function server() {
   };
   const smartPage = (u) => {
     if (s.smartLogin) return `<html><body><form><input type="text" name="u"><input type="password" name="p"></form></body></html>`;
-    const sel = u.searchParams.get("PAZIENTI_FILTRO") === "TRI" ? "TRI" : u.searchParams.get("PAZIENTI_FILTRO") === "TUTTI" ? "TUTTI" : u.searchParams.get("PAZIENTI_FILTRO") === "AMB_7" ? s.smartSel : "AMB";
+    const sel = u.searchParams.get("PAZIENTI_FILTRO") === "TRIAGE" ? "TRI" : u.searchParams.get("PAZIENTI_FILTRO") === "TUTTI" ? "TUTTI" : u.searchParams.get("PAZIENTI_FILTRO") === "AMB_7" ? s.smartSel : "AMB";
     const di = (k) => s.pazienti.filter((p) => k === "TUTTI" || p.scheda === (k === "TRI" ? "tri" : "amb"));
     const righe = di(sel).filter((p) => !s.smartFiltro || p.name.includes(s.smartFiltro));
-    const scheda = (k, nome) => `<a class="${k === sel ? "shiny-button-selected" : "shiny-button"}" href="?MVPG=PsoPazientiSmart&amp;PAZIENTI_FILTRO=${k}">${nome} (${k === "AMB" && s.smartConto != null ? s.smartConto : di(k).length})</a>`;
+    const scheda = (k, nome) => `<a class="${k === sel ? "shiny-button-selected" : "shiny-button"}" href="?MVPG=PsoPazientiSmart&amp;PAZIENTI_FILTRO=${k === "TRI" ? "TRIAGE" : k}">${nome} (${k === "AMB" && s.smartConto != null ? s.smartConto : di(k).length})</a>`;
     return pagina("Pronto Soccorso", `
-      ${scheda("TRI", "Triage")}&nbsp;${scheda("AMB", "Ambulatorio")}&nbsp;${scheda("TUTTI", "Tutti")}
+      ${scheda("TRI", "IN ATTESA")}&nbsp;${scheda("AMB", "Ambulatorio")}&nbsp;${scheda("TUTTI", "Tutti")}
       <table><form method="post" name="PazientiFiltro" action="menuPsoSmart.do?ccsForm=PazientiFiltro:Edit&amp;MVPG=PsoPazientiSmart&amp;PAZIENTI_FILTRO=${sel}"></form>
         <tr><td><input name="s_ASSISTITO" value="${s.smartFiltro}"></td><td><select class="AFCSelect" name="s_PERCORSO"><option selected value="">tutti</option>
           <option value="1">AREA ALTA INTENSITA'</option><option value="4">AREA MEDIA - BASSA INTENSITA'</option><option value="5">AREA OBI</option><option value="3">CODICI MINORI</option></select></td>
@@ -815,7 +815,7 @@ await blocco("La smart letta dietro: le schede, chi c'è, chi è dimesso", async
   srv.s.log.length = 0;
   const r = await smartDietro(srv, seed);
   const giro = srv.s.log.filter((l) => /PsoPazientiSmart/.test(l)).map((l) => /PAZIENTI_FILTRO=(\w+)/.exec(l)[1]);
-  check(r.esito === "ok" && giro.join() === "AMB_7,AMB,TRI" && /PAZIENTI_FILTRO=TRI$/.test(r.url), `aperta su «Tutti», passa ad «Ambulatorio» e poi al «Triage», ognuno col link della sua scheda (got: ${giro.join(" → ")})`);
+  check(r.esito === "ok" && giro.join() === "AMB_7,AMB,TRIAGE" && /PAZIENTI_FILTRO=TRIAGE$/.test(r.url), `aperta su «Tutti», passa ad «Ambulatorio» e poi alla linguetta del triage (link PAZIENTI_FILTRO=TRIAGE, etichetta «IN ATTESA»), ognuno col link della sua scheda (got: ${giro.join(" → ")})`);
   check(r.triage?.righe?.length === 1 && r.triage.righe[0].nome === "MARINI ADA" && r.triage.righe[0].breve === "MARINI A." && r.triage.righe[0].triage === "VERDE" && r.triage.righe[0].eta === 38 && r.triage.righe[0].area === "Bassa"
     && r.triage.righe[0].arrivo > 0 && !("nato" in r.triage.righe[0]) && r.triage.ts > 0, `il Triage letto va a parte (triage.lista.v1), senza nascita (got: ${JSON.stringify(r.triage)})`);
   check(r.triage?.righe?.[0]?.k === "sm" + impronta(`MARINI ADA|${impronta("08/08/1988")}`), `…con la chiave di nome e nascita, per «Accetta in ambulatorio» dal telefono (got: ${r.triage?.righe?.[0]?.k})`);

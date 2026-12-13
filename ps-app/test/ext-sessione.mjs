@@ -70,18 +70,19 @@ const quale = (url) => {
 // smart la perde; le etichette di una richiesta la spostano su quella. Un
 // inserimento su una richiesta che non è la corrente: ORA-20965.
 const sess = { corrente: null, log: [], ora: 0, forzaOra: null, area: null, dopoConferma: null, confermaLenta: 0, smartVera: false, smartLenta: 0 };
-// La lista smart vera (sess.smartVera): due schede, Ambulatorio (quella del link) e Triage, ognuna
+// La lista smart vera (sess.smartVera): due schede, Ambulatorio (quella del link) e il triage, ognuna
+// (il triage com'è nella smart vera: il link PAZIENTI_FILTRO=TRIAGE, un'etichetta che NON è «Triage», qui senza conto)
 // lenta smartLenta ms. Nomi e date inventati.
 const impronta = (d) => { let h = 0x811c9dc5; for (const c of d) h = Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0; return h.toString(36); };
 const SMART_AMB = [["VERDI ANNA", "12/03/1960", 66], ["NERI LUIGI", "07/07/1957", 69], ["GIALLI SARA", "03/03/2000", 26]];
 function smartPagina(u) {
-  const sel = new URL(u).searchParams.get("PAZIENTI_FILTRO") === "TRI" ? "TRI" : "AMB";
+  const sel = new URL(u).searchParams.get("PAZIENTI_FILTRO") === "TRIAGE" ? "TRI" : "AMB";
   const righe = sel === "TRI" ? [["MARINI ADA", "08/08/1988", 38]] : SMART_AMB;
-  const scheda = (k, nome, n) => `<a class="${k === sel ? "shiny-button-selected" : "shiny-button"}" href="?MVPG=PsoPazientiSmart&amp;PAZIENTI_FILTRO=${k}">${nome} (${n})</a>`;
+  const scheda = (k, nome, n) => `<a class="${k === sel ? "shiny-button-selected" : "shiny-button"}" href="?MVPG=PsoPazientiSmart&amp;PAZIENTI_FILTRO=${k === "TRI" ? "TRIAGE" : "00660001P"}">${nome}${n == null ? "" : ` (${n})`}</a>`;
   const d = new Date(Date.now() - 30 * 60e3), p2 = (n) => String(n).padStart(2, "0");
   const arrivo = `${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${d.getFullYear()} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
   return `<html><head><title>Pronto Soccorso</title></head><body><table class="AFCHeaderTable"><tr><td>OSPEDALE ESEMPIO</td></tr></table>
-    ${scheda("TRI", "Triage", 1)}&nbsp;${scheda("AMB", "Ambulatorio", SMART_AMB.length)}
+    ${scheda("TRI", "IN ATTESA", null)}&nbsp;${scheda("AMB", "Ambulatorio", SMART_AMB.length)}
     <table><form method="post" name="PazientiFiltro" action="menuPsoSmart.do?ccsForm=PazientiFiltro:Edit&amp;MVPG=PsoPazientiSmart&amp;PAZIENTI_FILTRO=${sel}"></form>
       <tr><td><select class="AFCSelect" name="s_PERCORSO"><option selected value="">tutti</option><option value="1">AREA ALTA INTENSITA'</option></select></td></tr></table>
     <table class="AFCFormTABLE">${righe.map(([nome, nato, eta]) => `<tr><td class="AFCDataTD"></td><td class="AFCDataTD">2026/0001</td>
@@ -212,7 +213,7 @@ async function suPagina(p, url) {
   await p.goto(url);
   await p.waitForSelector("#psassist-host", { state: "attached", timeout: 15000 });
 }
-const SMART = `${ORIGIN}/sa4pso/restrict/menuPsoSmart.do?MVPG=PsoPazientiSmart&PAZIENTI_FILTRO=TRIAGE`;
+const SMART = `${ORIGIN}/sa4pso/restrict/menuPsoSmart.do?MVPG=PsoPazientiSmart&PAZIENTI_FILTRO=00660001P`;
 // la lista smart conosciuta, letta 11 minuti fa: da rileggere per l'iPhone (al più ogni 2 minuti); il
 // gestionale che si apre non la rilegge da sé — l'ha già letta
 const smartDaRileggere = (p) => p.evaluate((u) => {
