@@ -187,13 +187,16 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     check(w.richieste.filter((x) => x === META_A.url).length === 1 && w.richieste.includes("PORTALE"), `una GET per la finestra, una scheda del portale (${w.richieste.length} in tutto)`);
     const s2 = p.datiEsiti();
     const n2 = nomiTabella(api, s2);
-    check(n2.includes("Trop") && n2.includes("Bil"), "stato 2: la troponina e la bilirubina ci sono");
-    check(s2.date.length === 2, `un prelievo di oggi (e quello di ieri dal portale): ${s2.date.length} colonne`);
+    // (3.99.4: la troponina col nome che le dà il laboratorio, mai solo «Trop»)
+    check(n2.includes("Troponina I hs") && n2.includes("Bil"), "stato 2: la troponina («Troponina I hs», il nome del laboratorio) e la bilirubina ci sono");
+    // (3.99.4, presentaLab: un analita del portale che la finestra di quel minuto NON ha — qui il glucosio, gli
+    // elettroliti, la PCR, mezzo emogas — non le viene attribuito: resta nella colonna del portale, allo stesso minuto)
+    check(s2.date.length === 3 && s2.date.filter((d) => d.id === META_A.id).length === 1, `un prelievo di oggi (la finestra), quello che del portale di oggi la finestra non ha, e ieri dal portale: ${s2.date.length} colonne`);
     const lunghi = n2.filter((x) => /Leucociti|Granulociti|Emoglobina|Ematocrito|Eritrociti|Piastrine/.test(x));
     check(!lunghi.length, `uno stile solo: le sigle, mai i nomi lunghi del laboratorio (${lunghi.join(", ") || "nessuno"})`);
     const gb = tutteLeRighe(api, s2).filter((r) => api.sigla(r.nome) === "GB");
     check(gb.length === 1, `GB una riga sola (${gb.length})`);
-    const oggi = s2.date.length - 1;
+    const oggi = s2.date.findIndex((d) => d.id === META_A.id);
     const cGB = gb[0].valori[oggi];
     check(cGB.v === "12.4" && cGB.altro && cGB.altro.v === "12.2", `GB: prima la finestra (12.4), e il portale accanto (${cGB.altro && cGB.altro.v})`);
     const hb = tutteLeRighe(api, s2).filter((r) => api.etichettaRiga(r) === "Hb" && !api.eEga(r.esame));
@@ -228,7 +231,13 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     check(cGb && api.voceFuori(cGb) === "GB 12.4↑ / 12.2↑", `nella barra ridotta: «${cGb && api.voceFuori(cGb)}»`);
     // la tendenza: «prima» e il delta vengono dai valori della finestra, mai dal secondo valore
     check(cGb && cGb.prima === "9.0" && cGb.delta === "+3.4", `la tendenza del GB: dal 9.0 di ieri al 12.4 della finestra (${cGb && cGb.prima} → ${cGb && cGb.delta}), il 12.2 del portale non conta`);
-    check(html.nTot === n2.length && s2.date.length === 2, "il secondo valore non è un analita in più né un prelievo in più");
+    check(html.nTot === n2.length && s2.date.length === 3, "il secondo valore non è un analita in più né un prelievo in più");
+    {
+      const por = s2.date.findIndex((d) => !d.id && d.label === s2.date[oggi].label);
+      const nel = (sg) => tutteLeRighe(api, s2).find((r) => api.sigla(r.nome) === sg && !api.eEga(r.esame));
+      check(por >= 0 && nel("PCR") && nel("PCR").valori[por].v === "2.1" && !(nel("PCR").valori[oggi] || {}).v && nel("GB") && !(nel("GB").valori[por] || {}).v,
+        "la PCR, che la finestra di quella richiesta non ha, resta nella colonna del portale; il GB, che la finestra ha, è nella finestra");
+    }
     check(!/class="prov"/.test(html.html), "nessun segno di provenienza (*, †) che nasce solo dai nomi diversi che le due fonti danno allo stesso esame");
     check(p.finestreMancanti().length === 0, "letta la finestra, non manca più niente: la riga «Mancano…» sparisce");
     check(w.archivio.size === 1, "la finestra (senza codice fiscale scritto) è entrata nella STESSA scheda del portale, non in una seconda «per nome»");
@@ -240,7 +249,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     w.tab.clear();   // (un'altra scheda del browser: niente letto qui)
     const s3 = p.datiEsiti();
     const n3 = nomiTabella(api, s3);
-    check(n3.includes("Trop") && n3.includes("Bil"), "più tardi, riletto solo il portale e in un'altra scheda: la troponina e la bilirubina restano (la scheda clinica le ha)");
+    check(n3.includes("Troponina I hs") && n3.includes("Bil"), "più tardi, riletto solo il portale e in un'altra scheda: la troponina e la bilirubina restano (la scheda clinica le ha)");
     check(JSON.stringify(n3) === JSON.stringify(n2), "…e la tabella è la stessa di prima: niente torna allo stato 1");
   }
 
@@ -255,7 +264,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const k = [...w.archivio.keys()];
     const sch = JSON.parse(w.archivio.get(k[0]));
     const n = nomiTabella(api, api.presentaLab(api.normalizzaStorico(sch)));
-    check(k.length === 1 && n.includes("Trop"), `la finestra e poi il portale, stesso episodio, senza codice fiscale: una scheda, la troponina resta (${k.join(", ")})`);
+    check(k.length === 1 && n.includes("Troponina I hs"), `la finestra e poi il portale, stesso episodio, senza codice fiscale: una scheda, la troponina resta (${k.join(", ")})`);
     const altro = { ...portale({ cf: "" }), ep: "EP9", paziente: { idMPI: "", cognome: "BIANCHI", nome: "ANNA" } };
     check(api.unisciStorico(sch, altro) === altro, "…ma un altro episodio con un altro nome non si somma mai (si riparte, come prima)");
   }
@@ -273,7 +282,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     w.tab.clear();   // (un'altra scheda: solo la memoria dell'estensione)
     await p.caricaStorico();
     const n = nomiTabella(api, p.datiEsiti());
-    check(w.archivio.size === 2 && n.includes("Trop") && n.includes("PCR"), `due schede dello stesso episodio (${[...w.archivio.keys()].join(", ")}): la troponina della finestra e la PCR del portale, insieme`);
+    check(w.archivio.size === 2 && n.includes("Troponina I hs") && n.includes("PCR"), `due schede dello stesso episodio (${[...w.archivio.keys()].join(", ")}): la troponina della finestra e la PCR del portale, insieme`);
   }
 
   console.log("\ntabella-completa (b) · lo stesso analita, lo stesso prelievo, due fonti");

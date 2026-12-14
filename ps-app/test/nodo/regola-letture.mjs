@@ -162,7 +162,7 @@ console.log("\nregola-letture (e) · la regola 15 cambiata dal medico: «Aggiorn
     ["la raccolta gratis, legata per numero, mai per nome", /legate al paziente per numero[\s\S]*mai per nome/],
     ["solo GET, solo indirizzi del gestionale", /una \*\*GET\*\* alla volta[\s\S]*solo su indirizzi che il gestionale ha dato/],
     ["a metà: 6 minuti, poi ogni 8, 45 minuti", /6 minuti dopo, poi\s+ogni 8[\s\S]*45 minuti/],
-    ["la lista da sé: 4 minuti, i tempi veri", /tempi veri[\s\S]*nessuna lista si è\s+caricata da 4 minuti/],
+    ["la lista da sé: 5 minuti, i tempi veri", /tempi veri[\s\S]*nessuna lista si è\s+caricata da 5 minuti/],
     ["il tetto: una al minuto, 30 l'ora", /una richiesta automatica al minuto \(più 0–15 secondi a caso\), al più\s+30 l'ora/],
     ["20 minuti senza un gesto", /dopo 20 minuti senza un suo gesto/],
     ["gli errori: 5, 10, 20, 40; tre di fila 15 minuti", /5,\s+10, 20, 40 minuti; tre di fila, tutto fermo 15 minuti/],
@@ -172,8 +172,8 @@ console.log("\nregola-letture (e) · la regola 15 cambiata dal medico: «Aggiorn
   // i numeri della regola sono quelli del codice
   await import(join(radice, "ps-app/extension/segue-sw.js"));
   const C = globalThis.Segue.C, P27 = leggi("ps-app/src/core/27-segue-esami.js");
-  check(C.GAP === 60e3 && C.JITTER === 15e3 && C.MAX_ORA === 30 && C.QUIETA === 4 * MIN && C.INATTIVO === 20 * MIN && C.FERMO === 15 * MIN
-    && C.BACKOFF.join() === [5, 10, 20, 40].map((m) => m * MIN).join(), "il service worker: 60 s + 0–15, 30 l'ora, 4 e 20 minuti, 5/10/20/40, 15");
+  check(C.GAP === 60e3 && C.JITTER === 15e3 && C.MAX_ORA === 30 && C.QUIETA === 5 * MIN && C.INATTIVO === 20 * MIN && C.FERMO === 15 * MIN
+    && C.BACKOFF.join() === [5, 10, 20, 40].map((m) => m * MIN).join(), "il service worker: 60 s + 0–15, 30 l'ora, 5 e 20 minuti, 5/10/20/40, 15");
   check(/SEG_PARZ_PRIMA = 6 \* 60e3, SEG_PARZ_OGNI = 8 \* 60e3, SEG_PARZ_MAX = 45 \* 60e3, SEG_PARZ_UGUALI = 2/.test(P27)
     && /SEG_TEMPI_DEF = \{ poc: 15, lab: 40, ecg: 10, img: 60 \}/.test(P27) && /SEG_TEMPI_N = 40, SEG_TEMPI_MIN = 8/.test(P27), "la pagina: 6/8/45 e due uguali; i tempi di partenza; 40 campioni, 8 per fidarsi");
   check(/\)\[K\.acceso\] === true/.test(leggi("ps-app/extension/segue-sw.js")), "l'interruttore: acceso solo se l'ha acceso lui (di norma spento)");
