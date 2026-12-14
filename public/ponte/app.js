@@ -1831,6 +1831,7 @@
   }
   // il comando, com'era al tocco, con la sua porta: l'ora della conferma e dell'invio (orologio del telefono) e il tocco
   async function gManda(a, coda) {
+    if (a.kind === "terapia" && a.args && a.args.voce && a.args.voce.campi && !terPcSa(a.pc)) throw Object.assign(new Error(TER_PC_VECCHIO), { perso: true });
     if (a.kind === "stampa") {
       const u = await gFileLeggi(a.pc, a.id);
       if (!u) throw Object.assign(new Error("il PDF non è più sul telefono: sceglilo di nuovo"), { perso: true });
@@ -2494,6 +2495,7 @@
     if (!f || f.ep !== ep || !f.val || !l || !Array.isArray(l.campi) || !p || p.prec || f.stato || (f.esito && f.esito.tono !== "err")) return;
     const manca = terMancano(l.campi, f.val);
     if (manca.length) { f.esito = { tono: "err", testo: `Prima: ${manca.join(" · ")}` }; return render(); }
+    if (S.coppia && !terPcSa(S.coppia.id)) { f.esito = { tono: "err", testo: TER_PC_VECCHIO }; return render(); }
     if (!f.rq) f.rq = nuovoRq();
     // (quello che c'è nelle scatole, e nient'altro: terVoce — i campi lasciati come la pagina li mette non si scrivono)
     const voce = terVoce(l.campi, f.val), v = voce;
@@ -2530,6 +2532,17 @@
       no(x);
       detto(x);
     }
+  }
+  // (3.99.4) La terapia a scatole (`campi`) solo a un PC 3.99.4 o dopo: uno di prima prenderebbe la voce e butterebbe via in
+  // silenzio le scatole che non conosce (le note, la velocità, l'ora…) — una riga diversa da quella che il medico ha visto.
+  // (Un PC di prima non manda le scatole, e ogni PC dice la sua versione al «ciao»: le scatole vengono solo da un PC che le
+  // sa scrivere. Questo è il controllo in più per una lettura rimasta da prima: una versione detta e più vecchia → no.)
+  const TER_PC_VECCHIO = "Sul PC c'è PS Assist di prima: aggiorna PS Assist sul PC per scrivere la terapia dal telefono";
+  function terPcSa(pc) {
+    const p = (S.coppia && S.coppia.id === pc ? S.coppia : null) || S.pcs.find((x) => x.id === pc), v = p && typeof p.ver === "string" && /^\d{1,4}(\.\d{1,6}){0,3}$/.test(p.ver) ? p.ver.split(".").map((x) => Number(x) || 0) : null;
+    if (!v) return true;
+    for (const [i, m] of [3, 99, 4].entries()) if ((v[i] || 0) !== m) return (v[i] || 0) > m;
+    return true;
   }
   async function caricaEsiti(ep, auto = false) {
     if (S.occupato.has("esiti" + ep)) return;
