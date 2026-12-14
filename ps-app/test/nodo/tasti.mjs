@@ -89,10 +89,11 @@ console.log("\nnessun gestore di un tasto ridisegna il pannello, la Tabella o il
   const S51 = leggi("src", "core", "51-panel-schede.js"), S53 = leggi("src", "core", "53-panel-finestra.js"), S54 = leggi("src", "core", "54-tabella-esami.js");
   const S79 = leggi("src", "core", "79-diagnosi-pagina.js"), S49 = leggi("src", "core", "49-panel-dafare.js"), S45 = leggi("src", "core", "45-panel-viste.js");
   const corpo = (s, da) => { const i = s.indexOf(da); if (i < 0) return ""; let d = 0; for (let k = s.indexOf("{", i + da.length - 1); k < s.length; k++) { if (s[k] === "{") d++; else if (s[k] === "}" && !--d) return s.slice(i, k + 1); } return ""; };
-  const tq = corpo(TEL, '    else if (t.id === "tq" && S.tf) {');
-  check(!!tq && !/render\(\)/.test(tq) && /tAnteprima\(\)/.test(tq) && /cercaPresto\(\)/.test(tq), "telefono · la casella del farmaco: niente ridisegno, l'anteprima al fotogramma, la tendina dopo la pausa");
-  check(/const cercaPresto = dopoPausa\(/.test(TEL) && !/setTimeout\(cercaFarmaco, 700\)/.test(TEL), "telefono · la tendina del gestionale: dopoPausa (500 ms), non più 700 ms dopo ogni tasto");
-  check(/if \(nomeCercaTer\(f\)\.toLowerCase\(\) !== q\.toLowerCase\(\)\) f\.ancora/.test(TEL), "telefono · una risposta della tendina per un nome che non è più quello scritto: non si mostra");
+  // (3.99.4) il foglio della terapia sono le scatole: una scatola scritta non ridisegna — il valore, Dose e Unità sul
+  // posto, i preferiti e il riepilogo al fotogramma; e la tendina dei farmaci non si cerca più
+  const tq = corpo(TEL, '  function scriveScatola(t) {');
+  check(!!tq && !/render\(\)/.test(tq) && /prefPresto\(\)/.test(tq) && /riepPresto\(\)/.test(tq), "telefono · una scatola della terapia: niente ridisegno, i preferiti e il riepilogo al fotogramma");
+  check(!/cercaPresto|cercaFarmaco|nomeCercaTer/.test(TEL), "telefono · niente più ricerca nella tendina dei farmaci mentre si scrive");
   check(/t\.id === "eocerca"\) \{ S\.eoQ = t\.value; renderPresto\(\); \}/.test(TEL) && /t\.id === "etitesto" && S\.eti\) \{[^}]*renderPresto\(\); \}/.test(TEL),
     "telefono · la ricerca degli EO e il testo dell'etichetta: un ridisegno per fotogramma, la casella tenuta");
   check(/tenuto = eTesto\(att\) && rifaiTenendo\(\$app, tutto, att\)/.test(TEL) && /if \(fuoco && !tenuto\)/.test(TEL), "telefono · ogni ridisegno tiene il campo dove si scrive (e allora non gli rimette il fuoco)");
@@ -104,8 +105,9 @@ console.log("\nnessun gestore di un tasto ridisegna il pannello, la Tabella o il
   check(!!q && !/this\.render\(\)/.test(q) && !/esamiDalQuesito/.test(q) && /qEl\._cerca\(\)/.test(q), "PC · «Quesito o esame…»: niente ridisegno, la ricerca degli esami dopo la pausa");
   const ac = corpo(S53, '          ac.addEventListener("input", () => {');
   check(!!ac && !/this\.render\(\)/.test(ac) && /ac\._cerca\(\)/.test(ac), "PC · «altri esami…»: lo stesso");
-  const tf = corpo(S54, '    if (t.id === "tfq") {');
-  check(!!tf && !/farmaciRidisegna|tabellaDisegna/.test(tf) && /farmaciAnteprima\(\)/.test(tf), "PC · Tabella «Farmaci»: niente ridisegno, l'anteprima al fotogramma");
+  const tf = corpo(S54, '  function farmaciScrive(e) {');
+  check(!!tf && /if \(e\.type === "input"\) farmaciRiepPresto\(\); else farmaciRidisegna\(\);/.test(tf) && /farmaciAnteprima\(\)/.test(tf),
+    "PC · Tabella «Farmaci»: una scatola scritta non ridisegna (i preferiti e il riepilogo al fotogramma); solo una tendina o una spunta");
   check(/const tenuta = !!fid && eTesto\(a\) && rifaiTenendo\(TB\.inn, html, a\);/.test(S54), "PC · la Tabella si ridisegna tenendo la casella dove si scrive");
   const dp = corpo(S79, '    x.campo.addEventListener("input", () => {');
   check(!!dp && /cerca\(\)/.test(dp) && !/dpagDisegna\(panel, x\);\s*\}\);$/.test(dp), "PC · la diagnosi nella pagina di dimissione: la ricerca dopo la pausa");
