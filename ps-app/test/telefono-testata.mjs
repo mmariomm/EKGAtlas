@@ -33,6 +33,7 @@ const PONTE = process.env.PSA_PONTE || join(root, "../public/ponte");
 const APP = readFileSync(join(PONTE, "app.js"), "utf8"), CSS = readFileSync(join(PONTE, "app.css"), "utf8");
 const FOTO = process.env.PSA_FOTO || "";
 const TESTATA_MAX = 112;   // px: la riga del titolo (al più due righe, 56) + la riga dello stato e della coda (al più due righe, 54)
+const RIGA_AG = 26;        // px: (dopo la 3.99.4) sul paziente, in più, la riga dell'età e del letto (.ag: 15 px × 1,25 + 7)
 const TIT_MIN = 110;       // px: il titolo non è mai più stretto di così (a 320 px restano 132 px fra «‹», «Da fare» e ⋯)
 const LARGHEZZE = [320, 360, 390, 430];
 
@@ -153,6 +154,7 @@ const PAGINA = `<!doctype html><html lang="it"><head><meta charset="utf-8"><meta
         st: st && { ...box(st), parole: !!st.querySelector("small") || !st.classList.contains("ok"), sotto: !!st.closest(".top2"), title: st.getAttribute("title") || "", testo: st.textContent.replace(/\\s+/g, " ").trim(),
           righe: righe(st).filter((x) => x.trim()) },
         t2: t2 && box(t2),
+        ag: top.querySelector(":scope > .ag") && { ...box(top.querySelector(":scope > .ag")), righe: righe(top.querySelector(":scope > .ag")).filter((x) => x.trim()) },
         chip: top.querySelector(".azchip") && { ...box(top.querySelector(".azchip")), title: top.querySelector(".azchip").getAttribute("title") || "", sotto: !!top.querySelector(".azchip").closest(".top2") } });
     }
     const capo = document.querySelector(".capo");
@@ -175,6 +177,10 @@ const unaLettera = (rr) => rr.filter((x) => /^[\p{L}\p{N}]$/u.test(x.replace(/[\
 let casi = 0;
 const visti = new Set();
 const segna = (chiave, c, m) => { if (!c && visti.has(chiave)) { fail++; return; } if (!c) visti.add(chiave); check(c, m); };
+// (dopo la 3.99.4) l'età e il letto: dei rossi qui sopra si stampa solo il primo per schermata; questo conto li dice
+// tutti, larghezza per larghezza (e per paziente), anche quando sono zero — così un giro dice dove si taglia
+const etaConto = new Map();   // "320px" → { casi, ko, pazienti: Set }
+const posAg = new Map();      // tema·larghezza·schermata → dove stanno il titolo e la riga dell'età, la prima volta
 for (const tema of ["light", "dark"]) {
   for (const vw of LARGHEZZE) {
     const context = await browser.newContext({ viewport: { width: vw, height: 844 }, colorScheme: tema, deviceScaleFactor: FOTO ? 3 : 1 });
@@ -189,15 +195,32 @@ for (const tema of ["light", "dark"]) {
       casi++;
       const dove = `[${tema} ${vw}px · ${sc.k} · ${st.k} · ${coda.k}${pc === PC_UNITO ? " · nome unito" : ""}]`;
       if (!m.top) { segna("vuota", false, `${dove} nessuna testata`); continue; }
-      segna(`h:${sc.k}`, m.top.h <= TESTATA_MAX, `${dove} la testata è alta ${Math.round(m.top.h)} px (al più ${TESTATA_MAX})`);
+      const hMax = TESTATA_MAX + (sc.k.startsWith("paziente") ? RIGA_AG : 0);
+      segna(`h:${sc.k}`, m.top.h <= hMax, `${dove} la testata è alta ${Math.round(m.top.h)} px (al più ${hMax})`);
       segna(`w:${sc.k}`, !m.titTesto.trim() || m.tit.w >= TIT_MIN, `${dove} il titolo è largo ${Math.round(m.tit.w)} px (almeno ${TIT_MIN}): «${m.titTesto}»`);
       segna(`r:${sc.k}`, m.titRighe.length <= 2, `${dove} il titolo in ${m.titRighe.length} righe (al più 2): ${JSON.stringify(m.titRighe)}`);
       segna(`1:${sc.k}`, !unaLettera(m.titRighe).length, `${dove} una riga del titolo è una lettera sola: ${JSON.stringify(m.titRighe)}`);
       // (3.99.4) sul paziente l'età e il letto si vedono SEMPRE, interi (il nome si accorcia coi puntini): con due
       // omonimi è l'età che li distingue — anche a 320 px, col nome lungo e con «Episodio precedente»
+      // (dopo la 3.99.4) l'età e il letto stanno nella riga sotto il nome (.ag), larga quanto la testata: interi, e
+      // a capo al più fra l'uno e l'altro; il nome resta, almeno l'inizio, nella riga del titolo
       if (sc.k.startsWith("paziente")) {
-        const p = PAZ.find((x) => x.ep === sc.vista.ep), ag = `${p.eta === 1 ? "1 anno" : `${p.eta} anni`} · ${p.posto}`, visto = m.titRighe.join(" ").replace(/\s+/g, " ");
-        segna(`eta:${sc.k}`, visto.includes(ag), `${dove} l'età e il letto («${ag}») interi nel titolo: ${JSON.stringify(m.titRighe)}`);
+        const p = PAZ.find((x) => x.ep === sc.vista.ep), ag = `${p.eta === 1 ? "1 anno" : `${p.eta} anni`} · ${p.posto}`;
+        const visto = [...m.titRighe, ...(m.ag ? m.ag.righe : [])].join(" ").replace(/\s+/g, " ");
+        const buono = visto.includes(ag), w = `${vw}px`;
+        if (!etaConto.has(w)) etaConto.set(w, { casi: 0, ko: 0, pazienti: new Set() });
+        const ec = etaConto.get(w); ec.casi++; if (!buono) { ec.ko++; ec.pazienti.add(sc.k); }
+        segna(`eta:${sc.k}`, buono, `${dove} l'età e il letto («${ag}») interi: ${JSON.stringify(m.titRighe)} + ${JSON.stringify(m.ag ? m.ag.righe : null)}`);
+        const nome0 = (m.titRighe[0] || "").replace(/^⚠\s*/, "");
+        segna(`nm:${sc.k}`, nome0.length >= 3 && p.nome.startsWith(nome0.slice(0, 3)), `${dove} il nome (almeno l'inizio, poi i puntini) nella prima riga del titolo: ${JSON.stringify(m.titRighe)}`);
+        // la riga dell'età sotto la riga del titolo e delle icone (mai sopra), dentro la testata, sopra la riga dello stato
+        const giu = Math.max(m.tit.b, ...m.ico.map((b) => b.b));
+        segna(`agp:${sc.k}`, !!m.ag && m.ag.t >= giu - 0.5 && m.ag.b <= m.top.b + 0.5 && (!m.t2 || m.t2.t >= m.ag.b - 0.5) && m.ag.r <= vw + 0.5,
+          `${dove} la riga dell'età e del letto sotto il titolo e le icone, sopra la riga dello stato, dentro la testata: ${JSON.stringify(m.ag && [Math.round(m.ag.t), Math.round(m.ag.b)])} (titolo e icone fino a ${Math.round(giu)}${m.t2 ? `, stato da ${Math.round(m.t2.t)}` : ""})`);
+        // e non salta: in ogni stato e con ogni coda, il titolo e la riga dell'età allo stesso posto
+        const kp = `${tema}·${vw}·${sc.k}`, ora = m.ag ? [Math.round(m.tit.t), Math.round(m.ag.t)] : null;
+        if (!posAg.has(kp)) posAg.set(kp, ora);
+        segna(`agj:${sc.k}`, JSON.stringify(posAg.get(kp)) === JSON.stringify(ora), `${dove} il titolo e la riga dell'età allo stesso posto in ogni stato: ${JSON.stringify(ora)} (prima ${JSON.stringify(posAg.get(kp))})`);
       }
       const dentro = m.ico.every((b) => b.l >= -0.5 && b.r <= vw + 0.5 && b.w >= 44 - 0.5 && b.h >= 44 - 0.5);
       const attesi = (sc.k.startsWith("paziente") || !["lista", "mappa", "triage"].includes(sc.k) ? 1 : 0) + (sc.k === "dafare" ? 0 : 1) + 1;
@@ -241,6 +264,7 @@ for (const tema of ["light", "dark"]) {
   }
 }
 await browser.close();
+console.log(`\nl'età e il letto interi, sul paziente, per larghezza: ${[...etaConto].map(([w, x]) => `${w} ${x.ko ? `✗ ${x.ko}/${x.casi} (${[...x.pazienti].join(", ")})` : `✓ ${x.casi}`}`).join(" · ")}`);
 console.log(`\ntelefono-testata: ${casi} testate (${SCHERMI.length} schermate × ${STATI.length} stati × ${CODE.length} code, ${LARGHEZZE.join("/")} px, chiaro e scuro), più fogli e schermate piene`);
 console.log(fail ? `✗ ${fail} controlli rossi (${ok} verdi)` : `TESTATA: TUTTO OK (${ok} controlli)`);
 process.exit(fail ? 1 : 0);
