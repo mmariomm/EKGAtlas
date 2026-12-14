@@ -677,7 +677,7 @@
   }
   // Le domande che aspettano: falliscono come alla fine della sessione (chiusa), e non si rimandano a nessuno
   function chiudiAttese() {
-    for (const a of S.attese.values()) { clearTimeout(a.t); a.no(erroreChiusa()); }
+    for (const a of S.attese.values()) { clearTimeout(a.t); a.no(erroreChiusa(a)); }
     S.attese.clear();
   }
   // Passa a un altro PC della lista (Dispositivi, «Usa questo»): chiude la presa di adesso e si collega a quello.
@@ -1078,9 +1078,16 @@
       // l'ora del PC, a metà fra il saluto e la risposta: un orologio del telefono
       // avanti o indietro non cambia quando un ordine scade
       if (Number.isFinite(m.ora)) S.scarto = Math.round(m.ora - (mio.t0 + Date.now()) / 2);
-      if (mio.rinnovo) { if (S.rinnovo) S.rinnovo.fatto(true); return; }   // (la sessione nuova, con la chiave nuova: si continua da dov'eri)
+      if (mio.rinnovo) {
+        if (S.rinnovo) S.rinnovo.fatto(true);
+        // (3.99.4) la sessione nuova non ha il «ciao»: il PC non saprebbe il nostro orologio, e la coda non può contare i
+        // suoi 10 minuti (ponteCodaGate) — lo si manda anche qui, solo per l'ora; finché non risponde, niente parte da sé
+        chiedi("ciao", { ora: Date.now() }, TEMPO, true).then(() => oraMisurata(mio.n), () => {});
+        return;   // (la sessione nuova, con la chiave nuova: si continua da dov'eri)
+      }
       // (senza aspettare qui: la risposta passa da questa stessa fila)
       chiedi("ciao", { ora: Date.now() }, TEMPO, true).then((d) => {   // (3.98.5 `ora`: il PC misura il nostro orologio — la coda: ponteCodaGate)
+        oraMisurata(mio.n);
         const nuova = S.classifica;   // un QR appena inquadrato
         // il PC ha detto chi è: il nome e la versione (per il menu e Dispositivi); un QR nuovo che prenderebbe il
         // posto di un PC che c'è: prima si chiede (S.sostituisci)
@@ -1148,7 +1155,9 @@
   // aprendo un paziente o una scheda (LETTURE_VISTA) restano zitte: si vede la copia.
   // Le domande che la sessione finita lascia senza risposta: «Sessione chiusa» per chi aspettava, ma non è il perché
   // dell'elenco (S.erroreLista: l'icona lo direbbe in testa, «Sessione chiusa», anche dopo che la sessione nuova è aperta)
-  const erroreChiusa = () => Object.assign(new Error("Sessione chiusa"), { chiusa: true });
+  // (3.99.4) una domanda che era già partita (`inviata`) e resta senza risposta: il PC può averla fatta — chi aspetta lo
+  // sa (una scrittura della coda diventa «Da controllare», mai «da inviare» di nuovo: gUna)
+  const erroreChiusa = (a) => Object.assign(new Error("Sessione chiusa"), { chiusa: true, ...(a && a.inviata ? { inviata: true } : {}) });
   const COLLEGA_MS = 8000;
   const LETTURE_VISTA = new Set(["esiti", "cartella", "ristampe", "richieste", "terapie", "dispositivo"]);
   let collegando = null;
@@ -1204,6 +1213,9 @@
     const c = S.canale;
     // (ancora in sospeso — o «esci», che parte anche se la sessione qui è già chiusa)
     if (a.scade && !a.inviata && Date.now() >= a.scade) return;   // scaduta prima di partire: non parte più
+    // (3.99.4) una scrittura della coda porta l'ora dell'invio (`coda.ora`, ponteCodaGate): quella di adesso, quando parte
+    // davvero — una che ha aspettato la presa non sembra «l'orologio del telefono è cambiato»
+    if (a.msg.coda && typeof a.msg.coda === "object" && Number.isFinite(a.msg.coda.ora)) a.msg.coda = { ...a.msg.coda, ora: Date.now() };
     c.cifra(a.msg).then((f) => {
       if (!(S.attese.get(a.msg.id) === a || a.msg.cmd === "esci") || (a.scade && !a.inviata && Date.now() >= a.scade) || !manda(f)) return;
       if (!a.inviata && a.partita) a.partita();
@@ -1242,7 +1254,7 @@
   // tocco o tornando sull'app; per ogni altra fine niente dati dei pazienti restano a schermo.
   function chiusa(perche, testo) {
     S.canale = null; S.saluto = null; S.nSessione = "";
-    for (const a of S.attese.values()) { clearTimeout(a.t); a.no(erroreChiusa()); }
+    for (const a of S.attese.values()) { clearTimeout(a.t); a.no(erroreChiusa(a)); }
     S.attese.clear();
     // i 3 minuti senza comandi, o l'estensione del PC riavviata: del paziente dov'eri resta solo quale era e su che
     // scheda (in memoria); lo si riapre quando il PC risponde, se è ancora nel suo elenco — dei suoi dati resta solo la
@@ -1322,7 +1334,7 @@
   // Aperto su un altro telefono, o in un'altra scheda: questo si ferma, e
   // riprende solo se il medico lo chiede.
   function altrove() {
-    for (const a of S.attese.values()) { clearTimeout(a.t); a.no(erroreChiusa()); }
+    for (const a of S.attese.values()) { clearTimeout(a.t); a.no(erroreChiusa(a)); }
     S.attese.clear();
     S.canale = null; S.saluto = null; S.nSessione = "";
     clearTimeout(S.tRiprova);
@@ -1332,7 +1344,7 @@
   }
   // Il ponte ha chiuso con 4403: questo telefono non è (più) riconosciuto. Ci si ferma, senza tentativi.
   function scollegato() {
-    for (const a of S.attese.values()) { clearTimeout(a.t); a.no(erroreChiusa()); }
+    for (const a of S.attese.values()) { clearTimeout(a.t); a.no(erroreChiusa(a)); }
     S.attese.clear();
     S.canale = null; S.saluto = null; S.nSessione = "";
     clearTimeout(S.tRiprova);
@@ -1426,7 +1438,11 @@
   }
   function azScadute(ora = Date.now()) {
     const pcs = new Set();
-    for (const a of S.azioni) if (a.stato === "attesa" && !(ora - a.quando < AZ_MS)) { a.stato = "no"; a.motivo = "più vecchia di 12 ore: non mandata"; azDisfa(a); pcs.add(a.pc); }
+    for (const a of S.azioni) {
+      if (a.stato !== "attesa" || ora - a.quando < AZ_MS) continue;
+      a.stato = "no"; a.motivo = "più vecchia di 12 ore: non mandata"; azDisfa(a); pcs.add(a.pc);
+      if (a.tipo === "g") { gFileVia(a); delete a.file; }   // (3.99.4: un PDF da stampare non resta nella cassa)
+    }
     for (const pc of pcs) azSalva(pc);
   }
   // ---- quello che si vede: i dati del PC (o della copia) con sopra le modifiche in coda del PC in uso
@@ -1580,7 +1596,10 @@
   let azGiro = false, tAz = 0;
   const azArgomenti = (a) => {
     const base = a.tipo === "posto" ? { dove: a.base.dove, occ: a.base.occ || "" } : a.tipo === "dfSpunta" ? { fatto: a.baseFatto != null } : a.tipo === "dfTogli" ? { testo: a.testo } : {};
-    return { aid: a.id, tipo: a.tipo, ep: a.ep, base, ...(Date.now() - a.quando > AZ_FRESCA ? { coda: true } : {}),
+    // (3.99.4) `daCoda`, non `coda`: un PC 3.98.5–3.99.3 mandava ogni comando con `coda` alla porta delle scritture nel
+    // gestionale (ponteCodaGate), che le rifiutava tutte — le modifiche fatte senza rete non arrivavano mai. Il PC la
+    // usa solo per la riga del suo registro («dalla coda del telefono»): un PC di prima la ignora, e la fa
+    return { aid: a.id, tipo: a.tipo, ep: a.ep, base, ...(Date.now() - a.quando > AZ_FRESCA ? { daCoda: true } : {}),
       ...(a.tipo === "posto" ? { dove: a.dove } : { pid: a.pid }), ...(a.tipo === "dfAggiungi" ? { testo: a.testo } : {}), ...(a.tipo === "dfSpunta" ? { si: a.si } : {}) };
   };
   // (un PC di prima, che non conosce `azione`: il comando di sempre, col numero della modifica — una volta per sessione)
@@ -1739,7 +1758,20 @@
   const gDi = (pc) => S.azioni.filter((a) => a.tipo === "g" && (!pc || a.pc === pc));
   const gLinea = (a) => (a.ep ? "p:" + a.ep : "s:");   // la fila: il paziente (le stampe senza paziente, una fila sola)
   const gAuto = (a, ora = Date.now()) => ora - a.quando < G_AUTO;
-  const gFerma = (a) => a.stato === "attesa" && (a.ferma || !gAuto(a));
+  // (3.99.4) un PC che non misura da sé i 10 minuti (PS Assist prima della 3.98.5, o una versione che il telefono non sa):
+  // per lui la coda parte solo a mano — da sé, una conferma di ore prima arriverebbe come se fosse di adesso
+  const gVerN = (v) => String(v || "").split(".").map((x) => Number(x) || 0);
+  const gVecchio = (pc) => {
+    const p = S.pcs.find((x) => x.id === pc), v = p && typeof p.ver === "string" && /^\d{1,4}(\.\d{1,6}){0,3}$/.test(p.ver) ? gVerN(p.ver) : null;
+    if (!v) return true;
+    for (const [i, m] of [3, 98, 5].entries()) if ((v[i] || 0) !== m) return (v[i] || 0) < m;
+    return false;
+  };
+  const gFerma = (a) => a.stato === "attesa" && (a.ferma || !gAuto(a) || gVecchio(a.pc));
+  // (3.99.4) il «ciao» di questa sessione ha detto al PC il nostro orologio (anche quella di una chiave rinnovata): solo
+  // allora la coda parte da sé — senza, il PC non saprebbe contare i 10 minuti dalla conferma
+  function oraMisurata(n) { if (n && n === S.nSessione) { S.oraDi = n; setTimeout(gInvia, 0); } }
+  const gOraOk = () => !!S.nSessione && S.oraDi === S.nSessione;
   // davanti nella sua fila: niente prima di lei, nella stessa fila, ancora da fare o in dubbio
   const gTesta = (a) => { for (const b of S.azioni) { if (b === a) return true; if (b.tipo === "g" && b.pc === a.pc && gLinea(b) === gLinea(a) && ["attesa", "invio", "dubbio"].includes(b.stato)) return false; } return false; };
   const gDove = (a) => (a.dove ? ` · ${a.dove}` : "");
@@ -1777,7 +1809,7 @@
     let attesa = 0;
     for (const a of S.azioni) {
       if (a.tipo !== "g" || a.pc !== pc || a.stato !== "attesa" || !gTesta(a)) continue;
-      if (!a.ora && gFerma(a)) continue;
+      if (!a.ora && (gFerma(a) || !gOraOk())) continue;
       if (a.dopo > ora) { attesa = attesa ? Math.min(attesa, a.dopo - ora) : a.dopo - ora; continue; }
       return a;
     }
@@ -1815,10 +1847,16 @@
     if (a.kind === "stampaReferto") await chiedi("esiti", { ep: a.ep, copia: true }, 40e3, true).catch(() => {});
     return chiedi(a.cmd, { ...a.args, coda }, a.tempo, false, { rq: a.id });
   }
-  // «non adesso»: niente fatto e nessun dubbio (il gestionale chiuso o alla pagina d'accesso, il PC in pausa o
-  // occupato, l'area sbagliata, la sessione caduta prima di partire) — resta, dentro i suoi minuti
-  const gNonAdesso = (e) => !!e && !e.incerto && !e.tempo && (e.offline || e.nonInviata || e.chiusa
-    || (e.dalPc && (e.nonAdesso || e.pausa || e.occupato || e.sessione || e.senzaGestionale || e.riprova || e.codaFerma)));
+  // (3.99.4) Da sola si riprova SOLO quando niente è arrivato al gestionale per un intoppo di strada: il PC non si è
+  // raggiunto, la sessione si è chiusa prima che partisse, il PC era occupato con un altro lavoro, o il gestionale sul PC
+  // non c'era (chiuso, alla pagina d'accesso, da ricaricare) — resta, dentro i suoi minuti
+  const gNonAdesso = (e) => !!e && !e.incerto && !e.tempo && !e.inviata && (e.offline || e.nonInviata || e.chiusa
+    || (e.dalPc && (e.occupato || e.impegnato || e.sessione || e.senzaGestionale || e.nonAdesso)));
+  // …quando invece il PC ha guardato e non l'ha fatta ADESSO (un'altra area, un altro utente nel gestionale, la porta dei
+  // minuti), mai da sé: «Ferma: <perché>», finché il medico non tocca (fino alla 3.99.3 una terapia sull'area sbagliata si
+  // rimandava ogni pochi secondi, una scheda dietro a ogni giro, e partiva da sola appena l'area cambiava)
+  const gFermaDa = (e) => !!e && !!e.dalPc && !e.incerto && (e.codaFerma || e.riprova || e.pausa || !!e.area);
+  const gSenzaNon = (t) => String(t || "").replace(/^Non (confermata|salvato|accettato|inviata)[.:]\s*/i, "");
   async function gUna(a) {
     const aMano = !!a.ora;
     a.ora = 0; a.stato = "invio"; a.errore = ""; render();
@@ -1827,11 +1865,17 @@
     if (!S.azioni.includes(a)) return;
     if (!e) return gFatta(a, d);
     if (e.perso) return gNo(a, e.message);
-    if (e.codaFerma) { a.stato = "attesa"; a.ferma = true; a.errore = ""; azSalva(a.pc); render(); return; }
+    if (gFermaDa(e)) {
+      a.stato = "attesa"; a.ferma = true; a.dopo = 0;
+      a.errore = e.codaFerma ? "" : gSenzaNon(e.message).slice(0, 160);
+      if (e.area && a.ep) { a.area = { k: e.area.k, a: e.area.a || "" }; if (a.kind === "terapia") terAreaMetti(a.ep, e); } else delete a.area;
+      azSalva(a.pc); render();
+      return;
+    }
     if (gNonAdesso(e)) {
       a.stato = "attesa";
       a.errore = e.dalPc ? String(e.message || "").slice(0, 140) : "";
-      if (e.area && a.ep) { a.area = { k: e.area.k, a: e.area.a || "" }; if (a.kind === "terapia") terAreaMetti(a.ep, e); } else delete a.area;
+      delete a.area;
       a.prove = (a.prove || 0) + 1;
       a.dopo = Date.now() + G_RIPROVA[Math.min(G_RIPROVA.length - 1, a.prove - 1)];
       azSalva(a.pc); render();
@@ -1877,13 +1921,53 @@
     avviso(`Inviata: ${a.cosa}${d.gia ? " (era già fatta)" : ""}`, "ok");
   }
   // ---- i tocchi del medico
-  // «Invia ora» (ferma, o in dubbio: lo STESSO numero — il PC dice com'è andata e non la rifà)
+  // «Invia ora»: una ferma (in attesa), col tocco del medico — lo STESSO numero (il PC non la fa due volte). Mai su una in
+  // dubbio: lì c'è «Chiedi al PC», che domanda e basta (gChiedi), e «Invia ora» torna solo se il PC dice «non fatta»
   function gOra(id) {
     const a = S.azioni.find((x) => x.id === id && x.tipo === "g");
-    if (!a || !(a.stato === "attesa" || a.stato === "dubbio") || !gTesta(a) || gOffline() || S.coppia.id !== a.pc) return;
-    a.stato = "attesa"; a.ora = Date.now(); a.dopo = 0; a.motivo = "";
+    if (!a || a.stato !== "attesa" || !gTesta(a) || gOffline() || S.coppia.id !== a.pc) return;
+    a.ora = Date.now(); a.dopo = 0; a.motivo = "";
     render();
     gInvia();
+  }
+  // (3.99.4) «Chiedi al PC» su una «Da controllare»: una DOMANDA (`esitoScrittura`) — il PC guarda nei suoi registri che
+  // durano (ponte.scritte, i registri della terapia e dell'accettazione, gli ordini nati), senza porta dei 10 minuti, senza
+  // toccare il gestionale. Fino alla 3.99.3 rimandava la scrittura stessa (con `manuale`): una terapia o un ordine poteva
+  // partire ore dopo da un bottone che diceva «chiedi». Le risposte:
+  //   fatta → «Inviata (era già fatta)»; finita senza farla → «Non inviata: <perché del PC>» (rimandata, la stessa);
+  //   mai arrivata → solo allora «Invia ora» (ferma, col tocco); il PC non lo ricorda più (i registri tengono 60 voci /
+  //   14 ore) → «Il PC non lo sa più: controlla nel gestionale», MAI «non inviata»; il PC non lo sa → resta da controllare.
+  const G_ESITO = {
+    dubbio: "Il PC non sa se è andata (si era fermato a metà): controlla nel gestionale",
+    corso: "Il PC ci sta ancora lavorando: chiedi di nuovo fra poco",
+    ignoto: "Il PC non lo sa più: controlla nel gestionale",
+  };
+  async function gChiedi(id) {
+    const a = S.azioni.find((x) => x.id === id && x.tipo === "g");
+    if (!a || a.stato !== "dubbio" || a.chiede || gOffline() || S.coppia.id !== a.pc) return;
+    a.chiede = true; render();
+    const domanda = { di: a.cmd, numero: a.id, nato: a.quando, ...(a.kind === "stampa" && a.args && a.args.rid ? { rid: a.args.rid } : {}),
+      ...(a.kind === "ordina" && a.args && a.args.oid ? { oid: a.args.oid } : {}) };
+    let d = null, e = null;
+    try { d = await chiedi("esitoScrittura", domanda, TEMPO, false); } catch (x) { e = x || new Error("Il PC non risponde"); }
+    delete a.chiede;
+    if (!S.azioni.includes(a) || a.stato !== "dubbio") return render();
+    if (e) {
+      if (e.dalPc && /sconosciuto/i.test(String(e.message))) { a.motivo = "Questo PC non sa rispondere (PS Assist di prima): controlla nel gestionale"; azSalva(a.pc); }
+      else avviso(`Non ho potuto chiedere al PC: ${e.message || "non risponde"}`, "err");
+      return render();
+    }
+    const x = d && typeof d === "object" ? d : {};
+    if (x.esito === "fatto") return gFatta(a, { gia: true });
+    if (x.esito === "no") return gNo(a, x.errore || "il PC non l'ha fatta");
+    if (x.esito === "mai") {
+      a.stato = "attesa"; a.ferma = true; a.dopo = 0; a.motivo = "";
+      a.errore = `il PC dice che non è stata fatta${x.errore ? ` (${gSenzaNon(x.errore)})` : ""}`.slice(0, 160);
+      azSalva(a.pc); render();
+      return;
+    }
+    a.motivo = G_ESITO[x.esito] || G_ESITO.ignoto;
+    azSalva(a.pc); render();
   }
   function gElimina(id) {
     const a = S.azioni.find((x) => x.id === id && x.tipo === "g");
@@ -1904,7 +1988,7 @@
     if (a.stato === "invio") return G_STAMPE.has(a.kind) ? "Mando a stampare…" : "Invio al gestionale…";
     if (a.stato === "dubbio") return a.motivo || "Da controllare sul PC prima di rifarla";
     if (!S.coppia || a.pc !== S.coppia.id) return `In attesa di «${azNomePc(a.pc)}»`;
-    if (gFerma(a)) return "Ferma: tocca per inviare";
+    if (gFerma(a)) return a.ferma && a.errore ? `Ferma: ${a.errore}` : !a.ferma && gAuto(a, ora) && gVecchio(a.pc) ? "Ferma: sul PC c'è PS Assist di prima — parte solo col tuo «Invia ora»" : "Ferma: tocca per inviare";
     const min = Math.max(1, Math.ceil((a.quando + G_AUTO - ora) / 60e3));
     if (!gTesta(a)) return `In fila dopo quella di prima · parte da sola entro ${min} min, se il PC torna`;
     return `Parte da sola entro ${min} min, se il PC torna${a.errore ? ` · ${a.errore}` : ""}`;
@@ -1917,7 +2001,7 @@
     const id = esc(a.id), b = [];
     const puo = !gOffline() && S.coppia && S.coppia.id === a.pc && gTesta(a);
     if (a.stato === "attesa" && gFerma(a)) b.push(`<button type="button" class="azbtn pri" data-a="gora" data-id="${id}"${puo ? "" : " disabled"}>${G_STAMPE.has(a.kind) ? `Stampa ora${gDove(a)}` : "Invia ora"}</button>`);
-    if (a.stato === "dubbio") b.push(`<button type="button" class="azbtn pri" data-a="gora" data-id="${id}"${puo ? "" : " disabled"}>Chiedi al PC</button>`);
+    if (a.stato === "dubbio") b.push(`<button type="button" class="azbtn pri" data-a="gchiedi" data-id="${id}"${puo && !a.chiede ? "" : " disabled"}>${a.chiede ? "Chiedo al PC…" : "Chiedi al PC"}</button>`);
     if (a.stato === "attesa" && a.area && a.ep) b.push(`<button type="button" class="azbtn" data-a="tarea" data-ep="${esc(a.ep)}">Passa il PC all'area ${esc(a.area.a || "giusta")}</button>`);
     if (a.stato === "attesa" || a.stato === "dubbio") b.push(`<button type="button" class="azbtn" data-a="gvia" data-id="${id}">Elimina</button>`);
     if (a.stato === "no") b.push(`<button type="button" class="azbtn" data-a="azok" data-id="${id}">OK</button>`);
@@ -1942,6 +2026,19 @@
   // (3.99.0: anche col medico in un campo — il ridisegno tiene il campo, o aspetta: render({ fuori }))
   setInterval(() => { if (document.visibilityState === "visible" && S.azioni.some((a) => a.tipo === "g" && a.stato === "attesa")) { render({ fuori: true }); gInvia(); } }, 15e3);
   // ---- fine coda
+  // ---- (3.99.4) la versione nuova dell'app: la barra, solo quando ricaricare non perde niente
+  function nuovaVersione() { if (S.nuovaVersione) return; S.nuovaVersione = true; render({ fuori: true }); }
+  function puoRicaricare() {
+    if (scritturaInVolo() || gGiro || azGiro || S.rinnovando) return false;
+    for (const a of S.attese.values()) if (a.msg && !a.msg.auto) return false;   // (un invio, o una domanda del medico, in corso)
+    if (S.azioni.some((a) => a.stato === "invio")) return false;
+    // (il testo scritto e non mandato: la cartella, il «+ nota», la Terapia, l'etichetta, gli esami scelti)
+    if (S.promTesto || (S.sel && S.sel.size) || (S.tf && S.tf.q) || (S.eti && S.eti.testo)) return false;
+    for (const b of (S.cbozze && S.cbozze.values()) || []) if (b && b.size) return false;
+    for (const el of document.querySelectorAll("#app textarea, #app input:not([type]), #app input[type=text], #app input[type=search], #app input[type=number]")) if (String(el.value || "").trim()) return false;
+    return true;
+  }
+  const barraNuova = () => (S.nuovaVersione && puoRicaricare() ? `<button type="button" class="nuovav" data-a="nuovav" role="status">Nuova versione pronta — tocca per aggiornare</button>` : "");
 
   // ------------------------------------------------------------- i comandi
   function errore(e) {
@@ -4786,7 +4883,8 @@
     if (S.fase === "pronta") {
       if (!S.ws || S.ws.readyState !== 1) return { k: "gira", t: "Ricollego…" };
       if (S.pari === false) return { k: "no", t: "PC non raggiungibile", perche: "PC non raggiungibile" };
-      if (S.erroreLista) return { k: "no", t: String(S.erroreLista).split(":")[0].slice(0, 28), perche: S.erroreLista };
+      // (3.99.4: intera — «…è chius» col taglio a 28; la riga va a capo o finisce coi puntini da sé, intera nel title)
+      if (S.erroreLista) return { k: "no", t: String(S.erroreLista).split(":")[0].slice(0, 120), perche: S.erroreLista };
       return { k: "ok", t: "" };
     }
     if ((S.fase === "avvio" || S.fase === "collego") || collegando) return { k: "gira", t: "Mi collego…" };
@@ -4896,7 +4994,7 @@
       }
       case "rifiutato": {
         const c = S.cambio || { arma: 0, errore: "", occupato: false };
-        return piena(ICO.lucchetto, `${S.coppia && nomePc(S.coppia) !== "PC" ? `«${esc(nomePc(S.coppia))}»` : "Il PC"} è associato a un altro telefono`, "",
+        return piena(ICO.lucchetto, `${S.coppia && nomePc(S.coppia) !== "PC" ? `«${nomePc(S.coppia)}»` : "Il PC"} è associato a un altro telefono`, "",
           `${altroPcBtn()}<div class="cambio"><button class="grande${c.arma ? " arma" : ""}" data-a="cambia"${c.occupato ? " disabled" : ""}>${c.occupato ? "Cambio telefono…" : c.arma ? "Usa questo telefono? Tocca di nuovo" : "Usa questo telefono"}</button>
            ${c.errore ? `<p class="errcod" role="alert">${esc(c.errore)}</p>` : ""}</div>${scansiona(true)}`, true);
       }
@@ -6170,7 +6268,7 @@
     const mp = $app.querySelector(".mappa"), scorri = mp ? { x: mp.scrollLeft, y: mp.scrollTop } : null;
     const fg = $app.querySelector(".foglio .pannello"), fgy = fg ? { k: fg.dataset.k, y: fg.scrollTop } : null;   // (un foglio aperto resta dov'era)
     const corpo = vedeDati() ? (S.vista.nome === "paziente" ? vistaPaziente() : S.vista.nome === "registrazioni" ? vistaRegistrazioni() : S.vista.nome === "dispositivi" ? vistaDispositivi() : S.vista.nome === "etichetta" && S.eti ? vistaEtichetta() : S.vista.nome === "rivedere" ? vistaRivedere() : S.vista.nome === "dafare" ? vistaDafare() : vistaLista()) : S.vista.nome === "dispositivi" ? vistaDispositivi() : schermata();
-    const tutto = testata() + corpo + foglioStazione() + foglioDisinstalla() + foglioCoda() + (S.avviso ? `<div class="avviso ${esc(S.avviso.tono)}${S.avviso.alto ? " alto" : ""}" role="alert"><span>${esc(S.avviso.testo)}</span>${S.avviso.azione ? `<button type="button" data-a="avvisoAz">${esc(S.avviso.azione.testo)}</button>` : ""}</div>` : "");
+    const tutto = testata() + corpo + barraNuova() + foglioStazione() + foglioDisinstalla() + foglioCoda() + (S.avviso ? `<div class="avviso ${esc(S.avviso.tono)}${S.avviso.alto ? " alto" : ""}" role="alert"><span>${esc(S.avviso.testo)}</span>${S.avviso.azione ? `<button type="button" data-a="avvisoAz">${esc(S.avviso.azione.testo)}</button>` : ""}</div>` : "");
     // Le schermate senza sessione («Mi collego al PC…», «PC non raggiungibile»…) uguali a prima non si ridisegnano:
     // il PC che non c'è fa rifare la presa ogni 4–60 secondi (presenza, GIRO_MS), e ogni volta la schermata tornava
     // identica — con bottoni nuovi al posto di quelli sotto il dito. (Lì niente si ritocca fuori da qui.)
@@ -6453,10 +6551,12 @@
     else if (a === "azannulla") azAnnulla(b.dataset.id);
     else if (a === "azok") azChiudi(b.dataset.id);
     else if (a === "gora") gOra(b.dataset.id);
+    else if (a === "gchiedi") gChiedi(b.dataset.id);
     else if (a === "gvia") gElimina(b.dataset.id);
     else if (a === "dfchiudi") { S.dfFoglio = false; render(); }
     else if (a === "perscegli" || a === "perno") { perDest(S.vista.ep); if (a === "perno") S.perTel.no = true; else S.perTel.scelto = b.dataset.ep || null; render(); fuocoSu("promin"); }
     else if (a === "precapri") { S.precAperti = !S.precAperti; render(); }
+    else if (a === "nuovav") { if (puoRicaricare()) location.reload(); else render(); }
     else if (a === "avvisoAz") { const az = S.avviso && S.avviso.azione; zitto(); render(); if (az) az.fai(); }
     else if (a === "accetta") accetta(b.dataset.id);
     else if (a === "areaApri") areaApri(b.dataset.ep);
@@ -6656,6 +6756,16 @@
     if (st) offertaStazione(st);
   });
   if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("sw.js", { scope: "./" }).catch(() => {});
+  // (3.99.4) Una versione nuova dell'app, scaricata per intero dal service worker (sw.js: una «generazione» del guscio, tutti
+  // i file insieme): l'app aperta in memoria non lo sapeva, e girava col suo app.js di prima per giorni. Adesso una barra
+  // discreta, «Nuova versione pronta — tocca per aggiornare»: MAI un ricaricamento da sé, e la barra non c'è mentre c'è
+  // del testo non mandato in un campo o un invio in corso (tornerà da sola appena non c'è più). La prima installazione del
+  // service worker (nessuno controllava la pagina) non è una versione nuova.
+  if ("serviceWorker" in navigator) {
+    const prima = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener("controllerchange", () => { if (prima) nuovaVersione(); });
+    navigator.serviceWorker.addEventListener("message", (e) => { if (e.data && e.data.t === "nuova") nuovaVersione(); });
+  }
 
   (async function avvia() {
     const link = location.hash ? dalLink(location.hash) : null;

@@ -793,6 +793,9 @@ async function ponteVia(perche, nota) {
   // più 8 secondi; oltre, o senza ripetitore, resta da fare: appunti-sw.js, appuntiRuotaEntro. L'associazione si
   // toglie comunque, qui sotto: mai aspettando il ripetitore)
   if (perche === "revocata" && typeof appuntiRuotaEntro === "function") await appuntiRuotaEntro().catch(() => {});
+  // (3.99.4) «Dimentica» sul telefono: via anche la chiave dei pin e la copia in chiaro di questo PC — senza spostare
+  // niente (i pin sono del telefono che dimentica), e solo se lui ha la stessa chiave: appunti-sw.js, appuntiDimenticaTel
+  if (perche === "scollegata dall'iPhone" && typeof appuntiDimenticaTel === "function") await appuntiDimenticaTel(pt.coppia && pt.coppia.id).catch(() => {});
   await chrome.storage.local.remove(PONTE_COPPIA);
   await cassaTogli(PONTE_CASSA).catch(() => {});
   ponteNota(nota);
@@ -901,6 +904,8 @@ function ponteCodaGate(s, d) {
   d.__coda = { eta: Math.max(0, Math.round(eta)), aMano };
   return null;
 }
+// le scritture nel gestionale e le stampe che il telefono mette in coda (app.js, G_NOMI): solo loro passano dalla porta
+const PONTE_CODA_SCRITTE = new Set(["ordina", "terapiaAggiungi", "cartellaSalva", "accetta", "ristampa", "anagrafica", "etichetta", "stampa", "stampaReferto", "ordineQui"]);
 // «non adesso»: niente fatto, e nessun dubbio — il telefono tiene la scrittura e la rimanda (dentro i suoi minuti)
 const ponteNonAdesso = (x) => !!x && !x.ok && !x.incerto && !!(x.nonAdesso || x.pausa || x.occupato || x.sessione || x.senzaGestionale || x.riprova || x.codaFerma);
 // le scritture col loro numero che durano oltre la sessione e oltre un riavvio (terapia e accettazione: i loro
@@ -909,8 +914,67 @@ const PONTE_DUREVOLI = new Set(["ordina", "cartellaSalva", "ristampa", "anagrafi
 const PONTE_SCRITTE = "ponte.scritte";   // storage.local: numero → { fase: corso|fatto, r: com'è finita, senza dati né nomi }
 const ponteScritte = (() => {
   const reg = PsaArchivio.registro({ area: "local", chiave: PONTE_SCRITTE, n: 400, ms: 48 * 3600e3, ora: () => ponteOra() });
-  return { leggi: reg.leggi, scrivi: reg.scrivi, togli: (k) => reg.cambia((m) => (k in m ? (delete m[k], true) : false)) };
+  return { leggi: reg.leggi, tutti: reg.tutti, scrivi: reg.scrivi, togli: (k) => reg.cambia((m) => (k in m ? (delete m[k], true) : false)) };
 })();
+const PONTE_SCRITTE_TIENI = { n: 400, ms: 48 * 3600e3 };
+// (3.99.4) «Chiedi al PC» su una scrittura della coda finita in dubbio («Da controllare»): una DOMANDA, mai la scrittura.
+// Il PC risponde dai suoi registri che durano (ponte.scritte; ponte.terapia.rq e ponte.accetta.rq; gli ordini nati),
+// senza porta dei 10 minuti e senza toccare il gestionale. `esito`:
+//   "fatto"   fatta (anche un ordine nato sul PC);
+//   "no"      finita senza farla, col perché che il PC aveva detto (il numero è chiuso: rimandata, la stessa risposta);
+//   "mai"     non arrivata o fermata prima di ogni clic (l'area sbagliata, la porta dei minuti): il numero è aperto, si
+//             può mandare — col tocco del medico;
+//   "dubbio"  il PC stesso non lo sa (si è fermato a metà, la conferma non vista);
+//   "corso"   ci sta lavorando adesso;
+//   "ignoto"  il PC non lo ricorda più (i registri tengono 60 voci / 14 ore — ponte.scritte 400 / 48 ore): «controlla
+//             nel gestionale», MAI «non inviata».
+// Il registro «copre» la conferma solo se l'avrebbe ancora: il nostro orologio (lo scarto del «ciao») dice quando è stata
+// confermata; più giovane del registro e della sua voce più vecchia tenuta — allora un numero che non c'è non è mai
+// arrivato. Senza scarto, o al limite: «ignoto».
+function ponteRegistroCopre(m, tieni, nato) {
+  if (!Number.isFinite(nato)) return false;
+  const ora = ponteOra();
+  if (ora - nato > tieni.ms - PONTE_CODA_SALTO || nato - ora > PONTE_CODA_SALTO) return false;
+  const ts = Object.values(m).map((x) => Number(x && x.ts) || 0).sort((a, b) => b - a);
+  return ts.length < tieni.n || nato - PONTE_CODA_SALTO > ts[tieni.n - 1];
+}
+async function ponteEsitoScrittura(s, d) {
+  const di = PONTE_CODA_SCRITTE.has(d.di) ? d.di : "";
+  // (il numero della scrittura è `numero`, non `rq`: un `rq` farebbe di questa domanda una scrittura con quel numero —
+  // ponteComandoOra — e la risposta sarebbe quella della scrittura stessa)
+  const rq = typeof d.numero === "string" && /^[\w-]{8,40}$/.test(d.numero) ? d.numero : "";
+  const rid = typeof d.rid === "string" && /^[\w-]{8,24}$/.test(d.rid) ? d.rid : "";
+  if (!di || (di === "stampa" ? !rid : !rq) || d.rq !== undefined) return { ok: false, errore: "Domanda non valida" };
+  const nato = Number.isFinite(d.nato) && s && Number.isFinite(s.scartoTel) ? d.nato - s.scartoTel : NaN;
+  const esito = (e, errore = "") => ({ ok: true, dati: { esito: e, ...(errore ? { errore: corto(errore, 200) } : {}) } });
+  const finita = (r) => (r.ok ? esito("fatto") : r.incerto ? esito("dubbio", r.errore) : esito("no", r.errore || "il PC non l'ha fatta"));
+  let r;
+  if (di === "terapiaAggiungi" || di === "accetta") {
+    const reg = di === "accetta" ? ponteAccettaRq : ponteTerapiaRq;
+    if ((di === "accetta" ? pt.accettaRq : pt.terapiaRq).has(rq)) r = esito("corso");
+    else {
+      const m = await reg.tutti(), x = m[rq];
+      r = x && x.esito && typeof x.esito === "object" ? finita(x.esito)
+        : x && x.fase === "area" ? esito("mai", "il gestionale era su un'altra area: niente premuto")
+        : x ? esito("dubbio")
+        : esito(ponteRegistroCopre(m, { n: 60, ms: PONTE_REGISTRO }, nato) ? "mai" : "ignoto");
+    }
+  } else {
+    const k = di === "stampa" ? "pdf:" + rid : rq;
+    const m = await ponteScritte.tutti(), x = m[k];
+    // (un ordine: nato sul PC, è fatto — anche se il registro si era fermato a «sta andando»)
+    const oid = typeof d.oid === "string" && /^[\w-]{8,24}$/.test(d.oid) ? "tel" + d.oid : "";
+    const nato1 = di === "ordina" && oid && (await ponteOrdiniMemo().catch(() => [])).some((o) => o && typeof o.id === "string" && o.id.startsWith(oid) && /^(l\d*|r)$/.test(o.id.slice(oid.length)));
+    const vista = di === "stampa" && typeof stampaTelVista === "function" && (await stampaTelVista(rid).catch(() => false));
+    r = nato1 || vista ? esito("fatto")
+      : x && x.fase === "fatto" && x.r && typeof x.r === "object" ? finita(x.r)
+      : x ? esito("dubbio")
+      : esito(ponteRegistroCopre(m, PONTE_SCRITTE_TIENI, nato) ? "mai" : "ignoto");
+  }
+  ponteNota(`iPhone · «Chiedi al PC»: ${{ fatto: "fatta", no: "non fatta", mai: "mai arrivata", dubbio: "non si sa", corso: "sta andando", ignoto: "non più nei registri" }[r.dati.esito]}`);
+  await ponteScriviStato();
+  return r;
+}
 // com'è finita, da ricordare: riuscita o no, il dubbio, il perché (frasi del PC, mai un nome) — i dati no
 const ponteScrittaCorta = (x) => (x && x.ok ? { ok: true } : { ok: false, ...(x && x.incerto ? { incerto: true } : {}), ...(x && x.errore ? { errore: corto(x.errore, 200) } : {}) });
 const PONTE_RQ_PROPRI = new Set(["terapiaAggiungi", "accetta", "areaApri", "azione"]);   // (tengono già le loro, coi passi: ponte.terapia.rq, ponte.accetta.rq, ponte.area.rq; `azione` la sua, ponte.azioni — e rifatta è la stessa: ponteAzione)
@@ -1050,6 +1114,7 @@ const PONTE_LETTURA = new Set([
   "stampaReferto",                            // un referto già salvato su questo PC, stampato (non scrive nel gestionale)
   "visto",                                    // referti ed esiti visti sul telefono: solo la memoria dell'estensione
   "dispositivo",                              // chi è questo PC e la sua stazione di stampa (⋯ → Dispositivi): legge e basta
+  "esitoScrittura",                           // «Chiedi al PC» (3.99.4): legge i registri delle scritture, niente nel gestionale
   "rinnova", "scollega",                      // la chiave dell'associazione: la rinnova, o la chiude (non toccano il gestionale)
   "appuntiChiave", "pin", "pinApri",          // i pin «Da rivedere»: sul ripetitore, cifrati (non toccano il gestionale)
 ]);
@@ -1230,7 +1295,7 @@ async function ponteStazioneScollega(d) {
 // (3.96.9) «Disinstalla» dal telefono (⋯ → Dispositivi, la riga trascinata a sinistra, e la conferma). Solo il telefono di
 // questa associazione arriva qui: il comando sta nella sessione cifrata con la sua chiave (ponteComandoOra).
 //   `disinstalla`: questo PC. Mai con un ordine che lavora o aspetta (regola 19: mentre un motore manda esami, niente altro);
-//     non in sola lettura, non in pausa (un altro utente nel gestionale). Il sì, poi disinstalla-sw.js (disSgombera): fuori
+//     non in pausa (un altro utente nel gestionale; in sola lettura sì: non scrive nel gestionale). Il sì, poi disinstalla-sw.js (disSgombera): fuori
 //     dal registro (e le sue stazioni scollegate, e la stazione che fa per un altro PC), le cartelle con l'aiutante, i dati,
 //     via da Chrome. Ogni passo è un evento `disinstalla` al telefono, l'ultimo con `fine`.
 //   `stazioneDisinstalla`: una sua Stampa Infermeria (il numero `sta`, o il nome se ce n'è una sola — come «Dimentica»):
@@ -1247,7 +1312,8 @@ async function ponteDisinstalla(s, d) {
   return p;
 }
 async function ponteDisinstallaOra(s, d) {
-  if (ponteSolaLettura()) return { risposta: { ok: false, errore: "Questo PC è in sola lettura", solaLettura: true } };
+  // (3.99.4: anche in sola lettura — togliersi non scrive niente nel gestionale, e il telefono lo offre: fino alla 3.99.3
+  // il PC lo rifiutava. In pausa no: un altro utente è davanti al PC)
   if (pt.coppia && pt.coppia.pausa) return { risposta: { ok: false, errore: PONTE_PAUSA, pausa: true } };
   const dici = (chi) => (passi, fine) => ponteInvia(s, { evento: "disinstalla", chi, passi, ...(fine ? { fine: true } : {}) });
   if (d.cmd === "stazioneDisinstalla") {
@@ -1390,7 +1456,7 @@ async function ponteComandoOra(s, d) {
         // (3.98.5) …e così ogni «non adesso» di una scrittura della coda del telefono (il gestionale chiuso o alla pagina
         // d'accesso, il PC in pausa o occupato, l'area sbagliata, la porta dei 10 minuti): niente fatto, il numero
         // resta aperto, e la coda lo rimanda più tardi con lo stesso
-        if ((d.cmd === "terapiaAggiungi" && x && !x.ok && x.riprova === true) || (d.coda !== undefined && ponteNonAdesso(x))) {
+        if ((d.cmd === "terapiaAggiungi" && x && !x.ok && x.riprova === true) || (d.coda !== undefined && PONTE_CODA_SCRITTE.has(d.cmd) && ponteNonAdesso(x))) {
           if (s.rqSalvo) delete s.rqSalvo[rq];
           if (s.rq && s.rq.get(rq) === r) s.rq.delete(rq);
           await ponteSessioneSalva().catch(() => {});
@@ -1438,7 +1504,8 @@ function ponteAzArgomenti(d) {
   const ep = typeof d.ep === "string" && /^[\w.-]{1,40}$/.test(d.ep) ? d.ep : "";
   if (!aid || !tipo || !ep) return null;
   const b = d.base && typeof d.base === "object" && !Array.isArray(d.base) ? d.base : {};
-  const a = { aid, tipo, ep, base: {}, ...(d.coda === true ? { coda: true } : {}) };
+  // (dalla coda: `daCoda` — il telefono dalla 3.99.4; `coda: true` fino alla 3.99.3 — solo per la riga del registro)
+  const a = { aid, tipo, ep, base: {}, ...(d.coda === true || d.daCoda === true ? { coda: true } : {}) };
   if (tipo === "posto") {
     if (!PONTE_AZ_DOVE.test(String(d.dove || ""))) return null;
     a.dove = d.dove;
@@ -1498,8 +1565,14 @@ async function ponteRisposta(s, d) {
     if (ponteSolaLettura() && !PONTE_LETTURA.has(d.cmd)) return { ok: false, errore: "Questo PC è in sola lettura", solaLettura: true };
     // un altro utente nel gestionale: niente letture e niente scritture, finché il medico non riconferma sul PC
     if (pt.coppia && pt.coppia.pausa && !PONTE_IN_PAUSA.has(d.cmd)) return { ok: false, errore: PONTE_PAUSA, pausa: true };
-    // (3.98.5) una scrittura della coda del telefono: i 10 minuti dalla conferma, misurati qui (ponteCodaGate)
-    if (d.coda !== undefined) { const no = ponteCodaGate(s, d); if (no) return no; }
+    // (3.99.4) `__coda` lo mette SOLO la porta qui sotto: arrivato da fuori (il telefono, una pagina) non vale — un
+    // ordine o una stampa salterebbero il controllo dei 30 secondi
+    if ("__coda" in d) delete d.__coda;
+    // (3.98.5) una scrittura della coda del telefono: i 10 minuti dalla conferma, misurati qui (ponteCodaGate) — solo
+    // per le scritture nel gestionale e le stampe (PONTE_CODA_SCRITTE). Le modifiche proprie (`azione`: il posto sulla
+    // mappa, «Da fare») non passano dalla porta: fino alla 3.99.3 sì, e quelle mandate dopo 10 secondi (`coda: true`)
+    // erano tutte «Invio dalla coda non valido» — non arrivavano mai
+    if (d.coda !== undefined && PONTE_CODA_SCRITTE.has(d.cmd)) { const no = ponteCodaGate(s, d); if (no) return no; }
     // (gli esiti controllati da meno di un minuto non valgono più dopo un comando su quel paziente: un «visto», un ordine…)
     if (d.cmd !== "esiti" && d.cmd !== "pdf" && typeof d.ep === "string") ponteEsitiVisti.delete(d.ep);
     // gli esiti con la copia: la copia non chiede niente al gestionale, nemmeno mentre un ordine lavora (il controllo sì: ponteEsitiControlla)
@@ -1517,6 +1590,8 @@ async function ponteRisposta(s, d) {
     if (d.cmd === "tocco") return { ok: true };
     // (3.97.1) una modifica della coda del telefono (il posto sulla mappa, le voci di «Da fare»): una volta sola per numero
     if (d.cmd === "azione") return await ponteAzione(d);
+    // (3.99.4) «Chiedi al PC»: com'è andata una scrittura della coda, dai registri — una domanda, mai la scrittura
+    if (d.cmd === "esitoScrittura") return await ponteEsitoScrittura(s, d);
     if (d.cmd === "ordini") return { ok: true, dati: await ponteOrdiniTel() };
     if (d.cmd === "dispositivo") return { ok: true, dati: { ...(await ponteDispositivo()), stampanti: await ponteStampanti() } };
     // i pin «Da rivedere» (appunti-sw.js): la chiave degli appunti, e «📌» su un paziente

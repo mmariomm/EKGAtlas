@@ -11,7 +11,8 @@
  * Nessuna scadenza: un pin lo toglie solo il medico. Si legge quando il pannello lo chiede (all'avvio, e quando si
  * apre «Da rivedere»), mai a intervalli. Si scrive a ogni cambio, con il compare-and-set (cripto.js, appuntiFai).
  * Una copia in chiaro resta in storage.local (`appunti.copia`) per vederli senza rete; «Dimentica i dati…» non la
- * tocca (i pin non sono del turno). Tutte e due se ne vanno solo con «Elimina tutti…» di Da rivedere.
+ * tocca (i pin non sono del turno). Tutte e due se ne vanno con «Elimina tutti…» di Da rivedere, e (3.99.4) da questo PC
+ * con «Dimentica» sul telefono, quando il telefono ha la stessa chiave (appuntiDimenticaTel).
  * Nel registro: «pin aggiunto/tolto», mai il nome, la nota o il codice fiscale.
  */
 /* global pt, ponteStanza, PonteCripto, cassaLeggi, cassaScrivi, cassaTogli, ponteIndirizzo, ponteSuScheda, ponteNota, ponteScriviStato, sulGestionale, corto, ponteOperatoreOra, ponteChi, ponteCaricato */
@@ -144,14 +145,16 @@ async function appDalTel(d) {
     const gTel = appGenDi(d.g);
     const miaK = mia ? PonteCripto.b64u(await PonteCripto.appuntiSvolgi(mia).catch(() => new Uint8Array())) : "";
     if (miaK === d.k) {
-      // (la stessa chiave: niente da fare — la generazione più alta delle due, se il telefono ne sa una di più)
-      if (gTel > appGen(mia)) { const x = { ...mia, gen: gTel }; await cassaScrivi(APP_CASSA, x); appTenuta = x; }
+      // (la stessa chiave: niente da fare — la generazione più alta delle due, se il telefono ne sa una di più; e, 3.99.4,
+      // il segno che il telefono di QUESTA associazione la ha: «Dimentica» potrà toglierla da qui senza perdere niente)
+      const tel = pt.coppia && typeof pt.coppia.id === "string" ? pt.coppia.id : "";
+      if (gTel > appGen(mia) || (tel && mia.tel !== tel)) { const x = { ...mia, gen: Math.max(gTel, appGen(mia)), ...(tel ? { tel } : {}) }; await cassaScrivi(APP_CASSA, x); appTenuta = x; }
       return { ok: true, dati: { k: d.k, g: Math.max(gTel, appGen(mia)) } };
     }
     // (il telefono di un altro: la sua chiave resta sua — il PC non la prende, non unisce, non gli dà la propria)
     if (estraneo) return { ok: true, dati: { k: d.k, g: gTel } };
     // (nessuna chiave qui, o una rovinata che non si apre più: quella del telefono, come sempre)
-    if (!miaK) { await appTieni(raw, gTel); return { ok: true, dati: { k: d.k, g: gTel } }; }
+    if (!miaK) { await appTieni(raw, gTel, true); return { ok: true, dati: { k: d.k, g: gTel } }; }
     return { ok: true, dati: await appRiunisci(mia, miaK, raw, d.k, gTel) };
   }
   return { ok: true, dati: mia && !estraneo ? { k: PonteCripto.b64u(await PonteCripto.appuntiSvolgi(mia)), g: appGen(mia) } : { k: "" } };
@@ -176,10 +179,12 @@ async function appuntiRuotaServe() {
   const ora = await ponteOperatoreOra().catch(() => "");
   return !ora || ponteChi(ora) === ponteChi(mia.operatore);
 }
-async function appTieni(raw, gen = 0) {
+async function appTieni(raw, gen = 0, delTel = false) {
   // (la chiave arriva dal telefono dell'associazione: i pin sono del suo operatore — appPuoQui)
   const operatore = (pt.coppia && !pt.coppia.pausa && (pt.coppia.operatore || (await ponteOperatoreOra()))) || "";
-  const x = { ...(await PonteCripto.appuntiAvvolgi(raw)), gen, ...(operatore ? { operatore } : {}) };
+  // (`tel`, 3.99.4: presa così com'era dal telefono di questa associazione — lui la ha: appuntiDimenticaTel)
+  const tel = delTel && pt.coppia && typeof pt.coppia.id === "string" ? pt.coppia.id : "";
+  const x = { ...(await PonteCripto.appuntiAvvolgi(raw)), gen, ...(operatore ? { operatore } : {}), ...(tel ? { tel } : {}) };
   await cassaScrivi(APP_CASSA, x);
   appTenuta = x;
   await chrome.storage.local.remove(APP_COPIA);   // (la copia era di un'altra chiave)
@@ -220,7 +225,7 @@ async function appRiunisci(mia, miaK, rawTel, kTel, gTel) {
     if (quanti(persa)) finale = await appUnisciIn(cV, cP, persa);
     else await togli(cP, persa);
     if (vincePc) { await appSalvaCopia(finale.doc.pin); appLettura = null; }
-    else await appTieni(rawTel, gTel);
+    else await appTieni(rawTel, gTel, true);
     ponteNota(`pin: chiavi riunite, ${quanti(finale)} pin`);
     return vincePc ? { k: miaK, g: gPc } : restaTel;
   } catch {
@@ -311,6 +316,29 @@ async function appRuotaOra(stanza) {
     return { ok: false, offline: true };
   }
 }
+// (3.99.4) «Dimentica» (o «Scollega il PC») sul telefono: il telefono butta questo PC, e il medico ha chiesto che
+// «toglie ogni tipo di associazione e quant'altro». Qui restavano la chiave dei pin e la copia in chiaro
+// (`appunti.copia`: nomi, codici fiscali, nascite, note) — e il PC continuava a leggerle e scriverle.
+// NON come una revoca: una revoca sposta i pin sotto una chiave nuova che ha solo questo PC (contro il telefono di
+// prima); qui il telefono è quello del medico, e spostarli gli toglierebbe i suoi pin (e a tutti gli altri suoi PC).
+// Si toglie invece la copia di QUESTO PC — la chiave e la copia in chiaro — solo quando non si perde niente: il
+// telefono di questa associazione ha mostrato di avere la stessa chiave (`tel`, appDalTel/appTieni) e nessuno
+// spostamento di una revoca è a metà (APP_RUOTA). I pin restano lassù, cifrati, e sul telefono. Se no restano qui,
+// e il Registro lo dice (il PC è l'unico che di sicuro li apre).
+const appuntiDimenticaTel = (coppia) => appInFila(async () => {
+  const mia = await appChiave();
+  if (!mia) return { tolti: false };
+  const ruota = await cassaLeggi(APP_RUOTA).catch(() => null);
+  if (ruota || !coppia || mia.tel !== coppia) {
+    ponteNota("pin: restano su questo PC — il telefono non ha mostrato di avere la stessa chiave");
+    return { tolti: false };
+  }
+  await cassaTogli(APP_CASSA);
+  await chrome.storage.local.remove(APP_COPIA);
+  appTenuta = null; appLettura = null;
+  ponteNota("pin: chiave e copia tolte da questo PC (restano sul telefono)");
+  return { tolti: true };
+});
 // Dal telefono: «📌» su un paziente — chi è lo dice la scheda del gestionale (cognome, nome, CF, nascita,
 // l'indirizzo della sua pagina), poi il pin lassù.
 const APP_TEL_NO = "Su questo PC i pin «Da rivedere» sono di un altro medico: da questo iPhone non se ne aggiungono";
@@ -375,4 +403,4 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg.azione === "elimina") return fai(() => appElimina());
   if (msg.azione === "copia") return fai(() => appCopia().then((c) => ({ ok: true, pin: c.pin || {} })));
 });
-/* exported appuntiDalTel, appuntiPinDalTel, appuntiRuota, appuntiRuotaEntro, appuntiRuotaServe, appuntiTimbra, cassaTogli */
+/* exported appuntiDalTel, appuntiDimenticaTel, appuntiPinDalTel, appuntiRuota, appuntiRuotaEntro, appuntiRuotaServe, appuntiTimbra, cassaTogli */

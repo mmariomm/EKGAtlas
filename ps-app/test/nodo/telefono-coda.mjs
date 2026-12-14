@@ -17,6 +17,8 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { webcrypto } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import vm from "node:vm";
 import { discoNuovo, swNuovo, giri } from "./chrome-finto.mjs";
 
 let ko = 0, ok = 0;
@@ -72,7 +74,8 @@ function pcFinto(nome) {
   return { M, ponteMappe, pontePazienti, scheda };
 }
 // il service worker VERO di quel PC, sul suo disco, con la sessione cifrata col telefono
-async function swDi(pc, disco = discoNuovo()) {
+// (`vecchio`: il ponte-sw.js della 3.99.3, dalla storia del repository — un PC non ancora aggiornato)
+async function swDi(pc, disco = discoNuovo(), vecchio = null) {
   const ev = { addListener() {} };
   class PresaFinta { constructor() { this.readyState = 3; } send() {} close() {} addEventListener() {} }
   const sw = swNuovo(disco, {
@@ -88,7 +91,8 @@ async function swDi(pc, disco = discoNuovo()) {
       KEY: (id) => "ref:" + id, REF_TTL: 6e5, stampaScelte: async () => null,
     }),
   });
-  for (const f of ["ponte-cripto.js", "presa.js", "fuori-sw.js", "cassa.js", "archivio.js", "ponte-sw.js"]) sw.carica("extension/" + f);
+  for (const f of ["ponte-cripto.js", "presa.js", "fuori-sw.js", "cassa.js", "archivio.js"]) sw.carica("extension/" + f);
+  if (vecchio) vm.runInContext(vecchio, sw.ctx, { filename: "ponte-sw.js@3.99.3" }); else sw.carica("extension/ponte-sw.js");
   return sw;
 }
 // una sessione nuova col telefono (la chiave della coppia, i due numeri del saluto): il canale vero dalle due parti
@@ -111,10 +115,12 @@ async function sessione(sw, K) {
 
 // ------------------------------------------------------------------ il ripetitore qui (giù / su), e i due PC
 const R = { su: false, consegne: [], id: 0, chiusa: false, pcs: {} };
-async function accendiPc(id, nome) {
+// (3.99.4) quello che il telefono manda davvero dopo 10 secondi dal tocco: le modifiche qui sotto «aspettano» 20 secondi
+const indietro = (tel, ms = 20e3) => { for (const a of tel.S.azioni) a.quando -= ms; };
+async function accendiPc(id, nome, vecchio = null) {
   const pc = pcFinto(nome), K = PC.casuale(32);
   pc.disco = discoNuovo(); pc.K = K;
-  pc.sw = await swDi(pc, pc.disco);
+  pc.sw = await swDi(pc, pc.disco, vecchio);
   pc.tel = await sessione(pc.sw, K);
   R.pcs[id] = pc;
   return pc;
@@ -162,6 +168,7 @@ function telefono(cassaM) {
       S.attese.set(msg.id, a);
       try {
         const d = await consegna(pc, msg);
+        R.consegne.at(-1).risposta = d;
         if (d.ok) return d.dati;
         throw errDa(d);
       } finally { S.attese.delete(msg.id); }
@@ -175,6 +182,7 @@ const usa = (tel, id) => { const S = tel.S; S.coppia = S.pcs.find((p) => p.id ==
 const dov = (S, ep) => { for (const m of S.mappa.mappe) for (const x of [...m.posti, ...(m.ospiti || [])]) if (x.ep === ep) return `${x.tipo}:${x.id}`; return "tray"; };
 const finito = (tel, pc) => finche(() => !tel.S.azioni.some((a) => a.pc === pc && (a.stato === "attesa" || a.stato === "invio")));
 const solo = (pc) => R.consegne.filter((c) => c.pc === pc && c.msg.cmd === "azione");
+const no0 = () => R.consegne.filter((c) => c.risposta && /Invio dalla coda non valido/.test(c.risposta.errore || ""));
 
 const cassaM = new Map();
 const A = await accendiPc("pcA", "Box 3"), B = await accendiPc("pcB", "Box 7");
@@ -255,6 +263,7 @@ tel.S.codaFoglio = false;
 
 // ================================================================== 3. la rete torna
 console.log("\nla rete torna: ognuna una volta, nell'ordine, fuse");
+indietro(tel);   // (fatte senza rete più di 10 secondi fa: partono come «dalla coda», com'è davvero)
 R.su = true;
 // (nel frattempo, sul PC, BIANCHI ANNA è stata spostata nel letto 4: la sua modifica è di prima — il PC la rifiuta;
 //  e la voce «ECG di controllo» se n'è andata: la spunta non si applica)
@@ -266,6 +275,8 @@ const az = solo("pcA").map((c) => c.msg);
 check(az.length === 5 && new Set(az.map((m) => m.aid)).size === 5, `cinque comandi «azione» al PC, uno per modifica (${az.map((m) => `${m.tipo} ${m.ep}`).join(", ")})`);
 check(az.map((m) => `${m.tipo} ${m.ep}`).join(",") === tipi.replace(/, /g, ","), "nell'ordine in cui il medico le ha fatte");
 check(az.every((m) => m.rq === m.aid && m.base), "ognuna col suo numero (e la stessa come numero della scrittura) e con quello che il telefono aveva visto");
+check(az.every((m) => m.daCoda === true && !("coda" in m) && m.auto === true), "(3.99.4) partite 20 secondi dopo il tocco: «daCoda», mai «coda» (la porta delle scritture nel gestionale non le riguarda)");
+check(!no0(A.disco).length, "sul PC nessuna «Invio dalla coda non valido»");
 check(A.M.fatte.filter((x) => x.startsWith("posto")).join("|") === "posto E1 area:obi@alta", `sul PC un posto, una volta (E1 spostato tre volte: una modifica); le altre due rifiutate (${A.M.fatte.join(" | ")})`);
 check(A.M.posti.E1.id === "obi" && !A.M.posti.E3 && A.M.df.E2.some((x) => x.testo === "emocromo alle 16"), "il PC ha le modifiche fatte, e solo quelle");
 const no = tel.S.azioni.filter((a) => a.stato === "no");
@@ -415,6 +426,43 @@ console.log("\nun PC di prima (non conosce «azione»): il comando di sempre; «
   check(dov(T3.S, "E1") === "area:obi", "(ROSSI in OBI, in attesa)");
   T3.f.azAnnulla(y.id); T3.f.azApplica();
   check(dov(T3.S, "E1") === B.ponteMappe().mappe[0].posti.find((p) => p.ep === "E1").tipo + ":" + B.ponteMappe().mappe[0].posti.find((p) => p.ep === "E1").id && !T3.S.azioni.length, "«Annulla»: si torna a quello che ha il PC, e niente parte");
+}
+
+// ================================================================== 8. dopo 10 secondi, contro un PC 3.98.5–3.99.3 e uno nuovo
+console.log("\n(3.99.4) le modifiche partite dopo 10 secondi arrivano: al PC di prima (3.99.3, il suo ponte-sw.js vero) e al nuovo");
+{
+  // fino alla 3.99.3 il telefono mandava `coda: true` e il PC la fermava alla porta delle scritture nel gestionale —
+  // «Invio dalla coda non valido: niente fatto», e il telefono riprovava per 12 ore. Il PC 3.99.3 resta così: col
+  // telefono nuovo (`daCoda`) le fa.
+  const radiceGit = join(radice, ".");
+  let vecchio = null;
+  try { vecchio = execFileSync("git", ["-C", radiceGit, "show", "6545a76:ps-app/extension/ponte-sw.js"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch { vecchio = null; }
+  check(!!vecchio && /ponteCodaGate/.test(vecchio) && /if \(d\.coda !== undefined\) \{ const no = ponteCodaGate/.test(vecchio), "(il ponte-sw.js della 3.99.3, dalla storia: la porta per ogni `coda`)");
+  if (vecchio) {
+    const V = await accendiPc("pcV", "Box 9", vecchio);
+    const tv = telefono(new Map());
+    tv.S.pcs.push({ id: "pcV", nome: "Box 9" });
+    usa(tv, "pcV");
+    tv.S.pazienti = V.pontePazienti(); tv.S.mappa = V.ponteMappe();
+    R.su = false;
+    const p1 = tv.f.azPosto("E3", "letto:a3@alta"), d1 = tv.f.azDf("dfSpunta", "E1", { pid: "d1", si: true });
+    indietro(tv);
+    R.su = true;
+    await tv.f.azInvia();
+    await finito(tv, "pcV");
+    const mandate = solo("pcV").map((c) => c.msg);
+    check(!!p1 && !!d1 && mandate.length === 2 && mandate.every((m) => m.daCoda === true && !("coda" in m)), "il telefono nuovo, 20 secondi dopo il tocco: «daCoda»");
+    check(V.M.posti.E3 && V.M.posti.E3.id === "a3" && V.M.df.E1[0].fatto > 0 && tv.S.azioni.every((a) => a.stato === "salvata"),
+      `il PC 3.99.3 le fa: il posto e la spunta, «Salvato» (${tv.S.azioni.map((a) => a.stato).join(",")})`);
+    // …e cosa succedeva prima: lo stesso comando con `coda: true` (il telefono 3.99.3) al PC 3.99.3
+    const r = await consegna("pcV", { id: ++R.id, cmd: "azione", aid: "aVECCHIO0000000", rq: "aVECCHIO0000000", tipo: "posto", ep: "E4", dove: "area:obi@alta", base: { dove: "tray", occ: "" }, coda: true, auto: true });
+    check(!r.ok && /Invio dalla coda non valido/.test(r.errore), `(il difetto, sul PC 3.99.3 col telefono di prima: «${r.errore}»)`);
+  }
+  // il PC nuovo: anche `coda: true` (un telefono 3.98.5–3.99.3 ancora aperto) passa — la porta è solo per il gestionale
+  const n0 = A.M.fatte.length;
+  const r2 = await consegna("pcA", { id: ++R.id, cmd: "azione", aid: "aCODAVERA000000", rq: "aCODAVERA000000", tipo: "posto", ep: "E4", dove: "area:obi@alta", base: { dove: A.M.posti.E4 ? `letto:${A.M.posti.E4.id}@alta` : "tray", occ: "" }, coda: true, auto: true });
+  check(r2.ok && A.M.fatte.length === n0 + 1 && A.M.posti.E4.id === "obi", `il PC nuovo, col telefono di prima (\`coda: true\`): fatta (${JSON.stringify(r2).slice(0, 80)})`);
+  await attendi(2700);
 }
 
 console.log(`\ntelefono-coda: ${ok} ✓, ${ko} ✗`);

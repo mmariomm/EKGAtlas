@@ -341,7 +341,7 @@ console.log("\nun altro PC, disinstallato: com'è andata, e sul telefono di lui 
 
 // ================================================================== 2. il PC (build intera)
 console.log("\nil PC: il sì per primo, poi registro → aiutante → dati → Chrome");
-function pcIntero({ ordini = [], aiutante = () => ({ ok: false, esito: "fallito", why: "domanda sconosciuta" }), schede = [{ id: 7, url: "https://smarthealth.multimedica.it/sa4pso/x" }], installata = false } = {}) {
+function pcIntero({ ordini = [], aiutante = () => ({ ok: false, esito: "fallito", why: "domanda sconosciuta" }), schede = [{ id: 7, url: "https://smarthealth.multimedica.it/sa4pso/x" }], installata = false, sola = false } = {}) {
   const T = { passi: [], fuori: [], registro: [], nativo: [] };
   const disco = discoNuovo();
   Object.assign(disco.local, { "registro.id": "AAAAAAAAAAAAAAAAAAAAAA", "registro.ultimo": { ts: 1, firma: "x" }, "ponte.nomePc": "Box 3", "ponte.coppia": { id: "c1" }, stampa: { etichette: "Zebra" } });
@@ -360,7 +360,7 @@ function pcIntero({ ordini = [], aiutante = () => ({ ok: false, esito: "fallito"
       management: T.gestione,
     }),
     globali: () => ({
-      WebSocket: PresaFinta, crypto: webcrypto, TextEncoder, TextDecoder, btoa, atob, URL, URLSearchParams, self: {}, setInterval: () => 0, clearInterval: () => {},
+      WebSocket: PresaFinta, crypto: webcrypto, TextEncoder, TextDecoder, btoa, atob, URL, URLSearchParams, self: sola ? { PSA_SOLA_LETTURA: true } : {}, setInterval: () => 0, clearInterval: () => {},
       PSA_CASSA: new Map(), PONTE_HOST_FISSO: "https://ripetitore.finto", indexedDB: undefined,
       ordLeggi: async () => ordini, sulGestionale: () => false, leggibileOrd: () => true,
       corto: (s, n = 160) => String(s == null ? "" : s).slice(0, n), KEY: (id) => "ref:" + id, REF_TTL: 6e5, stampaScelte: async () => null,
@@ -453,6 +453,19 @@ const prima = (T, a, b) => T.passi.indexOf(a) >= 0 && T.passi.indexOf(a) < T.pas
   await attendi(300); await giriSw(30);
   check(!T.passi.length && !fuori(T).length && Object.keys(T.sw.disco.local).includes("ponte.nomePc"), "un comando cifrato con un'altra chiave: niente risposta, niente fatto");
   // (e la stazione, che il PC del medico ascolta: da lei si accettano solo risposte — sotto, 3.)
+}
+{
+  // (3.99.4) un PC in sola lettura: togliersi non scrive nel gestionale, e il telefono lo offre — si disinstalla (fino alla
+  // 3.99.3 «Questo PC è in sola lettura», e il bottone del telefono non serviva a niente); una scrittura del gestionale no
+  const T = pcIntero({ sola: true });
+  const { tel } = await sessione(T);
+  await T.sw.ev("ponteDati")(await tel.cifra({ id: 8, cmd: "ordina", rq: "abcdefgh16", ep: "E1", oid: "abcdefgh16", esami: ["a:1"], nato: Date.now() }));
+  await attendi(200); await giriSw(30);
+  const no = fuori(T).find((o) => o.re === 8);
+  await T.sw.ev("ponteDati")(await tel.cifra({ id: 9, cmd: "disinstalla", rq: "abcdefgh17" }));
+  await attendi(2200); await giriSw(60);
+  check(no && no.ok === false && no.solaLettura === true && T.passi.filter((x) => x === "uninstallSelf").length === 1 && T.passi.includes("clear local"),
+    `in sola lettura: l'ordine rifiutato («${no && no.errore}»), «Disinstalla» sì (${T.passi.join(" → ")})`);
 }
 {
   // rimandato (la presa caduta): lo stesso sì, una volta sola
