@@ -132,7 +132,7 @@ console.log("\nregola-letture (c) · una riprova sola, poi a mano; «altro» mai
   avanti(60 * MIN);
   check(R.riprovaDaSolo("E7", "r2") === false, "un PDF di un altro paziente: da sé mai");
   const P50 = leggi("ps-app/src/core/50-panel-referti.js");
-  check(/\(!auto \|\| this\.riprovaQui\(this\.episodeId, e\.id\)\)/.test(taglia(P50, "    async saveAllReferti(", "    // dopo i valori, i referti")),
+  check(/\(!auto \|\| this\.riprovaLetturaQui\(this\.episodeId, e\.id\)\)/.test(taglia(P50, "    async saveAllReferti(", "    // dopo i valori, i referti")),
     "↻ e il tocco (auto falso) ci provano sempre; solo il caricamento da sé guarda le riprove");
 }
 
