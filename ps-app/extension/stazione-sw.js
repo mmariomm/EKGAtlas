@@ -1495,9 +1495,11 @@ async function stmMappaFai(x, a) {
   const prima = (await stmAidLeggi())[a.aid];
   if (prima && prima.r) return { ...prima.r, rivisto: true };
   // (Fix 3.99.3) uno spostamento fatto più di 2 minuti fa (l'età la misura la stazione: `eta`) non si fa più: la mappa
-  // che l'infermiera vedeva non è quella di adesso. Senza età (una stazione di prima), nemmeno.
+  // che l'infermiera vedeva non è quella di adesso. Senza età (una stazione di prima), nemmeno — e (3.99.4) lo si dice
+  // per quello che è: la Stampa Infermeria va aggiornata, non «troppo vecchio».
   if (!(Number.isSafeInteger(a.eta) && a.eta >= 0 && a.eta <= STA_MOSSA_MAX)) {
-    const e = no("spostamento troppo vecchio: il PC del medico non l'ha ricevuto in tempo");
+    const e = no(Number.isSafeInteger(a.eta) && a.eta >= 0 ? "spostamento troppo vecchio: il PC del medico non l'ha ricevuto in tempo"
+      : "questa Stampa Infermeria è di una versione di prima: aggiornala per spostare i pazienti dalla mappa");
     await stmAidSegna(a.aid, e).catch(() => {});
     return e;
   }

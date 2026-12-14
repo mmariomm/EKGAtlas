@@ -357,8 +357,8 @@ await giro(m2);
   const x2 = m2.ev("stmDi")(id2);
   const vecchio = await m2.ev("stmMappaFai")(x2, { aid: "stVECCHIO00001", ep: "700106", dove: "letto:obi1@ps", base: {}, eta: 3 * 60e3 });
   const senza = await m2.ev("stmMappaFai")(x2, { aid: "stSENZAETA0001", ep: "700106", dove: "letto:obi1@ps", base: {} });
-  check(!vecchio.ok && vecchio.rifiutata && /troppo vecchio/.test(vecchio.errore) && !senza.ok && /troppo vecchio/.test(senza.errore) && G.spostamenti === n0,
-    `sul PC: fatto 3 minuti fa, o senza età — rifiutato («${vecchio.errore}»), niente spostato`);
+  check(!vecchio.ok && vecchio.rifiutata && /troppo vecchio/.test(vecchio.errore) && !senza.ok && senza.rifiutata && /versione di prima: aggiornala/.test(senza.errore) && G.spostamenti === n0,
+    `sul PC: fatto 3 minuti fa, o senza età (una stazione 3.99.2) — rifiutato («${vecchio.errore}» / «${senza.errore}»), niente spostato`);
   // l'età vera viaggia: fatto 90 secondi fa, entro i 2 minuti — sì
   const r2 = await sposta(sC, "700106", "letto:obi1@ps");
   const da90 = Date.now() - 90e3;

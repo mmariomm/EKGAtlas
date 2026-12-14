@@ -67,11 +67,14 @@ function schede(M) {
       if (p.arch) return { ok: false, errore: "Dimesso sul PC: niente inviato", dimesso: true, via: true };
       if (cmd === "ordina") { M.fatte.push("ordina " + a.id); return { ok: true, dati: { ordini: [{ id: a.id + "l", ep: a.ep, titolo: "Parte", tono: "run", fine: false }] } }; }
       if (cmd === "ristampa" || cmd === "anagrafica") { M.fatte.push(cmd + " " + a.id); return { ok: true, dati: { ordini: [{ id: a.id, ep: a.ep, titolo: "Stampo", tono: "run", fine: false }] } }; }
-      if (cmd === "terapiaAggiungi" || cmd === "cartellaSalva") return { ok: true, dati: { url: "https://gestionale.finto/p?" + a.ep, paziente: p.name } };
+      if (cmd === "terapiaAggiungi" || cmd === "cartellaSalva" || cmd === "terapie") return { ok: true, dati: { url: "https://gestionale.finto/p?" + a.ep, paziente: p.name } };
       return { ok: false, errore: "Comando sconosciuto" };
     },
     terapiaSotto: async (url, ep, paz, x) => {
       M.schedeTerapia = (M.schedeTerapia || 0) + 1;   // (ogni giro: una scheda dietro sulla Terapia)
+      // (una lettura: quello che la scheda della 3.99.4 legge — le righe, le voci, e le scatole `campi` se il PC le ha)
+      if (x.cosa === "leggi") return { ok: true, lettura: { ep, letto: Date.now(), righe: (M.righe[ep] || []).map((p) => ({ prog: p, descr: "RIGA " + p, qta: "1", um: "fl", via: "ev" })), opz: M.opz || { um: [], via: [], dil: [] }, ...(M.campi ? { campi: M.campi } : {}) } };
+      if (x.voce) M.voci = (M.voci || []).concat([x.voce]);   // (la voce come la scheda dietro la riceve)
       if (M.area) return { ok: false, area: M.area, testo: "il gestionale è su un'altra area" };
       // (il pulsante «Terapia» spento: la scheda si ferma prima di ogni clic — senzaPulsanteTer — e il service worker,
       // ponteTerapiaFatto, lo segna `spento` solo in quella fase; qui la risposta già segnata)
@@ -193,10 +196,10 @@ const SORG = pezzo("  const DISCO_K = ", "  async function discoScrivi") + pezzo
   + pezzo("  // --------------------------------- la coda delle modifiche proprie", "  // ---- fine coda")
   // (la terapia a scatole, 3.99.4: la riga della terapia, la dose in una riga, e «Conferma per …» — com'è nell'app)
   + pezzo("  const testoOpz = ", "  // ---- fine della riga della terapia ----")
-  + pezzo("  async function confermaFarmaco(ep) {", "  async function caricaEsiti(");
+  + pezzo("  async function confermaFarmaco(ep) {", "  async function caricaEsiti(") + pezzo("  function moduloHtml(p, f, l) {", "  // i preferiti col testo");
 const ESPORTA = ["azCarica", "azApplica", "azChip", "foglioCoda", "azTogliPc", "gMetti", "gInvia", "gOra", "gChiedi", "gElimina", "gStato", "gCarteDi", "gDi", "gOffline", "scritturaInVolo", "azScadute", "oraMisurata",
-  "confermaFarmaco", "terIniziali", "terRiempiDose", "terMancano"];
-function telefono(cassaM) {
+  "confermaFarmaco", "terIniziali", "terRiempiDose", "terMancano", "terVoce", "moduloHtml"];
+function telefono(cassaM, { sorg = SORG, esporta = ESPORTA, errDaF = errDa } = {}) {
   const X = { avvisi: [], liste: 0, ordini: 0, terapie: [], cartelle: [], visti: [] };
   const S = { pcs: [{ id: "pcA", nome: "Box 3", ver: "3.99.4" }, { id: "pcB", nome: "Box 7", ver: "3.99.4" }], coppia: null, canale: null, fase: "pronta", pari: true, scarto: 0, azioni: [],
     mappa: null, mappaPc: null, mappaVista: null, azMemo: "", pazienti: [{ ep: "E1", nome: "ROSSI MARIO", breve: "ROSSI M." }, { ep: "E2", nome: "BIANCHI ANNA", breve: "BIANCHI A." }],
@@ -213,7 +216,7 @@ function telefono(cassaM) {
     aggiornaRiga: () => {}, aggiornaLista: async () => { X.liste++; }, aggiornaOrdini: () => { X.ordini++; },
     ordineVisto: (o) => S.ordini.set(o.id, o), terapieDalPc: (ep, d) => X.terapie.push([ep, d]), caricaTerapie: () => {}, cartellaDalPc: (ep, d) => X.cartelle.push([ep, d]),
     terAreaMetti: (ep, e) => S.terArea.set(ep, e), nuovoRq: () => rnd(12), nonSo: (cosa) => `Non so se ${cosa} è andata a buon fine`,
-    PEZZO: 3000, b64: (u) => Buffer.from(u).toString("base64"), ATTESA_STAMPA: 130e3, perRete: () => 0, ATTESA_TERAPIA: 130e3, errDa,
+    PEZZO: 3000, b64: (u) => Buffer.from(u).toString("base64"), ATTESA_STAMPA: 130e3, perRete: () => 0, ATTESA_TERAPIA: 130e3, errDa: errDaF, prefHtml: () => "", riepilogoHtml: () => "",
     chiedi: async (cmd, args, tempo, auto, o = {}) => {
       if (!R.su) throw Object.assign(new Error("Senza rete: niente mandato al PC"), { nonInviata: true });
       const msg = { id: ++R.id, cmd, ...args, ...(auto ? { auto: true } : {}), ...(o.rq ? { rq: o.rq } : {}) };
@@ -225,12 +228,12 @@ function telefono(cassaM) {
         const d = await consegna(pc, msg);
         if (d.ok) return d.dati;
         if (process.env.DBG) console.log("    [PC]", cmd, JSON.stringify(d).slice(0, 200));
-        throw errDa(d);
+        throw errDaF(d);
       } finally { S.attese.delete(msg.id); }
     },
   };
   const nomi = Object.keys(W);
-  const f = new Function(...nomi, SORG + `\nreturn { ${ESPORTA.join(", ")} };`)(...nomi.map((k) => W[k]));
+  const f = new Function(...nomi, sorg + `\nreturn { ${esporta.join(", ")} };`)(...nomi.map((k) => W[k]));
   return { S, X, W, f };
 }
 const via = (t) => { t.S.azioni = t.S.azioni.filter((a) => a.stato !== "salvata"); };
@@ -804,6 +807,118 @@ console.log("\n(3.99.4) la terapia a scatole (i campi del modulo del gestionale)
   const SWT = SW.slice(SW.indexOf('if (msg.t === "ponteTerapiaFatto"'));
   check(/else if \(!ok && esito\.perche === "pulsante spento" && w && \(w\.fase === "apro" \|\| w\.fase === "rileggo"\)\) esito\.spento = true;/.test(SWT),
     "(ponteTerapiaFatto: `spento` solo dalla scheda dietro ferma prima di ogni clic — come l'area)");
+}
+
+// ================================================================== 14. versioni miste: la terapia fra un telefono e un PC di versioni diverse
+// (il sito si pubblica e l'app del telefono si aggiorna subito; i PC entro qualche ora; un'app tenuta aperta resta com'era:
+// per ore un telefono 3.99.4 parla con PC 3.99.2, e un telefono 3.99.2 con PC 3.99.4. 3.99.2 = 527037f, la pubblicata.)
+// O una scrittura giusta di quello che il medico ha visto, o un no chiaro che dice chi va aggiornato. Mai altro.
+console.log("\n(3.99.4) versioni miste: la terapia fra telefono e PC di versioni diverse");
+{
+  const storia = (f) => { try { return execFileSync("git", ["-C", radice, "show", `527037f:${f}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 << 20 }); } catch { return null; } };
+  const SW392 = storia("ps-app/extension/ponte-sw.js"), APP392 = storia("public/ponte/app.js"), S85_392 = storia("ps-app/src/core/85-terapia.js");
+  if (!SW392 || !APP392 || !S85_392) check(false, "(la 3.99.2 dalla storia del repository)");
+  else {
+    const pz = (src, da, a) => { const i = src.indexOf(da), j = src.indexOf(a, i); if (i < 0 || j < i) throw new Error("3.99.2, non trovato: " + da); return src.slice(i, j); };
+    const S85 = leggi("src/core/85-terapia.js");
+    const F = pezzi(S85, ["normTer", "ugualeTer", "campoTer", "vociTer", "OPZ_TER_MAX", "TECNICI_TER", "TESTO_TER", "titoloColonnaTer", "scrittaCampoTer", "campiRigaTer"],
+      "const terT = () => {}; class Event { constructor(type) { this.type = type; } }");
+    const salvate = [{ descr: "PARACETAMOLO 1000 MG FL", qta: "1", um: "fl", via: "ev", dil: "", continua: false, bisogno: false, freq: "", durata: "1", prog: "101" }];
+    const formDi = () => parse(paginaTerapie({ ep: "700003", nome: "ROSSI MARIO", salvate })).querySelector('form[name="EpisodioTerapia"]');
+    const CAMPI = F.campiRigaTer(formDi(), "2");
+    // le funzioni che scrivono la riga (il ramo «scritto a mano» senza scatole: campiTer), della 3.99.4 e della 3.99.2
+    const NOMI_SCR = ["normTer", "ugualeTer", "campoTer", "VUOTA_TER", "scriviTer", "cambiatoTer", "NOMI_TER", "campiTer"];
+    const scrittore = (src, extra = []) => pezzi(src, [...NOMI_SCR.slice(0, -1), ...extra, "campiTer"], "const terT = () => {}; class Event { constructor(type) { this.type = type; } }");
+    const W394 = scrittore(S85, ["valoreScatolaTer", "elementiScatolaTer", "scriviScatolaTer", "TECNICI_TER", "scrittaCampoTer", "titoloColonnaTer", "scatoleTer"]), W392 = scrittore(S85_392);
+    const riga = (form) => Object.fromEntries([...form.elements].filter((el) => /_2$/.test(el.name || "") && el.type !== "hidden").map((el) => [el.name.replace(/_2$/, ""),
+      el.type === "checkbox" ? el.checked : el.tagName === "SELECT" ? (el.value ? `${el.value}|${normTxt(el.selectedOptions[0] && el.selectedOptions[0].text)}` : "") : el.value]));
+    const normTxt = (t) => String(t || "").replace(/\s+/g, " ").trim();
+
+    // ---- a. telefono 3.99.4, PC 3.99.2
+    const V = await accendi("pcV2", SW392);
+    // (la scheda della 3.99.2 non legge le scatole: la sua lettura non ha `campi`)
+    tel.S.pcs.push({ id: "pcV2", nome: "Box 2", ver: "3.99.2" });
+    usa(tel, "pcV2");
+    R.su = true;
+    const l = await tel.W.chiedi("terapie", { ep: "E1" }, 30e3, false);
+    check(l && Array.isArray(l.righe) && !("campi" in l), "telefono 3.99.4 → PC 3.99.2: la lettura della Terapia arriva, senza le scatole (`campi`)");
+    tel.S.terapie.set("E1", l);
+    const p1 = { ep: "E1", nome: "ROSSI MARIO" };
+    const html = testo(tel.f.moduloHtml(p1, { ep: "E1", val: {}, toccati: new Set(), stato: "", esito: null }, l));
+    const n0 = R.consegne.length;
+    tel.S.tf = { ep: "E1", val: { DESCRIZIONE: "furosemide 20 mg" }, toccati: new Set(["DESCRIZIONE"]), rq: "", stato: "", esito: null };
+    await tel.f.confermaFarmaco("E1");
+    check(/aggiorna PS Assist sul PC/.test(html) && R.consegne.length === n0 && !mandati("pcV2", "terapiaAggiungi").length,
+      `…il foglio dice «${html.replace(/^Farmaco Chiudi /, "")}», e «Conferma» non manda niente`);
+    // le scatole che il telefono avesse da prima (una lettura di un 3.99.4): mai a un PC che le butterebbe via in silenzio
+    tel.S.terapie.set("E1", { ...l, campi: CAMPI });
+    const val = { ...tel.f.terIniziali(CAMPI), DESCRIZIONE: "furosemide 20 mg", NOTE: "in 2 minuti" };
+    tel.f.terRiempiDose(CAMPI, val, new Set());
+    tel.S.tf = { ep: "E1", val, toccati: new Set(["DESCRIZIONE", "NOTE"]), rq: "", stato: "", esito: null };
+    const v0 = (V.M.voci || []).length;
+    await tel.f.confermaFarmaco("E1");
+    await fine(tel);
+    const arrivata = (V.M.voci || []).slice(v0)[0];
+    check(!arrivata && !mandati("pcV2", "terapiaAggiungi").length && tel.S.tf && tel.S.tf.esito && tel.S.tf.esito.tono === "err" && /aggiorna PS Assist sul PC/i.test(tel.S.tf.esito.testo),
+      `…le scatole a un PC 3.99.2 (che scriverebbe la riga senza le note, senza dirlo): non partono — «${tel.S.tf && tel.S.tf.esito && tel.S.tf.esito.testo}»`);
+    // …e nemmeno dalla coda (una messa in coda per quel PC: alla partenza, «Non inviata: … aggiorna PS Assist sul PC»)
+    R.su = false;
+    const q = tel.f.gMetti({ kind: "terapia", cmd: "terapiaAggiungi", ep: "E1", nome: "ROSSI MARIO", tempo: 130e3, cosa: "Terapia: FUROSEMIDE 20 MG",
+      args: { ep: "E1", voce: tel.f.terVoce(CAMPI, val), visti: [...V.M.righe.E1] } });
+    R.su = true;
+    await tel.f.gInvia(); await fine(tel);
+    check(q && q.stato === "no" && /aggiorna PS Assist sul PC/i.test(q.motivo) && !mandati("pcV2", "terapiaAggiungi").length,
+      `…dalla coda: «Non inviata: ${q && q.motivo}» — niente mandato`);
+    tel.S.azioni = tel.S.azioni.filter((a) => a !== q);
+    tel.S.tf = null; tel.S.terapie.clear();
+    usa(tel, "pcA");
+
+    // ---- b. telefono 3.99.2, PC 3.99.4
+    const SORG392 = pz(APP392, "  const DISCO_K = ", "  async function discoScrivi") + pz(APP392, "  function scritturaInVolo() {", "  // Le domande che aspettano")
+      + pz(APP392, "  // --------------------------------- la coda delle modifiche proprie", "  // ---- fine coda")
+      + pz(APP392, "  const testoOpz = ", "  // ---- fine del farmaco scritto a mano ----") + pz(APP392, "  async function confermaFarmaco(ep) {", "  async function caricaEsiti(");
+    const errDa392 = new Function(pz(APP392, "  const errDa = ", "  // Un comando al PC.") + "\nreturn errDa;")();
+    const vecchio = telefono(cassaM, { sorg: SORG392, esporta: ["gMetti", "gInvia", "gOra", "gStato", "confermaFarmaco", "farmacoLibero"], errDaF: errDa392 });
+    Object.assign(vecchio.S, { terapiaLibero: true, nSessione: "", oraDi: "" });
+    usa(vecchio, "pcA");
+    A.M.campi = CAMPI;
+    A.M.opz = { um: CAMPI.find((c) => c.k === "UM").opz, via: CAMPI.find((c) => c.k === "SOMMINISTRAZIONE_VIA").opz, dil: CAMPI.find((c) => c.k === "TERAPIA_DILUIZIONE_ID").opz };
+    const l2 = await vecchio.W.chiedi("terapie", { ep: "E1" }, 30e3, false);
+    check(l2 && Array.isArray(l2.opz && l2.opz.via) && l2.opz.via.length > 0, "telefono 3.99.2 → PC 3.99.4: la lettura della Terapia, con le voci delle tendine che il 3.99.2 usa");
+    vecchio.S.terapie.set("E1", l2);
+    // il medico scrive «furosemide 20 mg ev», come nella 3.99.2: il foglio gli mostra dose 20, unità mg, via ev (farmacoLibero)
+    const lib = vecchio.f.farmacoLibero("furosemide 20 mg ev", l2.opz);
+    const vista = { descr: lib.descr, codice: "", qta: lib.qta, um: lib.um, via: lib.via, dil: lib.dil, continua: false, bisogno: false, freq: "", durata: "", nuovo: true };
+    vecchio.S.tf = { ep: "E1", passo: "dose", q: "", v: vista, altro: false, rq: "", stato: "", esito: null };
+    const v1 = (A.M.voci || []).length;
+    await vecchio.f.confermaFarmaco("E1");
+    await finche(() => vecchio.S.tf && vecchio.S.tf.esito, 6000);
+    const giunta = (A.M.voci || []).slice(v1)[0];
+    check(giunta && !giunta.campi && giunta.nuovo === true && giunta.descr === vista.descr && giunta.qta === "20" && giunta.um && giunta.um.t === "mg" && giunta.via && giunta.via.t === "ev"
+      && vecchio.S.tf.esito.tono === "ok", `…«Conferma»: il PC 3.99.4 la prende com'è (${JSON.stringify(giunta && { descr: giunta.descr, qta: giunta.qta, um: giunta.um && giunta.um.t, via: giunta.via && giunta.via.t })}), «${vecchio.S.tf.esito.testo}»`);
+    // nella riga: quello che il foglio della 3.99.2 mostrava, e nient'altro — come l'avrebbe scritto un PC 3.99.2
+    const f4 = formDi(), f2 = formDi();
+    const r4 = await W394.campiTer(f4, "2", giunta, () => false), r2 = await W392.campiTer(f2, "2", giunta, () => false);
+    const x4 = riga(f4), x2 = riga(f2), x0 = riga(formDi());
+    const cambiati = Object.keys(x4).filter((k) => x4[k] !== x0[k]);
+    check(r4 === null && r2 === null && JSON.stringify(x4) === JSON.stringify(x2) && x4.QUANTITA === "20" && /\|mg$/.test(x4.UM) && /\|ev$/.test(x4.SOMMINISTRAZIONE_VIA)
+      && cambiati.every((k) => ["QUANTITA", "UM", "SOMMINISTRAZIONE_VIA"].includes(k)),
+      `…la riga scritta dal PC 3.99.4 è quella che avrebbe scritto il 3.99.2, ed è quella che il medico vedeva (cambiati: ${cambiati.join(", ")})`);
+    // dalla coda della 3.99.2: parte da sola entro 10 minuti (il PC 3.99.4 la fa passare dalla porta), una volta
+    R.su = false;
+    vecchio.S.terapie.set("E1", { ...l2, righe: A.M.righe.E1.map((p) => ({ prog: p, descr: "X" })) });
+    vecchio.S.tf = { ep: "E1", passo: "dose", q: "", v: { ...vista, descr: "KETOROLAC 30 MG", qta: "30" }, altro: false, rq: "", stato: "", esito: null };
+    const k0 = A.M.fatte.filter((x) => x === "terapia E1 KETOROLAC 30 MG").length;
+    await vecchio.f.confermaFarmaco("E1");
+    const qa = vecchio.S.azioni.find((a) => a.kind === "terapia" && a.stato === "attesa");
+    avanti(2 * MIN);
+    R.su = true;
+    await vecchio.f.gInvia(); await fine(vecchio);
+    const fatteK = A.M.fatte.filter((x) => x === "terapia E1 KETOROLAC 30 MG").length - k0;
+    check(qa && qa.stato === "salvata" && fatteK === 1, `…senza PC, nella coda della 3.99.2: partita da sola dopo 2 minuti, fatta una volta (${qa && qa.stato})`);
+    vecchio.S.azioni = vecchio.S.azioni.filter((a) => a.stato !== "salvata");
+    delete A.M.campi; delete A.M.opz;
+  }
 }
 
 console.log(`\ntelefono-coda-gestionale: ${ok} ✓, ${ko} ✗`);
