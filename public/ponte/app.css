@@ -55,6 +55,13 @@ button { cursor: pointer; touch-action: manipulation; }
 .top .tit b { font-size: 17px; font-weight: 650; line-height: 1.25; }
 .top .tit small { font-size: 13px; line-height: 1.3; color: var(--grigio); margin-top: 1px; }
 .top .tit b:not(:only-child), .top .tit b ~ small { -webkit-line-clamp: 1; }
+/* (3.99.4) il titolo del paziente: il nome si accorcia coi puntini, l'età e il letto restano sempre in vista — sono
+   quelli che distinguono due omonimi (320 px, un nome lungo, «Episodio precedente»). Il nome in una riga, e «· età ·
+   letto» accanto, o sotto se non ci stanno; con la riga piccola sotto, tutto in una riga. */
+.top .tit b.chi { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .3em; -webkit-line-clamp: unset; overflow: hidden; }
+.top .tit b.chi .nm { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.top .tit b.chi .ag { flex: none; white-space: nowrap; }
+.top .tit b.chi:not(:only-child) { flex-wrap: nowrap; }
 .ico { display: inline-grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 10px; background: transparent; color: var(--testo); padding: 0; flex: none; }
 .ico:active { background: var(--fondo); }
 .om { color: var(--ambra); font-weight: 700; }
@@ -823,6 +830,11 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .tcerca { display: block; width: 100%; min-height: 44px; margin-top: 6px; border: 0; background: none; color: var(--blu); font-size: 14px; text-align: left; padding: 0 6px; text-decoration: underline; text-underline-offset: 3px; }
 .tdescr { margin-bottom: 10px; }
 .tserie { padding: 2px 14px 8px 118px; font-size: 13px; color: var(--grigio); }
+/* (3.99.4) sotto una scatola: la sua nota (la lista non intera, «Via: da scegliere») e, sotto la Dose, che cosa non va */
+.tcnota, .tcdice { display: block; padding: 0 14px 8px 118px; font-size: 13px; color: var(--grigio); }
+.tcdice { color: var(--rosso, #c62828); font-weight: 600; }
+.tcdice:empty { display: none; }
+.tmanca { margin: 0 0 8px; color: var(--grigio); }
 .tcampi { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 4px 0 0; }
 .tcampi dt { font-size: 13.5px; color: var(--grigio); font-weight: 600; }
 .tcampi dd { margin: 0; font-size: 15px; font-weight: 650; overflow-wrap: anywhere; }

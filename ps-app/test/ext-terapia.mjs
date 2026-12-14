@@ -15,10 +15,11 @@
  * tendina finché non finisce). Tutto inventato.
  * E dal telefono (il ponte vero, l'app in formato iPhone): la Terapia letta
  * da una scheda di sottofondo (il pulsante del paziente, i controlli, solo le
- * righe e le voci delle tendine), la ricerca nella tendina della pagina, un
- * farmaco aggiunto da un preferito e da una voce cercata — il «Conferma»
- * della pagina premuto una volta e la riga verificata —, e ogni no: un altro
- * paziente, voci uguali o sparite, una rilettura diversa, la Conferma che non
+ * righe, le voci delle tendine e le scatole della riga), un farmaco
+ * aggiunto da un preferito e scritto nelle scatole (3.99.4: la descrizione
+ * così com'è, mai cercata nella tendina; la scheda tenuta per una ricerca la
+ * chiede ora il service worker) — il «Conferma» della pagina premuto una
+ * volta e la riga verificata —, e ogni no: un altro paziente, una rilettura diversa, la Conferma che non
  * si vede (incerto, mai di nuovo), la scheda ricaricata dopo Conferma, lo
  * stesso numero rimandato, un ordine che lavora, il medico sulla pagina.
  *   node test/ext-terapia.mjs   (TEST_SHOTS_DIR=… per le foto del telefono)
@@ -573,43 +574,35 @@ try {
   check(await finche(async () => schede().length === n0, 8000) && conferme() === c0, "una lettura sola: la scheda di sottofondo si chiude (resta solo col foglio «＋ Farmaco» aperto); niente premuto");
   const m11 = await memo();
   const chiavi = m11 && [Object.keys(m11).sort().join(), Object.keys(m11.righe[0] || {}).sort().join(), Object.keys(m11.opz || {}).sort().join()];
-  check(!!m11 && chiavi[0] === "ep,letto,opz,righe" && chiavi[1] === "bisogno,continua,descr,dil,freq,ora,prog,qta,um,via" && chiavi[2] === "bisogno,dil,um,via" && m11.opz.bisogno === "Al bisogno"
+  check(!!m11 && chiavi[0] === "campi,ep,letto,opz,righe" && (m11.campi || []).map((c) => c.k).join() === "DESCRIZIONE,QUANTITA,UM,SOMMINISTRAZIONE_VIA,PRESC_DATA,TERAPIA_DILUIZIONE_ID,CONTINUA,AL_BISOGNO,FREQUENZA,DURATA,VELOCITA,NOTE" && chiavi[1] === "bisogno,continua,descr,dil,freq,ora,prog,qta,um,via" && chiavi[2] === "bisogno,dil,um,via" && m11.opz.bisogno === "Al bisogno"
     && m11.opz.um.length === 11 && m11.opz.via.some((o) => o.v === "ev lenta") && m11.opz.dil.length === 11,
-    `la lettura: le righe (solo quello che la pagina ne mostra) e le voci delle tendine, nient'altro (${JSON.stringify(chiavi)})`);
+    `la lettura: le righe (solo quello che la pagina ne mostra), le voci delle tendine e (3.99.4) le scatole della riga nuova, nient'altro (${JSON.stringify(chiavi)})`);
   check(!/febbre|ROSSI|MARIO|RSSMRA|SMPRSS|TERAPIA_SERIALIZED|OPERATORE/.test(JSON.stringify(m11)), "…niente note, niente nome, niente codice fiscale, niente nascosti");
   await foto("1-terapia");
 
-  // ---- 12. «＋ Farmaco»: i preferiti e la tendina della pagina, cercata dal PC
+  // ---- 12. «＋ Farmaco» (3.99.4): le scatole della riga della pagina, la descrizione scritta così, i preferiti
   await tel.locator('[data-a="tnuovo"]').click();
   await tel.waitForSelector(".foglio", { timeout: 5000 });
   const prefTel = await tel.locator('.foglio [data-a="tpref"] b').allInnerTexts();
   check(prefTel.slice(0, 2).sort().join(" | ") === "KETOROLAC 30 MG/ML FL | PARACETAMOLO 1000 MG CPR" && prefTel[2] === "SODIO CLORURO 0,9% 100 ML",
     `il foglio: i preferiti del PC, i più usati in cima (${prefTel.join(" | ")})`);
   check(/1 cpr · os · freq\. 8 · durata 3 · al bisogno/.test(await tel.locator('.foglio [data-a="tpref"]', { hasText: "PARACETAMOLO" }).innerText()), "…ognuno con la dose com'è stata confermata");
+  const scatole = await tel.locator(".foglio [data-tk]").evaluateAll((l) => l.map((x) => x.dataset.tk));
+  check(scatole.join() === "DESCRIZIONE,QUANTITA,UM,SOMMINISTRAZIONE_VIA,PRESC_DATA,TERAPIA_DILUIZIONE_ID,CONTINUA,AL_BISOGNO,FREQUENZA,DURATA,VELOCITA,NOTE"
+    && await tel.locator("#t_SOMMINISTRAZIONE_VIA option:checked").innerText() === "ev" && await tel.locator("#t_TERAPIA_DILUIZIONE_ID").inputValue() === "" && await tel.locator("#t_DURATA").inputValue() === "1",
+    `una scatola per campo della riga, nell'ordine della pagina (${scatole.join(" · ")}); la via EV, la diluizione vuota, la durata «1» come la pagina`);
   await foto("2-farmaco");
   const q0 = srv.termini.length, p12 = srv.pagineTer.length;
-  await tel.locator("#tq").fill("metoc");
-  // (3.98.3: scrivere non chiede niente al PC — la tendina si cerca solo col tocco su «Cerca anche…», col nome soltanto)
+  await tel.locator("#t_DESCRIZIONE").fill("metoclopramide 10 mg/2 ml fl");
   await sospendi(1500);
-  check(srv.termini.length === q0 && srv.pagineTer.length === p12 && /Inserisci: METOC/.test(await tel.locator(".foglio").innerText()),
-    "scritto «metoc»: la riga «Inserisci: METOC», e nessuna richiesta al PC (né pagina né tendina)");
-  await tel.locator('[data-a="tcerca"]').click();
-  check(await finche(async () => await tel.locator('[data-a="tvoce"]').count() === 1, 30000) && await tel.locator('[data-a="tvoce"]').innerText() === "METOCLOPRAMIDE 10 MG/2 ML FL",
-    "scritto «metoc»: le voci della tendina della pagina, cercate dal PC");
-  check(srv.termini.slice(q0).some((t) => t.term === "metoc" && t.tipo === "xhr") && srv.pagineTer.length === p12 + 1 && srv.pazienti === z0 + 2 && conferme() === c0,
-    `…la ricerca è la XHR della pagina, in una scheda di sottofondo (la pagina del paziente, il suo pulsante «Terapia») (${srv.termini.slice(q0).map((t) => t.term).join(" | ")})`);
-  check(schede().length === n0 + 1 && aperte.length === 2, "…che resta aperta, col foglio «＋ Farmaco»");
-  await tel.locator('[data-a="tvoce"]').click();
-  await tel.waitForSelector("#tqta", { timeout: 5000 });
-  check(await tel.locator(".tnome").innerText() === "METOCLOPRAMIDE 10 MG/2 ML FL" && await tel.locator("#tqta").inputValue() === "" && await tel.locator("#tdil").count() === 0
-    && await tel.locator('[data-a="taltro"]').count() === 1 && await tel.locator('[name^="NOTE"], #tnote, #tora').count() === 0,
-    "la voce scelta: la dose, l'unità e la via in vista; diluizione, frequenza e durata dietro «Altro»; mai le note, mai l'ora");
-  await tel.locator("#tqta").fill("1");
-  await tel.locator("#tum").selectOption({ label: "fl" });
-  await tel.locator("#tvia").selectOption({ label: "ev" });
+  check(srv.termini.length === q0 && srv.pagineTer.length === p12 && schede().length === n0 && !(await tel.locator('[data-a="tcerca"], [data-a="tvoce"], [data-a="tlibero"]').count()),
+    "scritta la descrizione: nessuna richiesta al PC (né pagina né tendina), nessuna tendina dei farmaci sul telefono");
+  check(await tel.locator("#t_QUANTITA").inputValue() === "" && await tel.locator("#t_UM").inputValue() === "", "«10 mg/2 ml fl»: nessuna dose certa nella descrizione — Dose e Unità restano a lui");
+  await tel.locator("#t_QUANTITA").fill("1");
+  await tel.locator("#t_UM").selectOption({ label: "fl" });
   const riep = await tel.locator(".triep").innerText();
-  check(/ROSSI MARIO/.test(riep) && /Descrizione\s*METOCLOPRAMIDE 10 MG\/2 ML FL/.test(riep) && /Dose\s*1\s*Unità\s*fl\s*Via\s*ev\s*Diluizione\s*—/.test(riep) && await tel.locator('[data-a="tconferma"]').innerText() === "Conferma per ROSSI M.",
-    `il riepilogo, e «Conferma per ROSSI M.» (${riep.replace(/\n+/g, " / ")})`);
+  check(/ROSSI MARIO/.test(riep) && /Descrizione\s*METOCLOPRAMIDE 10 MG\/2 ML FL/.test(riep) && /Quantità\s*1\s*UM\s*fl\s*Via\s*ev\s*Ora\s*—\s*Diluizione\s*—/.test(riep) && await tel.locator('[data-a="tconferma"]').innerText() === "Conferma per ROSSI M.",
+    `il riepilogo, scatola per scatola, e «Conferma per ROSSI M.» (${riep.replace(/\n+/g, " / ")})`);
   await foto("3-riepilogo");
 
   // ---- 13. Conferma: la pagina del PC fa il resto — un Conferma, la riga verificata (nella stessa scheda, riletta subito prima)
@@ -620,37 +613,35 @@ try {
   await foto("4-confermata");
   const nuova = srv.salvate[PZ.ep].at(-1);
   check(conferme() === c0 + 1 && srv.salvate[PZ.ep].length === s0 + 1 && nuova.descr === "METOCLOPRAMIDE 10 MG/2 ML FL" && nuova.qta === "1" && nuova.um === "fl" && nuova.via === "ev"
-    && nuova.durata === "1" && srv.conferme.at(-1).serializzata && srv.conferme.at(-1).note === 0,
-    `un solo «Conferma» (Update), TERAPIA_SERIALIZED composto dalla pagina, niente note: la riga è fra le terapie del server (${JSON.stringify(nuova)})`);
+    && nuova.durata === "1" && (nuova.codice || "") === "" && srv.conferme.at(-1).serializzata && srv.conferme.at(-1).note === 0 && srv.termini.length === q0,
+    `un solo «Conferma» (Update), TERAPIA_SERIALIZED composto dalla pagina, niente note, la descrizione scritta così (nessun codice, nessuna ricerca nella tendina): la riga è fra le terapie del server (${JSON.stringify(nuova)})`);
   check(await finche(async () => schede().length === n0, 8000), "la scheda di sottofondo si è chiusa");
   check(aperte.length === 2 && srv.pazienti === z0 + 2 && srv.pagineTer.length === p13 + 1,
-    `leggere, poi cercare e aggiungere nella stessa scheda: due in tutto (${aperte.length}), una pagina del paziente ciascuna (${srv.pazienti - z0}); prima di scrivere la pagina Terapia riletta col suo pulsante, una volta (${srv.pagineTer.length - p13})`);
+    `leggere, poi aggiungere: due schede in tutto (${aperte.length}), una pagina del paziente ciascuna (${srv.pazienti - z0}), e la pagina Terapia dal suo pulsante, una volta (${srv.pagineTer.length - p13})`);
   ctx.off("page", contaAperte);
   await tel.locator('.foglio .capo [data-a="tchiudi"]').click();
   check((await righeTel())[0] === "METOCLOPRAMIDE 10 MG/2 ML FL" && !(await tel.locator(".foglio").count()), "chiuso il foglio, la nuova terapia in cima alla lista (riletta dopo Conferma)");
   check(/Terapia di ROSSI MARIO dal telefono: confermata METOCLOPRAMIDE/.test(JSON.stringify(await sw.evaluate(() => chrome.storage.session.get("ponte").then((o) => o.ponte?.registro || []))) ),
     "nel registro del ponte: confermata, col farmaco");
 
-  // ---- 13b. scritto a mano dal telefono (3.98.3): «furosemide 20mg» → «Inserisci», la dose già nei campi, la via EV di
-  // serie, la diluizione vuota; il PC scrive la descrizione così com'è (niente tendina), rilegge, preme Conferma, e la
-  // ritrova fra le confermate con la stessa descrizione
+  // ---- 13b. «furosemide 20mg» (3.99.4): Dose 20 e Unità mg dalla descrizione, la via EV di partenza, la diluizione vuota;
+  // il PC scrive la descrizione così com'è (niente tendina), rilegge, preme Conferma, e la ritrova fra le confermate
   {
     const q13 = srv.termini.length, c13 = conferme(), s13 = srv.salvate[PZ.ep].length;
     await tel.locator('[data-a="tnuovo"]').click();
-    await tel.locator("#tq").fill("furosemide 20mg");
+    await tel.locator("#t_DESCRIZIONE").fill("furosemide 20mg");
     await sospendi(1200);
-    const riga13 = await tel.locator('[data-a="tlibero"]').innerText().catch(() => "");
-    check(/Inserisci: FUROSEMIDE 20MG/.test(riga13) && /Dose\s*20/.test(riga13) && /Unità\s*mg/.test(riga13) && /Via\s*ev · di serie/.test(riga13) && srv.termini.length === q13,
-      `la riga «Inserisci», subito e senza chiedere niente al PC (${riga13.replace(/\s+/g, " ")})`);
+    check(await tel.locator("#t_QUANTITA").inputValue() === "20" && await tel.locator("#t_UM option:checked").innerText() === "mg"
+      && await tel.locator("#t_SOMMINISTRAZIONE_VIA option:checked").innerText() === "ev" && srv.termini.length === q13,
+      "scritto «furosemide 20mg»: Dose 20, Unità mg, la via ev di partenza — senza chiedere niente al PC");
     await foto("2b-scritto-a-mano");
-    await tel.locator('[data-a="tlibero"]').click();
-    await tel.waitForSelector("#tdescr", { timeout: 5000 });
-    check(await tel.locator("#tdescr").inputValue() === "FUROSEMIDE 20MG" && await tel.locator("#tqta").inputValue() === "20" && await tel.locator("#tum option:checked").innerText() === "mg"
-      && await tel.locator("#tvia option:checked").innerText() === "ev" && /Via di serie: EV/.test(await tel.locator(".tserie").innerText()),
-      "il foglio della dose già pieno: la descrizione (si corregge), dose 20, unità mg, via ev segnata «di serie»");
     const riep13 = await tel.locator(".triep").innerText();
-    check(/Descrizione\s*FUROSEMIDE 20MG\s*Dose\s*20\s*Unità\s*mg\s*Via\s*ev · di serie\s*Diluizione\s*—/.test(riep13) && /Scritto a mano/.test(riep13),
-      `il riepilogo, campo per campo (${riep13.replace(/\s+/g, " ")})`);
+    check(/Descrizione\s*FUROSEMIDE 20MG\s*Quantità\s*20\s*UM\s*mg\s*Via\s*ev\s*Ora\s*—\s*Diluizione\s*—/.test(riep13), `il riepilogo, scatola per scatola (${riep13.replace(/\s+/g, " ")})`);
+    // la dose con il punto delle migliaia: detto sotto la scatola, «Conferma» spento; senza punto, di nuovo acceso
+    await tel.locator("#t_QUANTITA").fill("20.000");
+    check(/Le migliaia si scrivono senza punto: 20000/.test(await tel.locator("#t_dice").innerText()) && await tel.locator('[data-a="tconferma"]').isDisabled(), "«20.000» nella Dose: «Le migliaia si scrivono senza punto: 20000», «Conferma» spento");
+    await tel.locator("#t_QUANTITA").fill("20");
+    check(!(await tel.locator('[data-a="tconferma"]').isDisabled()), "«20»: «Conferma» di nuovo acceso");
     await foto("3b-scritto-a-mano-riepilogo");
     await tel.locator('[data-a="tconferma"]').click();
     check(/Confermata/.test(await aspettaEsito(/Confermata|Non confermata|Non so se|Errore grave/)), `«${await esito()}»`);
@@ -673,10 +664,10 @@ try {
   const n14 = schede().length;
   await tel.locator('[data-a="tnuovo"]').click();
   await tel.locator('.foglio [data-a="tpref"]', { hasText: "PARACETAMOLO" }).click();
-  await tel.waitForSelector("#tqta", { timeout: 5000 });
-  check(await tel.locator("#tqta").inputValue() === "1" && await tel.locator("#tum option:checked").innerText() === "cpr" && await tel.locator("#tvia option:checked").innerText() === "os"
-    && await tel.locator("#tbis").isChecked() && await tel.locator("#tfreq").inputValue() === "8" && await tel.locator("#tdur").inputValue() === "3",
-    "un preferito: il foglio già pieno, com'era confermato (dose, unità, via; e «Altro» aperto: frequenza, durata, al bisogno)");
+  await tel.waitForSelector("#t_QUANTITA", { timeout: 5000 });
+  check(await tel.locator("#t_DESCRIZIONE").inputValue() === "PARACETAMOLO 1000 MG CPR" && await tel.locator("#t_QUANTITA").inputValue() === "1" && await tel.locator("#t_UM option:checked").innerText() === "cpr"
+    && await tel.locator("#t_SOMMINISTRAZIONE_VIA option:checked").innerText() === "os" && await tel.locator("#t_AL_BISOGNO").isChecked() && await tel.locator("#t_FREQUENZA").inputValue() === "8" && await tel.locator("#t_DURATA").inputValue() === "3",
+    "un preferito: le scatole già piene, com'era confermato (descrizione, dose, unità, via, frequenza, durata, al bisogno)");
   await tel.locator('[data-a="tconferma"]').click();
   check(/Confermata/.test(await aspettaEsito(/Confermata/)), "«Confermata»");
   const parT = srv.salvate[PZ.ep].at(-1);
@@ -708,7 +699,7 @@ try {
   async function dalTelefono(pref, prima = null) {
     await tel.locator('[data-a="tnuovo"]').click();
     await tel.locator('.foglio [data-a="tpref"]', { hasText: pref }).first().click();
-    await tel.waitForSelector("#tqta", { timeout: 5000 });
+    await tel.waitForSelector("#t_QUANTITA", { timeout: 5000 });
     if (prima) await prima();
     await tel.locator('[data-a="tconferma"]').click();
     // (anche «Non so se la terapia è andata a buon fine…», la frase dell'incerto dalla 3.94: ponteNonSo, ponte-sw.js —
@@ -717,35 +708,11 @@ try {
   }
   const chiudiFoglio = async () => { await tel.locator('.foglio .capo [data-a="tchiudi"]').click().catch(() => {}); await finche(async () => schede().length === n0, 8000); };
 
-  // ---- 16. due voci con la stessa scritta, o nessuna: stop, niente premuto
-  const c16 = conferme();
-  check(/Non confermata: nella tendina ci sono più voci «SODIO CLORURO 0,9% 100 ML»: va scelta sul PC/.test(await dalTelefono("SODIO CLORURO")) && conferme() === c16,
-    `due voci uguali nella tendina: «${await esito()}», niente premuto`);
-  await chiudiFoglio();
-  await sospendi(500);
-  const n16 = schede().length;   // (le schede del medico, adesso: la pagina del paziente e quella della 14)
-  await tel.locator('[data-a="tnuovo"]').click();
-  await tel.locator("#tq").fill("sodio clor");
-  await tel.locator('[data-a="tcerca"]').click();
-  check(await finche(async () => await tel.locator(".foglio .voce.no").count() === 1, 30000) && await tel.locator('[data-a="tvoce"]').count() === 0
-    && /Più voci uguali nella tendina: si sceglie sul PC/.test(await tel.locator(".foglio .voce.no").innerText()), "e cercate dal telefono, le voci uguali non si scelgono: «si sceglie sul PC»");
-  check(schede().length === n16 + 1, "(dopo la ricerca la scheda resta, per la prossima)");
-  await tel.locator('.foglio .capo [data-a="tchiudi"]').click();
-  check(await finche(async () => schede().length === n16, 8000), "chiuso il foglio «＋ Farmaco» sul telefono: la scheda tenuta si chiude");
-  await tel.locator('[data-a="tnuovo"]').click();
-  await tel.locator("#tq").fill("panto");
-  await tel.locator('[data-a="tcerca"]').click();
-  await finche(async () => await tel.locator('[data-a="tvoce"]').count() === 1, 30000);
-  check(schede().length === n16 + 1, "(una ricerca nuova: una scheda nuova, tenuta)");
-  await sw.evaluate(() => { const v = Date.now; self.__oraVeraT = v; Date.now = () => v() + 2 * 60e3 + 30e3; return ponteControlla().finally(() => { Date.now = v; }); });
-  check(await finche(async () => schede().length === n16, 8000), "2 minuti senza lavoro: la scheda tenuta si chiude da sola");
-  await tel.locator('[data-a="tvoce"]').click();
-  await tel.locator("#tqta").fill("1");
-  srv.senza = "PANTOPRAZOLO";   // (sparito dalla tendina, intanto)
-  await tel.locator('[data-a="tconferma"]').click();
-  check(/Non confermata: «PANTOPRAZOLO 40 MG FL EV» non è nella tendina: sceglilo tu sul PC e premi Conferma/.test(await aspettaEsito(/Non confermata/)) && conferme() === c16,
-    `una voce che la tendina non dà più: «${await esito()}», niente premuto`);
-  srv.senza = "";
+  // ---- 16. (3.99.4) un preferito che era della tendina (SODIO CLORURO: due voci uguali nella tendina della pagina): la
+  // descrizione si scrive così com'è, senza cercarla — mai abbinata a una voce del prontuario
+  const c16 = conferme(), q16 = srv.termini.length;
+  check(/Confermata/.test(await dalTelefono("SODIO CLORURO")) && conferme() === c16 + 1 && srv.termini.length === q16 && srv.salvate[PZ.ep].at(-1).descr === "SODIO CLORURO 0,9% 100 ML"
+    && (srv.salvate[PZ.ep].at(-1).codice || "") === "", `un preferito con due voci uguali nella tendina: scritto così, nessuna ricerca, nessun codice — «${await esito()}»`);
   await chiudiFoglio();
 
   // ---- 17. la pagina Terapia di un altro paziente: Errore grave, niente scritto, niente cercato
@@ -816,17 +783,16 @@ try {
   check(/Confermata/.test(await aspettaEsito(/Confermata|Non confermata|Incerto|Non so se/)) && conferme() === c22 + 1, `finito l'ordine: «${await esito()}»`);
   await chiudiFoglio();
   const dalTel = srv.conferme.slice(daTelefono);
-  check(dalTel.length === 7 && dalTel.every((x) => x.tasto === "Conferma" && x.serializzata && !x.note),
-    `dal telefono 7 Conferme in tutto, ognuna col TERAPIA_SERIALIZED composto dalla pagina, mai note né Chiudi (${dalTel.map((x) => x.tasto).join(",")})`);
+  check(dalTel.length === 8 && dalTel.every((x) => x.tasto === "Conferma" && x.serializzata && !x.note),
+    `dal telefono 8 Conferme in tutto, ognuna col TERAPIA_SERIALIZED composto dalla pagina, mai note né Chiudi (${dalTel.map((x) => x.tasto).join(",")})`);
 
   // ---- 23. la scheda tenuta in cui il medico entra (la sceglie lui, o Chrome gliela dà chiudendo la sua): da lì è sua
   const nate23 = [];
   const conta23 = (p) => nate23.push(p);
   ctx.on("page", conta23);
-  await tel.locator('[data-a="tnuovo"]').click();
-  await tel.locator("#tq").fill("panto");
-  await tel.locator('[data-a="tcerca"]').click();
-  await finche(async () => await tel.locator('[data-a="tvoce"]').count() === 1, 30000);
+  // (3.99.4: il telefono non cerca più nella tendina; la scheda tenuta da una ricerca la si chiede al service worker, «terapiaCerca»)
+  await sw.evaluate(() => ponteRisposta({}, { cmd: "terapiaCerca", ep: "700001", q: "panto" }));
+  await finche(async () => !!nate23.find((p) => !p.isClosed() && /PsoEpisodioTerapieImposta/.test(p.url())), 30000);
   const tenuta = nate23.find((p) => !p.isClosed() && /PsoEpisodioTerapieImposta/.test(p.url()));
   check(!!tenuta, "(cercato «panto»: la scheda di sottofondo resta, ferma sulla pagina Terapia)");
   await tenuta.bringToFront();
@@ -836,7 +802,7 @@ try {
   await tenuta.fill(`[name="QUANTITA_${nT}"]`, "2");
   await doc.bringToFront();   // (scrive e se ne va: la scheda torna dietro)
   const quantita = () => tenuta.inputValue(`[name="QUANTITA_${nT}"]`).catch(() => "chiusa");
-  await tel.locator('.foglio .capo [data-a="tchiudi"]').click();
+  await sw.evaluate(() => ponteRisposta({}, { cmd: "terapiaFine" }));   // (come il foglio chiuso sul telefono)
   await sw.evaluate(() => { const v = Date.now; Date.now = () => v() + 2 * 60e3 + 30e3; return ponteControlla().finally(() => { Date.now = v; }); });
   await sospendi(1500);
   check(!tenuta.isClosed() && await quantita() === "2", "…e resta sua: né il foglio chiuso sul telefono né 2 minuti senza lavoro la chiudono, e quello che ha scritto c'è");
@@ -856,10 +822,8 @@ try {
     const nate = [];
     const conta = (p) => nate.push(p);
     ctx.on("page", conta);
-    if (!(await tel.locator(".foglio #tq").count())) await tel.locator('[data-a="tnuovo"]').click();
-    await tel.locator("#tq").fill(q);
-    await tel.locator('[data-a="tcerca"]').click();
-    await finche(async () => await tel.locator('[data-a="tvoce"]').count() >= 1 && !!nate.find((p) => !p.isClosed() && /PsoEpisodioTerapieImposta/.test(p.url())), 30000);
+    await sw.evaluate((q) => ponteRisposta({}, { cmd: "terapiaCerca", ep: "700001", q }), q);
+    await finche(async () => !!nate.find((p) => !p.isClosed() && /PsoEpisodioTerapieImposta/.test(p.url())), 30000);
     ctx.off("page", conta);
     return nate.find((p) => !p.isClosed() && /PsoEpisodioTerapieImposta/.test(p.url())) || null;
   };
@@ -870,7 +834,8 @@ try {
   // (il foglio «＋ Farmaco» chiuso: la ricerca dopo parte da un elenco vuoto, e la scheda tenuta è la sua)
   const chiudiFoglioTel = async () => {
     if (await tel.locator(".foglio .capo [data-a=\"tchiudi\"]").count()) await tel.locator('.foglio .capo [data-a="tchiudi"]').click().catch(() => {});
-    await finche(async () => !(await tel.locator(".foglio #tq").count()) && (await sw.evaluate(() => pt.terapie.size)) === 0, 8000);
+    await sw.evaluate(() => ponteRisposta({}, { cmd: "terapiaFine" })).catch(() => {});
+    await finche(async () => !(await tel.locator(".foglio").count()) && (await sw.evaluate(() => pt.terapie.size)) === 0, 8000);
   };
   for (const [come, prima, q] of [["entra, e subito il telefono la riprende", "vista", "ketor"], ["il telefono la riprende, e subito entra", "riusa", "parac"]]) {
     await chiudiFoglioTel();

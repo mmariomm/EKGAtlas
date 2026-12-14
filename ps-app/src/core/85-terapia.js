@@ -25,13 +25,36 @@
   const TERAPIA_TTL = 10 * 60e3, TERAPIA_APRO_MS = 60e3, TERAPIA_PREF_MAX = 60;
   const normTer = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
   const ugualeTer = (a, b) => normTer(a).toUpperCase() === normTer(b).toUpperCase();
+  // Dopo «Conferma»: la riga confermata è quella mandata? La pagina che torna può scrivere «0,5» come «0.5», cambiare le
+  // maiuscole, gli spazi, «µg» in «mcg»: si confronta così, mai più largo — lo stesso numero, la stessa unità, la
+  // stessa via, la stessa descrizione (con le stesse regole).
+  const confTer = (s) => normTer(s).toUpperCase().replace(/(\d),(?=\d)/g, "$1.").replace(/[µΜ]G\b/g, "MCG").replace(/\bUG\b/g, "MCG").replace(/\s*\/\s*/g, "/");
+  function stessoNumeroTer(a, b) {
+    const x = confTer(a).replace(/\s+/g, ""), y = confTer(b).replace(/\s+/g, "");
+    if (x === y) return true;
+    const num = /^\d+(?:\.\d+)?$/;
+    return num.test(x) && num.test(y) && Number(x) === Number(y);
+  }
+  const stessaTerapiaConf = (r, v) => confTer(r.descr) === confTer(v.descr) && stessoNumeroTer(r.qta, v.qta)
+    && confTer(r.um) === confTer(v.um ? v.um.t : "") && confTer(r.via) === confTer(v.via ? v.via.t : "");
   const eTerapie = (url = location.href) => param(url, "MVPG") === "PsoEpisodioTerapieImposta";
   // il pulsante «Terapia» (la prescrizione) di QUESTO episodio, uno solo — o i suoi uguali
+  // (un pulsante spento — il paziente in sola lettura: class="myButtonDisable", disabled, href="#" — non si preme mai)
+  const spentoTer = (a) => a.hasAttribute("disabled") || a.getAttribute("aria-disabled") === "true" || /\bmyButtonDisable\b/.test(a.getAttribute("class") || "");
   function linkTerapia(ep) {
     const l = ep ? [...document.querySelectorAll('a[href*="PsoEpisodioTerapieImposta"]')].filter((a) =>
       param(a.href, "MVPG") === "PsoEpisodioTerapieImposta" && param(a.href, "MODALITA") === "PRESCRIZIONE" && param(a.href, "EPISODIO_ID") === ep) : [];
-    return l.length && l.every((a) => a.href === l[0].href) ? l[0] : null;
+    return l.length && l.every((a) => a.href === l[0].href && !spentoTer(a)) ? l[0] : null;
   }
+  // Senza un pulsante «Terapia» da premere: c'è, ma spento? Quando il gestionale mostra il paziente in sola lettura
+  // la barra ha ancora i suoi pulsanti, grigi: <a title="Apri Terapia" class="myButtonDisable" disabled href="#">.
+  // Solo «Apri Terapia» (o un link di prescrizione di questo episodio) spento: un altro pulsante grigio non dice niente.
+  function terapiaSpenta(ep) {
+    return [...document.querySelectorAll("a")].some((a) => spentoTer(a) && (normTer(a.getAttribute("title")) === "Apri Terapia"
+      || (param(a.href || "", "MVPG") === "PsoEpisodioTerapieImposta" && param(a.href || "", "EPISODIO_ID") === ep)));
+  }
+  // la frase al medico (la scheda dietro, il telefono, «Farmaci»): il vero, in breve
+  const TERAPIA_SPENTA = "il gestionale mostra questo paziente in sola lettura: il pulsante «Terapia» è spento. Aprilo sul PC: se è grigio anche lì, non dipende da PS Assist.";
   function formTerapia(doc = document) {
     const f = doc.querySelector('form[name="EpisodioTerapia"]');
     return f && param(new URL(f.getAttribute("action") || "", location.href).href, "MODALITA") === "PRESCRIZIONE" ? f : null;
@@ -64,9 +87,71 @@
   // Le terapie confermate e le voci delle tendine, per il telefono: solo
   // quello che la pagina mostra di ogni riga (mai le note, mai i nascosti), e
   // il TERAPIA_PROG che la distingue.
+  // Le voci di una tendina, per il telefono: tutte, fino a OPZ_TER_MAX (una lista vera è di qualche decina); una voce
+  // dal valore o dalla scritta troppo lunghi non si manda (tagliata, il gestionale non la riconoscerebbe più): in
+  // `taglio` si dice che la lista non è intera, e il telefono lo dice al medico invece di tacere un'unità che manca.
+  const OPZ_TER_MAX = 400, OPZ_TER_V = 80, OPZ_TER_T = 160;
+  function vociTer(el) {
+    const tutte = [...((el && el.options) || [])].filter((o) => o.value);
+    const buone = tutte.filter((o) => o.value.length <= OPZ_TER_V && normTer(o.text).length <= OPZ_TER_T).slice(0, OPZ_TER_MAX);
+    return { opz: buone.map((o) => ({ v: o.value, t: normTer(o.text) })), taglio: buone.length < tutte.length };
+  }
+  // I campi della riga nuova, come la pagina li mostra (3.99.4, deciso dal medico: «dammi tutte le scatole»): ogni
+  // `<NOME>_<n>` del modulo, nell'ordine della pagina, col suo nome, la scritta (la <label>, l'intestazione della sua
+  // colonna, o il title della cella quando l'intestazione è una sigla: «C» → «Continua»), il tipo, le voci di una
+  // tendina, il valore che la pagina mette da sé, se è obbligatorio. Non si mandano — la pagina li tiene com'è — i
+  // nascosti, quelli in sola lettura o spenti, i bottoni e i tecnici (TECNICI_TER: chi è la riga, il codice del farmaco
+  // della tendina). Un tipo che non si sa scrivere (né testo, né tendina, né spunta, né scelta) si mostra lo stesso, `sola`.
+  const TECNICI_TER = new Set(["TERAPIA_PROG", "EPISODIO_ID", "ORIGINE", "CODICE", "PRINCIPIO_ATTIVO", "TERAPIA_SERIALIZED"]);
+  const TESTO_TER = /^(text|search|number|tel|textarea|date|time|datetime-local)$/;
+  function titoloColonnaTer(el) {
+    try {
+      const td = el.closest("td"), tr = td && td.parentElement, tab = td && td.closest('table[id^="TerapiaTable"]');
+      if (!tr || !tab) return "";
+      const col = (cella) => [...cella.parentElement.children].slice(0, [...cella.parentElement.children].indexOf(cella)).reduce((s, c) => s + (Number(c.getAttribute("colspan")) || 1), 0);
+      const i = col(td), testa = tab.rows && tab.rows[0];
+      if (!testa || testa === tr) return "";
+      let k = 0;
+      for (const c of testa.children) { if (k === i) return normTer(c.textContent).slice(0, 40); k += Number(c.getAttribute("colspan")) || 1; if (k > i) return ""; }
+      return "";
+    } catch { return ""; }
+  }
+  function scrittaCampoTer(el, k) {
+    const lab = el.labels && el.labels[0] ? normTer(el.labels[0].textContent).slice(0, 40) : "";
+    if (lab) return lab;
+    const testa = titoloColonnaTer(el), td = el.closest && el.closest("td"), tt = normTer(el.title || (td && td.getAttribute("title")) || "");
+    const titolo = tt && !/[()]/.test(tt) ? tt.slice(0, 40) : "";
+    return (testa && (testa.length > 3 || !titolo) ? testa : titolo || testa) || k;
+  }
+  function campiRigaTer(form, n) {
+    const out = [], visti = new Set();
+    for (const el of form.elements) {
+      const m = new RegExp(`^([A-Z][A-Z0-9_]*)_${n}$`).exec(el.name || "");
+      if (!m || visti.has(m[1])) continue;
+      const k = m[1], tipo = el.tagName === "SELECT" ? "tendina" : el.type === "checkbox" ? "spunta" : el.type === "radio" ? "scelta" : TESTO_TER.test(el.type || el.tagName.toLowerCase()) ? "testo" : el.type || "";
+      if (TECNICI_TER.has(k) || el.type === "hidden" || /^(submit|button|reset|image)$/.test(el.type) || el.tagName === "BUTTON" || el.readOnly || el.disabled) continue;
+      visti.add(k);
+      const c = { k, l: scrittaCampoTer(el, k), tipo, obbl: !!el.required || el.getAttribute("aria-required") === "true" };
+      if (tipo === "testo") { c.max = el.maxLength > 0 ? el.maxLength : 0; c.val = normTer(el.value).slice(0, 200); }
+      else if (tipo === "spunta") c.val = !!el.checked;
+      else if (tipo === "tendina") {
+        const v = vociTer(el), o = el.selectedOptions && el.selectedOptions[0];
+        Object.assign(c, v, { vuota: [...el.options].some((x) => x.value === ""), val: o && o.value ? { v: o.value, t: normTer(o.text) } : null });
+        if (c.val && !c.opz.some((y) => y.v === c.val.v)) c.taglio = true;
+      } else if (tipo === "scelta") {
+        // (una scelta fra pulsanti tondi: come una tendina, una voce per pulsante)
+        const tondi = [...form.elements].filter((x) => x.name === el.name && x.type === "radio" && !x.disabled);
+        const voce = (x) => ({ v: String(x.value).slice(0, OPZ_TER_V), t: normTer((x.labels && x.labels[0] && x.labels[0].textContent) || x.title || x.value).slice(0, OPZ_TER_T) });
+        const s = tondi.find((x) => x.checked);
+        Object.assign(c, { tipo: "tendina", scelta: true, opz: tondi.map(voce), vuota: false, val: s ? voce(s) : null });
+      } else { c.sola = true; c.val = normTer(el.value).slice(0, 200); }
+      out.push(c);
+    }
+    return out.slice(0, 40);
+  }
   function terapieLette(form, ep) {
     const righe = righeTerapia(form), nuova = righe.find((r) => !r.salvata);
-    const opz = (k) => (nuova ? [...(campoTer(form, k, nuova.n)?.options || [])] : []).filter((o) => o.value).slice(0, 60).map((o) => ({ v: o.value.slice(0, 40), t: normTer(o.text).slice(0, 60) }));
+    const opz = (k) => vociTer(nuova ? campoTer(form, k, nuova.n) : null).opz;
     return {
       ep, letto: Date.now(),
       righe: righe.filter((r) => r.salvata).slice(-200).map((r) => {
@@ -77,6 +162,8 @@
       // (\`bisogno\`: come la pagina chiama la spunta AL_BISOGNO della riga nuova — la sua <label>, il title, o quello
       // della sua cella: «Al bisogno»; il farmaco scritto a mano la spunta solo se si chiama proprio così)
       opz: { um: opz("UM"), via: opz("SOMMINISTRAZIONE_VIA"), dil: opz("TERAPIA_DILUIZIONE_ID"), bisogno: etichettaSpuntaTer(form, nuova) },
+      // (3.99.4) le scatole della riga nuova: il telefono e «Farmaci» le disegnano da qui (campiRigaTer)
+      campi: nuova ? campiRigaTer(form, nuova.n) : [],
     };
   }
   function etichettaSpuntaTer(form, nuova) {
@@ -406,11 +493,73 @@
     : el.type === "checkbox" || el.type === "radio" ? el.checked !== el.defaultChecked : el.value !== el.defaultValue;
   const NOMI_TER = { QUANTITA: "la quantità", UM: "l'unità", SOMMINISTRAZIONE_VIA: "la via", TERAPIA_DILUIZIONE_ID: "la diluizione",
     CONTINUA: "«continua»", AL_BISOGNO: "«al bisogno»", FREQUENZA: "la frequenza", DURATA: "la durata" };
+  // (3.99.4) Le scatole del telefono e di «Farmaci» (`v.campi`: { NOME: valore }, solo quelle che il medico ha
+  // lasciato diverse da come la pagina le mette): ognuna nel suo campo `<NOME>_n`, nell'ordine della pagina. Un nome
+  // tecnico, o un campo che la riga non ha (o nascosto, in sola lettura, spento): stop, niente scritto. Il resto
+  // della riga resta com'è (rilettaTer lo controlla).
+  const valoreScatolaTer = (x) => (x && typeof x === "object" && x.v === "" ? VUOTA_TER : x);
+  function elementiScatolaTer(form, n, k) {
+    return [...form.elements].filter((el) => el.name === `${k}_${n}` && el.type !== "hidden" && !el.readOnly && !el.disabled && !/^(submit|button|reset|image)$/.test(el.type));
+  }
+  function scriviScatolaTer(form, n, k, val) {
+    const l = elementiScatolaTer(form, n, k);
+    if (l.length && l.every((el) => el.type === "radio")) {
+      const r = l.find((el) => el.value === (val && val.v));
+      if (!r) return false;
+      if (!r.checked) r.click();
+      return r.checked;
+    }
+    return l.length === 1 && scriviTer(l[0], valoreScatolaTer(val));
+  }
+  function scatolaUgualeTer(form, n, k, val) {
+    const l = elementiScatolaTer(form, n, k);
+    if (l.length && l.every((el) => el.type === "radio")) { const r = l.find((el) => el.checked); return (r ? r.value : "") === ((val && val.v) || ""); }
+    const el = l[0], x = valoreScatolaTer(val);
+    if (l.length !== 1) return false;
+    return el.type === "checkbox" ? el.checked === !!x : el.tagName === "SELECT" ? (x === VUOTA_TER ? el.value === "" : !!x && el.value === x.v && ugualeTer(el.selectedOptions[0]?.text, x.t)) : el.value === String(x ?? "");
+  }
+  async function scatoleTer(form, n, v, scrive) {
+    for (const k of Object.keys(v.campi)) {
+      if (TECNICI_TER.has(k) || k === "DESCRIZIONE" || !elementiScatolaTer(form, n, k).length) {
+        terT("scrivo", `${k}_${n}: nella riga non c'è un campo da scrivere con questo nome`, { ok: false });
+        return { stop: `il campo ${k} non c'è nella riga della pagina: niente scritto` };
+      }
+    }
+    const fatti = new Set();
+    for (const el of form.elements) {
+      const m = new RegExp(`^([A-Z][A-Z0-9_]*)_${n}$`).exec(el.name || "");
+      if (!m || !(m[1] in v.campi) || fatti.has(m[1]) || el.type === "hidden") continue;
+      const k = m[1], val = v.campi[k];
+      fatti.add(k);
+      if (scrive()) return { stop: "stai scrivendo nella pagina: mi fermo" };
+      const fatto = scriviScatolaTer(form, n, k, val);
+      // (nella traccia il valore solo dei campi del farmaco e della dose: le note, l'ora e un campo che non conosciamo, la lunghezza)
+      const chiaro = /^(QUANTITA|UM|SOMMINISTRAZIONE_VIA|TERAPIA_DILUIZIONE_ID|FREQUENZA|DURATA|CONTINUA|AL_BISOGNO)$/.test(k) || typeof val !== "string";
+      terT("scrivo", `${k}_${n} (${el.tagName.toLowerCase()}${el.type ? "[" + el.type + "]" : ""})`, { voluto: !chiaro ? `(${val.length} caratteri)` : val && typeof val === "object" ? `${val.v}|${val.t}` : val,
+        riletto: !chiaro ? `(${String(el.value || "").length} caratteri)` : el.type === "checkbox" ? el.checked : el.tagName === "SELECT" ? `${el.value}|${normTer(el.selectedOptions[0]?.text)}` : el.type === "radio" ? "scelta" : el.value, ok: fatto });
+      if (!fatto) {
+        const nome = NOMI_TER[k] || `il campo «${scrittaCampoTer(el, k)}»`, s = `${nome}${chiaro ? ` «${val && typeof val === "object" ? val.t || "vuota" : val === true ? "sì" : val === false ? "no" : val}»` : ""} non si lascia scrivere`;
+        return { tocca: `${s}: completa tu e premi Conferma`, breve: s, perche: "campo non scritto" };
+      }
+    }
+    return null;
+  }
+  // la riga riletta, scatola per scatola: quelle scritte col loro valore, ogni altro campo visibile com'era
+  function rilettaScatoleTer(form, n, v) {
+    for (const k of Object.keys(v.campi)) if (!scatolaUgualeTer(form, n, k, v.campi[k])) return NOMI_TER[k] || `il campo ${k}`;
+    for (const el of form.elements) {
+      const m = new RegExp(`^([A-Z][A-Z0-9_]*)_${n}$`).exec(el.name || "");
+      if (!m || m[1] === "DESCRIZIONE" || m[1] in v.campi || el.type === "hidden" || /^(submit|button|reset|image)$/.test(el.type)) continue;
+      if (cambiatoTer(el)) return NOMI_TER[m[1]] || (m[1] === "NOTE" ? "le note" : m[1] === "PRESC_DATA" ? "l'ora" : `il campo ${m[1]}`);
+    }
+    return "";
+  }
   // La dose, nei campi della riga (niente note, niente ora): null se scritti, se no { tocca } o { stop }.
   // Un farmaco scritto a mano (`nuovo`) scrive anche la diluizione vuota, esplicita: quella che la pagina avesse
   // messo da sé torna vuota (la diluizione non si mette mai di serie).
   async function campiTer(form, n, v, scrive) {
-    const passi = [["QUANTITA", v.qta], ["UM", v.um], ["SOMMINISTRAZIONE_VIA", v.via], ["TERAPIA_DILUIZIONE_ID", v.nuovo && !v.dil ? VUOTA_TER : v.dil],
+    if (v.campi) return scatoleTer(form, n, v, scrive);
+    const passi =[["QUANTITA", v.qta], ["UM", v.um], ["SOMMINISTRAZIONE_VIA", v.via], ["TERAPIA_DILUIZIONE_ID", v.nuovo && !v.dil ? VUOTA_TER : v.dil],
       ["CONTINUA", v.continua], ["AL_BISOGNO", v.bisogno], ["FREQUENZA", v.freq], ["DURATA", v.durata]];
     for (const [k, val] of passi) {
       if (val == null || val === false || (k !== "QUANTITA" && k !== "FREQUENZA" && k !== "DURATA" && !val)) continue;
@@ -549,6 +698,7 @@
     // (scritto a mano: la descrizione proprio quella, forza compresa; nessun codice; nessuna tendina aperta)
     if (v.nuovo ? x.descr !== normTer(v.descr) || codiciTer(form, n).length > 0 || tendineAperteTer().length > 0
       : !ugualeTer(x.descr, v.descr) || (v.codice && x.codice !== v.codice)) return "il farmaco";
+    if (v.campi) return rilettaScatoleTer(form, n, v);
     const passi = [["QUANTITA", v.qta], ["UM", v.um], ["SOMMINISTRAZIONE_VIA", v.via], ["TERAPIA_DILUIZIONE_ID", v.nuovo && !v.dil ? VUOTA_TER : v.dil],
       ["CONTINUA", v.continua], ["AL_BISOGNO", v.bisogno], ["FREQUENZA", v.freq], ["DURATA", v.durata], ["NOTE", null], ["PRESC_DATA", null]];
     for (const [k, val] of passi) {

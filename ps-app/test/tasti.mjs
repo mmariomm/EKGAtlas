@@ -94,13 +94,17 @@ function strumenti() {
 // un'estensione finta: il catalogo ICD-10 vero, la Terapia del telefono dal PC (lettura, e la tendina che risponde tardi)
 function chromeFinto({ icd, seme }) {
   const opz = { um: [{ v: "1", t: "mg" }, { v: "2", t: "ml" }], via: [{ v: "2", t: "ev" }, { v: "3", t: "im" }], dil: [], bisogno: "" };
+  // (3.99.4) le scatole della riga nuova, come le legge il PC (campiRigaTer)
+  const campi = [{ k: "DESCRIZIONE", l: "Descrizione", tipo: "testo", max: 200, val: "" }, { k: "QUANTITA", l: "Quantità", tipo: "testo", max: 10, val: "" },
+    { k: "UM", l: "UM", tipo: "tendina", opz: opz.um, vuota: true, val: null }, { k: "SOMMINISTRAZIONE_VIA", l: "Via", tipo: "tendina", opz: opz.via, vuota: true, val: null },
+    { k: "FREQUENZA", l: "Frequenza", tipo: "testo", max: 4, val: "" }];
   const pref = [{ descr: "FUROSEMIDE 20 MG/2 ML FL", codice: "F1", qta: "20", um: opz.um[0], via: opz.via[0], n: 3, ts: 1 },
     { descr: "KETOROLAC 30 MG/ML FL", codice: "K1", qta: "30", um: opz.um[0], via: opz.via[1], n: 2, ts: 1 }];
   window.__cerche = [];
   const risposta = (m) => {
     if (m.t === "icd10") return { ok: true, testo: icd };
     if (m.t === "schedaNostra") return { ok: true, nostra: false };
-    if (m.t === "ponteTerapiaDalPc" && m.d && m.d.cmd === "terapie") return { ok: true, dati: { ep: m.d.ep, righe: [], opz, letto: Date.now(), pref } };
+    if (m.t === "ponteTerapiaDalPc" && m.d && m.d.cmd === "terapie") return { ok: true, dati: { ep: m.d.ep, righe: [], opz, campi, letto: Date.now(), pref } };
     if (m.t === "ponteTerapiaDalPc" && m.d && m.d.cmd === "terapiaCerca") { window.__cerche.push(m.d.q); return { ok: true, dati: { voci: [m.d.q.toUpperCase() + " 10 MG FL"] }, tardi: 900 }; }
     return { ok: false };
   };
@@ -322,31 +326,21 @@ await blocco("La Tabella esami nella pagina: Richieste e Farmaci", async () => {
   const r = await scrivi(page, { campo: q, testo: "PROTEINA C", elenco: () => document.querySelector('[data-psassist="tabella"]').shadowRoot.querySelector(".qac") });
   unaRicerca("Tabella · la tendina degli esami", r);
   check(r.stesso && (await T(page, "#qdrop .acitem").count()) > 0, "…sotto la stessa casella");
-  // Farmaci: «＋ Farmaco», la casella
+  // Farmaci (3.99.4): «＋ Farmaco», la scatola Descrizione — Dose e Unità la seguono sul posto, la casella resta la stessa
   await T(page, '[data-tbtab="farmaci"]').click();
   await T(page, '[data-tf="nuovo"]').click();
-  await T(page, "#tfq").click();
-  const tfq = new Function(`return ${TB("tfq")}`)();
-  const r2 = await scrivi(page, { campo: tfq });
-  campoIntatto("Farmaci · «es. furosemide 20 mg ev»", r2);
-  check(/Inserisci: FUROSEMIDE 20MG/.test(await T(page, '[data-tf="libero"]').innerText().catch(() => "")), "…e sotto, «Inserisci: FUROSEMIDE 20MG» (dal testo scritto, che resta com'è)");
-  // la tendina del gestionale: chiesta per «keto», poi si scrive ancora — la risposta per «keto» non si mostra
-  await T(page, "#tfq").fill("");
-  await T(page, "#tfq").click();
-  await page.keyboard.type("keto", { delay: RITMO });
-  await T(page, '[data-tf="cerca"]').click();
-  await T(page, "#tfq").click();
-  await page.keyboard.press("End");
-  const r3 = await scrivi(page, { campo: tfq, testo: "rolac", prima: "keto" });
-  await page.waitForTimeout(600);
-  const cerche = await page.evaluate(() => window.__cerche);
-  check(r3.giusto && r3.stesso && JSON.stringify(cerche) === '["keto"]' && (await T(page, '[data-tf="voce"]').count()) === 0 && (await T(page, "#tfq").inputValue()) === "ketorolac",
-    `una risposta per «keto» arrivata dopo «ketorolac»: non si mostra, e la casella resta «ketorolac» (cercati ${JSON.stringify(cerche)})`);
+  await T(page, "#tf_DESCRIZIONE").click();
+  const tfd = new Function(`return ${TB("tf_DESCRIZIONE")}`)();
+  const r2 = await scrivi(page, { campo: tfd });
+  campoIntatto("Farmaci · la scatola Descrizione", r2);
+  await page.waitForTimeout(300);
+  check((await T(page, "#tf_QUANTITA").inputValue()) === "20" && (await T(page, "#tf_UM").inputValue()) === "0" && /FUROSEMIDE 20MG/.test(await T(page, ".tfriep").innerText())
+    && !(await page.evaluate(() => window.__cerche.length)),
+    "…Dose 20 e Unità mg dalla descrizione, il riepilogo «FUROSEMIDE 20MG», e nessuna ricerca nella tendina dei farmaci");
   // la dose: il riepilogo si rifà, la casella resta
-  await T(page, '[data-tf="libero"]').click();
-  await T(page, "#tfqta").click();
-  await page.evaluate(() => document.querySelector('[data-psassist="tabella"]').shadowRoot.getElementById("tfqta").select());
-  const r4 = await scrivi(page, { campo: new Function(`return ${TB("tfqta")}`)(), testo: "12,5" });
+  await T(page, "#tf_QUANTITA").click();
+  await page.evaluate(() => document.querySelector('[data-psassist="tabella"]').shadowRoot.getElementById("tf_QUANTITA").select());
+  const r4 = await scrivi(page, { campo: new Function(`return ${TB("tf_QUANTITA")}`)(), testo: "12,5" });
   check(r4.stesso && r4.giusto && r4.cursore && !r4.tocchi.length && /12,5/.test(await T(page, ".tfriep").innerText()), `Farmaci · la dose: la stessa casella, e il riepilogo dice 12,5 ${detto(r4)}`);
   await context.close();
 });

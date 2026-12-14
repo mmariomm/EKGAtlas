@@ -3,8 +3,8 @@
  * «Farmaci» nella Tabella esami (src/core/54-tabella-esami.js): la Terapia del telefono, partita dal PC.
  * Senza browser:
  *  1. la scheda c'è: Esami · Richieste · Farmaci, nell'intestazione del corpo;
- *  2. il comando è QUELLO del telefono: scegliFarmaco e confermaFarmaco VERI di public/ponte/app.js e le
- *     funzioni del PC, con gli stessi farmaci e le stesse dosi, danno lo stesso oggetto (cmd, ep, voce, visti, rq);
+ *  2. il comando è QUELLO del telefono: apriFarmaco, scegliPreferito e confermaFarmaco VERI di public/ponte/app.js e
+ *     le funzioni del PC, con le stesse scatole (3.99.4), danno lo stesso oggetto (cmd, ep, voce, visti, rq);
  *  3. il service worker VERO (extension/ponte-sw.js, in una vm, sul chrome finto) fa la STESSA strada per i due:
  *     lo stesso comando arrivato dal telefono (ponteRisposta) e da «Farmaci» (ponteTerapiaDalPc) chiede le stesse
  *     cose alle schede, apre la stessa scheda dietro, le dà lo stesso lavoro, annota «inviato» prima del clic, e
@@ -29,8 +29,14 @@ const pezzo = (src, da, a) => {
 // una funzione intera, dalla sua prima riga alla graffa che la chiude (indentata di due spazi)
 const funzione = (src, testa) => { const i = src.indexOf(testa); if (i < 0) throw new Error("non trovata: " + testa); return src.slice(i, src.indexOf("\n  }\n", i) + 4); };
 const PURE = pezzo(SRC, "  // ---- la scheda «Farmaci»: le parti pure", "  // dove il riquadro può esserci");
-// il farmaco scritto a mano: lo stesso pezzo sul telefono (test/nodo/farmaco-libero.mjs controlla che sia uguale)
-const LIBERO_TEL = pezzo(APP, "  // ---- il farmaco scritto a mano: QUESTO pezzo", "  // ---- fine del farmaco scritto a mano ----");
+// la riga della terapia: lo stesso pezzo sul telefono (test/nodo/farmaco-libero.mjs controlla che sia uguale)
+const LIBERO_TEL = pezzo(APP, "  // ---- la riga della terapia: QUESTO pezzo", "  // ---- fine della riga della terapia ----");
+// le scatole di una pagina Terapia con le tendine in maiuscolo (come le legge campiRigaTer: test/nodo/farmaco-libero.mjs)
+const tend = (k, l, voci, val = null) => ({ k, l, tipo: "tendina", obbl: false, opz: voci.map((t) => ({ v: t, t })), vuota: true, val });
+const CAMPI = [{ k: "DESCRIZIONE", l: "Descrizione", tipo: "testo", obbl: false, max: 200, val: "" }, { k: "QUANTITA", l: "Quantità", tipo: "testo", obbl: false, max: 10, val: "" },
+  tend("UM", "UM", ["MG", "G", "FL"]), tend("SOMMINISTRAZIONE_VIA", "Via", ["EV", "IM", "OS"]), { ...tend("TERAPIA_DILUIZIONE_ID", "Diluizione", []), opz: [{ v: "1", t: "FISIOLOGICA 100 ML" }, { v: "2", t: "FISIOLOGICA 250 ML" }] },
+  { k: "CONTINUA", l: "Continua", tipo: "spunta", obbl: false, val: false }, { k: "AL_BISOGNO", l: "Al bisogno", tipo: "spunta", obbl: false, val: false },
+  { k: "FREQUENZA", l: "Frequenza", tipo: "testo", obbl: false, max: 4, val: "" }, { k: "DURATA", l: "Durata", tipo: "testo", obbl: false, max: 1, val: "1" }];
 const FARMACI = pezzo(SRC, "  // ---- «Farmaci»: la Terapia del telefono, dal PC ----", "  // In fondo a ogni render() del pannello");
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -49,52 +55,50 @@ console.log("1. la terza scheda");
 
 // ------------------------------------------------------------------ 2. il comando del telefono
 console.log("\n2. il comando è quello del telefono (public/ponte/app.js, le sue funzioni vere)");
-const P = new Function(`${PURE}\nreturn { farmacoScelto, farmacoComando, farmacoDose, farmaciChiTesto, farmaciIncerto, farmaciEsito, FARM_NON_SO, farmacoLibero, farmacoDaLibero };`)();
+const P = new Function("esc", `${PURE}\nreturn { farmacoComando, farmacoDose, farmaciChiTesto, farmaciIncerto, farmaciEsito, FARM_NON_SO, terIniziali, terRiempiDose, terDaPreferito };`)(esc);
 {
   check(/msg: \{ id, cmd, \.\.\.args, \.\.\.\(auto \? \{ auto: true \} : \{\}\), \.\.\.\(o\.rq \? \{ rq: o\.rq \} : \{\}\) \}/.test(APP),
     "il telefono manda { id, cmd, …args, rq } (chiediUna): il PC manda lo stesso senza `id`, che è solo della presa");
-  // il telefono: scegliFarmaco e confermaFarmaco così come sono, su uno stato finto; chiedi raccoglie il messaggio
-  const telefono = new Function("S", "paziente", "chiedi", `const render = () => {}, nuovoRq = () => "rq-del-numero-1", terapieDalPc = () => {}, caricaTerapie = () => {}, gOffline = () => false, gMetti = () => null,
-    avviso = () => {}, errDa = (d) => new Error(d.errore), nonSo = () => "", ATTESA_TERAPIA = 130e3;
+  // il telefono: apriFarmaco, scegliPreferito e confermaFarmaco così come sono, su uno stato finto; chiedi raccoglie il messaggio
+  const telefono = new Function("S", "paziente", "chiedi", "esc", `const render = () => {}, nuovoRq = () => "rq-del-numero-1", terapieDalPc = () => {}, caricaTerapie = () => {}, gOffline = () => false, gMetti = () => null,
+    avviso = () => {}, errDa = (d) => new Error(d.errore), nonSo = () => "", ATTESA_TERAPIA = 130e3, perFotogramma = (fn) => fn;
     ${LIBERO_TEL}
-    ${funzione(APP, "  function scegliFarmaco(v) {")}\n${funzione(APP, "  async function confermaFarmaco(ep) {")}\nreturn { scegliFarmaco, confermaFarmaco, farmacoLibero, farmacoDaLibero };`);
-  const OPZ = { um: [{ v: "MG", t: "MG" }, { v: "G", t: "G" }, { v: "FL", t: "FL" }], via: [{ v: "EV", t: "EV" }, { v: "IM", t: "IM" }, { v: "OS", t: "OS" }],
-    dil: [{ v: "1", t: "FISIOLOGICA 100 ML" }, { v: "2", t: "FISIOLOGICA 250 ML" }] };
-  const L = { ep: "700003", letto: 1, opz: OPZ, righe: [{ prog: "101", descr: "A" }, { prog: "", descr: "B" }, { prog: "103", descr: "C" }], pref: [] };
-  const um = { v: "FL", t: "FL" }, via = { v: "EV", t: "EV" }, dil = { v: "1", t: "SF 100 ML" };
+    ${funzione(APP, "  function apriFarmaco(ep) {")}\n${funzione(APP, "  function scegliPreferito(v) {")}\n${funzione(APP, "  async function confermaFarmaco(ep) {")}
+    return { apriFarmaco, scegliPreferito, confermaFarmaco, terRiempiDose };`);
+  const L = { ep: "700003", letto: 1, opz: {}, campi: CAMPI, righe: [{ prog: "101", descr: "A" }, { prog: "", descr: "B" }, { prog: "103", descr: "C" }], pref: [] };
+  const um = { v: "FL", t: "FL" }, via = { v: "EV", t: "EV" }, im = { v: "IM", t: "IM" }, dil = { v: "1", t: "FISIOLOGICA 100 ML" };
+  // [nome, preferito o testo scritto nella Descrizione, poi le scatole che il medico cambia]
   const casi = [
     ["un preferito pieno", { descr: "KETOROLAC TROMETAMINA 30 MG/1 ML FL", codice: "AIC0123", qta: "1", um, via, dil, continua: false, bisogno: true, freq: "8", durata: "1" }, () => {}],
-    ["una voce della tendina, poi la dose scritta (spazi intorno, frequenza vuota)", { descr: "KETOPROFENE 160 MG FL" },
-      (v) => { v.qta = " 2 "; v.um = um; v.via = via; v.freq = "   "; v.durata = ""; }],
     ["un preferito senza dose, poi «continua» e la durata", { descr: "SODIO CLORURO 0,9% 500 ML", codice: "", qta: "", um: null, via: null, dil: null, continua: false, bisogno: false, freq: "", durata: "" },
-      (v) => { v.continua = true; v.durata = " 1"; v.via = via; }],
-    // il farmaco scritto a mano (3.98.3): la riga «Inserisci» del telefono e del PC, letta con le stesse voci
-    ["scritto a mano «furosemide 20mg» (via EV di serie)", "furosemide 20mg", () => {}],
-    ["scritto a mano «ceftriaxone 2 g ev in 100 ml sf»", "ceftriaxone 2 g ev in 100 ml sf", () => {}],
-    ["scritto a mano, poi la dose cambiata e la descrizione corretta (minuscole, spazi)", "furosemide 20mg", (v) => { v.qta = "40"; v.descr = "  furosemide   20 mg fiale "; v.via = { v: "IM", t: "IM" }; }],
-    ["un preferito imparato scritto a mano", { descr: "SF 500CC", codice: "", qta: "", um: null, via: via, dil: null, continua: false, bisogno: false, freq: "", durata: "", nuovo: true }, () => {}],
+      (v) => { v.CONTINUA = true; v.DURATA = " 1"; v.SOMMINISTRAZIONE_VIA = via; }],
+    ["scritto «furosemide 20mg» (la via EV di partenza)", "furosemide 20mg", () => {}],
+    ["scritto «ceftriaxone 2 g ev in 100 ml sf» (la via e la diluizione restano nella descrizione)", "ceftriaxone 2 g ev in 100 ml sf", () => {}],
+    ["scritto, poi la dose, la via e la frequenza cambiate nelle scatole", "furosemide 20mg", (v) => { v.QUANTITA = "40"; v.DESCRIZIONE = "  furosemide   20 mg fiale "; v.SOMMINISTRAZIONE_VIA = im; v.FREQUENZA = "8"; }],
   ];
   for (const [nome, v0, dose] of casi) {
     const raccolti = [];
-    const S = { tf: { ep: "700003", passo: "scegli", q: "", voci: null, qVoci: "", cerca: "", errVoci: "", v: null, altro: false, rq: "", stato: "", esito: null }, terapie: new Map([["700003", L]]) };
+    const S = { tf: null, terapie: new Map([["700003", L]]) };
     const chiedi = (cmd, args, tempo, auto, o) => { raccolti.push({ cmd, ...args, ...(auto ? { auto: true } : {}), ...(o.rq ? { rq: o.rq } : {}) }); return new Promise(() => {}); };
-    const tel = telefono(S, () => ({ ep: "700003", nome: "ROSSI MARIO", breve: "ROSSI M.", prec: false }), chiedi);
-    // (scritto a mano: ciascuno legge il testo con le SUE funzioni, telefono e PC, e con le voci della lettura)
-    const v = typeof v0 === "string" ? tel.farmacoDaLibero(tel.farmacoLibero(v0, L.opz)) : v0;
-    tel.scegliFarmaco(JSON.parse(json(v)));
-    dose(S.tf.v);
+    const tel = telefono(S, () => ({ ep: "700003", nome: "ROSSI MARIO", breve: "ROSSI M.", prec: false }), chiedi, esc);
+    tel.apriFarmaco("700003");
+    let pc;
+    if (typeof v0 === "string") {
+      S.tf.val.DESCRIZIONE = v0; tel.terRiempiDose(CAMPI, S.tf.val, S.tf.toccati);
+      pc = P.terIniziali(CAMPI); pc.DESCRIZIONE = v0; P.terRiempiDose(CAMPI, pc, new Set());
+    } else { tel.scegliPreferito(JSON.parse(json(v0))); pc = P.terDaPreferito(CAMPI, JSON.parse(json(v0))).val; }
+    dose(S.tf.val); dose(pc);
     tel.confermaFarmaco("700003");
-    const pc = P.farmacoScelto(JSON.parse(json(typeof v0 === "string" ? P.farmacoDaLibero(P.farmacoLibero(v0, L.opz)) : v0)));
-    dose(pc);
     const comando = P.farmacoComando("700003", pc, L, "rq-del-numero-1");
     check(raccolti.length === 1 && json(raccolti[0]) === json(comando), `${nome}: ${json(comando)}`);
-    if (typeof v0 === "string" || v0.nuovo) check(comando.voce.nuovo === true && comando.voce.codice === "" && comando.voce.descr === comando.voce.descr.toUpperCase().replace(/Μ/g, "µ")
-      && !("viaSerie" in comando.voce), `…${nome}: \`nuovo\`, senza codice, la descrizione in maiuscolo; «di serie» resta sullo schermo, non nel comando`);
+    check(comando.voce.nuovo === true && comando.voce.codice === "" && comando.voce.descr === comando.voce.descr.toUpperCase().replace(/Μ/g, "µ") && !("CODICE" in comando.voce.campi),
+      `…${nome}: \`nuovo\`, senza codice (anche un preferito che l'aveva: mai la tendina dei farmaci), la descrizione in maiuscolo`);
   }
   {
-    const x = P.farmacoComando("700003", P.farmacoScelto(P.farmacoDaLibero(P.farmacoLibero("furosemide 20mg", L.opz))), L, "rq-1-2-3-4-5");
-    check(x.voce.descr === "FUROSEMIDE 20MG" && x.voce.qta === "20" && x.voce.um.t === "MG" && x.voce.via.t === "EV" && x.voce.dil === null,
-      `«furosemide 20mg»: descrizione FUROSEMIDE 20MG, dose 20, unità MG, via EV (di serie), diluizione vuota (${json(x.voce)})`);
+    const v = P.terIniziali(CAMPI); v.DESCRIZIONE = "furosemide 20mg"; P.terRiempiDose(CAMPI, v, new Set());
+    const x = P.farmacoComando("700003", v, L, "rq-1-2-3-4-5");
+    check(x.voce.descr === "FUROSEMIDE 20MG" && x.voce.qta === "20" && x.voce.um.t === "MG" && x.voce.via.t === "EV" && x.voce.dil === null && json(x.voce.campi) === json({ QUANTITA: "20", UM: { v: "MG", t: "MG" }, SOMMINISTRAZIONE_VIA: via }),
+      `«furosemide 20mg»: descrizione FUROSEMIDE 20MG, dose 20, unità MG, via EV (di partenza), diluizione vuota (${json(x.voce)})`);
   }
   check(P.farmacoDose({ qta: "1", um: { v: "FL", t: "FL" }, via: { t: "EV" }, dil: null, bisogno: true }) === "1 FL · EV · al bisogno", "la dose in una riga, con le parole del telefono");
   check(P.farmaciChiTesto({ nome: "ROSSI MARIO", eta: 77, posto: "OBI 2" }) === "ROSSI MARIO · 77 anni · OBI 2", "chi è, con le parole del telefono");
@@ -151,7 +155,7 @@ function pcFinto() {
   return sw;
 }
 const LETTURA = { ep: "700003", letto: 1, righe: [{ prog: "101", descr: "PARACETAMOLO 1000 MG FL", qta: "1", um: "FL", via: "EV", dil: "", continua: false, bisogno: false, freq: "", ora: "08:40" }],
-  opz: { um: [{ v: "FL", t: "FL" }], via: [{ v: "EV", t: "EV" }], dil: [] } };
+  opz: { um: [{ v: "FL", t: "FL" }], via: [{ v: "EV", t: "EV" }], dil: [] }, campi: CAMPI };
 const RIGA = { prog: "102", descr: "KETOPROFENE 160 MG FL", qta: "1", um: "FL", via: "EV", dil: "", continua: false, bisogno: false, freq: "", ora: "11:52" };
 const D = { cmd: "terapiaAggiungi", ep: "700003", voce: { descr: "KETOPROFENE 160 MG FL", codice: "", qta: "1", um: { v: "FL", t: "FL" }, via: { v: "EV", t: "EV" }, dil: null, continua: false, bisogno: false },
   visti: ["101"], rq: "rq-del-numero-1" };
@@ -237,7 +241,7 @@ function scheda({ nomePagina = "ROSSI MARIO", sovra = true } = {}) {
   const ask = (m) => { mandati.push(m); if (m.t === "ponteTerapiaDalPc") return new Promise((r) => { risolvi = r; }); return Promise.resolve({ ok: true }); };
   const paz = { ep: "700003", nome: "ROSSI MARIO", breve: "ROSSI M.", omonimo: false, eta: 77, posto: "OBI 2", prec: false, allergie: { k: "nega", t: "Allergie: nega" } };
   const code = `let TB = null;\n${PURE}\n${FARMACI}\n${funzione(SRC, "  function tabellaTrattiene() {")}
-    return { farmaciConferma, farmaciStato, farmaciTiene, farmaciInvio, tabellaTrattiene, farmacoComando, farmaciScrive, farmaciSceltaHtml, farmaciAzione, farmaciDoseHtml, farmaciRiepilogo,
+    return { farmaciConferma, farmaciStato, farmaciTiene, farmaciInvio, tabellaTrattiene, farmacoComando, farmaciScrive, farmaciFoglio, farmaciAzione, farmaciRiepilogo, terIniziali,
       setTB: (x) => { TB = x; }, FARM: () => FARM };`;
   const f = new Function("ask", "sleep", "trTer", "nomeInPagina", "pannelloPonte", "pontePaziente", "pontePazienti", "ponteUrlPaziente", "param", "location",
     "ugualeTer", "tabellaDisegna", "copiaTesto", "hhmm", "esc", "crypto", "btoa", "document", "perFotogramma", "tabellaSchedaQui", code)(
@@ -251,7 +255,7 @@ function scheda({ nomePagina = "ROSSI MARIO", sovra = true } = {}) {
   f.setTB({ ep: "700003", panel, host: { isConnected: true }, scheda: "farmaci", sovra, root: { activeElement: null, getSelection: () => null, contains: () => false, getElementById: () => null, querySelector: () => null } });
   const st = f.farmaciStato("700003");
   st.l = { ...LETTURA, pref: [] };
-  st.tf = { ep: "700003", passo: "dose", q: "", voci: null, qVoci: "", cerca: "", errVoci: "", v: { ...D.voce, freq: "", durata: "" }, altro: false, rq: "", stato: "", esito: null, copia: "", nuovo: false };
+  st.tf = { ep: "700003", val: { ...f.terIniziali(CAMPI), DESCRIZIONE: "ketoprofene 160 mg fl", QUANTITA: "1", UM: { v: "FL", t: "FL" } }, toccati: new Set(), rq: "", stato: "", esito: null, copia: "", nuovo: false };
   return { f, panel, mandati, paz, rispondi: (r) => risolvi && risolvi(r) };
 }
 {
@@ -269,7 +273,7 @@ console.log("\n5. il corpo sovrapposto resta aperto mentre la terapia parte");
   const p = s.f.farmaciConferma(s.panel);
   await giri(3);
   const d = s.mandati.find((m) => m.t === "ponteTerapiaDalPc");
-  check(d && json(d.d) === json(s.f.farmacoComando("700003", s.f.FARM().tf.v, s.f.FARM().l, d.d.rq)) && /^[\w-]{16}$/.test(d.d.rq), `il messaggio al service worker: ${json(d && d.d)}`);
+  check(d && json(d.d) === json(s.f.farmacoComando("700003", s.f.FARM().tf.val, s.f.FARM().l, d.d.rq)) && /^[\w-]{16}$/.test(d.d.rq), `il messaggio al service worker: ${json(d && d.d)}`);
   check(s.mandati.findIndex((m) => m.t === "tracciaInizia") >= 0 && s.mandati.findIndex((m) => m.t === "tracciaInizia") < s.mandati.indexOf(d), "la traccia si apre prima dell'invio, col numero della richiesta");
   check(s.f.farmaciInvio() && s.f.farmaciTiene() && s.f.tabellaTrattiene(), "mentre parte: il corpo resta aperto (puntatore fuori, clic fuori, Esc, il fuoco che esce)");
   check(/if \(TB && TB\.sovra && fuoriDaNoi\(e\) && !farmaciInvio\(\)\) tabellaChiudiSovra\(\);/.test(SRC) && /e\.key === "Escape" && TB\.sovra && fuoriDaNoi\(e\) && !farmaciInvio\(\)/.test(SRC)
@@ -306,16 +310,26 @@ console.log("\n6. il farmaco scritto a mano: il PC lo dice, il service worker lo
   await sw.ev("ponteCaricato");
   const sonda = await sw.ev("ponteRisposta")({}, { cmd: "terapie" });
   check(sonda && sonda.ok && sonda.dati && sonda.dati.libero === true && !sw.chiamate.length, `senza paziente, «terapie» dice che il PC sa inserire il farmaco scritto (${json(sonda)}), niente toccato`);
-  check(/chiedi\("terapie", \{\}, TEMPO, true\)\.then\(\(d\) => \{ S\.terapiaSi = true; S\.terapiaLibero = !!\(d && d\.libero === true\); \}/.test(APP)
-    && /if \(S\.terapiaLibero\) return sceltaLiberaHtml\(f, l\);/.test(APP) && (APP.match(/data-a="tlibero"/g) || []).length === 1
-    && /S\.terapiaSi = null; S\.terapiaLibero = false;/.test(APP),
-    "il telefono: la riga «Inserisci» (tlibero) solo con un PC che ha detto `libero` — un PC di prima (dati null) ha la casella di prima, che cerca nella tendina");
+  check(!/tlibero|sceltaLiberaHtml|terapiaCerca/.test(APP) && /S\.tf = \{ ep, val: terIniziali\(l\.campi\)/.test(APP),
+    "il telefono (3.99.4): niente riga «Inserisci» né tendina dei farmaci — il foglio sono le scatole della pagina (campi), la descrizione la prima");
   const voce = sw.ev("ponteTerapiaVoce");
   const lib = { descr: "FUROSEMIDE 20MG", codice: "", qta: "20", um: { v: "MG", t: "MG" }, via: { v: "EV", t: "EV" }, dil: null, continua: false, bisogno: false, nuovo: true };
   check(json(voce(lib)) === json({ descr: "FUROSEMIDE 20MG", codice: "", qta: "20", um: { v: "MG", t: "MG" }, via: { v: "EV", t: "EV" }, dil: null, continua: false, bisogno: false, nuovo: true }),
     "il service worker tiene `nuovo` (dalla 3.98.3), e il resto come prima");
   check(voce({ ...lib, codice: "AIC1" }) === null && !("nuovo" in voce({ ...lib, nuovo: "sì" })) && !("nuovo" in voce({ ...lib, nuovo: undefined })),
     "…scritto a mano con un codice: rifiutato; `nuovo` che non è true: non c'è");
+  // (3.99.4) le scatole: solo nomi di campi, mai i tecnici né la descrizione, valori di forma giusta, solo scritto a mano
+  const conCampi = { ...lib, campi: { QUANTITA: "20", UM: { v: "MG", t: "MG" }, TERAPIA_DILUIZIONE_ID: { v: "", t: "" }, CONTINUA: true, VELOCITA: "100" } };
+  check(json(voce(conCampi).campi) === json(conCampi.campi), `il service worker tiene le scatole così come sono (${json(voce(conCampi).campi)})`);
+  check(["CODICE", "TERAPIA_PROG", "PRINCIPIO_ATTIVO", "EPISODIO_ID", "ORIGINE", "DESCRIZIONE", "quantita", "X".repeat(41)].every((k) => voce({ ...lib, campi: { [k]: "1" } }) === null)
+    && voce({ ...lib, nuovo: undefined, campi: { QUANTITA: "1" } }) === null && voce({ ...lib, campi: { QUANTITA: "x".repeat(201) } }) === null && voce({ ...lib, campi: ["QUANTITA"] }) === null,
+    "…e rifiuta tutta la terapia con un campo tecnico (CODICE, TERAPIA_PROG…), la descrizione fra le scatole, un nome storto, un valore troppo lungo, o le scatole senza `nuovo`");
+  const pul = sw.ev("ponteTerapiaPulita");
+  const lunga = Array.from({ length: 450 }, (_, i) => ({ v: "u" + i, t: "unità " + i }));
+  const letta = pul({ ep: "700003", righe: [], opz: { um: lunga, via: [], dil: [] }, campi: [{ k: "QUANTITA", l: "Quantità", tipo: "testo", max: 10, val: "" }, { k: "CODICE", l: "x", tipo: "testo", val: "" },
+    { k: "UM", l: "UM", tipo: "tendina", opz: lunga, vuota: true, val: null }, { k: "VELOCITA", l: "Velocità ml/h", tipo: "testo", max: 6, val: "" }] });
+  check(json(letta.campi.map((c) => c.k)) === json(["QUANTITA", "UM", "VELOCITA"]) && letta.campi[1].opz.length === 400 && letta.campi[1].taglio === true && letta.opz.um.length === 400,
+    `la lettura per il telefono: le scatole passano (un tecnico no), le tendine fino a 400 voci (non più 60), e oltre lo dice («taglio»)`);
   // la stessa strada: il comando scritto a mano arriva alla scheda dietro con `nuovo`
   const D2 = { ...D, voce: lib, rq: "rq-scritto-a-mano-1" };
   const sw2 = pcFinto();
@@ -328,35 +342,29 @@ console.log("\n6. il farmaco scritto a mano: il PC lo dice, il service worker lo
   void r2;
 }
 {
-  // la scheda «Farmaci»: scrivere non chiede niente; la tendina solo col tocco su «Cerca anche…», col nome soltanto
+  // la scheda «Farmaci» (3.99.4): le scatole; scrivere la descrizione non chiede niente, Dose e Unità la seguono
   const s = scheda();
   const f = s.f.FARM();
-  f.tf = { ep: "700003", passo: "scegli", q: "", voci: null, qVoci: "", cerca: "", errVoci: "", v: null, altro: false, rq: "", stato: "", esito: null, copia: "", nuovo: false };
-  f.l = { ...f.l, opz: { um: [{ v: "mg", t: "mg" }, { v: "g", t: "g" }], via: [{ v: "ev", t: "ev" }, { v: "im", t: "im" }], dil: [] } };
-  const scrivi = (testo) => { for (let i = 1; i <= testo.length; i++) s.f.farmaciScrive({ type: "input", target: { id: "tfq", value: testo.slice(0, i), type: "search", tagName: "INPUT" } }); };
+  f.tf = { ep: "700003", val: s.f.terIniziali(CAMPI), toccati: new Set(), rq: "", stato: "", esito: null, copia: "", nuovo: false };
+  const scrivi = (testo) => { for (let i = 1; i <= testo.length; i++) s.f.farmaciScrive({ type: "input", target: { id: "tf_DESCRIZIONE", dataset: { tk: "DESCRIZIONE" }, value: testo.slice(0, i), type: "text", tagName: "INPUT" } }); };
   const prima = s.mandati.length;
-  scrivi("furosemide 20mg im");
+  scrivi("furosemide 20mg");
   await new Promise((r) => setTimeout(r, 900));
-  check(s.mandati.length === prima, `scritto «furosemide 20mg im», lettera per lettera, e aspettato: nessuna richiesta (${s.mandati.length - prima})`);
-  const html = s.f.farmaciSceltaHtml(f);
-  check(/data-tf="libero"><b>Inserisci: FUROSEMIDE 20MG<\/b>/.test(html) && /<i>Dose <b>20<\/b><\/i><i>Unità <b>mg<\/b><\/i><i>Via <b>im<\/b><\/i>/.test(html),
-    "la prima riga, subito: «Inserisci: FUROSEMIDE 20MG» · Dose 20 · Unità mg · Via im");
-  check(/data-tf="cerca">Cerca anche nella tendina del gestionale: «furosemide»/.test(html), "…e, piano, «Cerca anche nella tendina del gestionale: «furosemide»» (il nome soltanto)");
-  s.f.farmaciAzione(s.panel, { getAttribute: (k) => (k === "data-tf" ? "cerca" : null) });
-  await giri(3);
-  const cerca = s.mandati.filter((m) => m.t === "ponteTerapiaDalPc" && m.d.cmd === "terapiaCerca");
-  check(cerca.length === 1 && cerca[0].d.q === "furosemide", `il tocco: una ricerca, col nome soltanto (${json(cerca.map((m) => m.d))})`);
-  s.f.farmaciAzione(s.panel, { getAttribute: (k) => (k === "data-tf" ? "libero" : null) });
-  const v = f.tf.v;
-  check(f.tf.passo === "dose" && v.nuovo && v.descr === "FUROSEMIDE 20MG" && v.qta === "20" && v.um.t === "mg" && v.via.t === "im" && !v.viaSerie && v.dil === null,
-    "«Inserisci»: il foglio della dose già pieno (descrizione, dose, unità, via), la diluizione vuota");
-  const dose = s.f.farmaciDoseHtml(s.paz, f);
-  check(/id="tfdescr"[^>]*value="FUROSEMIDE 20MG"/.test(dose), "…la descrizione si può correggere (un campo)");
-  v.qta = "40";
+  check(s.mandati.length === prima, `scritto «furosemide 20mg», lettera per lettera, e aspettato: nessuna richiesta (${s.mandati.length - prima})`);
+  check(f.tf.val.QUANTITA === "20" && f.tf.val.UM.t === "MG" && f.tf.val.SOMMINISTRAZIONE_VIA.t === "EV", "Dose 20 e Unità MG dalla descrizione, la via EV di partenza");
+  const html = s.f.farmaciFoglio(s.paz, f);
+  const scatole = [...html.matchAll(/data-tk="(\w+)"/g)].map((m) => m[1]);
+  check(json(scatole) === json(CAMPI.map((c) => c.k)) && /id="tf_DESCRIZIONE"[^>]*value="furosemide 20mg"/.test(html) && !/data-tf="(libero|cerca)"/.test(html),
+    `il foglio: una scatola per campo, nell'ordine della pagina (${scatole.join(" · ")}); niente «Inserisci», niente «Cerca nella tendina»`);
+  s.f.farmaciScrive({ type: "input", target: { id: "tf_QUANTITA", dataset: { tk: "QUANTITA" }, value: "25.000", type: "text", tagName: "INPUT" } });
+  const no = s.f.farmaciRiepilogo(s.paz, f);
+  check(/Le migliaia si scrivono senza punto: 25000/.test(no) && /data-tf="conferma" aria-disabled="true"/.test(no), "«25.000» nella Dose: detto, e «Conferma» spento");
+  s.f.farmaciScrive({ type: "input", target: { id: "tf_QUANTITA", dataset: { tk: "QUANTITA" }, value: "40", type: "text", tagName: "INPUT" } });
+  scrivi("furosemide 20mg fl");
   const riep = s.f.farmaciRiepilogo(s.paz, f);
-  check(/<dt>Descrizione<\/dt><dd>FUROSEMIDE 20MG<\/dd><dt>Dose<\/dt><dd>40<\/dd><dt>Unità<\/dt><dd>mg<\/dd><dt>Via<\/dt><dd>im<\/dd><dt>Diluizione<\/dt><dd>—<\/dd>/.test(riep)
-    && /Nella descrizione c&#39;è 20MG, nei campi 40 mg/.test(riep) && /Allergie: nega/.test(riep),
-    "il riepilogo, campo per campo (la descrizione com'è scritta), il divario detto piano, le allergie come prima");
+  check(f.tf.val.QUANTITA === "40" && /<dt>Descrizione<\/dt><dd>FUROSEMIDE 20MG FL<\/dd><dt>Quantità<\/dt><dd>40<\/dd><dt>UM<\/dt><dd>MG<\/dd><dt>Via<\/dt><dd>EV<\/dd><dt>Diluizione<\/dt><dd>—<\/dd>/.test(riep)
+    && /Nella descrizione c&#39;è 20MG, nei campi 40 MG/.test(riep) && /Allergie: nega/.test(riep) && !/aria-disabled/.test(riep),
+    "la Dose toccata da lui resta 40; il riepilogo scatola per scatola, il divario detto piano (non blocca), le allergie come prima");
 }
 
 console.log(`\ntabella-farmaci: ${ok} ✓, ${ko} ✗`);
