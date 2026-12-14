@@ -286,7 +286,7 @@ console.log("\nhost.ps1 / host.cmd: «togli» solo dalla Stampa Infermeria");
     "host.ps1: un'altra origine ha «domanda sconosciuta» (dalla 3.97.0 le origini accettate sono due: la stazione e la build intera, test/nodo/disinstalla.mjs)");
   check(/'togli' \{[\s\S]*?-Togli -Zitto[\s\S]*?-WorkingDirectory \$TEMP -WindowStyle Hidden[\s\S]*?Rispondi @\{ ok = \$true \}/.test(host), "installa.ps1 -Togli -Zitto da %TEMP%, senza finestre, poi «ok»");
   const ins = leggi("stampa/installa.ps1");
-  check(/if \(-not \$Zitto\) \{ try \{ Start-Process -FilePath 'chrome' -ArgumentList 'chrome:\/\/extensions'/.test(ins) && /"quando":' \+ \[long\]/.test(ins), "installa.ps1: -Zitto non apre chrome://extensions; installata.json con «quando»");
+  check(/if \(-not \$Zitto -and -not \$env:PSA_PROVA_SENZA_CHROME\) \{ try \{ Start-Process -FilePath 'chrome' -ArgumentList 'chrome:\/\/extensions'/.test(ins) && /quando = \(Millisecondi \(Get-Date\)\)/.test(ins), "installa.ps1: -Zitto non apre chrome://extensions; installata.json con «quando»");
 }
 
 console.log(`\n${ko ? "INFERMERIA-12ORE: " + ko + " NON VANNO" : "INFERMERIA-12ORE: TUTTO OK"} (${ok} controlli)`);

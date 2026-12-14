@@ -80,3 +80,43 @@ jobs:
             }
           }
           if ($rotti) { throw "$rotti file non si leggono con Windows PowerShell 5.1" }
+
+  # (3.99.4) Gli script di stampa/ e i lanciatori dello zip fatti girare DAVVERO su Windows (PowerShell 5.1), in un recinto:
+  # test/windows/prova.ps1 (si può lanciare anche a mano). I pacchetti li fa Linux (npm run dist usa zip), con
+  # test/windows/prepara.mjs che aggiunge l'aggiornamento finto; Windows li estrae, installa, aggiorna, disinstalla.
+  windows-pacchetti:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: ps-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Dipendenze (senza scaricare il browser)
+        run: PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci --no-audit --no-fund
+      - name: I pacchetti (npm run dist) e l'aggiornamento finto
+        run: npm run dist && node test/windows/prepara.mjs ../windows-prova
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-prova
+          path: windows-prova/
+          retention-days: 3
+  windows-prove:
+    needs: windows-pacchetti
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-prova
+          path: windows-prova
+      - name: Installa, aggiorna, disinstalla, davvero (test/windows/prova.ps1)
+        shell: powershell
+        run: |
+          "PowerShell $($PSVersionTable.PSVersion)"
+          & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -ExecutionPolicy Bypass -File ps-app\test\windows\prova.ps1 -Pacchetto windows-prova\ps-assist.zip -Aggiornamento windows-prova\aggiornamento-99.zip
+          if ($LASTEXITCODE -ne 0) { throw "la prova su Windows non è passata ($LASTEXITCODE)" }
