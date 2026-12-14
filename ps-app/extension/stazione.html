@@ -57,7 +57,7 @@
   .interr { display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; font-weight: 600; color: var(--testo); margin: 0; cursor: pointer; }
   .interr input { width: auto; margin-top: 3px; }
   .interr small { display: block; font-weight: 400; color: var(--grigio); font-size: 12.5px; }
-  .box.mapbox { max-width: 1150px; }
+  .mapbox { max-width: 1150px; margin: 0 auto; background: #fff; border: 1px solid var(--bordo); border-radius: 14px; padding: 24px 26px 26px; box-shadow: 0 8px 26px rgba(9,42,74,.12); }
   .mtesta { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
   .mtesta b { font-size: 17px; }
   .mstato { font-size: 13px; color: var(--grigio); }
@@ -89,7 +89,7 @@
   @media (max-width: 560px) { body { padding: 16px; } .box { padding: 18px 16px 22px; } .qrsec { grid-template-columns: 1fr; justify-items: center; text-align: center; } .riga2 { grid-template-columns: 1fr; } }
 </style></head><body>
 <div class="viste" id="viste" hidden role="group" aria-label="Vista"><button type="button" id="vstampa" aria-pressed="true">Stampa</button><button type="button" id="vmappa" aria-pressed="false">Mappa</button></div>
-<div class="box mapbox" id="mapbox" hidden>
+<div class="mapbox" id="mapbox" hidden>
   <div class="mtesta"><b>Mappa del PS</b><span class="mstato" id="mstato"></span></div>
   <div class="msg mrif" id="mrif" role="alert"></div>
   <div id="mappe"></div>

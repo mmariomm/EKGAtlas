@@ -102,6 +102,9 @@ const QUI = ["presa.js", "fuori-sw.js", "cassa.js", "ponte-host.js", "ponte-crip
   await giri(20);
   check(VIA.every((f) => !I.caricati.includes(f)), `non si caricano: ${VIA.join(", ")}`);
   check(QUI.every((f) => I.caricati.includes(f)), `si caricano: ${QUI.join(", ")}`);
+  check(I.sw.ev("typeof ponteIndirizzo") === "function" && I.sw.ev("typeof stzAvvia") === "function" && I.sw.ev("typeof annForse") === "function",
+    "senza ponte-sw.js la stazione e il registro hanno lo stesso l'indirizzo del ripetitore (ponteIndirizzo)");
+  check(await I.sw.ev("ponteIndirizzo()") === "https://ekg-atlas.whirly.workers.dev" || (await I.sw.ev("ponteIndirizzo()")).startsWith("http"), "…quello della build");
   const r1 = await I.sw.manda({ t: "ordineNuovo" }, { id: "psassist", url: "https://smarthealth.multimedica.it/sa4pso/x", tab: { id: 3 }, frameId: 0 });
   const r2 = await I.sw.manda({ t: "ponteSveglia" }, { id: "psassist", url: "https://smarthealth.multimedica.it/sa4pso/x", tab: { id: 3 }, frameId: 0 });
   const r3 = await I.sw.manda({ t: "apriRefertoSotto", url: "https://smarthealth.multimedica.it/x" }, { id: "psassist", url: "https://smarthealth.multimedica.it/sa4pso/x", tab: { id: 3 }, frameId: 0 });

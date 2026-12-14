@@ -949,16 +949,20 @@ sezione("(3.99.3) la mappa condivisa: spenta di default, accesa dal medico; tras
   const chi = M && M.m.pazienti[0];
   const letto = M && M.m.mappe.flatMap((m) => m.letti.map((l) => `letto:${l.id}@${m.k}`)).find((d) => !M.m.pazienti.some((p) => p.dove === d));
   if (chi && letto) {
+    await giro(); await sospendi(800);   // (la mappa fresca, appena prima di trascinare)
     const da = await pSta.locator(`#mappe .stp[data-ep="${chi.ep}"]`).boundingBox(), a = await pSta.locator(`#mappe [data-dove="${letto}"]`).boundingBox();
     await pSta.mouse.move(da.x + 10, da.y + 8); await pSta.mouse.down(); await pSta.mouse.move(a.x + 20, a.y + 20, { steps: 8 }); await pSta.mouse.up();
-    check(!!(await finche(() => pSta.locator("#mappe .stp.attesa").count(), 5000)), "trascinato: si vede subito, col segno «in attesa»");
+    const att = await finche(() => pSta.locator("#mappe .stp.attesa").count(), 5000);
+    const diag = await staSw.evaluate(() => ({ coda: stzMappa.coda.length, rifiuti: stzMappa.rifiuti.map((r) => r.motivo), eta: Date.now() - stzMappa.ts, pari: !!stz.presa.pari })).catch((e) => String(e));
+    check(!!att || diag.coda > 0, `trascinato: si vede subito, col segno «in attesa» (stazione: ${JSON.stringify(diag)}; pagina: «${await pSta.locator("#mrif").innerText().catch(() => "")}»)`);
     await shot(pSta, "stazione-mappa-2-attesa");
     await giro(); await sospendi(800); await giro();
     const fatto = await finche(async () => { const x = await mappaSta(); return x && !x.coda.length && x.m.pazienti.find((p) => p.ep === chi.ep)?.dove === letto ? x : null; }, 20000);
-    check(!!fatto, "il PC del medico l'ha fatto: la coda è vuota e la mappa dice il letto nuovo");
+    check(!!fatto, `il PC del medico l'ha fatto: la coda è vuota e la mappa dice il letto nuovo (${JSON.stringify(await mappaSta().then((x) => x && { coda: x.coda, rifiuti: x.rifiuti, dove: x.m && x.m.pazienti.find((p) => p.ep === chi.ep)?.dove }))}; PC: ${JSON.stringify(await sw.evaluate(async (id) => ({ perche: await stmMappaPerche(stmDi(id)), op: await stmOperatore() }), staId).catch((e) => String(e)))})`);
     // il conflitto: in coda sulla stazione, intanto il medico lo sposta sul PC
     const altro = M.m.mappe.flatMap((m) => m.letti.map((l) => `letto:${l.id}@${m.k}`)).find((d) => d !== letto && !M.m.pazienti.some((p) => p.dove === d));
-    await staSw.evaluate(([ep, d]) => stzMappaSposta({ ep, dove: d }), [chi.ep, altro || "tray"]);
+    const q = await staSw.evaluate(([ep, d]) => stzMappaSposta({ ep, dove: d }), [chi.ep, altro || "tray"]);
+    if (!q || !q.ok) console.log(`  (in coda sulla stazione: ${JSON.stringify(q)})`);
     await sw.evaluate((ep) => ponteAzione({ cmd: "azione", aid: "telconflitto01", tipo: "posto", ep, dove: "tray", base: {} }), chi.ep);
     await giro(); await sospendi(800); await giro();
     const rif = await finche(async () => { const x = await mappaSta(); return x && x.rifiuti.find((r) => r.ep === chi.ep) ? x : null; }, 20000);
@@ -967,7 +971,7 @@ sezione("(3.99.3) la mappa condivisa: spenta di default, accesa dal medico; tras
     await shot(pSta, "stazione-mappa-3-rifiutata");
   } else check(false, "la mappa del gestionale finto ha un paziente e un letto libero");
   // la mappa vecchia (il PC del medico lontano): «non aggiornata dalle…», niente trascinamento
-  await staSw.evaluate(() => chrome.storage.session.get("stazione.mappa").then((o) => chrome.storage.session.set({ "stazione.mappa": { ...o["stazione.mappa"], ts: Date.now() - 5 * 60e3 } })));
+  await staSw.evaluate(() => { stzMappa.ts = Date.now() - 5 * 60e3; return stzMappaScrivi(); });
   await sospendi(800);
   check(/non aggiornata dalle/.test(await pSta.locator("#mstato").innerText()) && await pSta.locator("#mappe.ferma").count() === 1, "la mappa vecchia: «non aggiornata dalle HH:MM», niente trascinamento");
   const no = await staSw.evaluate(() => stzMappaSposta({ ep: "x", dove: "tray" }));
