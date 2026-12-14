@@ -16416,7 +16416,7 @@
     async saveAllReferti({ ferma, aspetta, auto = false } = {}) {
       if (!hasExt() || this._salva) return;   // due clic non sono due salvataggi
       const todo = this.refertiMostrati().filter((e) => !(this.refCache || {})[e.id]
-        && this.refBusy?.[e.id] !== true && !(this.refCoda && this.refCoda.has(e.id)) && (!auto || this.riprovaQui(this.episodeId, e.id)));
+        && this.refBusy?.[e.id] !== true && !(this.refCoda && this.refCoda.has(e.id)) && (!auto || this.riprovaLetturaQui(this.episodeId, e.id)));
       if (!todo.length) return;
       this._salva = { fatti: 0, totale: todo.length };
       this.refBusy = this.refBusy || {};
@@ -16493,7 +16493,7 @@
       // pagina mostra (letturaApertura, 54) — una volta per pagina, detto nel Registro, mai ripetuta dalle ricariche
       const tab = apertura ? this.aperturaTabella({ ep, firma, labInPagina, serve: leggiLab, perServe, prima }) : null;
       const leggiVal = tab ? tab.leggi : leggiLab;
-      const daSalvare = !referti ? [] : this.refertiMostrati().filter((e) => !(this.refCache || {})[e.id] && this.riprovaQui(ep, e.id));
+      const daSalvare = !referti ? [] : this.refertiMostrati().filter((e) => !(this.refCache || {})[e.id] && this.riprovaLetturaQui(ep, e.id));
       if (!leggiVal && !daSalvare.length) return;
       for (const k of Object.keys(tutti)) if (ora - (tutti[k]?.ts || 0) > 24 * 3600e3) delete tutti[k];
       // la firma del laboratorio si scrive solo a lettura riuscita (qui sotto):
@@ -16564,7 +16564,9 @@
       if (f[ep + "|" + id]) { delete f[ep + "|" + id]; tabStore.set(FALLITI_QUI, f); }
     }
     fallitoDi(ep, id) { return this.soloQui() ? (tabStore.get(FALLITI_QUI, null) || {})[ep + "|" + id] || null : fallito(ep, id); }
-    riprovaQui(ep, id, firma, ora = Date.now()) {
+    // (3.99.4: «riprovaLetturaQui», non «riprovaQui»: quel nome è già di «↻ Riprova i mancanti» degli ordini, 44-panel-ordine.js —
+    // con lo stesso nome nella stessa classe questo lo copriva, e gli ordini si rompevano)
+    riprovaLetturaQui(ep, id, firma, ora = Date.now()) {
       if (!this.soloQui()) return riprovaDaSolo(ep, id, firma, ora);
       const r = this.fallitoDi(ep, id);
       if (!r) return true;
@@ -16575,7 +16577,7 @@
     serveLabQui(ep, firma, labInPagina, aMeta, ora = Date.now()) {
       if (!this.soloQui()) return serveLab(ep, firma, labInPagina, aMeta, ora);
       const prima = this.autoTutti()[ep] || {};
-      return !!labInPagina && (firma !== prima.lab || (!!aMeta && ora - (prima.parz || 0) >= PARZ_MS)) && this.riprovaQui(ep, "lab", firma, ora);
+      return !!labInPagina && (firma !== prima.lab || (!!aMeta && ora - (prima.parz || 0) >= PARZ_MS)) && this.riprovaLetturaQui(ep, "lab", firma, ora);
     }
     // (la Tabella esami, 54: la decisione all'apertura e il suo segno — qui solo il ponte verso le sue funzioni)
     aperturaTabella(x) { return tabellaApertura(this, x); }
@@ -19659,7 +19661,7 @@
     // (le finestre MAI lette: una letta a metà la rilegge la regola di sempre, serveLab, dopo 30 minuti — non ogni apertura)
     const mancanti = panel.finestreMancanti().filter((e) => !panel.rottiTab.has(e.id)).length;
     const d = letturaApertura({ serve: !!x.serve, labInPagina: !!x.labInPagina, conPortale: panel.conPortale(), lettoMai: !prima.letto && !prima.lab,
-      copiaValori, nuoviDopo, mancanti, riprova: panel.riprovaQui(x.ep, "lab", x.firma, ora), segno, firma: x.firma, ora, riprovaMs: RIPROVA_MS });
+      copiaValori, nuoviDopo, mancanti, riprova: panel.riprovaLetturaQui(x.ep, "lab", x.firma, ora), segno, firma: x.firma, ora, riprovaMs: RIPROVA_MS });
     const motivo = d.codice === "serve" ? `sì: ${x.perServe || "la regola di sempre"}` : APERTURA_PAROLE[d.codice] || d.codice;
     tabellaAperturaDice(panel, `${motivo} · ${tabellaAperturaStato(panel, { copiaValori, letto: Number(prima.letto) || 0, labInPagina: x.labInPagina, nuoviDopo, mancanti, conPortale: panel.conPortale() })}`);
     if (d.leggi) {
