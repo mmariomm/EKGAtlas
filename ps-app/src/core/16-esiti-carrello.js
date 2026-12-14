@@ -274,7 +274,7 @@
   const MAX_TENTATIVI = 6;
   // `stretto` (3.99.4): una lettura che il medico non ha cliccato — «Aggiorna da solo» — segue la stessa regola della
   // build Infermeria: dopo il rinvio solo i passi dal meta refresh e dai src di frame/iframe/embed/object, e solo se
-  // sono un documento (INF_PDF, o un percorso .pdf) e non un indirizzo che scrive o esce (INF_SCRIVE); mai un link,
+  // sono un documento (infDocumento: INF_PDF o .pdf nel percorso, mai un MVPG) e non un indirizzo che scrive o esce (INF_SCRIVE); mai un link,
   // un modulo, un window.open, il testo di uno script, la replica del visualizzatore. `budget`: { n (i tentativi),
   // get (le GET fatte davvero: chi chiama le conta tutte), max (il tetto dei tentativi, se più basso di 6) }.
   async function fetchPdf(url, { signal, hop = 0, budget, stretto = false } = {}) {
@@ -350,7 +350,9 @@
         if (tried.includes(u.href)) return null;
         if (stretto) {
           // (un passo che non è un documento, o che scrive o esce, non si chiede nemmeno; il tetto è quello di chi chiama)
-          if ((!INF_PDF.test(u.href) && !/\.pdf$/i.test(u.pathname)) || INF_SCRIVE.test(u.href)) return null;
+          // (la stessa prova della build Infermeria, infDocumento — 05-utili.js —: il PERCORSO, della query solo
+          // `mimetype=application/pdf`, mai un passo con un MVPG — `menuPsoEpisodio.do?MVPG=…&r=get_pdf` non è un documento)
+          if (infDocumento(u) || INF_SCRIVE.test(u.href)) return null;
           if (++budget.n > Math.min(MAX_TENTATIVI, budget.max || MAX_TENTATIVI)) return null;
         }
         tried.push(u.href);
