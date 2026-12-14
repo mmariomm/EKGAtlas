@@ -24,6 +24,7 @@ console.log("\nle chiavi lette da più file: un nome");
     stampaScelta: [],                    // (la scrive bg.js col nome; la leggono il pannello e 70-stampa.js, nella pagina)
     aggiornaUltima: ["aggiorna.js", "ponte.js"],
     stazioneTolte: ["stampanti.js"],     // (3.96.7: le stazioni che si sono tolte da sole — le Impostazioni)
+    stazioneSentite: ["stazione-sw.js"], // (3.99.4: la scrive stazione-sw.js — STA.sentite —; la legge archivio.js, staNomi)
     ponteOrdini: ["bg.js"],
     ponteValori: ["bg.js"],
     ordini: ["bg.js", "registra.js"],
@@ -45,7 +46,7 @@ console.log("\nle chiavi lette da più file: un nome");
   // le stazioni di stampa (fino a quattro): chi le legge fuori da stazione-sw.js usa PsaArchivio, mai la chiave a mano
   const aManoSta = ["bg.js", "etichetta-sw.js", "registro-sw.js", "ponte-sw.js"].filter((f) => {
     const t = senzaNote(leggi("extension/" + f));
-    return t.includes('"stazione.coppia"') || t.includes('"stazione.coppie"') || !/PsaArchivio\.stazioni(Leggi)?\(/.test(t);
+    return t.includes('"stazione.coppia"') || t.includes('"stazione.coppie"') || !/PsaArchivio\.(stazioni(Leggi)?|staNomiLeggi)\(/.test(t);
   });
   check(!aManoSta.length && /coppie: PsaArchivio\.CHIAVE\.stazioneCoppie/.test(st),
     `le stazioni di stampa si leggono con PsaArchivio.stazioni, non a mano${aManoSta.length ? " — NO: " + aManoSta.join(", ") : ""}`);

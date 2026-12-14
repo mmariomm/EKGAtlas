@@ -12,7 +12,15 @@
 # da lì (una volta, in chrome://extensions), si aggiorna da sola
 # attraverso l'aiutante, che tiene la versione di prima in estensione.prima
 # (con -Ripristina, cioè ripristina.cmd, torna quella).
-param([switch]$Togli, [switch]$Ripristina, [switch]$Zitto)
+# (3.99.4) Una build sola per cartella: sopra la Stampa Infermeria non si installa la build intera, né il contrario (prima
+# «3 - Disinstalla»). La Stampa Infermeria chiede il nome della postazione e se resta installata; se no si toglie da sola
+# alle 20:30 (la prima che viene, almeno un'ora dopo l'installazione): tutto in estensione\installata.json.
+# -Togli -Controlla: solo i controlli, senza cancellare (l'aiutante li fa prima di rispondere al telefono); -Solo
+# completa|infermeria: chi chiede di togliere (l'aiutante, per una delle due build) non toglie la cartella dell'altra.
+# Com'è andata una disinstallazione si annota in %TEMP%\psassist-disinstalla.log (fuori dalla cartella che va via).
+# Per le prove su Windows (test/windows/prova.ps1), solo variabili d'ambiente che nessun PC ha: PSA_PROVA_SENZA_CHROME (non
+# apre Chrome, non tocca gli appunti), PSA_NOME e PSA_TIENI (le risposte alle due domande).
+param([switch]$Togli, [switch]$Ripristina, [switch]$Zitto, [switch]$Controlla, [ValidateSet('', 'completa', 'infermeria')][string]$Solo = '')
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -26,8 +34,32 @@ $ID = 'jhhlgabilanhhnncahahclcjbefaofij'           # PS Assist (completa)
 $ID_LETTURA = 'afheakecoidbgjomgfnjmnkblgfhehbl'   # PS Assist · Lettura e stampa (sola lettura)
 # La chiave della build «Stampa Infermeria» (tools/lettura.mjs): con lei, il passo guidato in fondo.
 $KEY_INFERMERIA = 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAytiHbR7RsveimO0o29OJhpUmE25bk0Zt0PWqQl0RJmuKf6vmBsZVMTzB4pd6rCJaSIOQjXj45Q7UcsHvv4KEybD/HSkwIKhdlVUuCJXdwymp7DQf6Ez5vP0QwjkjiI0JinWicVYWJbzDbkN+Xtj7ANugrFpNkcoDXYFwxjzZ1myt4iQ31YftT0oKeC7laW2i20cYt4Ial4e3OcNgHu+Pa8uPFDdLx2zcA4Xv0QXKh7VICL0DJPQL15/Oobp3kRzc05AhJGSa9sLUH5934bkKfkWOyto7QbgU5kcWqgEE17gWfc/JnueFXYo5XTK6R7RiiIZ4z5Tw1lVsOicZ2w5GgwIDAQAB'
+# (l'aiutante legge la risposta di -Controlla in UTF-8)
+if ($Controlla) { try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false } catch { } }
+
+# Com'è andata una disinstallazione, in %TEMP% (la cartella che si toglie non c'è più per dirlo): l'ora, chi l'ha chiesta,
+# l'esito, il motivo. Nessun dato di pazienti. Al più 64 KB (poi le righe più vecchie vanno via).
+function AnnotaTogli([string]$riga) {
+  if (-not $Togli -or $Controlla) { return }
+  try {
+    $f = Join-Path ([IO.Path]::GetTempPath()) 'psassist-disinstalla.log'
+    $chi = if ($Solo) { "aiutante ($Solo)" } elseif ($Zitto) { 'senza finestre' } else { 'a mano' }
+    $t = ''
+    if ([IO.File]::Exists($f)) { $t = [IO.File]::ReadAllText($f); if ($t.Length -gt 48KB) { $t = $t.Substring($t.Length - 32KB) } }
+    $t += ('{0:yyyy-MM-dd HH:mm:ss}  {1}  {2}' -f (Get-Date), $chi, $riga) + "`r`n"
+    [IO.File]::WriteAllText($f, $t, (New-Object Text.UTF8Encoding $true))
+  } catch { }
+}
+function Fine([bool]$ok, [string]$testo) {
+  Write-Host ''
+  if ($ok) { Write-Host "Fatto. $testo" -ForegroundColor Green }
+  else { Write-Host "Non riuscito: $testo" -ForegroundColor Red }
+  AnnotaTogli $(if ($ok) { "tolta: $testo" } else { "NON tolta: $testo" })
+  exit $(if ($ok) { 0 } else { 1 })
+}
+
 # (3.97.0) Senza LOCALAPPDATA niente: nessun percorso si costruisce da una variabile vuota (né per installare, né per togliere).
-if (-not ([string]$env:LOCALAPPDATA).Trim()) { Write-Host ''; Write-Host 'Non riuscito: la variabile LOCALAPPDATA è vuota. Non tocco niente.' -ForegroundColor Red; exit 1 }
+if (-not ([string]$env:LOCALAPPDATA).Trim()) { Write-Host ''; Write-Host 'Non riuscito: la variabile LOCALAPPDATA è vuota. Non tocco niente.' -ForegroundColor Red; AnnotaTogli 'NON tolta: LOCALAPPDATA vuota'; exit 1 }
 $CASA = Join-Path $env:LOCALAPPDATA 'PSAssist'
 $DOVE = Join-Path $CASA 'stampa'
 $EST = Join-Path $CASA 'estensione'
@@ -41,13 +73,6 @@ $ZIP_SHA256 = '98B33A518D42986856D225064B0CD2D3643ECF78CBF84AB873D26CC51877A544'
 $EXE_SHA256 = '719F689B34F47BE8CA105CE8484948474DAFDE0E106BAB599E4A89326070C3D0'
 # AppLocker e WDAC guardano anche i .cmd: la regola va sulla cartella intera
 $CARTELLA_IT = "consentire (AppLocker/WDAC) la cartella $DOVE intera: host.cmd, host.ps1, installa.ps1, disinstalla.cmd, SumatraPDF.exe (regola per percorso o per hash)"
-
-function Fine([bool]$ok, [string]$testo) {
-  Write-Host ''
-  if ($ok) { Write-Host "Fatto. $testo" -ForegroundColor Green }
-  else { Write-Host "Non riuscito: $testo" -ForegroundColor Red }
-  exit $(if ($ok) { 0 } else { 1 })
-}
 
 # 0. PowerShell in modalità limitata (AppLocker/WDAC): qui non si va avanti, e
 # l'aiutante non potrebbe nemmeno rispondere a Chrome.
@@ -69,6 +94,42 @@ function Collegamento([string]$dir) {
   }
   ''
 }
+# (3.99.4) Ogni cancellazione di una cartella passa di qui: prima Collegamento (un collegamento dentro: non si cancella
+# niente, e lo si dice), poi Remove-Item; un errore non si nasconde. (Il 5.1 a volte lascia una cartella «non vuota» per
+# un attimo, mentre Windows finisce di togliere i file: si riprova due volte.)
+function Via([string]$dir) {
+  if (-not (Test-Path -LiteralPath $dir)) { return }
+  $c = Collegamento $dir
+  if ($c) { throw "non cancello $dir`: dentro c'è un collegamento (junction o symlink): $c" }
+  for ($i = 1; ; $i++) {
+    try { Remove-Item -LiteralPath $dir -Recurse -Force; return }
+    catch { if (-not (Test-Path -LiteralPath $dir)) { return }; if ($i -ge 3) { throw }; Start-Sleep -Milliseconds 300 }
+  }
+}
+function Versione([string]$v) { $x = $null; if ([version]::TryParse($v, [ref]$x)) { $x } else { [version]'0.0' } }
+function VersioneIn([string]$dir) { try { [string](Get-Content -LiteralPath (Join-Path $dir 'manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json).version } catch { '' } }
+# (3.99.4) Quale build c'è in quella cartella: 'infermeria' (la chiave della Stampa Infermeria), 'completa' (un'altra
+# chiave: la build intera), '' (nessun manifest leggibile).
+function Build([string]$dir) {
+  try { $k = [string](Get-Content -LiteralPath (Join-Path $dir 'manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json).key } catch { return '' }
+  if ($k -eq $KEY_INFERMERIA) { 'infermeria' } else { 'completa' }
+}
+function BuildNome([string]$b) { if ($b -eq 'infermeria') { 'PS Assist · Stampa Infermeria' } else { 'PS Assist (PC completo del medico)' } }
+# (3.99.4) La Stampa Infermeria si toglie da sola alla prima 20:30 (ora di questo PC) almeno un'ora dopo `$ora`: installata
+# alle 19:29, alle 20:30 di oggi; alle 19:45 o alle 20:31, alle 20:30 di domani. Un istante fisso (scritto in installata.json):
+# cambiare l'ora o il fuso del PC dopo non lo sposta. (test/windows/prova.ps1 la prova a varie ore.)
+function Alle2030([datetime]$ora) {
+  $t = $ora.Date.AddHours(20).AddMinutes(30)
+  if (($t - $ora).TotalMinutes -lt 60) { $t = $ora.Date.AddDays(1).AddHours(20).AddMinutes(30) }
+  $t
+}
+function Millisecondi([datetime]$t) { [long](($t.ToUniversalTime().Ticks - 621355968000000000) / 10000) }
+function DaMillisecondi([long]$ms) { [DateTimeOffset]::FromUnixTimeMilliseconds($ms).LocalDateTime }
+function Giorno([datetime]$t) {
+  $g = if ($t.Date -eq (Get-Date).Date) { 'oggi' } elseif ($t.Date -eq (Get-Date).Date.AddDays(1)) { 'domani' } else { '' }
+  ('{0} {1:dd\/MM}' -f $g, $t).Trim()
+}
+function Installata([string]$dir) { try { Get-Content -LiteralPath (Join-Path $dir 'installata.json') -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $null } }
 
 # ---- togliere ----------------------------------------------------------------
 # (3.97.0: lo chiede anche il telefono, attraverso l'aiutante, per tutt'e due le build.) Prima i controlli, e solo se passano
@@ -86,31 +147,47 @@ if ($Togli) {
       # i nostri file, dentro: se non ci sono, quella cartella non l'abbiamo fatta noi
       $segni = @((Join-Path (Join-Path $tolgo 'stampa') 'installa.ps1'), (Join-Path (Join-Path $tolgo 'stampa') 'host.ps1'))
       if (@($segni | Where-Object { -not [IO.File]::Exists($_) }).Count) { $no = "in $tolgo non ci sono i file di PS Assist (stampa\installa.ps1, stampa\host.ps1)" }
-      else { $c = Collegamento $tolgo; if ($c) { $no = "in $tolgo c'è un collegamento (junction o symlink): $c" } }
+      else {
+        $c = Collegamento $tolgo
+        if ($c) { $no = "in $tolgo c'è un collegamento (junction o symlink): $c" }
+        elseif ($Solo) {
+          # (3.99.4) chi chiede per una build non toglie l'altra: le due build sullo stesso utente di Windows
+          foreach ($e in 'estensione', 'estensione.prima', 'estensione.nuova') {
+            $b = Build (Join-Path $tolgo $e)
+            if ($b -and $b -ne $Solo) { $no = "in $(Join-Path $tolgo $e) c'è $(BuildNome $b), non $(BuildNome $Solo)"; break }
+          }
+        }
+      }
     }
   } catch { $no = "non riesco a guardare dentro $tolgo ($($_.Exception.Message))" }
   if ($no) { Fine $false "non cancello niente: $no. Guarda che cosa c'è e toglila a mano." }
-  # (ogni pezzo per conto suo: quello che non va via lo dice il controllo, sotto)
-  foreach ($k in $CHIAVI) { try { if (Test-Path -Path $k) { Remove-Item -Path $k -Recurse -Force } } catch { } }
-  # l'aiutante, SumatraPDF e le sue impostazioni, il registro delle stampe, l'estensione
-  if (Test-Path -LiteralPath $tolgo) { Remove-Item -LiteralPath $tolgo -Recurse -Force -ErrorAction SilentlyContinue }
+  if ($Controlla) { Write-Host 'Controlli passati: si può togliere.'; exit 0 }
+  # (ogni pezzo per conto suo, e ogni errore detto: quello che non va via lo dice anche il controllo, sotto)
+  $errori = @()
+  foreach ($k in $CHIAVI) { try { if (Test-Path -Path $k) { Remove-Item -Path $k -Recurse -Force } } catch { $errori += "$k ($($_.Exception.Message))" } }
+  # l'aiutante, SumatraPDF e le sue impostazioni, il registro delle stampe, l'estensione. I due segni
+  # (stampa\installa.ps1 e stampa\host.ps1) per ultimi: un file bloccato a metà lascia una cartella che si riconosce,
+  # e disinstalla.cmd, rilanciato, la toglie.
+  if (Test-Path -LiteralPath $tolgo) {
+    $st = Join-Path $tolgo 'stampa'
+    foreach ($x in @(Get-ChildItem -LiteralPath $tolgo -Force | Where-Object { $_.Name -ne 'stampa' })) { try { Via $x.FullName } catch { $errori += "$($x.FullName) ($($_.Exception.Message))" } }
+    if (Test-Path -LiteralPath $st) { foreach ($x in @(Get-ChildItem -LiteralPath $st -Force | Where-Object { $_.Name -ne 'installa.ps1' -and $_.Name -ne 'host.ps1' })) { try { Via $x.FullName } catch { $errori += "$($x.FullName) ($($_.Exception.Message))" } } }
+    if (-not $errori.Count) { try { Via $tolgo } catch { $errori += "$tolgo ($($_.Exception.Message))" } }
+  }
   # i fogli temporanei di una stampa interrotta (etichette di pazienti), e quello che resta di un aggiornamento fermato a metà
   # (anche lì, niente che passi per un collegamento)
-  Get-ChildItem -LiteralPath ([IO.Path]::GetTempPath()) -Filter 'psassist-*.pdf' -ErrorAction SilentlyContinue | Where-Object { -not $_.PSIsContainer } | Remove-Item -Force -ErrorAction SilentlyContinue
-  Get-ChildItem -LiteralPath ([IO.Path]::GetTempPath()) -Filter 'psassist-agg-*' -ErrorAction SilentlyContinue | ForEach-Object { try { if (-not (Collegamento $_.FullName)) { Remove-Item -LiteralPath $_.FullName -Recurse -Force } } catch { } }
+  Get-ChildItem -LiteralPath ([IO.Path]::GetTempPath()) -Filter 'psassist-*.pdf' -ErrorAction SilentlyContinue | Where-Object { -not $_.PSIsContainer } | ForEach-Object { $f = $_.FullName; try { Remove-Item -LiteralPath $f -Force } catch { $errori += "$f ($($_.Exception.Message))" } }
+  Get-ChildItem -LiteralPath ([IO.Path]::GetTempPath()) -Filter 'psassist-agg-*' -ErrorAction SilentlyContinue | ForEach-Object { $f = $_.FullName; try { Via $f } catch { $errori += "$f ($($_.Exception.Message))" } }
   $resta = @($CHIAVI | Where-Object { Test-Path -Path $_ }) + @(if (Test-Path -LiteralPath $tolgo) { $tolgo }) +
     @(Get-ChildItem -LiteralPath ([IO.Path]::GetTempPath()) -Filter 'psassist-*.pdf' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
-  if ($resta.Count) { Fine $false ("resta ancora: {0}. Chiudi Chrome e Edge e rilancia disinstalla.cmd." -f ($resta -join ', ')) }
+  if ($resta.Count) { Fine $false ("resta ancora: {0}{1}. Chiudi Chrome e Edge e rilancia disinstalla.cmd." -f ($resta -join ', '), $(if ($errori.Count) { " (errori: $($errori -join '; '))" } else { '' })) }
   # L'estensione caricata in Chrome (o Edge) da uno script non si toglie: si apre la pagina, e lo si dice.
-  if (-not $Zitto) { try { Start-Process -FilePath 'chrome' -ArgumentList 'chrome://extensions' -ErrorAction Stop } catch { } }
+  if (-not $Zitto -and -not $env:PSA_PROVA_SENZA_CHROME) { try { Start-Process -FilePath 'chrome' -ArgumentList 'chrome://extensions' -ErrorAction Stop } catch { } }
   Write-Host ''
   Write-Host "Ultimo passo, in Chrome (si è aperta la pagina chrome://extensions; se no, scrivila nella barra degli indirizzi):" -ForegroundColor Yellow
   Write-Host "  su «PS Assist · Stampa Infermeria» (o «PS Assist») premi Rimuovi. In Edge: edge://extensions."
   Fine $true "La stampa automatica è tolta: PS Assist torna al dialogo di stampa. Ora puoi cancellare la cartella dello zip. (Se caricavi l'estensione da $EST, toglila anche da chrome://extensions.)"
 }
-
-function Versione([string]$v) { $x = $null; if ([version]::TryParse($v, [ref]$x)) { $x } else { [version]'0.0' } }
-function VersioneIn([string]$dir) { try { [string](Get-Content -LiteralPath (Join-Path $dir 'manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json).version } catch { '' } }
 
 # ---- ripristinare (ripristina.cmd) -------------------------------------------
 # La versione di prima dell'ultimo aggiornamento: estensione.prima torna
@@ -119,14 +196,51 @@ if ($Ripristina) {
   $prima = Join-Path $CASA 'estensione.prima'
   $v = VersioneIn $prima
   if (-not $v) { Fine $false "non c'è una versione di prima da rimettere ($prima)." }
+  $bOra = Build $EST; $bPrima = Build $prima
+  if ($bOra -and $bOra -ne $bPrima) { Fine $false "in $prima c'è $(BuildNome $bPrima), in $EST $(BuildNome $bOra): non le scambio." }
   try {
-    if (Test-Path -LiteralPath $EST) { Remove-Item -LiteralPath $EST -Recurse -Force }
+    Via $EST
     Rename-Item -LiteralPath $prima -NewName 'estensione'
   } catch { Fine $false "la cartella $EST è in uso ($($_.Exception.Message)): chiudi Chrome e Edge e rilancia ripristina.cmd." }
   Fine $true "Rimessa la $v in $EST. In chrome://extensions premi ⟳ su PS Assist (o chiudi e riapri Chrome)."
 }
 
 # ---- installare --------------------------------------------------------------
+# L'estensione dello zip (la cartella extension accanto a questa) e la build che c'è già: una build sola per cartella.
+$zipEst = Join-Path (Split-Path $QUI) 'extension'
+$vZip = VersioneIn $zipEst
+$bZip = if ($vZip) { Build $zipEst } else { '' }
+if ($bZip -and $QUI -ne $DOVE) {
+  foreach ($e in 'estensione', 'estensione.prima') {
+    $b = Build (Join-Path $CASA $e)
+    if ($b -and $b -ne $bZip) {
+      Write-Host ''
+      Write-Host "Su questo utente di Windows c'è già $(BuildNome $b) ($(Join-Path $CASA $e))." -ForegroundColor Yellow
+      Write-Host "  Le due build non stanno nella stessa cartella: prima toglila con «3 - Disinstalla» (o disinstalla.cmd), poi rilancia questa installazione."
+      Fine $false "non installo $(BuildNome $bZip) sopra $(BuildNome $b). Non ho toccato niente."
+    }
+  }
+}
+# La Stampa Infermeria: il nome della postazione e se resta installata (le risposte, anche le vecchie, in installata.json)
+$infermeria = $bZip -eq 'infermeria' -and $QUI -ne $DOVE
+$prima = Installata $EST
+$scelta = $null
+if ($infermeria) {
+  $nomePrima = if ($prima -and $prima.nome) { [string]$prima.nome } else { '' }
+  $predefinito = if ($nomePrima) { $nomePrima } else { 'Infermeria' }
+  $r = $env:PSA_NOME
+  if ($null -eq $r) { Write-Host ''; try { $r = Read-Host "Nome di questa postazione (Invio: $predefinito)" } catch { $r = '' } }
+  # (come i nomi che il medico dà alle stazioni: niente caratteri di controllo, spazi semplici, al più 40 caratteri)
+  $n = (([string]$r -replace '[\u0000-\u001f\u007f-\u009f\u2028\u2029]', ' ') -replace '\s+', ' ').Trim()
+  if ($n.Length -gt 40) { $n = $n.Substring(0, 40).TrimEnd(); if ($n.Length -and [char]::IsHighSurrogate($n[$n.Length - 1])) { $n = $n.Substring(0, $n.Length - 1) } }
+  if (-not $n) { $n = $predefinito }
+  $t = $env:PSA_TIENI
+  if ($null -eq $t) { try { $t = Read-Host 'Resta installata anche dopo le 20:30? s = resta, Invio = no (si toglie da sola alle 20:30)' } catch { $t = '' } }
+  $tieni = ([string]$t).Trim() -match '^(s|si|sì|y|yes)$'
+  $ora = Get-Date
+  $scelta = [ordered]@{ nome = $n; tieni = $tieni; scade = $(if ($tieni) { $null } else { Alle2030 $ora }) }
+}
+
 # 1. La copia di lavoro: sempre la stessa cartella, nel profilo dell'utente
 # (non Documenti, che spesso sta su un server o su OneDrive).
 Write-Host "Copio l'aiutante in $DOVE..."
@@ -134,20 +248,37 @@ $null = New-Item -ItemType Directory -Path $DOVE -Force
 if ($QUI -ne $DOVE) {
   foreach ($f in 'host.cmd', 'host.ps1', 'installa.ps1', 'disinstalla.cmd', 'ripristina.cmd') { Copy-Item -LiteralPath (Join-Path $QUI $f) -Destination $DOVE -Force }
 }
-# L'estensione dello zip (la cartella extension accanto a questa), se non è più
-# vecchia di quella già installata; installata.json dice all'estensione che
-# gira da qui, e che l'aggiornamento può scambiare questa cartella (e, con
-# «quando», da che ora contano le 12 ore della Stampa Infermeria).
-$zipEst = Join-Path (Split-Path $QUI) 'extension'
-$vZip = VersioneIn $zipEst
+# L'estensione dello zip, se non è più vecchia di quella già installata: copiata sopra, e via i file che la versione
+# dello zip non ha più (installata.json resta: lo si riscrive qui sotto); manifest.json per ultimo.
+# installata.json dice all'estensione che gira da qui, e che l'aggiornamento può scambiare questa cartella; con
+# «quando», l'ora di questa installazione, e (la Stampa Infermeria) nome, tieni e scade.
+# Riscritto anche quando lo zip è più vecchio (l'estensione resta quella): le risposte di adesso valgono.
+function Specchio([string]$da, [string]$a) {
+  $null = New-Item -ItemType Directory -Path $a -Force
+  $c = Collegamento $a
+  if ($c) { throw "in $a c'è un collegamento (junction o symlink): $c" }
+  Get-ChildItem -LiteralPath $da -Force | Where-Object { $_.Name -ne 'manifest.json' } | Copy-Item -Destination $a -Recurse -Force
+  $base = (Get-Item -LiteralPath $a -Force).FullName.TrimEnd('\', '/')
+  foreach ($x in @(Get-ChildItem -LiteralPath $a -Recurse -Force | Sort-Object { $_.FullName.Length } -Descending)) {
+    $rel = $x.FullName.Substring($base.Length).TrimStart('\', '/')
+    if ($rel -eq 'installata.json' -or $rel -eq 'manifest.json') { continue }
+    if (-not (Test-Path -LiteralPath (Join-Path $da $rel))) { Via $x.FullName }
+  }
+  Copy-Item -LiteralPath (Join-Path $da 'manifest.json') -Destination $a -Force
+}
 if ($vZip -and $QUI -ne $DOVE) {
   $vOra = VersioneIn $EST
   if ((Versione $vZip) -ge (Versione $vOra)) {
     Write-Host "Copio l'estensione ($vZip) in $EST..."
-    $null = New-Item -ItemType Directory -Path $EST -Force
-    Get-ChildItem -LiteralPath $zipEst | Copy-Item -Destination $EST -Recurse -Force
-    [IO.File]::WriteAllText((Join-Path $EST 'installata.json'), ('{"da":"installa.cmd","quando":' + [long](([DateTime]::UtcNow.Ticks - 621355968000000000) / 10000) + '}'), (New-Object Text.UTF8Encoding $false))
+    try { Specchio $zipEst $EST } catch { Fine $false "l'estensione non si copia in $EST ($($_.Exception.Message)): chiudi Chrome e Edge e rilancia l'installazione." }
   } else { Write-Host "Lascio l'estensione $vOra in ${EST}: lo zip ha la $vZip, più vecchia." }
+  $quando = [ordered]@{ da = 'installa.cmd'; quando = (Millisecondi (Get-Date)) }
+  if ($scelta) {
+    $quando.nome = $scelta.nome
+    $quando.tieni = $scelta.tieni
+    if (-not $scelta.tieni) { $quando.scade = Millisecondi $scelta.scade }
+  }
+  [IO.File]::WriteAllText((Join-Path $EST 'installata.json'), ($quando | ConvertTo-Json -Compress), (New-Object Text.UTF8Encoding $false))
 }
 
 # 2. I blocchi noti, ognuno in una riga con quello che va chiesto all'IT:
@@ -209,7 +340,7 @@ if (-not (Giusto $exe $EXE_SHA256)) {
       Blocco "manca SumatraPDF.exe: $($_.Exception.Message)" "se il proxy lo blocca, consentire www.sumatrapdfreader.org e files.sumatrapdfreader.org, o darmi $ZIP_NOME (SHA-256 $ZIP_SHA256)"
     } finally {
       if ($zip -eq "$tmp.zip") { Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue }
-      Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+      try { Via $tmp } catch { }
     }
   }
 }
@@ -243,8 +374,10 @@ if (Giusto $exe $EXE_SHA256) {
 $infermeria = $false
 try { $infermeria = [string](Get-Content -LiteralPath (Join-Path $EST 'manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json).key -eq $KEY_INFERMERIA } catch { }
 if ($infermeria -and -not $blocchi.Count) {
-  try { Set-Clipboard -Value $EST } catch { }
-  try { Start-Process -FilePath 'chrome' -ArgumentList 'chrome://extensions' -ErrorAction Stop } catch { }
+  if (-not $env:PSA_PROVA_SENZA_CHROME) {
+    try { Set-Clipboard -Value $EST } catch { }
+    try { Start-Process -FilePath 'chrome' -ArgumentList 'chrome://extensions' -ErrorAction Stop } catch { }
+  }
   Write-Host ''
   Write-Host 'Ultimo passo, una volta sola, in Chrome (si è aperta la pagina chrome://extensions; se no, scrivila nella barra degli indirizzi):' -ForegroundColor Yellow
   Write-Host '  1. in alto a destra accendi «Modalità sviluppatore»;'
@@ -261,6 +394,20 @@ if ($blocchi.Count) {
   foreach ($x in $blocchi) { Write-Host "- $($x.cosa)."; Write-Host "  Da chiedere all'IT: $($x.it)." }
   Fine $false ('{0} da togliere (qui sopra). PS Assist intanto usa il dialogo di stampa.' -f $(if ($blocchi.Count -eq 1) { '1 blocco' } else { "$($blocchi.Count) blocchi" }))
 }
-if ($infermeria) { Write-Host ''; Write-Host "Questa installazione si toglie da sola alle $((Get-Date).AddHours(12).ToString('HH:mm')) (12 ore da adesso). Rilanciare l'installazione fa ripartire le 12 ore." -ForegroundColor Yellow }
-if ($infermeria) { Fine $true 'Poi, nella pagina della stazione: collegala (il QR, dal telefono del medico: ⋯ → Scansiona il QR) e scegli le due stampanti, con la prova.' }
+if ($infermeria) {
+  # quello che c'è scritto in installata.json, adesso: il nome, e se resta o a che ora si toglie (e che cosa è cambiato)
+  $ins = Installata $EST
+  Write-Host ''
+  Write-Host "Nome della postazione: «$($ins.nome)»." -ForegroundColor Yellow
+  if ($ins.tieni -eq $true) { Write-Host 'Resta installata: non si toglie da sola. Si toglie dal telefono del medico (Disinstalla) o con «3 - Disinstalla».' -ForegroundColor Yellow }
+  elseif ($ins.scade) { $t = DaMillisecondi ([long]$ins.scade); Write-Host "Si toglie da sola alle $($t.ToString('HH\:mm')) di $(Giorno $t). Rilanciare l'installazione cambia nome e scelta, e rifà l'ora." -ForegroundColor Yellow }
+  if ($prima) {
+    $cambi = @()
+    if ($prima.nome -and [string]$prima.nome -ne [string]$ins.nome) { $cambi += "il nome era «$($prima.nome)»" }
+    $eraTieni = $prima.tieni -eq $true
+    if ($eraTieni -ne ($ins.tieni -eq $true)) { $cambi += $(if ($eraTieni) { 'prima restava installata' } else { 'prima si toglieva da sola' }) }
+    if ($cambi.Count) { Write-Host ("Cambiato: {0}." -f ($cambi -join '; ')) }
+  }
+  Fine $true 'Poi, nella pagina della stazione: collegala (il QR, dal telefono del medico: ⋯ → Scansiona il QR) e scegli le due stampanti, con la prova.'
+}
 Fine $true "Torna su PS Assist: menu ⋯ → Impostazioni → Stampa automatica. Scegli l'etichettatrice e l'A4, e premi «Prova» su tutt'e due."

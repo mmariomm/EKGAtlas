@@ -17,8 +17,11 @@
 #                                                 estensione.prima, e i file di questa cartella
 #   {t:"togli"}                                 → dalla Stampa Infermeria (alla fine delle sue 12 ore, o
 #                                                 «Disinstalla» dal telefono) e, dalla 5, dalla build intera
-#                                                 («Disinstalla» dal telefono): «ok», e 10 secondi dopo
-#                                                 installa.ps1 -Togli -Zitto (come disinstalla.cmd, senza finestre)
+#                                                 («Disinstalla» dal telefono): prima i controlli di installa.ps1
+#                                                 (-Togli -Controlla: un rifiuto torna col suo motivo, ok:false), poi
+#                                                 «ok», e 10 secondi dopo installa.ps1 -Togli -Zitto (come
+#                                                 disinstalla.cmd, senza finestre), che annota com'è andata in
+#                                                 %TEMP%\psassist-disinstalla.log. Ognuna toglie solo la sua build.
 # e per la stampa un esito, detto onestamente — uno per il lavoro, cioè per tutte
 # le sue copie — con la versione e le copie mandate (chi aspetta tre copie e non
 # legge «copie: 3» ha davanti un aiutante di prima, che ne ha stampata una):
@@ -235,12 +238,84 @@ function Versione([string]$v) { $x = $null; if ([version]::TryParse($v, [ref]$x)
 function Manifest([string]$dir) { Get-Content -LiteralPath (Join-Path $dir 'manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json }
 $CASA = Split-Path $LOG
 $EST = Join-Path $CASA 'estensione'
+$EST_NUOVA = Join-Path $CASA 'estensione.nuova'   # (3.99.4) la versione nuova, intera, prima dello scambio
+$EST_PRIMA = Join-Path $CASA 'estensione.prima'
+$A_META = Join-Path $CASA 'aggiornamento.a-meta'   # c'è solo mentre si copia sopra una cartella che non si rinomina
+
+# Il primo collegamento (junction, symlink) in $dir, $dir compresa; '' se non ce n'è (come in installa.ps1).
+function Collegamento([string]$dir) {
+  $pila = New-Object System.Collections.Stack
+  $pila.Push((Get-Item -LiteralPath $dir -Force))
+  while ($pila.Count) {
+    $x = $pila.Pop()
+    if ($x.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $x.FullName }
+    if ($x.PSIsContainer) { foreach ($y in @(Get-ChildItem -LiteralPath $x.FullName -Force)) { $pila.Push($y) } }
+  }
+  ''
+}
+# (3.99.4) Ogni cancellazione passa di qui (come in installa.ps1): un collegamento dentro, e non si cancella niente.
+function Via([string]$dir) {
+  if (-not (Test-Path -LiteralPath $dir)) { return }
+  $c = Collegamento $dir
+  if ($c) { throw "non cancello $dir`: dentro c'è un collegamento (junction o symlink): $c" }
+  for ($i = 1; ; $i++) {
+    try { Remove-Item -LiteralPath $dir -Recurse -Force; return }
+    catch { if (-not (Test-Path -LiteralPath $dir)) { return }; if ($i -ge 3) { throw }; Start-Sleep -Milliseconds 300 }
+  }
+}
+# Una cartella da buttare: prima rinominata (un colpo solo: quello che resta di un'interruzione non si scambia più per
+# una versione), poi cancellata. I nomi «estensione.via-*» rimasti li toglie Ripara.
+function ViaPrima([string]$dir) {
+  if (-not (Test-Path -LiteralPath $dir)) { return }
+  $via = 'estensione.via-{0}' -f [guid]::NewGuid().ToString('N')
+  Rename-Item -LiteralPath $dir -NewName $via
+  Via (Join-Path (Split-Path $dir) $via)
+}
+# Una versione intera: manifest.json c'è (si copia sempre per ultimo).
+function Completa([string]$dir) { Test-Path -LiteralPath (Join-Path $dir 'manifest.json') }
+# Copia $da sopra $a (che non si è lasciata rinominare): tutto, poi via quello che $da non ha (installata.json resta),
+# manifest.json per ultimo.
+function Specchio([string]$da, [string]$a) {
+  if (-not (Test-Path -LiteralPath $a)) { $null = New-Item -ItemType Directory -Path $a }
+  $c = Collegamento $a
+  if ($c) { throw "in $a c'è un collegamento (junction o symlink): $c" }
+  Get-ChildItem -LiteralPath $da -Force | Where-Object { $_.Name -ne 'manifest.json' -and $_.Name -ne 'installata.json' } | Copy-Item -Destination $a -Recurse -Force
+  $base = (Get-Item -LiteralPath $a -Force).FullName.TrimEnd('\', '/')
+  foreach ($x in @(Get-ChildItem -LiteralPath $a -Recurse -Force | Sort-Object { $_.FullName.Length } -Descending)) {
+    $rel = $x.FullName.Substring($base.Length).TrimStart('\', '/')
+    if ($rel -eq 'installata.json' -or $rel -eq 'manifest.json') { continue }
+    if (-not (Test-Path -LiteralPath (Join-Path $da $rel))) { Via $x.FullName }
+  }
+  Copy-Item -LiteralPath (Join-Path $da 'manifest.json') -Destination $a -Force
+}
+# Solo per le prove su Windows (test/windows/prova.ps1): l'aiutante ucciso a quel punto, come quando Chrome lo chiude. Su un
+# PC la variabile non c'è.
+function Prova([string]$passo) { if ($env:PSA_PROVA_FERMA -and $env:PSA_PROVA_FERMA -ceq $passo) { Stop-Process -Id $PID -Force } }
+# (3.99.4) A ogni avvio, prima di tutto: un aggiornamento interrotto a metà (Chrome che chiude l'aiutante, il PC spento) non
+# lascia Chrome senza una versione da caricare. Lo scambio interrotto fra le due rinomine si finisce (la nuova è intera);
+# senza la nuova intera torna quella di prima; una copia a metà sopra la cartella si rifà; i resti si buttano.
+function Ripara {
+  if (Test-Path -LiteralPath $A_META) {
+    $da = if (Completa $EST_NUOVA) { $EST_NUOVA } elseif (Completa $EST_PRIMA) { $EST_PRIMA } else { '' }
+    if ($da) { Specchio $da $EST; Annota ('ripara: copia a metà rifatta da {0}' -f (Split-Path -Leaf $da)) }
+    Remove-Item -LiteralPath $A_META -Force
+  } elseif (-not (Completa $EST)) {
+    $da = if (Completa $EST_NUOVA) { $EST_NUOVA } elseif (Completa $EST_PRIMA) { $EST_PRIMA } else { '' }
+    if ($da) {
+      if (Test-Path -LiteralPath $EST) { ViaPrima $EST }
+      Rename-Item -LiteralPath $da -NewName 'estensione'
+      Annota ('ripara: estensione rimessa da {0}' -f (Split-Path -Leaf $da))
+    }
+  }
+  if ((Completa $EST) -and (Test-Path -LiteralPath $EST_NUOVA)) { Via $EST_NUOVA }
+  if (Test-Path -LiteralPath $CASA) { foreach ($x in @(Get-ChildItem -LiteralPath $CASA -Force -Filter 'estensione.via-*')) { Via $x.FullName } }
+}
 
 function Aggiorna($d, [string]$zip64) {
   if (-not (Test-Path -LiteralPath (Join-Path $EST 'manifest.json'))) { throw ('l''estensione non è installata in {0}: rilancia installa.cmd' -f $EST) }
   try { $byte = [Convert]::FromBase64String($zip64) } catch { throw 'lo zip non è leggibile' }
   if ($byte.Length -lt 4 -or $byte[0] -ne 0x50 -or $byte[1] -ne 0x4B) { throw 'non è uno zip' }
-  $prima = Join-Path $CASA 'estensione.prima'
+  $prima = $EST_PRIMA
   $g = [guid]::NewGuid().ToString('N')
   $zip = Join-Path $TEMP "psassist-agg-$g.zip"
   $tmp = Join-Path $TEMP "psassist-agg-$g"
@@ -254,29 +329,43 @@ function Aggiorna($d, [string]$zip64) {
     if ([string]$n.key -ne [string]$o.key) { throw 'lo zip non è di PS Assist (la chiave è diversa)' }
     if ([string]$n.version -ne [string]$d.versione) { throw ('lo zip è la {0}, non la {1}' -f $n.version, $d.versione) }
     if ((Versione $n.version) -le (Versione $o.version)) { throw ('la {0} non è più nuova della {1}' -f $n.version, $o.version) }
-    if (Test-Path -LiteralPath $prima) { Remove-Item -LiteralPath $prima -Recurse -Force }
-    # una cartella in uso non si rinomina: allora la si copia, e la nuova va sopra
+    # (3.99.4) 1. la nuova, intera, accanto: estensione.nuova, con installata.json di quella installata, manifest.json per
+    # ultimo (con lui è intera). Fin qui la cartella installata non si tocca.
+    Via $EST_NUOVA
+    $null = New-Item -ItemType Directory -Path $EST_NUOVA
+    Get-ChildItem -LiteralPath $nuova -Force | Where-Object { $_.Name -ne 'manifest.json' } | Copy-Item -Destination $EST_NUOVA -Recurse -Force
+    Prova 'copia'
+    if (Test-Path -LiteralPath (Join-Path $EST 'installata.json')) { Copy-Item -LiteralPath (Join-Path $EST 'installata.json') -Destination $EST_NUOVA -Force }
+    Copy-Item -LiteralPath (Join-Path $nuova 'manifest.json') -Destination $EST_NUOVA -Force
+    # 2. lo scambio: due rinomine. Fra l'una e l'altra (l'aiutante chiuso proprio lì) Ripara lo finisce al prossimo avvio.
+    ViaPrima $prima
     $rinominata = $true
-    try { Rename-Item -LiteralPath $EST -NewName 'estensione.prima' }
-    catch { $rinominata = $false; Copy-Item -LiteralPath $EST -Destination $prima -Recurse }
-    try {
-      if ($rinominata) { $null = New-Item -ItemType Directory -Path $EST }
-      # manifest.json per ultimo: «chi» dice la versione nuova solo a copia finita (prima, la vecchia o niente)
-      Get-ChildItem -LiteralPath $nuova | Where-Object { $_.Name -ne 'manifest.json' } | Copy-Item -Destination $EST -Recurse -Force
-      Copy-Item -LiteralPath (Join-Path $prima 'installata.json') -Destination $EST -Force
-      Copy-Item -LiteralPath (Join-Path $nuova 'manifest.json') -Destination $EST -Force
-    } catch {
-      # a metà: torna quella di prima
-      if ($rinominata) { Remove-Item -LiteralPath $EST -Recurse -Force -ErrorAction SilentlyContinue; Rename-Item -LiteralPath $prima -NewName 'estensione' }
-      else { Get-ChildItem -LiteralPath $prima | Copy-Item -Destination $EST -Recurse -Force -ErrorAction SilentlyContinue }
-      throw
+    try { Rename-Item -LiteralPath $EST -NewName 'estensione.prima' } catch { $rinominata = $false }
+    if ($rinominata) {
+      Prova 'scambio'
+      try { Rename-Item -LiteralPath $EST_NUOVA -NewName 'estensione' }
+      catch { Rename-Item -LiteralPath $prima -NewName 'estensione'; throw }
+    } else {
+      # una cartella in uso non si rinomina: la si copia in estensione.prima, e la nuova va sopra (con il segno «a metà»,
+      # che Ripara guarda se questo si interrompe)
+      Copy-Item -LiteralPath $EST -Destination $prima -Recurse
+      [IO.File]::WriteAllText($A_META, 'a metà')
+      Prova 'sopra'
+      Specchio $EST_NUOVA $EST
+      Remove-Item -LiteralPath $A_META -Force
+      Via $EST_NUOVA
     }
     # l'aiutante stesso: un intoppo qui non disfa l'estensione, già al suo posto
     try {
       $dove = Join-Path $CASA 'stampa'
       $sz = Join-Path $tmp 'stampa'
+      # (3.99.4: ognuno copiato accanto e poi messo al suo posto con una rinomina — interrotto a metà, resta quello di
+      # prima o quello nuovo, mai un host.ps1 tagliato che non parte più)
       foreach ($f in 'host.ps1', 'installa.ps1', 'disinstalla.cmd', 'ripristina.cmd') {
-        if (Test-Path -LiteralPath (Join-Path $sz $f)) { Copy-Item -LiteralPath (Join-Path $sz $f) -Destination $dove -Force }
+        if (Test-Path -LiteralPath (Join-Path $sz $f)) {
+          Copy-Item -LiteralPath (Join-Path $sz $f) -Destination (Join-Path $dove "$f.nuovo") -Force
+          Move-Item -LiteralPath (Join-Path $dove "$f.nuovo") -Destination (Join-Path $dove $f) -Force
+        }
       }
       $atteso = [regex]::Match([IO.File]::ReadAllText((Join-Path $sz 'installa.ps1')), '\$EXE_SHA256 = ''([0-9A-F]{64})''').Groups[1].Value
       $exe = Join-Path $sz 'SumatraPDF.exe'
@@ -288,9 +377,35 @@ function Aggiorna($d, [string]$zip64) {
     } catch { Annota ('aggiorna: i file della stampa non si rinnovano - {0}' -f $_.Exception.Message) }
   } finally {
     Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
-    Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+    try { Via $tmp } catch { Annota ('aggiorna: {0}' -f $_.Exception.Message) }
   }
   [string]$n.version
+}
+
+# installa.ps1 -Togli -Controlla -Solo <build>, per «togli»: '' se si può togliere, se no il motivo (al più 25 secondi).
+# stdin, stdout e stderr suoi: quelli di questo processo sono il filo con Chrome.
+function Controlla([string]$ins, [string]$solo) {
+  $si = New-Object Diagnostics.ProcessStartInfo
+  $si.FileName = Join-Path $PSHOME 'powershell.exe'
+  $si.Arguments = '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -Togli -Zitto -Controlla -Solo {1}' -f $ins, $solo
+  $si.UseShellExecute = $false
+  $si.CreateNoWindow = $true
+  $si.RedirectStandardInput = $true
+  $si.RedirectStandardOutput = $true
+  $si.RedirectStandardError = $true
+  $si.StandardOutputEncoding = New-Object Text.UTF8Encoding $false
+  $si.WorkingDirectory = $TEMP
+  $p = [Diagnostics.Process]::Start($si)
+  $p.StandardInput.Close()
+  $out = $p.StandardOutput.ReadToEndAsync()
+  $err = $p.StandardError.ReadToEndAsync()
+  if (-not $p.WaitForExit(25000)) { try { $p.Kill() } catch { }; return 'i controlli non hanno finito in 25 secondi' }
+  if ($p.ExitCode -eq 0) { return '' }
+  $righe = @(($out.Result + "`n" + $err.Result) -split "`r?`n" | Where-Object { $_.Trim() })
+  $r = $righe | Where-Object { $_ -match '^Non riuscito: ' } | Select-Object -Last 1
+  if ($r) { return ($r -replace '^Non riuscito: ', '').Trim() }
+  if ($righe.Count) { return [string]$righe[-1] }
+  "i controlli hanno detto no (codice $($p.ExitCode))"
 }
 
 $d = $null
@@ -303,7 +418,9 @@ try {
   # (e quelli di un aggiornamento fermato a metà: Chrome chiude l'aiutante, il finally non arriva)
   Get-ChildItem -LiteralPath $TEMP -Filter 'psassist-agg-*' -ErrorAction SilentlyContinue |
     Where-Object { $_.LastWriteTime -lt (Get-Date).AddMinutes(-10) } |
-    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+    ForEach-Object { $f = $_.FullName; try { Via $f } catch { Annota ('avvio: {0}' -f $_.Exception.Message) } }
+  # (3.99.4) un aggiornamento interrotto: Chrome ritrova sempre una versione intera
+  try { Ripara } catch { Annota ('ripara: {0}' -f $_.Exception.Message) }
   $in = [Console]::OpenStandardInput()
   $n = [BitConverter]::ToInt32((Leggi $in 4), 0)
   if ($n -le 0 -or $n -gt $MAX_MESSAGGIO) { throw 'messaggio di lunghezza impossibile' }
@@ -346,9 +463,14 @@ try {
       # fra 10 secondi (la risposta esce, Chrome lascia la cartella). Solo per le due build di PS Assist, coi loro ID
       # scritti qui (3.97.0: anche la build intera); installa.ps1 -Togli controlla la cartella prima di cancellare.
       if ($ORIGINE -cne $STAZIONE -and $ORIGINE -cne $COMPLETA) { throw 'domanda sconosciuta' }
-      $via = "Start-Sleep -Seconds 10; & '{0}' -Togli -Zitto" -f ((Join-Path $PSScriptRoot 'installa.ps1') -replace "'", "''")
+      $solo = if ($ORIGINE -ceq $STAZIONE) { 'infermeria' } else { 'completa' }
+      $ins = Join-Path $PSScriptRoot 'installa.ps1'
+      # (3.99.4) i controlli di -Togli adesso, prima di rispondere: un rifiuto arriva a chi ha chiesto, col suo motivo
+      $c = Controlla $ins $solo
+      if ($c) { throw $c }
+      $via = "Start-Sleep -Seconds 10; & '{0}' -Togli -Zitto -Solo {1}" -f ($ins -replace "'", "''"), $solo
       Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', ('"{0}"' -f $via) -WorkingDirectory $TEMP -WindowStyle Hidden
-      Annota 'togli: tutto via fra 10 secondi'
+      Annota "togli ($solo): controlli passati, tutto via fra 10 secondi (com'è andata: %TEMP%\psassist-disinstalla.log)"
       Rispondi @{ ok = $true }
     }
     default { throw 'domanda sconosciuta' }

@@ -3,7 +3,7 @@ rem PS Assist - installa la Stampa Infermeria, solo per questo utente, senza
 rem amministratore. E' "Installa Stampa Infermeria.cmd" di ps-assist-lettura.zip,
 rem cosi' com'e', dalla cartella pacchetto\infermeria (accanto ha l'estensione e
 rem stampa: non scarica niente). Tutto in %LOCALAPPDATA%\PSAssist; si toglie da
-rem sola dopo 12 ore. Guida: pacchetto\infermeria\LEGGIMI.txt.
+rem sola alle 20:30, se non resta installata. Guida: pacchetto\infermeria\LEGGIMI.txt.
 setlocal
 if not exist "%~dp0pacchetto\infermeria\Installa Stampa Infermeria.cmd" goto estrai
 if not exist "%~dp0pacchetto\infermeria\stampa\installa.ps1" goto estrai

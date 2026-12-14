@@ -22,7 +22,8 @@
  * `dici(passi, fine)`: com'è andata fin lì, a chi aspetta (il telefono: un evento nella sessione; la stazione: la risposta
  * a `disinstallaEsito`). Prima di togliersi la si dà per ultima, e si aspetta DIS_DETTO perché parta.
  * Un service worker che riparte a metà (DIS_SEGNO in storage.local) cancella di nuovo i dati e si toglie, senza dire niente.
- * La Stampa Infermeria che si toglie da sola alle 12 ore resta infermeria-sw.js (infSgombera): qui solo i pezzi in comune.
+ * La Stampa Infermeria che si toglie da sola (alle 20:30, se non resta installata) resta infermeria-sw.js (infSgombera): qui solo
+ * i pezzi in comune.
  * Le funzioni e l'ordine: test/nodo/disinstalla.mjs.
  */
 /* global annForse, annSpento: writable, ospite, cassaSvuota, corto */

@@ -16,7 +16,9 @@ rem Un criterio di gruppo che impone gli script firmati vince su -ExecutionPolic
 rem Bypass: installa.ps1 non partirebbe nemmeno, e Windows direbbe solo "non e'
 rem firmato digitalmente". Un comando (-Command) parte lo stesso, e lo guarda.
 set "PSA_CRITERIO="
-for /f "usebackq delims=" %%p in (`""%PSA_PS%" -NoLogo -NoProfile -Command "Get-ExecutionPolicy -Scope MachinePolicy; Get-ExecutionPolicy -Scope UserPolicy""`) do (
+rem (Un comando per volta: dentro for /f il punto e virgola separa come uno spazio, e i due insieme
+rem facevano solo un errore di PowerShell - il criterio non si vedeva mai. Visto sulla prova su Windows, 3.99.4.)
+for %%s in (MachinePolicy UserPolicy) do for /f "usebackq delims=" %%p in (`""%PSA_PS%" -NoLogo -NoProfile -Command "Get-ExecutionPolicy -Scope %%s""`) do (
   if /i "%%p"=="AllSigned" set "PSA_CRITERIO=%%p"
   if /i "%%p"=="Restricted" set "PSA_CRITERIO=%%p"
 )

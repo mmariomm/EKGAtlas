@@ -64,7 +64,7 @@ async function etichettaStampa({ testo, copie, dest, rid, misura, sta }) {
   // QUALE stazione: il suo numero; senza (un telefono di prima), solo se ce n'è una sola — mai indovinata
   let staId = "", staNome = dove.stazione;
   if (ds.includes("stazione")) {
-    const l = PsaArchivio.staNomi(await PsaArchivio.stazioniLeggi());
+    const l = (await PsaArchivio.staNomiLeggi());
     const id = typeof sta === "string" && /^[\w-]{1,24}$/.test(sta) ? sta : l.length === 1 ? l[0].id : "";
     if (!id) return { ok: false, errore: "Più stazioni sul PC: chiudi e riapri l'app del telefono. Niente stampato" };
     const c = l.find((x) => x.id === id);
