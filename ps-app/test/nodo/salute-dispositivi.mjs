@@ -63,7 +63,7 @@ check(h["un aggiornamento indietro, stessa serie"].stato.testo === "non ancora a
 check(h["sentita due ore fa"].stato.testo === "attiva" && /^ultimo segno di vita: (oggi|ieri) alle \d\d:\d\d$/.test(h["sentita due ore fa"].vita.testo), `sentita da poco: «attiva», «${h["sentita due ore fa"].vita.testo}»`);
 check(h["mai sentita"].stato === null && h["mai sentita"].vita.testo === "nessun segno di vita, finora", "mai sentita: nessuno stato, «nessun segno di vita, finora»");
 check(h["aggiornata a mano"].agg === `aggiornata ${ieriQ} (3.96.4 → 3.96.6)`, `aggiornata non da sola: «${h["aggiornata a mano"].agg}»`);
-check(h["tolta da sola, l'ha detto"].stato.testo === "disinstallata" && /^si è tolta da sola oggi alle \d\d:\d\d: 12 ore dopo l'installazione$|^si è tolta da sola ieri alle/.test(h["tolta da sola, l'ha detto"].vita.testo),
+check(h["tolta da sola, l'ha detto"].stato.testo === "disinstallata" && /^si è tolta da sola oggi alle \d\d:\d\d, all'ora scelta all'installazione$|^si è tolta da sola ieri alle/.test(h["tolta da sola, l'ha detto"].vita.testo),
   `il segno esplicito (andandosene l'ha detto): «disinstallata», «${h["tolta da sola, l'ha detto"].vita.testo}»`);
 check(h["scaduta: l'ora che aveva detto è passata"].stato.testo === "scaduta", `l'ora detta è passata, senza il segno: «scaduta», non «disinstallata» («${h["scaduta: l'ora che aveva detto è passata"].vita.testo}»)`);
 const senza = casi.filter(([n]) => n !== "tolta da sola, l'ha detto").flatMap(([, x, ref]) => [tel.salute(x, ref, ora, true), tel.salute(x, ref, ora, false), PA.salute(x, ref, ora, true)]);
@@ -167,7 +167,7 @@ await attendi(200); await giri(20);
 tolte = await medico.ev("stmTolteTel()");
 check(!att().some((c) => c.id === idA) && tolte.length === 1 && tolte[0].nome === "Infermeria" && tolte[0].tolta.come === "tolta" && tolte[0].tolta.fa < MIN && tolte[0].ver === "3.96.7" && tolte[0].solo === true,
   `la Stampa Infermeria che si toglie da sola e lo dice: via dall'elenco, e ricordata come «tolta» (${JSON.stringify(tolte)})`);
-check(/si è tolta da sola \(12 ore dopo l'installazione\)/.test(JSON.stringify(medico.ev("stm.registro"))), "il registro delle stazioni lo dice");
+check(/si è tolta da sola \(all'ora scelta all'installazione\)/.test(JSON.stringify(medico.ev("stm.registro"))), "il registro delle stazioni lo dice");
 // un'altra Stampa Infermeria che si toglie a Chrome chiuso: il PC del medico non la sente più, e l'ora che aveva detto passa — «scaduta»
 const inf2 = pc("inf2", { solo: true, prima: "globalThis.__fino = Date.now() + 12 * 3600e3; async function infFino() { return __fino; }" });
 const r2 = await collega(medico, inf2, "Infermeria OBI");

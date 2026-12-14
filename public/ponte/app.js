@@ -3660,8 +3660,8 @@
       // (3.96.9) disinstallata dal telefono («Disinstalla» in Dispositivi): il segno esplicito che si aspettava
       if (x.tolta.come === "telefono") return { stato: { tono: "no", testo: "disinstallata" }, vita: { tono: "", testo: `disinstallata dal telefono ${q}` }, agg, riga: "" };
       return x.tolta.come === "tolta"
-        ? { stato: { tono: "no", testo: o("disinstallata", "disinstallato") }, vita: { tono: "", testo: `${o("si è tolta", "si è tolto")} da sola ${q}: 12 ore dopo l'installazione` }, agg, riga: "" }
-        : { stato: { tono: "no", testo: "scaduta" }, vita: { tono: "", testo: `doveva togliersi da sola ${q} (12 ore dopo l'installazione): da allora non si sente` }, agg, riga: "" };
+        ? { stato: { tono: "no", testo: o("disinstallata", "disinstallato") }, vita: { tono: "", testo: `${o("si è tolta", "si è tolto")} da sola ${q}, all'ora scelta all'installazione` }, agg, riga: "" }
+        : { stato: { tono: "no", testo: "scaduta" }, vita: { tono: "", testo: `doveva togliersi da sola ${q} (l'ora scelta all'installazione): da allora non si sente` }, agg, riga: "" };
     }
     const fa = x.ultimo ? ora - x.ultimo : Infinity, zitta = !x.vivo && !!x.ultimo && fa >= SILENZIO;
     const vita = x.vivo ? { tono: "ok", testo: o("viva ora", "vivo ora") }
@@ -3736,7 +3736,7 @@
     const h = salute({ vivo: !tolta && !!y.presente, ultimo: fa.length ? ora - Math.min(...fa) : 0, ver, agg: aggDa(y.agg, ora), tolta }, ref, ora, true);
     const tipo = y.solo === true || (reg && reg.kind === "stazione") ? "Stampa Infermeria" : y.solo === false ? "PC · stazione" : "";
     const f = !tolta ? foglioDi(y.ultimo) : null;
-    const fino = !tolta && Number.isFinite(y.finoTra) && y.finoTra > 0 ? `si toglie da sola ${quando(ora + y.finoTra)}` : "";
+    const fino = !tolta && y.tieni === true ? "resta installata: non si toglie da sola" : !tolta && Number.isFinite(y.finoTra) && y.finoTra > 0 ? `si toglie da sola ${quando(ora + y.finoTra)}` : "";
     return `<div class="dsp dsta${tolta ? " via" : ""}"><div class="d1"><span class="em" aria-hidden="true">🖨️</span><b>${esc(String(y.nome || "Stazione di stampa").slice(0, 40))}</b>${
       tipo ? `<span class="dtipo">${tipo}</span>` : ""}${ver ? `<span class="dver">v${esc(ver)}</span>` : ""}</div><div class="d2 ${h.vita.tono}">${
       h.stato ? pillola({ ok: "qui", warn: "altro" }[h.stato.tono] || "no", h.stato.testo) : ""}<i></i>${esc(h.vita.testo)}</div>${
@@ -4297,7 +4297,7 @@
     if (q.chrome === false) f.push("Toglila a mano su quel PC: chrome://extensions, «Rimuovi».");
     // (3.97.0) la build intera caricata da uno zip estratto (niente installata.json): quella cartella l'aiutante non la tocca
     if (q.disco === "avviata" && tipo === "pc" && q.installata === false) f.push("Cartelle su disco: l'aiutante di stampa sta cancellando la sua; la cartella da cui Chrome caricava PS Assist (uno zip estratto) resta, e si cancella a mano.");
-    else if (q.disco === "avviata") f.push("Cartelle su disco: le sta cancellando l'aiutante di stampa.");
+    else if (q.disco === "avviata") f.push("Cartelle su disco: l'aiutante di stampa ha controllato la cartella e ha cominciato a cancellarla; se ci è riuscito non lo so ancora. Su quel PC guarda che %LOCALAPPDATA%\\PSAssist non ci sia più (com'è andata è scritto in %TEMP%\\psassist-disinstalla.log); se c'è, la toglie " + (tipo === "sta" ? "«Disinstalla Stampa Infermeria.cmd»" : "disinstalla.cmd") + ".");
     else if (q.disco === "senza") f.push("Cartelle su disco: su quel PC non c'è l'aiutante di stampa; la cartella da cui Chrome la caricava resta, e si cancella a mano.");
     else if (q.disco === "no") f.push(`Sul disco resta la cartella di PS Assist: si toglie con ${cmd} su quel PC.`);
     else f.push(`Cartelle su disco: non so; se restano, si tolgono con ${cmd} su quel PC.`);
@@ -5812,7 +5812,7 @@
     const hh = (fra) => { const x = new Date(Date.now() + fra); return `${String(x.getHours()).padStart(2, "0")}:${String(x.getMinutes()).padStart(2, "0")}`; };
     const stato = (s) => {
       const vivo = "presente" in s ? s.presente : uno && typeof uno.presente === "boolean" ? uno.presente : null;
-      return [vivo === true ? "risponde" : vivo === false ? "non risponde" : "", Number.isFinite(s.fra) ? `si toglie alle ${hh(s.fra)}` : ""].filter(Boolean).join(" · ");
+      return [vivo === true ? "risponde" : vivo === false ? "non risponde" : "", s.tieni === true ? "resta installata" : Number.isFinite(s.fra) ? `si toglie alle ${hh(s.fra)}` : ""].filter(Boolean).join(" · ");
     };
     // (3.98.5) sotto ogni voce le sue stampanti, coi nomi che il medico ha dato loro: «Etichette: Sala rossa etichette (Zebra ZD421)»
     const voce = (k, nome, sotto, on, stp) => `<button type="button" class="voce${on ? " on" : ""}" data-a="dove" data-d="${esc(k)}" aria-pressed="${on}"><b>${on ? "✓ " : ""}${esc(nome)}</b>${sotto ? `<span>${esc(sotto)}</span>` : ""}${stp ? `<span class="dovest">${esc(stp)}</span>` : ""}</button>`;
