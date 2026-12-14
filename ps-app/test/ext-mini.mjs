@@ -110,7 +110,8 @@ const segueZero = async (w) => {
 };
 const swDi = async (c) => c.serviceWorkers().find((w) => w.url().endsWith("bg.js")) || c.waitForEvent("serviceworker", { timeout: 15000 });
 const relay = await avviaRelay({});
-const versoRelay = (w) => w.evaluate((u) => chrome.storage.local.set({ "ponte.host": u }).then(() => Promise.all([ponteAvvia(), stmAvvia(), stzAvvia()])), relay.url);
+// (3.99.3: la Stampa Infermeria non carica più ponte-sw.js — niente ponteAvvia lì)
+const versoRelay = (w) => w.evaluate((u) => chrome.storage.local.set({ "ponte.host": u }).then(() => Promise.all([typeof ponteAvvia === "function" ? ponteAvvia() : null, stmAvvia(), stzAvvia()])), relay.url);
 
 // ---- il PC del medico, col gestionale ----
 const A = createMock({ seedConfirmed: true });
@@ -264,7 +265,8 @@ await staSw.evaluate(() => staCaricato).catch(() => {});
   const pg = await staCtx.newPage();
   await pg.goto(URL_PAZ);
   await sospendi(2500);
-  check(!(await pg.$("#psassist-tabella")) && !(await pg.$("#psassist-host")) && viste.length === 1, "interruttore spento: niente nella pagina, nessuna richiesta");
+  const senzaStile = () => viste.filter((x) => !/\.css$/.test(x));   // (il foglio di stile della pagina d'esempio: lo chiede la pagina, non noi)
+  check(!(await pg.$("#psassist-tabella")) && !(await pg.$("#psassist-host")) && senzaStile().length === 1, `interruttore spento: niente nella pagina, nessuna richiesta (${JSON.stringify(senzaStile())})`);
   await staSw.evaluate(() => chrome.storage.local.set({ "infermeria.tabella": true }));
   await pg.reload();
   await pg.waitForSelector("#psassist-tabella", { state: "attached", timeout: 15000 }).catch(() => null);
@@ -274,7 +276,7 @@ await staSw.evaluate(() => staCaricato).catch(() => {});
   const t = await pg.evaluate(() => { const r = document.getElementById("psassist-tabella")?.shadowRoot; return r ? { schede: [...r.querySelectorAll("[data-tbtab]")].map((x) => x.textContent), lab: /Laboratorio/.test(r.textContent), carica: !!r.querySelector("[data-tbrefcar]") } : null; });
   check(!!t && JSON.stringify(t.schede) === '["Esami"]' && t.lab && t.carica, `montata, solo «Esami», il laboratorio e «⭳ Carica i referti» (${JSON.stringify(t)})`);
   check(!(await pg.$("#psassist-host")), "nessun pannello, nessuna pill");
-  const dopo = viste.slice(1);
+  const dopo = senzaStile().slice(1);
   check(dopo.length >= 2 && dopo.every((x) => x === `GET ${URL_PAZ}` || /^GET https:\/\/smarthealth\.multimedica\.it\/sa4rcs\/restrict\/RcsAccessiRisultatiElenco\.do\?RCS_ACCESSO_ID=\d+$/.test(x)),
     `all'apertura solo GET delle finestre Risultati (${dopo.length - 1}), nessun referto (${JSON.stringify(dopo)})`);
   const pagina = await pg.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)].filter((k) => /psassist/i.test(k)));
