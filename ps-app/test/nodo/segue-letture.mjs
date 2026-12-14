@@ -38,6 +38,9 @@ const S26 = leggi("src/core/26-stato-esami-vitali.js");
 const MEMSTATO = taglia(S26, "  function statoTutti()", "  // La pagina del paziente letta adesso.");
 const EC = taglia(leggi("src/core/16-esiti-carrello.js"), "  const FALLITI = ", "  // Che cosa la pagina dice del laboratorio");
 const APERTURA = taglia(leggi("src/core/54-tabella-esami.js"), "  function letturaApertura(", "  // «Apri» solo su un documento");
+// (3.99.4: l'identità di una lettura da sé — i nomi come li confronta la scheda clinica, le funzioni vere di 14)
+const S14 = leggi("src/core/14-storico-risultati.js");
+const NOMI14 = taglia(S14, "  const normNome = ", "  // La scheda di un paziente nell'archivio") + taglia(S14, "  function nomiCompatibili(", "  // Fra le schede in archivio");
 
 // ---- un PC con il gestionale finto: `pagine` (url → doc), le richieste contate
 function pc() {
@@ -47,8 +50,9 @@ function pc() {
   const D = class extends Date { constructor(...a) { if (a.length) super(...a); else super(ora); } static now() { return ora; } };
   const pagine = new Map(), richieste = [], salvati = new Set(), archivio = [];
   const pazienti = [{ ep: "7", name: "ROSSI MARIO", pk: "cf:imp7", url: URL_P("7") }];
-  const fetchDoc = async (u) => { richieste.push(u); const d = pagine.get(u); if (!d) throw new Error("HTTP 404"); return { doc: d, url: u }; };
-  const fetchPdf = async (u) => { richieste.push(u); return { blob: { arrayBuffer: async () => new ArrayBuffer(16) } }; };
+  // (la finestra Risultati del gestionale finto è una tabella AFC: td.AFCDataTD — senza, non è la pagina attesa)
+  const fetchDoc = async (u) => { richieste.push(u); const d = pagine.get(u); if (!d) throw new Error("HTTP 404"); return { doc: { querySelector: (q) => (q === "td.AFCDataTD" && d.rows ? {} : null), ...d }, url: u }; };
+  const fetchPdf = async (u, o = {}) => { richieste.push(u); if (o.budget) o.budget.get = (o.budget.get || 0) + 1; return { blob: { arrayBuffer: async () => new ArrayBuffer(16) } }; };
   const ask = async (m) => {
     if (m.t === "listRef") return { ok: true, cached: Object.fromEntries(m.ids.filter((id) => salvati.has(id)).map((id) => [id, 1])) };
     if (m.t === "cacheRef") { salvati.add(m.id); return { ok: true, size: m.size }; }
@@ -63,11 +67,11 @@ function pc() {
     "classify", "findEpisodeId", "esitiModel", "firmaLab", "refertoTipo", "nelPortale", "segnaPortale", "parseRisultati", "cfImpronta", "prelievoComeTabella",
     "chiaveArchivio", "segnaChiave", "mettiInScheda", "testoPdf", "identitaReferto", "bufB64", "testoAuto", "LAVORO", "PONTE_VALORI", "PONTE_CARTELLA",
     "PONTE_TERAPIA", "PONTE_ACCETTA", "PONTE_LISTA", "risMeta", "document", "staScrivendo", "motoreOvunque", "segnaErrore", "PANNELLO", "now", "nomeEsame", "minDa", "hhmm", "esc", "attesaTesto"];
-  const F = new Function(...nomi, MEMSTATO + EC + S27 + STUB + `
+  const F = new Function(...nomi, NOMI14 + MEMSTATO + EC + S27 + STUB + `
 return { segueRiassunto, segueEsegui, segAvvista, segImpronta, segRisLetto, segScriviChi, serveLab, labLetto, setOp: (x) => { SEG_OP = x; }, scriviStato, statoDi, leggiStatoPagina };`)(
     store, store, "stato.v1", 24 * 3600e3, 150, D, "autoCarica.v1", () => true, { href: O + "/sa4pso/restrict/menuPso.do", origin: O }, () => pazienti, fetchDoc, fetchPdf, ask,
     (d) => d.tipo || "patient", (d) => d.ep, (d) => d.esiti || [], (d) => d.firma || "", (e) => e.tipo, () => false, () => {},
-    (d) => ({ rows: d.rows || [], scartate: [] }), () => "imp7", (meta) => ({ cf: "imp7", meta }), (t) => "cf:" + t.cf, () => {}, async (k, t) => { archivio.push(k); if (t) archivio.push(t); },
+    (d) => ({ rows: d.rows || [], scartate: [] }), () => "imp7", (meta) => ({ cf: "imp7", meta }), (t) => "cf:" + t.cf, () => {}, async (k, t, fondi) => { archivio.push(k); const d = fondi ? fondi(null, t) : t; if (d) archivio.push(d); return { ok: true }; },
     async () => ({ righe: ["REFERTO RX TORACE", "ROSSI MARIO"] }), () => ({ esito: "ignota" }), () => "x", () => false, null, null, null, null, null, null,
     (e) => ({ id: e.id || "", url: e.url, label: e.label || "", exams: e.exams || [], when: e.when || "", ts: e.ts || 0, rid: e.rid || "" }), { tipo: "patient" }, () => "", () => false, () => {}, null, () => "", (s) => s, () => 0, () => "", (s) => s, () => "");
   F.setOp("M123");
@@ -217,7 +221,7 @@ console.log("\nsegue-letture (d) · ↻ Rileggi legge sempre, fuori dal tetto");
   const pieno = { storia: Array.from({ length: 30 }, (_, i) => P.ora() - (i + 1) * 100e3) };
   const d = SW.decidi({ acceso: true, schede: 1, input: P.ora(), ...pieno, ...P.F.segueRiassunto(P.ora()) }, P.ora());
   P.F.segRisLetto("7", "A1", [{ nome: "X", valore: "1" }], URL_R("A1"));
-  check(!d.fai && /30 letture/.test(d.perche) && P.F.statoDi("7").seg.ris.A1, "30 letture da sé nell'ultima ora: da sé niente, ma ↻ ha letto e segnato");
+  check(!d.fai && /30 richieste/.test(d.perche) && P.F.statoDi("7").seg.ris.A1, "30 richieste da sé nell'ultima ora: da sé niente, ma ↻ ha letto e segnato");
   const C = SW.C;
   check(C.GAP === 60e3 && C.JITTER === 15e3 && C.MAX_ORA === 30, "(il tetto: 60 s + 0–15 s, 30 l'ora)");
 }

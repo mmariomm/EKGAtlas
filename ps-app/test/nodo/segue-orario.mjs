@@ -53,7 +53,7 @@ console.log("\nsegue-orario (a) · la tabella di verità: ogni cancello da solo"
     ["21 minuti senza un suo gesto", { input: ORA - 21 * MIN }, /20 minuti/],
     ["una lettura già in corso", { corre: ORA - 10e3 }, /già in corso/],
     ["una lettura meno di un minuto fa", { storia: [ORA - 40e3], prossimo: ORA + 25e3 }, /al minuto/],
-    ["30 letture nell'ultima ora", { storia: Array.from({ length: 30 }, (_, i) => ORA - (i + 1) * 115e3) }, /30 letture/],
+    ["30 richieste (GET) nell'ultima ora", { storia: Array.from({ length: 30 }, (_, i) => ORA - (i + 1) * 115e3) }, /30 richieste/],
   ];
   for (const [cosa, x, re] of righe) {
     const d = S.decidi(base(x), ORA);
@@ -82,7 +82,7 @@ console.log("\nsegue-orario (b) · le priorità, e la lista da sé");
   const dl = S.decidi(lista, ORA);
   check(dl.fai && dl.fai.k === "lista" && dl.fai.url === URL_L, "un esame dovrebbe essere pronto, nessuna lista da 10 minuti: la lista, la sua (solo MVPG)");
   const presto = S.decidi(base({ ...lista, lista: { ...lista.lista, ts: ORA - 3 * MIN } }), ORA);
-  check(!presto.fai && presto.quando === ORA + MIN, "una lista caricata (da lui) 3 minuti fa: aspetta che ne siano passati 4");
+  check(!presto.fai && presto.quando === ORA + 2 * MIN, "una lista caricata (da lui) 3 minuti fa: aspetta che ne siano passati 5 (il medico: «ogni 5 o 10 minuti»)");
   const nonAncora = S.decidi(base({ miei: [{ ...lista.miei[0], dovuto: ORA + 7 * MIN }] }), ORA);
   check(!nonAncora.fai && nonAncora.quando === ORA + 7 * MIN, "l'esame non dovrebbe essere ancora pronto (i tempi veri): la prossima occasione è quella");
   const filtrata = S.decidi(base({ ...lista, lista: { ts: ORA - 10 * MIN, url: "", k: "bassa" } }), ORA);
@@ -172,13 +172,13 @@ console.log("\nsegue-orario (e) · il service worker vero: spento zero richieste
   await giro(); await giri(20);
   check(!mandati.length && disco.local["segue.acceso"] === undefined, "di norma spento: il giro non chiede niente a nessuna scheda");
   const acceso = await manda({ t: "segueAccendi", acceso: true });
-  check(acceso.ok && acceso.stato.acceso && /riconosco 1 paziente tuo · 0 letture/.test(acceso.stato.testo), `acceso dal menu: «${acceso.stato.testo}»`);
+  check(acceso.ok && acceso.stato.acceso && /riconosco 1 paziente tuo · 0 richieste/.test(acceso.stato.testo), `acceso dal menu: «${acceso.stato.testo}»`);
   await giro(); await giri(20);
   check(mandati.length === 1 && mandati[0].k === "paziente" && mandati[0].url === URL_P("7"), "acceso: una richiesta, la pagina del suo paziente, dalla sua scheda del gestionale");
   await giro(); await giri(20);
   check(mandati.length === 1, "subito dopo: niente (una al minuto)");
   const st = await manda({ t: "segueStato" });
-  check(/1 lettura nell'ultima ora · ultima \d\d:\d\d/.test(st.stato.testo) && st.stato.registro.length >= 2, `la riga di stato («${st.stato.testo}») e il Registro`);
+  check(/1 richiesta nell'ultima ora · ultima \d\d:\d\d/.test(st.stato.testo) && st.stato.registro.length >= 2, `la riga di stato («${st.stato.testo}») e il Registro`);
   check(st.stato.registro.every((l) => !/\b7\b|M123/.test(l.replace(/^\d\d:\d\d/, ""))), "nel Registro nessun paziente, nessun codice");
   // un indirizzo fuori forma (un modulo, un'altra origine): mai mandato
   ora += 5 * MIN;

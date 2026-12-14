@@ -1347,7 +1347,7 @@ evidenza finché non lo apri.
 
 **⋯ → Nel gestionale · Aggiorna da solo · i miei pazienti** (spento di norma): acceso, gli esami e i referti
 dei **tuoi** pazienti si leggono da soli quando arrivano, così aprendoli è già tutto lì — al più una richiesta
-al minuto, 30 l'ora (regola 15). Sotto l'interruttore: «riconosco N pazienti tuoi · N letture nell'ultima
+al minuto, 30 l'ora (regola 15). Sotto l'interruttore: «riconosco N pazienti tuoi · N richieste nell'ultima
 ora · ultima 14:32», o perché è fermo. I tuoi pazienti sono quelli col tuo nome nella colonna Medico: il
 nome si impara la prima volta che prendi in carico un paziente («Presa in carico», in quella scheda), o lo
 scegli lì sotto («Chi sei nella colonna Medico?», fra i nomi dell'ultima lista); «Non sono io» lo dimentica.
@@ -3281,10 +3281,24 @@ col nome soltanto (mai mentre scrive).
     ogni livello ripartiva da zero e il tetto vero era 6+6×6 = **43 richieste**. Lo stesso
     difetto era rimasto nel service worker, per i referti, ed è corretto anche lì. Ora è uno solo,
     passato ai livelli sotto.) Annullare la stampa (Esc, ✕) **ferma davvero** la caccia; «→ Avanti»
-    ferma quella del documento che salti.
+    ferma quella del documento che salti. **Un referto letto da sé** («Aggiorna da solo», che il medico
+    non ha cliccato) segue la regola stretta della Stampa Infermeria: dopo il rinvio della pagina, al più
+    **due passi**, presi solo dal meta refresh e dai `src` di frame/iframe/embed/object, e solo se sono un
+    documento (`INF_PDF`, o un percorso `.pdf`) e non un indirizzo che scrive o esce — mai un link, un
+    modulo, un `window.open`, il testo di uno script, la replica del visualizzatore: al più **3 GET**,
+    contate tutte nel tetto.
 13. **Un paziente alla volta**: per ordinare devi essere sulla sua pagina, e ogni dato salvato
     (valori, referti, registro, code di conferma) è legato al suo episodio — letto sotto un altro
-    episodio semplicemente non esiste.
+    episodio semplicemente non esiste. **Una lettura che il medico non ha cliccato** («Aggiorna da
+    solo», regola 15) gira in una scheda che può mostrare un ALTRO paziente: la sua identità non viene
+    mai dalla pagina di quella scheda (né il nome, né la chiave della scheda clinica), ma dal **lavoro**
+    — l'episodio per cui è stata chiesta e il nome che l'elenco dei pazienti (la lista dell'area, la sua
+    pagina) dà a quell'episodio. Va solo nella scheda clinica già legata all'episodio, o in quella che
+    viene dall'episodio (il codice fiscale della finestra, se no quel nome); si **aggiunge** a una scheda
+    salvata dello stesso episodio (o dello stesso codice fiscale con un nome in comune) e **non la
+    sostituisce mai**; al minimo dubbio (un altro codice fiscale, un altro nome, una scheda di un altro
+    episodio) niente si scrive, la finestra non risulta letta, l'errore va nel registro degli errori e
+    quel paziente esce dalle letture da sé per il turno.
 14. **Dove finisce il contenuto clinico, detto con precisione.** Dei pazienti *conosciuti*
     restano solo nome, episodio, indirizzo della pagina e colore del triage, al massimo 60 e per 24 ore, con
     **⋯ → Dimentica i dati…** per cancellare tutto. I fogli che la scheda di un ordine ha letto
@@ -3362,15 +3376,26 @@ col nome soltanto (mai mentre scrive).
     che la sua scheda ha caricato (solo `menuPso.do?MVPG=PsoPazientiAmbulatorio`, niente filtri), quando un
     suo esame in attesa dovrebbe essere pronto secondo i tempi veri (`tempi.v1`: gli ultimi 40 per tipo; finché
     sono meno di 8, POC 15, laboratorio 40, ECG/consulenza 10, immagini 60 minuti) e nessuna lista si è
-    caricata da 4 minuti; se la testata dice un'altra area, niente si scrive e la lista da sé si ferma.
+    caricata da 5 minuti (il medico: «ogni 5 o 10 minuti»); un esame che aspetta da più del suo tempo
+    atteso più un'ora (una lastra in ritardo, una richiesta annullata) non fa più rileggere niente — la riga
+    sotto il paziente dice «non più seguito», e ↻ Rileggi resta; se la testata dice un'altra area, niente si
+    scrive e la lista da sé si ferma.
     Rileggerla non cambia l'area (si cambia solo da PsoPsoImposta, regola 23) e passa dagli stessi cancelli di
     ogni lettura (regola 19). **Il tetto**: una richiesta automatica al minuto (più 0–15 secondi a caso), al più
-    30 l'ora, una alla volta; in quest'ordine: (a), (b), (c). **Mai** con un ordine al lavoro o in coda, un
+    30 l'ora — **ogni GET** conta, anche i passi di un referto (al più 3, regola 12) —, una alla volta, anche
+    fra le schede (un segno nella memoria del PC), e ogni lettura ha 75 secondi in tutto: allo scadere la GET in
+    volo si interrompe e niente altro parte, prima che il service worker (90 secondi) la dia per persa; in
+    quest'ordine: (a), (b), (c). **Mai** con un ordine al lavoro o in coda, un
     carrello aperto, il medico che scrive, una scheda del gestionale che si carica, la scheda dietro del
     telefono al lavoro, il PC in pausa per un altro utente, dopo 20 minuti senza un suo gesto nel gestionale;
-    la pagina d'accesso lo ferma finché non se ne carica una normale. Non riuscita: quel paziente aspetta 5,
-    10, 20, 40 minuti; tre di fila, tutto fermo 15 minuti; la pagina di un altro episodio toglie quel paziente
-    per il turno e va nel registro degli errori. **↻ Rileggi** legge sempre, subito, fuori dal tetto. Ogni
+    **una risposta che non è la pagina attesa** — la pagina d'accesso, un «Denied», un rinvio fuori
+    dall'ospedale (o la rete che non arriva), HTTP 401/403 — lo ferma tutto finché il medico non carica lui
+    una pagina normale del gestionale (con la testata «connesso come»: una finestra Risultati aperta a parte,
+    la pagina della dimissione, un «Denied» non dicono chi è connesso e non cambiano niente). Non riuscita:
+    quel paziente aspetta 5, 10, 20, 40 minuti; tre di fila, tutto fermo 15 minuti; una finestra Risultati
+    (o un referto) che non si lascia leggere 2 volte esce dal giro, «solo a mano», e il paziente torna a
+    leggersi come gli altri; la pagina di un altro episodio, o una lettura di identità dubbia (regola 13),
+    toglie quel paziente per il turno e va nel registro degli errori. **↻ Rileggi** legge sempre, subito, fuori dal tetto. Ogni
     lettura, da qualunque parte, lascia lo stesso segno («letta alle»: la pagina, la finestra Risultati, la
     firma del laboratorio, il PDF salvato): niente si legge due volte, e aprire un suo paziente dopo un arrivo
     già letto non chiede niente al gestionale. Per gli altri pazienti niente parte a tempo, come sempre.
