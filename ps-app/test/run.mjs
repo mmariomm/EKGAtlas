@@ -3300,7 +3300,7 @@ async function scenarioPdfFermato() {
   const fetch = (u, init) => Promise.resolve(new Response(new ReadableStream({
     start(c) { c.enqueue(new TextEncoder().encode("%PDF-1.4\n")); init.signal.addEventListener("abort", () => c.error(init.signal.reason)); } }),
   { status: 200, headers: { "content-type": "application/pdf" } }));
-  const fetchPdf = prendi("fetchPdf", { location: { href: `${O}/sa4pso/x`, origin: O }, StopError, cancelloMotore: async () => {}, TIMEOUT_MS: 20000, fetch });
+  const fetchPdf = prendi("fetchPdf", { location: { href: `${O}/sa4pso/x`, origin: O }, StopError, cancelloMotore: async () => {}, TIMEOUT_MS: 20000, fetch, INFERMERIA: false, infPorta: () => {}, infRinvio: () => {} });   // (3.99.3: la porta della build Infermeria, spenta come nella build del medico)
   const ctl = new AbortController();
   const p = fetchPdf(`${O}/sa4pso/RcsStampaEtichetteLISHMIMU.do?RICHIESTA_ID=1`, { signal: ctl.signal });
   setTimeout(() => ctl.abort(), 100);

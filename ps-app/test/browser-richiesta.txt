@@ -43,3 +43,4 @@ richiesta 2026-12-13T17:55Z-63 (3.99.0: Esc/F2 dopo le lettere, la bozza, la Con
 richiesta 2026-12-13T18:40Z (3.99.1: il «↓» fino al portale, ext-storico con le finestre lette)
 2026-12-13 3.99.2: la testata del telefono in due righe al più su ogni schermata (lo stato del PC sotto il titolo), telefono-testata nel giro
 2026-12-13 3.99.3: la Stampa Infermeria con la Tabella esami (solo Esami, sola lettura, per operatore) e la mappa condivisa; la Tabella senza i pulsanti delle richieste — ext-mini ed ext-stazione nuove
+richiesta 2026-12-14 (3.99.3, secondo giro: la stazione col suo ripetitore, ext-mini ed ext-stazione; run.mjs [pdf-fermato] con la porta spenta)
