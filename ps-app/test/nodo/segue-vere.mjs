@@ -303,12 +303,16 @@ console.log("\nsegue-vere (5) · un referto letto da sé: solo documenti, ogni G
     { tag: "a", attrs: { href: `${O}/sa4/restrict2/StampaReport.do?ccsForm=Stampa&Update=1` } },
     { tag: "form", attrs: { action: `${O}/sa4/restrict2/report.do?Update=Conferma` } },
     { tag: "a", attrs: { href: `${O}/sa4/restrict2/report.pdf.do?stampa=1` } },
+    // (una pagina del gestionale che nella query ha get_pdf o il mimetype: non è un documento — infDocumento, MVPG)
+    { tag: "iframe", attrs: { src: `${O}/sa4pso/restrict/menuPsoEpisodio.do?MVPG=PsoRichiestaCreaRcs&r=get_pdf` } },
+    { tag: "iframe", attrs: { src: `${O}/sa4pso/restrict/menuPsoEpisodio.do?MVPG=PsoEpisodio&mimetype=application/pdf` } },
     { tag: "iframe", attrs: { src: SERV } },
   ], testo: "window.open('/sa4/restrict2/stampa.do?x=1')" }) });
   server.set(new URL(SERV).href, { pdf: true });
   const r = await P.F.segueEsegui({ k: "ref", ep: "100", id: "R1", url: URL_F("R1"), sistema: "HL7RIS", label: "RX", when: "" });
   check(r.ok && r.req === 2 && chieste.length === 2 && chieste[1] === new URL(SERV).href, `il rinvio e l'iframe che è il documento: 2 GET, contate 2 (${chieste.map((u) => u.replace(O, "")).join(" → ")})`);
   check(!chieste.some((u) => /Stampa|Update|report|window|stampa\.do/i.test(u)), "mai il link, il modulo, il testo dello script");
+  check(!chieste.some((u) => /MVPG=/.test(u.replace(URL_F("R1"), ""))), "mai una pagina del gestionale (un MVPG) presa per documento perché la query dice get_pdf o application/pdf");
   // una catena di pagine che rimandano ad altre pagine-documento: al più 3 GET
   reset();
   const Q = pc();
