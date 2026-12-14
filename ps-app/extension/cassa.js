@@ -67,7 +67,7 @@ async function cassaTogli(nome) {
   if (!db) { cassaMemoria().delete(nome); return; }
   await cassaFai("readwrite", (s) => { s.delete(nome); return null; });
 }
-// Tutta la cassa via (la Stampa Infermeria alla fine delle sue 12 ore, infermeria-sw.js): chiusa, e cancellata.
+// Tutta la cassa via (la Stampa Infermeria alle sue 20:30, infermeria-sw.js): chiusa, e cancellata.
 async function cassaSvuota() {
   const db = await cassaDb().catch(() => null);
   if (!db) { cassaMemoria().clear(); return; }

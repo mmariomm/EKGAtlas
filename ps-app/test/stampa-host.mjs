@@ -198,7 +198,8 @@ function chiedi(input, { esce = 0, dorme = 0, coda = "", pagine = 0, pezzi = 0, 
 const pdf = (testo, kb = 0, box = "0 0 142 71") => Buffer.concat([Buffer.from(`%PDF-1.4\n% ${testo}\n1 0 obj << /Type /Page /MediaBox [${box}] >> endobj\n`, "latin1"), Buffer.alloc(kb * 1024, 0x41), Buffer.from("\n%%EOF\n")]);
 const argomenti = () => (existsSync(join(APP, "argomenti.txt")) ? readFileSync(join(APP, "argomenti.txt"), "utf8").trim().split("\n") : []);
 const togliArgomenti = () => rmSync(join(APP, "argomenti.txt"), { force: true });
-const temporanei = () => readdirSync(TMP).filter((f) => /^psassist-/.test(f));
+// (psassist-disinstalla.log no: è il registro di com'è andata una disinstallazione, 3.99.4 — resta apposta)
+const temporanei = () => readdirSync(TMP).filter((f) => /^psassist-/.test(f) && f !== "psassist-disinstalla.log");
 const traccia = () => (existsSync(TRACCIA) ? readFileSync(TRACCIA, "utf8").trim().split("\n").filter(Boolean) : []);
 const azzeraTraccia = () => rmSync(TRACCIA, { force: true });
 const foglio = (stampante, extra = {}) => ({ t: "stampa", tipo: "etichette", stampante, pdf: pdf("x").toString("base64"), ...extra });
@@ -606,6 +607,8 @@ for (const [cosa, env, re] of [
   const r = installa({}, true);
   check(r.status === 0 && /Fatto\..*tolta/.test(r.out) && Object.keys(registro()).length === 0 && !existsSync(join(CASA, "PSAssist")) && temporanei().length === 0,
     `disinstalla.cmd: via le due chiavi, %LOCALAPPDATA%\\PSAssist (copia, SumatraPDF, registro, estensione ed estensione.prima) e i fogli temporanei, controllato (got ${r.out.trim().split("\n").slice(-1)})`);
+  const logDis = existsSync(join(TMP, "psassist-disinstalla.log")) ? readFileSync(join(TMP, "psassist-disinstalla.log"), "utf8") : "";
+  check(/a mano  NON tolta: non cancello niente/.test(logDis) && /a mano  tolta: /.test(logDis), "com'è andata, ogni volta (anche i rifiuti), in %TEMP%\\psassist-disinstalla.log");
   const dis = readFileSync(join(root, "stampa/disinstalla.cmd"), "utf8");
   check(/installa\.ps1" -Togli/.test(dis) && !/reg delete/i.test(dis), "disinstalla.cmd lo fa fare a installa.ps1 -Togli (PowerShell, con la verifica), non a reg.exe");
   // (copiato nella cartella che toglie: cmd legge il file una riga alla volta, e
