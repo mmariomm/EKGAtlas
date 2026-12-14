@@ -3364,7 +3364,8 @@ stesso pezzo di codice, `public/ponte/app.js` e `54-tabella-esami.js`, uguale ca
     ferma quella del documento che salti. **Un referto letto da sé** («Aggiorna da solo», che il medico
     non ha cliccato) segue la regola stretta della Stampa Infermeria: dopo il rinvio della pagina, al più
     **due passi**, presi solo dal meta refresh e dai `src` di frame/iframe/embed/object, e solo se sono un
-    documento (`INF_PDF`, o un percorso `.pdf`) e non un indirizzo che scrive o esce — mai un link, un
+    documento — la stessa prova della Stampa Infermeria, `infDocumento`: il **percorso** (`INF_PDF`, o `.pdf`),
+    della query solo `mimetype=application/pdf`, mai un passo con un `MVPG` — e non un indirizzo che scrive o esce — mai un link, un
     modulo, un `window.open`, il testo di uno script, la replica del visualizzatore: al più **3 GET**,
     contate tutte nel tetto.
 13. **Un paziente alla volta**: per ordinare devi essere sulla sua pagina, e ogni dato salvato
