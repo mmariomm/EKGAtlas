@@ -16,6 +16,9 @@
  * sessione, in una nuova, dopo un riavvio del service worker e di Chrome) → fatta una; il mondo cambiato → «Non
  * inviata» col perché, niente scritto; un dubbio ferma solo la fila di quel paziente; un PC per volta; il PC che
  * misura da sé i 10 minuti contro un telefono con l'orologio sbagliato; e quando il PC c'è, tutto come prima.
+ * (3.99.4) La terapia a scatole: le scatole lette dal modulo (campiRigaTer, 85-terapia.js), «Conferma per …» VERO
+ * (confermaFarmaco) senza PC → in coda; da sola entro 10 minuti, nel registro della terapia, «Chiedi al PC» → «già
+ * fatta»; dopo 10 minuti «Invia ora»; l'area sbagliata e il pulsante «Terapia» spento → «Ferma: …», mai da sé.
  * Nomi inventati. (npm run test:nodo)
  */
 import { readFileSync } from "node:fs";
@@ -24,7 +27,9 @@ import { fileURLToPath } from "node:url";
 import { webcrypto } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import vm from "node:vm";
-import { discoNuovo, swNuovo } from "./chrome-finto.mjs";
+import { discoNuovo, swNuovo, leggi } from "./chrome-finto.mjs";
+import { parse, pezzi } from "./dom-modulo.mjs";
+import { paginaTerapie } from "../fixtures/terapie.mjs";
 
 let ko = 0, ok = 0;
 const check = (c, m) => { if (c) { ok++; console.log("  ✓ " + m); } else { ko++; console.log("  ✗ " + m); } };
@@ -68,6 +73,10 @@ function schede(M) {
     terapiaSotto: async (url, ep, paz, x) => {
       M.schedeTerapia = (M.schedeTerapia || 0) + 1;   // (ogni giro: una scheda dietro sulla Terapia)
       if (M.area) return { ok: false, area: M.area, testo: "il gestionale è su un'altra area" };
+      // (il pulsante «Terapia» spento: la scheda si ferma prima di ogni clic — senzaPulsanteTer — e il service worker,
+      // ponteTerapiaFatto, lo segna `spento` solo in quella fase; qui la risposta già segnata)
+      if (M.spento) return { ok: false, spento: true, perche: "pulsante spento", testo: M.spento };
+      if (x.voce && x.voce.campi) M.scatole = (M.scatole || []).concat([x.voce]);
       if (M.incerto.has("terapia")) { M.fatte.push("terapia? " + ep); return { ok: false, incerto: true, testo: "dopo «Conferma» non vista" }; }
       if (JSON.stringify(x.visti) !== JSON.stringify(M.righe[ep] || [])) return { ok: false, testo: "le terapie sul PC non sono più quelle viste sul telefono: rileggi" };
       M.fatte.push("terapia " + ep + " " + x.voce.descr);
@@ -181,13 +190,17 @@ const avanti = (ms) => { for (const pc of Object.values(R.pcs)) pc.sw.ora += ms;
 
 // ------------------------------------------------------------------ il telefono: la coda VERA
 const SORG = pezzo("  const DISCO_K = ", "  async function discoScrivi") + pezzo("  function scritturaInVolo() {", "  // Le domande che aspettano")
-  + pezzo("  // --------------------------------- la coda delle modifiche proprie", "  // ---- fine coda");
-const ESPORTA = ["azCarica", "azApplica", "azChip", "foglioCoda", "azTogliPc", "gMetti", "gInvia", "gOra", "gChiedi", "gElimina", "gStato", "gCarteDi", "gDi", "gOffline", "scritturaInVolo", "azScadute", "oraMisurata"];
+  + pezzo("  // --------------------------------- la coda delle modifiche proprie", "  // ---- fine coda")
+  // (la terapia a scatole, 3.99.4: la riga della terapia, la dose in una riga, e «Conferma per …» — com'è nell'app)
+  + pezzo("  const testoOpz = ", "  // ---- fine della riga della terapia ----")
+  + pezzo("  async function confermaFarmaco(ep) {", "  async function caricaEsiti(");
+const ESPORTA = ["azCarica", "azApplica", "azChip", "foglioCoda", "azTogliPc", "gMetti", "gInvia", "gOra", "gChiedi", "gElimina", "gStato", "gCarteDi", "gDi", "gOffline", "scritturaInVolo", "azScadute", "oraMisurata",
+  "confermaFarmaco", "terIniziali", "terRiempiDose", "terMancano"];
 function telefono(cassaM) {
   const X = { avvisi: [], liste: 0, ordini: 0, terapie: [], cartelle: [], visti: [] };
   const S = { pcs: [{ id: "pcA", nome: "Box 3", ver: "3.99.4" }, { id: "pcB", nome: "Box 7", ver: "3.99.4" }], coppia: null, canale: null, fase: "pronta", pari: true, scarto: 0, azioni: [],
     mappa: null, mappaPc: null, mappaVista: null, azMemo: "", pazienti: [{ ep: "E1", nome: "ROSSI MARIO", breve: "ROSSI M." }, { ep: "E2", nome: "BIANCHI ANNA", breve: "BIANCHI A." }],
-    triage: null, codaFoglio: false, attese: new Map(), coda: new Map(), ordini: new Map(), cbozze: new Map(), cstato: new Map(), acc: new Map(), terArea: new Map() };
+    triage: null, codaFoglio: false, attese: new Map(), coda: new Map(), ordini: new Map(), cbozze: new Map(), cstato: new Map(), acc: new Map(), terArea: new Map(), terapie: new Map(), tf: null };
   const W = {
     S, P: PC, esc, localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, senzaCassa: false, crypto: webcrypto, TEMPO: 30e3, document: { visibilityState: "visible", activeElement: null },
     setInterval: () => 0, Date: { now: () => T.ora + R.telOra },
@@ -200,7 +213,7 @@ function telefono(cassaM) {
     aggiornaRiga: () => {}, aggiornaLista: async () => { X.liste++; }, aggiornaOrdini: () => { X.ordini++; },
     ordineVisto: (o) => S.ordini.set(o.id, o), terapieDalPc: (ep, d) => X.terapie.push([ep, d]), caricaTerapie: () => {}, cartellaDalPc: (ep, d) => X.cartelle.push([ep, d]),
     terAreaMetti: (ep, e) => S.terArea.set(ep, e), nuovoRq: () => rnd(12), nonSo: (cosa) => `Non so se ${cosa} è andata a buon fine`,
-    PEZZO: 3000, b64: (u) => Buffer.from(u).toString("base64"), ATTESA_STAMPA: 130e3, perRete: () => 0,
+    PEZZO: 3000, b64: (u) => Buffer.from(u).toString("base64"), ATTESA_STAMPA: 130e3, perRete: () => 0, ATTESA_TERAPIA: 130e3, errDa,
     chiedi: async (cmd, args, tempo, auto, o = {}) => {
       if (!R.su) throw Object.assign(new Error("Senza rete: niente mandato al PC"), { nonInviata: true });
       const msg = { id: ++R.id, cmd, ...args, ...(auto ? { auto: true } : {}), ...(o.rq ? { rq: o.rq } : {}) };
@@ -688,6 +701,109 @@ console.log("\n(3.99.4) da sola si riprova solo quando il PC non si è raggiunto
   tel.S.azioni.splice(tel.S.azioni.indexOf(a), 1);
   R.su = true;
   await nuovaSessione(A);
+}
+
+// ================================================================== 13. la terapia a scatole nella coda
+console.log("\n(3.99.4) la terapia a scatole (i campi del modulo del gestionale) nella coda: la stessa strada, coi suoi registri");
+{
+  // le scatole come il PC le legge dal modulo vero (campiRigaTer, 85-terapia.js, sulla pagina Terapia d'esempio)
+  const S85 = leggi("src/core/85-terapia.js");
+  const F = pezzi(S85, ["normTer", "ugualeTer", "campoTer", "vociTer", "OPZ_TER_MAX", "TECNICI_TER", "TESTO_TER", "titoloColonnaTer", "scrittaCampoTer", "campiRigaTer"],
+    "const terT = () => {}; class Event { constructor(type) { this.type = type; } }");
+  const doc = parse(paginaTerapie({ ep: "700003", nome: "ROSSI MARIO", salvate: [{ descr: "PARACETAMOLO 1000 MG FL", qta: "1", um: "fl", via: "ev", dil: "", continua: false, bisogno: false, freq: "", durata: "1", prog: "101" }] }));
+  const campi = F.campiRigaTer(doc.querySelector('form[name="EpisodioTerapia"]'), "2");
+  check(campi.length >= 10 && campi.some((c) => c.k === "NOTE") && campi.some((c) => c.k === "SOMMINISTRAZIONE_VIA"), `(le scatole dal modulo: ${campi.map((c) => c.k).join(" · ")})`);
+  const SPENTO = leggi("src/core/85-terapia.js").match(/const TERAPIA_SPENTA = "([^"]+)"/)[1];
+  // «＋ Farmaco» e «Conferma per …» sul telefono, VERI (confermaFarmaco): il PC non risponde → nella coda
+  const conferma = async (descr, toccati = {}) => {
+    tel.S.terapie.set("E1", { ep: "E1", righe: A.M.righe.E1.map((p) => ({ prog: p, descr: "X" })), opz: { um: [], via: [], dil: [] }, campi, pref: [] });
+    const val = tel.f.terIniziali(campi);
+    val.DESCRIZIONE = descr;
+    tel.f.terRiempiDose(campi, val, new Set());
+    Object.assign(val, toccati);
+    tel.S.tf = { ep: "E1", val, toccati: new Set(Object.keys(toccati)), rq: "", stato: "", esito: null };
+    check(tel.f.terMancano(campi, val).length === 0, `(«${descr}»: niente manca nelle scatole)`);
+    const n = tel.S.azioni.length;
+    await tel.f.confermaFarmaco("E1");
+    return tel.S.azioni.length === n + 1 ? tel.S.azioni.at(-1) : null;
+  };
+  const rqDi = async (id) => (await A.sw.ev("ponteTerapiaRqTutti()"))[id];
+  const chiediPc = (a) => consegna("pcA", { id: ++R.id, cmd: "esitoScrittura", di: "terapiaAggiungi", numero: a.id, nato: a.quando + R.telOra });
+  const quante = (d) => A.M.fatte.filter((f) => f === "terapia E1 " + d).length;
+
+  // a. senza PC: in coda, con le scatole; il PC torna entro 10 minuti → da sola, una volta, nel registro della terapia
+  R.su = false;
+  const a = await conferma("furosemide 20 mg", { NOTE: "in 2 minuti" });
+  check(!!a && a.kind === "terapia" && a.cmd === "terapiaAggiungi" && a.stato === "attesa" && a.args.voce.nuovo === true && a.args.voce.campi.NOTE === "in 2 minuti"
+    && a.args.voce.qta === "20" && a.args.voce.um && a.args.voce.um.t === "mg" && tel.S.tf === null && tel.X.avvisi.some(([t]) => /Terapia in attesa di invio/.test(t)),
+    `«Conferma» senza PC: in coda con le scatole (${JSON.stringify(a && a.args.voce.campi)}), «Terapia in attesa di invio»`);
+  avanti(3 * MIN);
+  R.su = true;
+  await tel.f.gInvia(); await fine(tel);
+  const r1 = await rqDi(a.id);
+  check(a.stato === "salvata" && quante("FUROSEMIDE 20 MG") === 1 && (A.M.scatole || []).at(-1).campi.NOTE === "in 2 minuti" && (A.M.scatole || []).at(-1).nuovo === true,
+    "il PC torna dopo 3 minuti: partita da sola, fatta una volta, e la scheda dietro ha avuto le scatole (NOTE compresa) — il PC le ha accettate (ponteTerapiaVoce)");
+  check(r1 && r1.fase === "fatto" && r1.esito && r1.esito.ok === true, `nel registro della terapia (ponte.terapia.rq): ${JSON.stringify(r1)}`);
+  const x1 = await chiediPc(a);
+  check(x1.ok && x1.dati.esito === "fatto", `«Chiedi al PC» su quel numero: «fatto» (${JSON.stringify(x1.dati)})`);
+  via(tel);
+
+  // b. fatta, la risposta persa: «Da controllare»; «Chiedi al PC» → «Inviata (era già fatta)», niente rifatto
+  R.su = false;
+  const b = await conferma("ondansetron 4 mg");
+  R.su = true; R.perdi = true;
+  await tel.f.gInvia(); await fine(tel);
+  R.perdi = false;
+  check(b.stato === "dubbio" && quante("ONDANSETRON 4 MG") === 1, "fatta sul PC, la risposta persa per strada: «Da controllare»");
+  const sch = A.M.schedeTerapia;
+  await tel.f.gChiedi(b.id);
+  check(b.stato === "salvata" && quante("ONDANSETRON 4 MG") === 1 && A.M.schedeTerapia === sch && tel.X.avvisi.some(([t]) => /Inviata: Terapia: ONDANSETRON 4 MG.*\(era già fatta\)/.test(t)),
+    "«Chiedi al PC»: «Inviata … (era già fatta)» — dal registro, nessuna scheda dietro, niente rifatto");
+  via(tel);
+
+  // c. il PC torna dopo 10 minuti: ferma; «Invia ora» → una volta
+  R.su = false;
+  const c = await conferma("metoclopramide 10 mg");
+  avanti(11 * MIN);
+  R.su = true;
+  const n0 = R.consegne.length;
+  await tel.f.gInvia(); await fine(tel);
+  check(c.stato === "attesa" && R.consegne.length === n0 && /^Ferma: tocca per inviare/.test(tel.f.gStato(c)) && quante("METOCLOPRAMIDE 10 MG") === 0,
+    `dopo 11 minuti: niente da sola — «${tel.f.gStato(c)}»`);
+  tel.f.gOra(c.id);
+  await finche(() => c.stato === "salvata", 6000);
+  check(c.stato === "salvata" && quante("METOCLOPRAMIDE 10 MG") === 1, "«Invia ora»: partita col numero di prima, fatta una volta");
+  via(tel);
+
+  // d. il gestionale su un'altra area, e il pulsante «Terapia» spento (paziente in sola lettura): «Ferma: …», mai da sé
+  for (const [caso, metti, togli, frase] of [
+    ["un'altra area", () => { A.M.area = { k: "ps", da: "Alta intensità", a: "Bassa" }; }, () => { delete A.M.area; }, /^Ferma: Sul PC è aperta l'area «Alta intensità»/],
+    ["il pulsante «Terapia» spento", () => { A.M.spento = SPENTO; }, () => { delete A.M.spento; }, /^Ferma: il gestionale mostra questo paziente in sola lettura: il pulsante «Terapia» è spento/],
+  ]) {
+    R.su = false;
+    const d = await conferma("ketorolac 30 mg");
+    metti();
+    R.su = true;
+    const f0 = quante("KETOROLAC 30 MG");
+    await tel.f.gInvia(); await fine(tel);
+    const sch = A.M.schedeTerapia;
+    for (let i = 0; i < 3; i++) { avanti(30e3); await tel.f.gInvia(); await fine(tel); }
+    check(d.stato === "attesa" && d.ferma && frase.test(tel.f.gStato(d)) && /Invia ora/.test(testo(tel.f.gCarteDi("E1"))) && A.M.schedeTerapia === sch && quante("KETOROLAC 30 MG") === f0,
+      `${caso}: «${tel.f.gStato(d).slice(0, 110)}…», con «Invia ora» — niente premuto, e non riprova da sola`);
+    const r = await rqDi(d.id), x = await chiediPc(d);
+    check(r && r.fase === (caso === "un'altra area" ? "area" : "spento") && !r.esito && x.ok && x.dati.esito === "mai",
+      `…il numero resta aperto (registro: fase «${r && r.fase}»), e «Chiedi al PC» direbbe «mai fatta» (${x.dati && x.dati.errore})`);
+    togli();
+    await tel.f.gInvia(); await fine(tel);
+    check(d.stato === "attesa" && quante("KETOROLAC 30 MG") === f0, "…tolto l'intoppo sul PC: ancora niente da sé");
+    tel.f.gOra(d.id);
+    await finche(() => d.stato === "salvata", 6000);
+    check(d.stato === "salvata" && quante("KETOROLAC 30 MG") === f0 + 1, "…«Invia ora»: lo stesso numero, fatta una volta");
+    via(tel);
+  }
+  const SWT = SW.slice(SW.indexOf('if (msg.t === "ponteTerapiaFatto"'));
+  check(/else if \(!ok && esito\.perche === "pulsante spento" && w && \(w\.fase === "apro" \|\| w\.fase === "rileggo"\)\) esito\.spento = true;/.test(SWT),
+    "(ponteTerapiaFatto: `spento` solo dalla scheda dietro ferma prima di ogni clic — come l'area)");
 }
 
 console.log(`\ntelefono-coda-gestionale: ${ok} ✓, ${ko} ✗`);
