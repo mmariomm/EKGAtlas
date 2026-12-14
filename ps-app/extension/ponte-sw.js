@@ -956,6 +956,7 @@ async function ponteEsitoScrittura(s, d) {
       const m = await reg.tutti(), x = m[rq];
       r = x && x.esito && typeof x.esito === "object" ? finita(x.esito)
         : x && x.fase === "area" ? esito("mai", "il gestionale era su un'altra area: niente premuto")
+        : x && x.fase === "spento" ? esito("mai", "il pulsante «Terapia» era spento (paziente in sola lettura): niente premuto")
         : x ? esito("dubbio")
         : esito(ponteRegistroCopre(m, { n: 60, ms: PONTE_REGISTRO }, nato) ? "mai" : "ignoto");
     }
@@ -2691,6 +2692,16 @@ async function ponteTerapiaAggiungiOra(ep, rq, v, visti) {
     await ponteTerapiaRqScrivi(rq, { ep, fase: "area" }).catch(() => {});
     return { ok: false, riprova: true, area: e.area, errore: `Non confermata. ${ponteTerapiaAreaTesto(e.area)}`, ...dati };
   }
+  if (e.spento) {
+    // (3.99.4) Il pulsante c'è ma è spento: il gestionale mostra il paziente in sola lettura. Come l'area: fermata prima di
+    // ogni clic, niente premuto — il numero NON si chiude (`riprova`): aperto il paziente com'è giusto, lo stesso numero
+    // si rifà da capo, coi suoi controlli. Mai da sé: la coda del telefono la ferma («Ferma: …», gFermaDa).
+    ponteTerapiaErrore("pulsante spento", false, dalPc);
+    ponteNota(`Terapia di ${paz} ${dalPc ? "da «Farmaci» sul PC" : "dal telefono"}: non confermata, il pulsante «Terapia» è spento (paziente in sola lettura)`);
+    await ponteScriviStato();
+    await ponteTerapiaRqScrivi(rq, { ep, fase: "spento" }).catch(() => {});
+    return { ok: false, riprova: true, spento: true, errore: `Non confermata: ${e.testo || "il pulsante «Terapia» sul PC è spento"}`, ...dati };
+  }
   return fatto({ ok: false, errore: `Non confermata: ${e.testo || "la pagina Terapia sul PC non risponde"}`, ...dati }, e.gia ? "già confermata" : e.perche || e.testo);
 }
 // Ogni scheda del gestionale (non quelle di sottofondo) dice se la Terapia di
@@ -3520,6 +3531,9 @@ function ponteDaPagina(msg, sender, reply) {
       // del paziente o, tenuta, prima del «Prescrizione»: niente premuto, quindi lo stesso numero si può rifare)
       const ar = ponteTerapiaArea(msg.area);
       if (!ok && ar && w && (w.fase === "apro" || w.fase === "rileggo")) esito.area = ar;
+      // (il pulsante «Terapia» o «Prescrizione» c'è ma spento — il paziente in sola lettura, senzaPulsanteTer in
+      // 76-ponte-gestionale.js —: anche questo solo prima di ogni clic, niente premuto — il numero resta aperto)
+      else if (!ok && esito.perche === "pulsante spento" && w && (w.fase === "apro" || w.fase === "rileggo")) esito.spento = true;
       const l = w ? ponteTerapiaPulita(msg.lettura) : null;
       if (l && l.ep === w.ep) esito.lettura = l;
       if (ok && cosa === "cerca") esito.voci = (Array.isArray(msg.voci) ? msg.voci : []).filter((x) => typeof x === "string").map((x) => x.slice(0, 200)).slice(0, 40);

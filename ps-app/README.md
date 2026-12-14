@@ -1901,8 +1901,8 @@ che non può leggere niente: cifrato da un capo all'altro, nessun dato su nessun
   paziente finché non decidi. **Da sola si riprova solo per un intoppo di strada** (3.99.4): il PC non raggiunto, la
   sessione chiusa prima che partisse, il PC occupato con un altro lavoro, il gestionale sul PC chiuso, alla pagina
   d'accesso o da ricaricare — «non adesso», aspetta dentro i suoi minuti. **Quando il PC ha guardato e non l'ha fatta
-  adesso** — l'area sbagliata (con «Passa il PC all'area …» sulla carta), un altro utente nel gestionale (il PC in
-  pausa), la porta dei minuti — **resta ferma**: «**Ferma:** <perché>», con «Invia ora», finché non tocchi; mai da sé
+  adesso** — l'area sbagliata (con «Passa il PC all'area …» sulla carta), il pulsante «Terapia» spento (il paziente in
+  sola lettura: sotto), un altro utente nel gestionale (il PC in pausa), la porta dei minuti — **resta ferma**: «**Ferma:** <perché>», con «Invia ora», finché non tocchi; mai da sé
   (fino alla 3.99.3 una terapia sull'area sbagliata si rimandava ogni 3/10/30/60 secondi per 10 minuti, una scheda della
   Terapia dietro a ogni giro, e partiva da sola appena l'area del PC cambiava). Ogni altro no del PC (dimesso, non
   trovato, di sola lettura, un altro nome…): «Non inviata: <perché>», con «OK». **Una scrittura partita** (cifrata e
@@ -2979,9 +2979,15 @@ senza la tendina») — poi **Prepara nel gestionale** (o Ctrl+Invio).
   **il pulsante c'è ma è spento** (`terapiaSpenta`) → **«…il gestionale mostra questo paziente in sola lettura: il
   pulsante «Terapia» è spento. Aprilo sul PC: se è grigio anche lì, non dipende da PS Assist.»**; **il pulsante non
   c'è** → la frase di sempre. Un pulsante spento non si preme **mai** (`linkTerapia` non lo dà, anche se avesse il
-  suo indirizzo). Il caso — «altra area», «pulsante spento», «pulsante assente», mai il paziente — va nel Registro
+  suo indirizzo). Acceso o spento lo dice **un solo giudizio**, `pulsanteAcceso` (10-pagine.js: `myButtonDisable`,
+  `disabled`, `aria-disabled="true"`, un href «#», vuoto o `javascript:`), lo stesso degli ordini e della Tabella
+  (`patientModel`). Come per l'area, il numero della terapia **resta aperto** (`riprova`, `ponte.terapia.rq` alla fase
+  «spento»): niente premuto; dalla coda del telefono «**Ferma:** …», mai da sé, e «Chiedi al PC» risponde «mai fatta».
+  Il caso — «altra area», «pulsante spento», «pulsante assente», mai il paziente — va nel Registro
   degli errori («terapia pulsante») e nella traccia, così la prossima registrazione dice quale è stato. Pagina
-  d'esempio: `esempi-gestionale/paziente-sola-lettura.html`; prova: `test/nodo/terapia-area.mjs`.
+  d'esempio: `esempi-gestionale/paziente-sola-lettura.html`; prove: `test/nodo/terapia-area.mjs`, e la terapia a
+  scatole nella coda del telefono (entro 10 minuti da sola, dopo con «Invia ora», l'area e il pulsante spento «Ferma»,
+  «Chiedi al PC») in `test/nodo/telefono-coda-gestionale.mjs`.
 - **Le scatole della terapia (3.99.4)** — deciso dal medico: «dammi tutte le scatole da riempire quando inserisco
   terapia, e quella del testo diventa descrizione. Ma non devi cercare o abbinare la descrizione ad un farmaco in
   prontuario». Vedi [Le scatole della terapia](#le-scatole-della-terapia-3994).
