@@ -359,8 +359,13 @@ function Aggiorna($d, [string]$zip64) {
     try {
       $dove = Join-Path $CASA 'stampa'
       $sz = Join-Path $tmp 'stampa'
+      # (3.99.4: ognuno copiato accanto e poi messo al suo posto con una rinomina — interrotto a metà, resta quello di
+      # prima o quello nuovo, mai un host.ps1 tagliato che non parte più)
       foreach ($f in 'host.ps1', 'installa.ps1', 'disinstalla.cmd', 'ripristina.cmd') {
-        if (Test-Path -LiteralPath (Join-Path $sz $f)) { Copy-Item -LiteralPath (Join-Path $sz $f) -Destination $dove -Force }
+        if (Test-Path -LiteralPath (Join-Path $sz $f)) {
+          Copy-Item -LiteralPath (Join-Path $sz $f) -Destination (Join-Path $dove "$f.nuovo") -Force
+          Move-Item -LiteralPath (Join-Path $dove "$f.nuovo") -Destination (Join-Path $dove $f) -Force
+        }
       }
       $atteso = [regex]::Match([IO.File]::ReadAllText((Join-Path $sz 'installa.ps1')), '\$EXE_SHA256 = ''([0-9A-F]{64})''').Groups[1].Value
       $exe = Join-Path $sz 'SumatraPDF.exe'

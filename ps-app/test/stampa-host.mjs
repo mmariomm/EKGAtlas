@@ -579,6 +579,10 @@ for (const [cosa, env, re] of [
   check(Object.keys(registro()).length === 2, "(prima: installata)");
   const bloccato = installa({ PSA_REG_BLOCCATO: "1" }, true);
   check(bloccato.status === 1 && /Non riuscito: resta ancora: HKCU/.test(bloccato.out), `il registro che non si lascia toccare: non dice «Fatto», e dice che cosa resta (got ${bloccato.out.trim().split("\n").slice(-1)})`);
+  // (3.99.4) qualcosa non è andato via: i due segni restano, e disinstalla.cmd rilanciato la riconosce ancora
+  check(existsSync(join(DOVE, "installa.ps1")) && existsSync(join(DOVE, "host.ps1")) && !existsSync(join(DOVE, "SumatraPDF.exe")) && /errori: HKCU/.test(bloccato.out),
+    "…e i due segni (stampa\\installa.ps1, host.ps1) restano per ultimi: si può rilanciare; l'errore è detto");
+  rmSync(join(DOVE, "installa.ps1"), { force: true }); rmSync(join(DOVE, "host.ps1"), { force: true });
   mkdirSync(DOVE, { recursive: true });
   writeFileSync(join(DOVE, "SumatraPDF.exe"), "#!/bin/sh\n# SUMATRA-FINTO-GIUSTO\nexit 1\n");
   writeFileSync(join(CASA, "PSAssist", "stampa.log"), "riga\n");
@@ -614,8 +618,9 @@ for (const [cosa, env, re] of [
     "installa.cmd: «Estrai prima lo zip» se manca installa.ps1, e Unblock-File sulla sua cartella (un comando, non uno script)");
   // Un criterio di gruppo AllSigned vince su -ExecutionPolicy Bypass: installa.ps1
   // non partirebbe nemmeno. installa.cmd lo chiede prima, con un comando.
-  const pre = ins.indexOf("Get-ExecutionPolicy -Scope MachinePolicy; Get-ExecutionPolicy -Scope UserPolicy"), lancio = ins.indexOf("-File \"%~dp0installa.ps1\"");
-  check(pre > 0 && pre < lancio && /-Command "Get-ExecutionPolicy/.test(ins) && /"AllSigned"/.test(ins) && /"Restricted"/.test(ins)
+  // (3.99.4: uno per volta — «;» dentro for /f separa come uno spazio: insieme davano solo un errore, provato su Windows)
+  const pre = ins.indexOf("for %%s in (MachinePolicy UserPolicy) do for /f"), lancio = ins.indexOf("-File \"%~dp0installa.ps1\"");
+  check(pre > 0 && pre < lancio && /-Command "Get-ExecutionPolicy -Scope %%s""`\)/.test(ins) && !/Get-ExecutionPolicy[^\r\n`]*;/.test(ins) && /"AllSigned"/.test(ins) && /"Restricted"/.test(ins)
     && /Da chiedere all'IT: firmare host\.ps1 e installa\.ps1/.test(ins) && /exit \/b 1/.test(ins.slice(pre, lancio)) && !/Get-ExecutionPolicy/.test(readFileSync(join(root, "stampa/installa.ps1"), "utf8")),
   "installa.cmd guarda il criterio sugli script (-Command \"Get-ExecutionPolicy\") prima di lanciare installa.ps1, e dice che cosa chiedere all'IT");
 }
