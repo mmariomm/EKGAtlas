@@ -160,6 +160,11 @@ function Scollega([string]$link) { if (Test-Path -LiteralPath $link) { [IO.Direc
 # la regola delle 20:30, scritta qui di nuovo (non presa da installa.ps1): la prima 20:30 almeno un'ora dopo
 function Attesa2030([datetime]$t) { $x = $t.Date.AddHours(20.5); if (($x - $t).TotalMinutes -lt 60) { $x = $x.AddDays(1) }; $x }
 function DaMs([long]$ms) { [DateTimeOffset]::FromUnixTimeMilliseconds($ms).LocalDateTime }
+# (dopo la 3.99.4) Il registro delle disinstallazioni: quante righe di quel tipo («aiutante (infermeria)  tolta», …). La riga
+# dell'esito la scrive il processo che toglie DOPO aver cancellato (prima guarda i file temporanei): la cartella sparisce un
+# attimo prima. Chi la vuole la aspetta (al più `$secondi`), non la legge al volo — così era fallita una volta, in CI.
+function RigheLog([string]$re) { if (-not [IO.File]::Exists($LOGDIS)) { return 0 }; ([regex]::Matches([IO.File]::ReadAllText($LOGDIS), $re)).Count }
+function AspettaRiga([string]$re, [int]$prima, [int]$secondi = 30) { $null = Aspetta { (RigheLog $re) -gt $prima } $secondi; if ([IO.File]::Exists($LOGDIS)) { [IO.File]::ReadAllText($LOGDIS) } else { '' } }
 
 $L1 = Join-Path $ZIPDIR '1 - Installa PC completo del medico.cmd'
 $L2 = Join-Path $ZIPDIR '2 - Installa Stampa Infermeria.cmd'
@@ -319,9 +324,11 @@ try {
   $r = Script (Join-Path $STAMPA 'installa.ps1') @('-Togli', '-Zitto')
   Check ($r.codice -eq 0 -and -not (Test-Path -LiteralPath $CASA) -and -not (Chiavi) -and (Canarini) -and (Get-Content -LiteralPath $LOGDIS -Raw -Encoding UTF8) -match 'senza finestre  tolta') "installa.ps1 -Togli -Zitto (la copia installata, che cancella sé stessa): via PSAssist e le due chiavi, i canarini ci sono, annotato (got $(Breve $r.testo))"
   $r = Lancia $L1
+  $n0 = RigheLog 'aiutante \(completa\)  tolta'; $i0 = RigheLog 'aiutante \(completa\)  inizio: '
   $t = Chiedi '{"t":"togli"}'
   $via = Aspetta { -not (Test-Path -LiteralPath $CASA) } 60
-  Check ($t.r -and $t.r.ok -and $via -and -not (Chiavi) -and (Canarini) -and (Get-Content -LiteralPath $LOGDIS -Raw -Encoding UTF8) -match 'aiutante \(completa\)  tolta') "dal telefono («togli», build intera): ok, e entro 60 s via PSAssist e le chiavi, annotato in TEMP (got $($t.r | ConvertTo-Json -Compress))"
+  $logd = AspettaRiga 'aiutante \(completa\)  tolta' $n0
+  Check ($t.r -and $t.r.ok -and $via -and -not (Chiavi) -and (Canarini) -and (RigheLog 'aiutante \(completa\)  tolta') -gt $n0 -and (RigheLog 'aiutante \(completa\)  inizio: ') -gt $i0) "dal telefono («togli», build intera): ok, e entro 60 s via PSAssist e le chiavi, annotato in TEMP («inizio», poi «tolta») (got $($t.r | ConvertTo-Json -Compress); registro=[$(Breve (($logd -split "`n" | Select-Object -Last 3) -join ' | '))])"
   $r = Lancia $L1
   $r = Lancia $L3
   Check ($r.testo -match 'Fatto\.' -and -not (Test-Path -LiteralPath $CASA) -and -not (Chiavi) -and (Canarini)) "«3 - Disinstalla.cmd»: «Fatto», via tutto (got $(Breve $r.testo))"
@@ -368,12 +375,13 @@ try {
   $t = Chiedi '{"t":"togli"}' $COMPLETA
   Start-Sleep -Seconds 13
   Check ($t.r -and $t.r.ok -eq $false -and (Tutto $CASA) -eq $foto) "la build intera che chiede di togliere la Stampa Infermeria: ok:false, niente toccato (got $($t.r | ConvertTo-Json -Compress))"
+  $n0 = RigheLog 'aiutante \(infermeria\)  tolta'; $i0 = RigheLog 'aiutante \(infermeria\)  inizio: '
   $t = Chiedi '{"t":"togli"}' $STAZIONE
   $via = Aspetta { -not (Test-Path -LiteralPath $CASA) } 60
-  $logd = if (Test-Path -LiteralPath $LOGDIS) { Get-Content -LiteralPath $LOGDIS -Raw -Encoding UTF8 } else { '' }
+  $logd = AspettaRiga 'aiutante \(infermeria\)  tolta' $n0
   $resta = if (Test-Path -LiteralPath $CASA) { @(Get-ChildItem -LiteralPath $CASA -Recurse -Force -ErrorAction SilentlyContinue | Select-Object -First 5 | ForEach-Object { $_.FullName.Substring($CASA.Length) }) -join ', ' } else { '' }
   # (sul no, che cosa manca: la cartella e quello che c'è ancora dentro, le chiavi, i canarini, le ultime righe del registro)
-  Check ($t.r -and $t.r.ok -and $via -and -not (Chiavi) -and (Canarini) -and $logd -match 'aiutante \(infermeria\)  tolta') "la Stampa Infermeria si toglie (le 20:30, o «Disinstalla»): ok, e via tutto entro 60 s, annotato (got $($t.r | ConvertTo-Json -Compress); via=$via chiavi=$(Chiavi) canarini=$(Canarini) resta=[$resta] registro=[$(Breve (($logd -split "`n" | Select-Object -Last 4) -join ' | '))])"
+  Check ($t.r -and $t.r.ok -and $via -and -not (Chiavi) -and (Canarini) -and (RigheLog 'aiutante \(infermeria\)  tolta') -gt $n0 -and (RigheLog 'aiutante \(infermeria\)  inizio: ') -gt $i0) "la Stampa Infermeria si toglie (le 20:30, o «Disinstalla»): ok, e via tutto entro 60 s, annotato («inizio», poi «tolta», aspettata al più 30 s) (got $($t.r | ConvertTo-Json -Compress); via=$via chiavi=$(Chiavi) canarini=$(Canarini) resta=[$resta] registro=[$(Breve (($logd -split "`n" | Select-Object -Last 4) -join ' | '))])"
 
   # ---- 7. la politica degli script «Restricted» (com'è di solito su Windows 10/11), simulata per il processo --
   Titolo 'Con la politica degli script «Restricted» (PSExecutionPolicyPreference, per i processi figli)'

@@ -608,7 +608,7 @@ for (const [cosa, env, re] of [
   check(r.status === 0 && /Fatto\..*tolta/.test(r.out) && Object.keys(registro()).length === 0 && !existsSync(join(CASA, "PSAssist")) && temporanei().length === 0,
     `disinstalla.cmd: via le due chiavi, %LOCALAPPDATA%\\PSAssist (copia, SumatraPDF, registro, estensione ed estensione.prima) e i fogli temporanei, controllato (got ${r.out.trim().split("\n").slice(-1)})`);
   const logDis = existsSync(join(TMP, "psassist-disinstalla.log")) ? readFileSync(join(TMP, "psassist-disinstalla.log"), "utf8") : "";
-  check(/a mano  NON tolta: non cancello niente/.test(logDis) && /a mano  tolta: /.test(logDis), "com'è andata, ogni volta (anche i rifiuti), in %TEMP%\\psassist-disinstalla.log");
+  check(/a mano  NON tolta: non cancello niente/.test(logDis) && /a mano  inizio: [^\n]*\n[^\n]*a mano  tolta: /.test(logDis), "com'è andata, ogni volta (anche i rifiuti), in %TEMP%\\psassist-disinstalla.log: «inizio» prima di cancellare, poi «tolta»");
   const dis = readFileSync(join(root, "stampa/disinstalla.cmd"), "utf8");
   check(/installa\.ps1" -Togli/.test(dis) && !/reg delete/i.test(dis), "disinstalla.cmd lo fa fare a installa.ps1 -Togli (PowerShell, con la verifica), non a reg.exe");
   // (copiato nella cartella che toglie: cmd legge il file una riga alla volta, e
