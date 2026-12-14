@@ -59,6 +59,19 @@
   const credenziale = (s) => CRED_RE.test(String(s || "").replace(/([a-z0-9])([A-Z])/g, "$1 $2"));
   const LOGHI = /HMIMU_logo|Logo-GF|dds_logo|logo_/i;
   const IMG_DATA_MAX = 8 * 1024;   // un'icona sì, una fotografia o un codice a barre no
+  // (3.99.4) Un'immagine DENTRO la pagina (data:image) non esce mai coi suoi byte, nemmeno piccola: un codice QR,
+  // un codice a barre, un SVG con del testo portano un codice fiscale o un nome, e la codifica li nasconde al
+  // cancello. Al suo posto un'immagine neutra dello STESSO tipo (un pixel trasparente, un SVG vuoto): la pagina
+  // resta com'era — un <img> con la sua immagine —, senza niente di nessuno.
+  const IMG_NEUTRE = {
+    "image/png": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+    "image/gif": "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",
+    "image/svg+xml": "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%2F%3E",
+  };
+  // il tipo («image/png») di un data:image, o "" se non lo è
+  const tipoImmagine = (s) => { const m = /^data:(image\/[\w+.-]+)/i.exec(String(s || "").trim()); return m ? m[1].toLowerCase() : ""; };
+  // l'immagine neutra di quel tipo (un tipo che non conosciamo: un pixel GIF, col suo tipo dichiarato)
+  const immagineNeutra = (s) => { const t = tipoImmagine(s); return IMG_NEUTRE[t] || `data:${t || "image/gif"};base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7`; };
 
   // ------------------------------------------------------------- il SISS
   // Il menu operatore e il Prescrittivo Regionale: le due origini (anche in
@@ -1166,7 +1179,7 @@
       if (/^\/\//.test(s)) s = "https:" + s;
       if (/^#/.test(s)) return /^#\/?[\w-]{0,40}(?:\/[\w-]{1,40}){0,6}$/.test(s) ? s : "#";
       if (/^javascript:/i.test(s)) return "javascript:" + anonJs(s.slice(11));
-      if (/^data:/i.test(s)) return !viewerOra && /^data:image\//i.test(s) && s.length <= IMG_DATA_MAX ? s : (conta.immagini++, "data:,");
+      if (/^data:/i.test(s)) return !viewerOra && /^data:image\//i.test(s) && s.length <= IMG_DATA_MAX ? (conta.immagini++, immagineNeutra(s)) : (conta.immagini++, "data:,");
       if (/^(mailto|tel):/i.test(s)) return /^mailto/i.test(s) ? "mailto:utente@esempio.it" : "tel:000";
       if (/^blob:/i.test(s)) {
         const inner = s.slice(5);
@@ -1224,7 +1237,7 @@
     const anonJs = (js) => remapCifre(pezziJs(String(js), letterale));
     const anonCss = (css) => String(css).replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/gi, (m, q, u) => {
-        if (/^data:image\//i.test(u)) return !viewerOra && u.length <= IMG_DATA_MAX ? m : (conta.immagini++, "none");
+        if (/^data:image\//i.test(u)) return !viewerOra && u.length <= IMG_DATA_MAX ? (conta.immagini++, `url("${immagineNeutra(u)}")`) : (conta.immagini++, "none");
         const name = u.split(/[/\\?#]/).filter(Boolean).pop() || "";
         if (LOGHI.test(name)) return "none";
         return `url("${anonUrl(u, "pagina")}")`;
@@ -1319,7 +1332,7 @@
           let nv;
           if (p.nome === "img" && K === "src") {
             const name = decURI(v.split(/[?#]/)[0].split(/[/\\]/).pop() || "").replace(/^icona:/, "");
-            if (/^data:/i.test(v)) nv = !viewerOra && /^data:image\//i.test(v) && v.length <= IMG_DATA_MAX ? v : (conta.immagini++, "");
+            if (/^data:/i.test(v)) nv = !viewerOra && /^data:image\//i.test(v) && v.length <= IMG_DATA_MAX ? (conta.immagini++, immagineNeutra(v)) : (conta.immagini++, "");
             else if (LOGHI.test(name)) { togli = true; nv = ""; }
             // il visualizzatore: della miniatura resta l'indirizzo anonimizzato (mai i byte)
             else if (viewerOra) nv = /^(?:blob:|https?:|\/|[\w.-]+(?:[/?]|$))/i.test(v) ? anonUrl(v, "pagina") : (conta.immagini++, "");
@@ -1824,13 +1837,25 @@
     // Si rimappano sempre: prima si segnano (i valori delle chiavi che portano un paziente, e ogni UUID), poi
     // si sostituiscono dovunque compaiano, lo stesso numero sempre con lo stesso finto. Dell'errore non si
     // perde niente: tipo, motivo, pagina, versione, tempi, e i numeri che non sono identificativi (durate, misure).
+    // (3.99.4) Non per NOME del campo: «Aggiorna da solo» scrive `chiesto`, `avuto`, `accesso`… e domani un altro
+    // nome. Ogni valore intero di un errore che ha la forma di un identificativo — un numero di almeno 4 cifre, una
+    // parola con almeno 4 cifre (A99881, 3f2a9c1e…) — è un identificativo, qualunque sia la chiave; restano com'erano
+    // solo le chiavi che sono MISURE (tempi, durate, dimensioni, conti, versioni) e i valori che sono un'ora, una data
+    // o una versione. Il testo libero (il motivo) cambia solo dove porta un identificativo già segnato.
     const ERR_ID = /^(?:episodio|ep|richiesta|rid|referto|paziente|assistito)$/i;
+    const ERR_MISURA = /^(?:t|ts|ora|quando|inizio|fine|letto|scade|durata|ms|sec|secondi|min|minuti|tempo|tempi|size|byte|bytes|kb|mb|peso|n|req|conta|quanti|tentativi|righe|valori|versione|rev|status|http|codice_?http|x|y|w|h|larghezza|altezza)$/i;
+    const ERR_NON_ID = /^\d{1,2}[:.]\d{2}(?:[:.]\d{2})?$|^\d{1,2}\/\d{1,2}\/\d{2,4}$|^\d{4}-\d{2}-\d{2}|^v?\d{1,3}(?:\.\d{1,3}){1,3}$/;
+    const errIdForma = (s) => /^[A-Za-z0-9._:-]{4,64}$/.test(s) && (s.match(/\d/g) || []).length >= 4 && !ERR_NON_ID.test(s);
     const errSegna = (v, chiave = "", d = 0) => {
       if (v == null || d > 6) return;
+      const misura = ERR_MISURA.test(chiave);
       if (typeof v === "string") {
         for (const u of v.match(UUID_RE) || []) idOriginali.add(u);
-        if (ERR_ID.test(chiave) && /\d/.test(v) && v.trim().length >= 4) idOriginali.add(v.trim());
-      } else if (typeof v === "number") { if (ERR_ID.test(chiave) && Number.isFinite(v) && String(Math.abs(Math.trunc(v))).length >= 4) idOriginali.add(String(v)); }
+        const t = v.trim();
+        if ((ERR_ID.test(chiave) && /\d/.test(t) && t.length >= 4) || (!misura && errIdForma(t))) idOriginali.add(t);
+      } else if (typeof v === "number") {
+        if (Number.isFinite(v) && Number.isInteger(v) && String(Math.abs(v)).length >= 4 && (ERR_ID.test(chiave) || !misura)) idOriginali.add(String(v));
+      }
       else if (Array.isArray(v)) for (const x of v) errSegna(x, chiave, d + 1);
       else if (typeof v === "object") for (const [k, x] of Object.entries(v)) errSegna(x, k, d + 1);
     };
