@@ -1839,6 +1839,18 @@ che non può leggere niente: cifrato da un capo all'altro, nessun dato su nessun
   trascinamento sulla sua mappa: un posto per paziente, un letto uno solo, le aree molti). Si vede subito e il
   prossimo si trascina subito, con la rete o senza: va nella coda qui sotto. Un PC che non lo conosce: mappa in
   sola lettura, o niente scelta, senza errori.
+- **L'app si aggiorna, intera, col tuo tocco** (3.99.4). Il service worker del telefono (`public/ponte/sw.js`) tiene il
+  guscio dell'app a **generazioni**: aprendo l'app guarda la rete (al più 3 secondi: con la rete lenta l'app si apre con
+  quello che ha), scarica tutti i file, e solo se sono arrivati tutti e qualcosa è cambiato li scrive come generazione
+  nuova e poi la fa valere con una scrittura sola. La pagina riceve il suo HTML coi suoi file segnati (`app.js?g=4`,
+  `app.css?g=4`…) e li ha sempre da quella generazione: **app.js nuovo con app.css vecchio (o il contrario) non si può
+  più** (fino alla 3.99.3 ogni file andava da sé, prima la rete e la copia dopo 3 secondi, e il service worker di prima
+  scriveva i file nuovi nella sua cassa). Si tengono l'ultima generazione e quella prima. L'HTML è un file del sito
+  (`public/ponte/index.html`), non lo fa il Worker: il Worker non cambia. Un'app tenuta aperta in memoria lo sa: in
+  fondo, discreta, **«Nuova versione pronta — tocca per aggiornare»**; mai un ricaricamento da sé, e la barra non c'è
+  mentre c'è del testo non mandato in un campo (la cartella, il «+ nota», la Terapia, l'etichetta, gli esami scelti) o un
+  invio in corso — torna da sola quando non c'è più. La prima installazione del service worker non è una versione nuova.
+  Prova: `test/nodo/telefono-guscio.mjs` (sw.js vero; la barra e l'ascolto, i pezzi veri di app.js).
 - **La testata, due righe al più su ogni schermata** (3.99.2; dall'iPhone del medico, Dispositivi col PC che non
   risponde: la pillola «PC non raggiungibile aggiornato alle 17:38» stringeva il titolo a una lettera per riga, alta
   700 px). In alto «‹», il titolo, il solo pallino verde del PC, «Da fare» e ⋯ (44 pt, sempre interi nello schermo); il
@@ -1846,7 +1858,9 @@ che non può leggere niente: cifrato da un capo all'altro, nessun dato su nessun
   …» o «Episodio precedente», una riga ciascuno), le parole intere nel `title`. **Uno stato con le parole** («Senza
   rete», «Mi collego…», «Ricollego…», «PC non raggiungibile», «Il PC non risponde», il gestionale chiuso, «aggiornato
   alle …») **scende sempre sulla riga sotto**, con la coda: lì va a capo in due righe o finisce coi puntini, intero nel
-  `title`. La testata è alta al più 112 px (più la tacca). Lo stesso per i fogli del ⋯ (il titolo in due righe al più,
+  `title`; intero anche nelle parole (3.99.4: «Il gestionale sul PC è chiuso», non più tagliato a 28 lettere,
+  «…è chius»). Il nome del PC sulla schermata «… è associato a un altro telefono» si scrive una volta sola (era escapato
+  due volte). Prova: `test/nodo/telefono-parole-intere.mjs`. La testata è alta al più 112 px (più la tacca). Lo stesso per i fogli del ⋯ (il titolo in due righe al più,
   «Chiudi» intero) e per le schermate piene (un nome di PC di 40 lettere senza spazi va a capo, non esce). I caratteri
   sono in px: l'app non segue la dimensione del testo di iOS. Prova: `test/telefono-testata.mjs` (le funzioni vere e
   app.css in Chromium: ogni schermata × ogni stato × la coda × 320/360/390/430 px, chiaro e scuro).
@@ -1867,17 +1881,45 @@ che non può leggere niente: cifrato da un capo all'altro, nessun dato su nessun
   sta nella cassa del telefono come la copia su disco (cifrata con la sua chiave non estraibile; mai in
   localStorage), al più 12 ore. **Le scritture nel gestionale e le stampe non passano di qui**: un ordine, la
   cartella, la terapia, l'accettazione restano come prima (e mentre una di loro aspetta, il resto dell'app va).
-  Prova: `test/nodo/telefono-coda.mjs`.
+  Una modifica mandata più di 10 secondi dopo il tocco porta `daCoda` (per il registro del PC, «dalla coda del
+  telefono»): **la porta dei 10 minuti è solo per le scritture nel gestionale** (`PONTE_CODA_SCRITTE`), mai per `azione`.
+  Dalla 3.98.5 alla 3.99.3 il telefono mandava `coda: true` e il PC le fermava tutte alla porta («Invio dalla coda non
+  valido: niente fatto», e il telefono riprovava per 12 ore): un posto o un «Da fare» fatto senza rete si vedeva sul
+  telefono e non arrivava mai. Dalla 3.99.4 arrivano anche a un PC ancora 3.98.5–3.99.3 (che `daCoda` lo ignora).
+  Prova: `test/nodo/telefono-coda.mjs` (anche contro il `ponte-sw.js` vero della 3.99.3).
 - **Senza PC, anche gli ordini, la terapia, la cartella, l'accettazione e le stampe aspettano** (3.98.5, decisione
   del medico): confermati quando il PC non risponde, vanno nella stessa coda del loro PC (cifrata, col numero di quel
   tocco), e sul paziente compare la carta «**In attesa di invio** · Ordine: 3 esami — dolore toracico», con
   «Parte da sola entro 7 min, se il PC torna»; in testata «2 da inviare al gestionale». Partono **da sole solo se la
   sessione col loro PC torna entro 10 minuti dalla conferma**, con l'app aperta; dopo restano **ferme** — «Ferma: tocca
   per inviare», con **Invia ora** (per una stampa: «Stampa ora · sul PC», o la stazione) ed **Elimina**. Mai fuse, mai
-  scavalcate: per paziente nell'ordine della conferma; una finita in dubbio («Da controllare», con «Chiedi al PC», lo
-  stesso numero) ferma la fila di quel paziente finché non decidi. Il gestionale chiuso o alla pagina d'accesso, il PC
-  in pausa o occupato, l'area sbagliata (con «Passa il PC all'area …» sulla carta): «non adesso», aspetta dentro i suoi
-  minuti. Il PC **misura da sé i 10 minuti** (`ponteCodaGate`): l'età è il suo orologio meno l'ora della conferma
+  scavalcate: per paziente nell'ordine della conferma; una finita in dubbio («Da controllare») ferma la fila di quel
+  paziente finché non decidi. **Da sola si riprova solo per un intoppo di strada** (3.99.4): il PC non raggiunto, la
+  sessione chiusa prima che partisse, il PC occupato con un altro lavoro, il gestionale sul PC chiuso, alla pagina
+  d'accesso o da ricaricare — «non adesso», aspetta dentro i suoi minuti. **Quando il PC ha guardato e non l'ha fatta
+  adesso** — l'area sbagliata (con «Passa il PC all'area …» sulla carta), un altro utente nel gestionale (il PC in
+  pausa), la porta dei minuti — **resta ferma**: «**Ferma:** <perché>», con «Invia ora», finché non tocchi; mai da sé
+  (fino alla 3.99.3 una terapia sull'area sbagliata si rimandava ogni 3/10/30/60 secondi per 10 minuti, una scheda della
+  Terapia dietro a ogni giro, e partiva da sola appena l'area del PC cambiava). Ogni altro no del PC (dimesso, non
+  trovato, di sola lettura, un altro nome…): «Non inviata: <perché>», con «OK». **Una scrittura partita** (cifrata e
+  messa sulla presa) **e rimasta senza risposta** — il PC che non risponde in tempo, o la sessione che si chiude prima
+  della risposta — è «**Da controllare**», mai di nuovo «da inviare»: il PC può averla fatta.
+  **«Chiedi al PC»** (su una «Da controllare», 3.99.4) **chiede e basta** (`esitoScrittura`): il PC guarda nei suoi
+  registri che durano (`ponte.scritte`, `ponte.terapia.rq`, `ponte.accetta.rq`, gli ordini nati), senza la porta dei
+  minuti e senza toccare il gestionale. Fatta → «Inviata (era già fatta)»; finita senza farla → «Non inviata: <perché
+  del PC>»; mai arrivata (o fermata prima di ogni clic) → solo allora «**Ferma:** il PC dice che non è stata fatta», con
+  «Invia ora»; il PC non lo sa (si era fermato a metà) → resta da controllare; il PC non lo ricorda più (i registri
+  tengono 60 voci / 14 ore, `ponte.scritte` 400 / 48 ore) → «**Il PC non lo sa più: controlla nel gestionale**», mai
+  «Non inviata». Un PC di prima, che la domanda non la conosce: «Questo PC non sa rispondere (PS Assist di prima):
+  controlla nel gestionale». Fino alla 3.99.3 «Chiedi al PC» rimandava la scrittura stessa (`manuale`): una terapia o
+  un ordine poteva partire ore dopo da un bottone che diceva «chiedi», e una terapia fatta più di 12 ore prima tornava
+  «Non inviata» (la porta delle 12 ore prima del registro della terapia). **Partono da sole solo verso un PC che conta i
+  10 minuti** (PS Assist 3.98.5 o dopo: un PC di prima, o di cui il telefono non sa la versione, «Ferma: sul PC c'è PS
+  Assist di prima — parte solo col tuo «Invia ora»»), e solo dopo che il «ciao» di quella sessione gli ha detto l'ora
+  del telefono (anche la sessione aperta da una chiave rinnovata lo manda, 3.99.4: senza, il PC non saprebbe contare).
+  L'ora dell'invio (`coda.ora`) è quella in cui parte davvero, anche dopo aver aspettato la presa. Un PDF in coda
+  scaduto (12 ore) se ne va anche dalla cassa (il suo file cifrato). Il campo `__coda` lo mette solo la porta del PC:
+  arrivato col messaggio si toglie (un ordine o una stampa non saltano i 30 secondi). Il PC **misura da sé i 10 minuti** (`ponteCodaGate`, solo per le scritture nel gestionale e le stampe): l'età è il suo orologio meno l'ora della conferma
   riportata al suo orologio con lo scarto che il «ciao» di ogni sessione misura; un orologio del telefono cambiato fra
   la conferma e il ritorno dà una conferma nel futuro (ferma) o più vecchia (ferma); cambiato dentro la sessione,
   ferma; oltre 12 ore, mai. E controlla prima di scrivere (il paziente c'è ancora e non è dimesso, la terapia vista, il
@@ -1885,7 +1927,8 @@ che non può leggere niente: cifrato da un capo all'altro, nessun dato su nessun
   numero dura oltre un riavvio del service worker e di Chrome (`ponte.scritte` in storage.local, e la copia pulita dei
   registri della terapia e dell'accettazione: numeri ed esiti, mai nomi): rimandata, la stessa risposta. Una cartella
   rimandata che il PC ha già così: «già così», niente premuto. Col PC collegato tutto va come prima. Non vanno in coda
-  «Passa il PC all'area …» e le letture. Prova: `test/nodo/telefono-coda-gestionale.mjs`.
+  «Passa il PC all'area …» e le letture. Prove: `test/nodo/telefono-coda-gestionale.mjs`, `test/nodo/telefono-coda-presa.mjs`
+  (la presa vera: chiedi, spedisci, la sessione chiusa).
 - **Ordinare dal telefono**: accanto a ogni esame, come sul PC, «✓ 11:40» se è già tornato e «40′» se è
   in attesa (un doppione si vede prima di sceglierlo); la conferma porta nome intero, età e posto (due righe: «Ordino 2 esami · tocca di nuovo» e, sotto,
   «ROSSI MARIO · 77 anni · OBI 2»; due pazienti con lo stesso nome: «⚠ ROSSI MARIO · …9001 · …», col segno dell'elenco); un doppio tocco non conferma; se la rete perde
@@ -1991,7 +2034,8 @@ che non può leggere niente: cifrato da un capo all'altro, nessun dato su nessun
   Dentro: cognome e nome, codice fiscale e data di nascita (quando il PC li sa), l'indirizzo della pagina,
   la nota, la data. **Non scadono**: un pin si toglie col suo 🗑️, e **tutti**, anche lassù, con ⋯ → Da
   rivedere → «Elimina tutti i pin…» (due tocchi). Sul PC ne resta una copia in chiaro per vederli senza
-  rete (`appunti.copia`): «Dimentica i dati…» non la tocca (i pin non sono del turno); se ne va solo con «Elimina tutti i pin…». Su un PC che usano in tanti, dal pannello i pin (e la copia) si aprono, cambiano e si eliminano solo con nel gestionale l'operatore che c'era quando la chiave è arrivata: un altro utente, il PC in pausa per il cambio turno o nessun nome letto → «I pin sono del medico che ha associato l'iPhone: con un altro utente del gestionale non si aprono», niente dati. Dettagli: [`ponte/README.md`](ponte/README.md#i-pin-da-rivedere).
+  rete (`appunti.copia`): «Dimentica i dati…» non la tocca (i pin non sono del turno); se ne va con «Elimina tutti i pin…», e
+  da quel PC con «Dimentica» (o «Scollega il PC») sul telefono, qui sotto. Su un PC che usano in tanti, dal pannello i pin (e la copia) si aprono, cambiano e si eliminano solo con nel gestionale l'operatore che c'era quando la chiave è arrivata: un altro utente, il PC in pausa per il cambio turno o nessun nome letto → «I pin sono del medico che ha associato l'iPhone: con un altro utente del gestionale non si aprono», niente dati. Dettagli: [`ponte/README.md`](ponte/README.md#i-pin-da-rivedere).
 - **Il registro dei PC** (⋯ → Dispositivi sul telefono): ogni PS Assist si annuncia al ripetitore
   (`/ponte/registro`, un POST piccolo al più ogni 30 minuti di lavoro, mai a gestionale chiuso) con il
   nome del PC, il tipo, la versione e tre impronte opache — **nessun paziente**, nessun utente, nessuna
@@ -2038,7 +2082,14 @@ che non può leggere niente: cifrato da un capo all'altro, nessun dato su nessun
   - **un PC di questo iPhone**: il telefono butta tutto quello che ha di lui — la chiave (IndexedDB), la sua riga
     (versione, quando si è fatto sentire, quando lo si è usato), la copia su disco e i PDF e le radiografie aperti, dove
     stampava con lui, le sonde — e il PC lo sa («scollega», come il vecchio «Scollega» della riga, che non c'è più: nella
-    sessione, o in una breve nella sua stanza, al più 8 secondi). Se non risponde: «Dimenticato. Sul PC resta
+    sessione, o in una breve nella sua stanza, al più 8 secondi). **Il PC toglie anche la sua chiave dei pin «Da
+    rivedere» e la copia in chiaro** (`appunti.copia`: nomi, codici fiscali, nascite, note — 3.99.4, «toglie ogni tipo
+    di associazione e quant'altro»), **senza spostare i pin**: restano lassù, cifrati, e sul telefono, che li ha. Non
+    come una revoca: quella sposta i pin sotto una chiave nuova che ha solo il PC, e qui toglierebbe al medico i suoi pin
+    (sul telefono e sugli altri PC). Solo se non si perde niente: il telefono di questa associazione ha mostrato al PC la
+    stessa chiave, e nessuno spostamento di una revoca è a metà; se no la chiave e la copia restano su quel PC (il
+    Registro: «pin: restano su questo PC…») — lì sono forse le sole che si aprono. Prova: `test/nodo/appunti-chiavi.mjs`, 4.
+    Se non risponde: «Dimenticato. Sul PC resta
     l'associazione finché non fai «Scollega l'iPhone» lì o un QR nuovo». Il PC in uso: la presa si chiude pulita e si
     passa a un altro PC acceso (come all'apertura; nessuno acceso: l'ultimo usato, poi il ricollegamento da sé), restando
     in Dispositivi; era l'ultimo: la schermata per associarne uno. Fra gli «Altri PC» non ricompare da solo;
@@ -2057,7 +2108,9 @@ che non può leggere niente: cifrato da un capo all'altro, nessun dato su nessun
   intero che fa da stazione (ha il suo telefono), mai su un PC ormai di un altro telefono. Non si disfa: il bottone apre un
   foglio — «Disinstallo PS Assist da «Box 7»? Tolgo l'estensione da Chrome e cancello i suoi dati e la sua cartella su quel
   PC. Non si può annullare.» — col bottone rosso **Disinstalla da «Box 7»** e **Annulla**. Mai con un invio in corso
-  («Finisce l'invio in corso, poi puoi disinstallarlo»); sul PC, mai con un ordine che lavora o aspetta. Il PC spento: «È
+  («Finisce l'invio in corso, poi puoi disinstallarlo»); sul PC, mai con un ordine che lavora o aspetta, né in pausa (un
+  altro utente nel gestionale); anche su un PC in sola lettura (3.99.4: togliersi non scrive niente nel gestionale — fino
+  alla 3.99.3 il PC lo rifiutava, mentre il telefono lo offriva). Il PC spento: «È
   spento: si può disinstallare solo quando è acceso». Un PC (o una stazione) di prima risponde «Comando sconosciuto»:
   «Prima aggiorna PS Assist su «Box 7»…». Il comando sta nella sessione cifrata di sempre (`disinstalla`,
   `stazioneDisinstalla`: nessun tipo di messaggio nuovo, nessun permesso nuovo). Sul PC, in quest'ordine, e ogni passo

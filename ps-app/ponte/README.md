@@ -191,7 +191,8 @@ sessione. Vedi:
   («attivo», «silenzioso da 3 giorni», «non aggiornato (fermo alla 3.95.4)») e il suo ultimo aggiornamento («aggiornato da
   solo ieri alle 08:12 (3.96.6 → 3.96.7)»), con **Usa questo**. Ogni riga (un PC, una postazione del PC in uso, un altro
   PC del registro; le stampanti no) trascinata a sinistra scopre **Dimentica** (3.96.8): un PC se ne va dal telefono con
-  tutto quello che il telefono ne teneva, e lo sa (`scollega`; se non risponde, lo si dice); una postazione la scollega il
+  tutto quello che il telefono ne teneva, e lo sa (`scollega`; se non risponde, lo si dice) — e il PC toglie anche la sua
+  chiave dei pin e la copia in chiaro, se il telefono ha mostrato la stessa chiave (3.99.4: [i pin](#i-pin-da-rivedere)); una postazione la scollega il
   PC (`stazioneScollega`); un altro PC si nasconde qui finché non si associa di nuovo. Un PC del telefono, o una Stampa
   Infermeria del PC in uso, scopre anche **Disinstalla** (3.96.9): un foglio con la conferma, poi `disinstalla` (al PC,
   nella sessione o in una breve) o `stazioneDisinstalla` (al PC in uso, che la passa alla stazione nel canale della coppia:
@@ -449,7 +450,12 @@ chiave di prima finché non incontrano il telefono nuovo, e intanto ci lavorano 
 in quel tempo stanno sotto la chiave di prima, e il telefono revocato li può leggere fino ad allora.
 Quando un PC così incontra il telefono, la generazione più alta vince: passa alla chiave nuova, i suoi pin
 ci entrano, la copia di prima si toglie e non torna (nemmeno se poi incontra di nuovo l'altro PC). Un
-telefono perso associato anche a un altro PC va revocato anche lì. **Non scadono**: un pin lo toglie il
+telefono perso associato anche a un altro PC va revocato anche lì. **«Dimentica» (o «Scollega il PC») sul telefono
+non è una revoca** (3.99.4): il telefono è quello del medico, e spostare i pin sotto una chiave che ha solo il PC gli
+toglierebbe i suoi. Il PC invece toglie la SUA copia — la chiave dei pin e `appunti.copia` — senza spostare niente, e
+solo quando non si perde niente: il telefono di quell'associazione gli ha mostrato la stessa chiave (`appuntiChiave`:
+segnato accanto alla chiave nella cassa, `tel`) e nessuno spostamento di una revoca è a metà. Se no restano su quel PC
+(Registro: «pin: restano su questo PC — il telefono non ha mostrato di avere la stessa chiave»). **Non scadono**: un pin lo toglie il
 medico (🗑️), e **«Elimina tutti i pin…»** (sul PC, ⋯ → Da rivedere, due tocchi) toglie anche il valore
 lassù. Nel registro del pannello: «pin aggiunto/tolto», mai il nome, la nota o il codice fiscale.
 
@@ -679,7 +685,10 @@ aperti ed esiti guardati sul telefono: solo la memoria dell'estensione, anche su
 testo)`, `promemoria(ep, testo)`, `fatto(ep, id)`, `cartella(ep, rileggi?)`, `cartellaSalva(ep, campi: {NOME:
 {prima, dopo}})`, `terapie(ep, rileggi?)`, `terapiaCerca(ep, q)`, `terapiaAggiungi(ep, rq, voce, visti)`, `terapiaFine` (il foglio «＋ Farmaco» chiuso), `accetta(k | ep, rq)`, `areaApri(ep, rq)`, `ristampe(ep)` (per richiesta anche `et` e `fo`: quante etichette e quanti fogli), `ristampa(ep, rid, oid, dest?, quali?)` (`quali`: `etichette` | `foglio` | `tutto`), `pdf(ep, ref, i)`, `stampa(rid, i, n, size, b)`, `stampaReferto(ep, ref, rid, dest?)`, `stazioneCollega(sta, nome)`, `stazioneRinomina(sta?, nome)`, `stazioneScollega(sta?, nome)`
 (3.96.8, «Dimentica» in Dispositivi: come «Scollega» nelle Impostazioni; senza `sta` solo la stazione che c'è, e solo col nome che il
-telefono ha mostrato), `disinstalla(rq)` e `stazioneDisinstalla(sta?, nome, rq)` (3.96.9, «Disinstalla» in Dispositivi: il sì
+telefono ha mostrato), `esitoScrittura(di, numero, nato, rid?, oid?)` (3.99.4, «Chiedi al PC» su una scrittura della coda finita in dubbio: una
+lettura dei registri — `ponte.scritte`, `ponte.terapia.rq`, `ponte.accetta.rq`, gli ordini nati —, senza porta dei minuti,
+mai la scrittura; `{ esito: "fatto" | "no" | "mai" | "dubbio" | "corso" | "ignoto", errore? }`; il numero è `numero`, non
+`rq`, che ne farebbe una scrittura), `disinstalla(rq)` e `stazioneDisinstalla(sta?, nome, rq)` (3.96.9, «Disinstalla» in Dispositivi: il sì
 subito, poi i passi come evento `disinstalla`; una stazione di prima → `{ok:false, errore:"Comando sconosciuto", dati:{chi:"stazione"}}`),
 più `ciao`/`esci`/`tocco`/`ordini` per la sessione e lo stato degli ordini, e `dispositivo` (⋯ → Dispositivi: `{kind, nome,
 versione, stazione: {nome, presente, ultimo: {esito, fa}} | null}` — `presente` è la stazione nella sua stanza adesso,
