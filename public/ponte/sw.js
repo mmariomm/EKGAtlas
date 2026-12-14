@@ -5,7 +5,7 @@
 // Il nome della cassa cambia con le versioni che cambiano il guscio (3.99.0: app.js e app.css insieme — la coda
 // del gestionale e i tasti): un sw.js diverso si reinstalla, scarica tutto il guscio nuovo in una volta e butta la
 // cassa vecchia, così app.js nuovo non si apre mai con l'app.css di prima (la rete lenta, i 3 secondi qui sotto).
-const CASSA = "ponte-guscio-3.99.2";
+const CASSA = "ponte-guscio-3.99.4";
 const GUSCIO = ["./", "app.js", "app.css", "cripto.js", "etichetta.js", "jsqr.min.js", "manifest.webmanifest", "icona.svg", "icona-180.png", "icona-192.png", "icona-512.png"];
 const DEL_GUSCIO = new Set(GUSCIO.map((f) => new URL(f, self.registration.scope).pathname));
 // (3.99.4) Le GENERAZIONI del guscio. Fino alla 3.99.3 ogni file si serviva da sé (prima la rete, la copia dopo 3
