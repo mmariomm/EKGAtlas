@@ -773,8 +773,16 @@
     // scheda, solo le letture e la ristampa. Una scrittura che per qualunque
     // ragione arrivasse fin qui non tocca il gestionale.
     if (SOLA_LETTURA && !PONTE_LETTURA_SCHEDA.has(cmd)) return { ok: false, errore: "Questo PC è in sola lettura", solaLettura: true };
+    // (Fix 3.99.3) chi l'ha chiesto: il telefono, o — uno spostamento sulla mappa condivisa — una stazione dell'infermeria
+    // (`stazione`: il suo nome, che il service worker aggiunge, stmMappaFai; mai dal telefono)
+    const daStazione = cmd === "azione" && a.tipo === "posto" && /^st/.test(String(a.aid || "")) && typeof a.stazione === "string" && a.stazione.trim()
+      ? (/^infermeria\b/i.test(a.stazione.trim()) ? a.stazione.trim() : `Infermeria ${a.stazione.trim()}`).slice(0, 60) : "";
     const fatto = (r) => {
-      if (r && r.registro) PN.log(`${now()}  iPhone · ${r.registro}`);
+      if (r && r.registro) PN.log(`${now()}  ${daStazione || "iPhone"} · ${r.registro}`);
+      // (uno spostamento fatto da una stazione si vede anche senza aprire il Registro: la striscia, per un po', se è libera)
+      if (daStazione && r && r.ok && r.dati && r.dati.esito === "fatta" && !PN.striscia && !PN.runState && typeof PN.segnala === "function") {
+        PN.segnala({ tag: "Mappa", testo: `${daStazione}: ${String(r.registro || "un posto").replace(/^posto di /, "ha spostato ")}`, tono: "ok" }, { ms: 20e3 });
+      }
       if (r && r.ok && ["nota", "promemoria", "fatto", "dfAggiungi", "dfSpunta", "dfTogli", "azione"].includes(cmd) && !PN.root.activeElement) PN.render();
       return r;
     };

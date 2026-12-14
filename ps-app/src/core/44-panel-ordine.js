@@ -136,7 +136,9 @@
           }
         }
         if (area) return no(`Sulla pagina del paziente il gestionale non mostra le Richieste: è sull'area ${AREE_TITOLO[area.k] || area.label}, è quella del paziente? Niente inviato`);
-        if (!entry) return no("Sulla pagina del paziente manca il link della richiesta: niente inviato");
+        // (Fix 3.99.3: i pulsanti ci sono ma spenti — patientModel, pulsanteAcceso —: il gestionale mostra il paziente in sola lettura)
+        if (!entry) return no(this.entry?.spente ? "Sulla pagina del paziente le Richieste sono spente (il gestionale la mostra in sola lettura): niente inviato"
+          : "Sulla pagina del paziente manca il link della richiesta: niente inviato");
         if (passato) this.log(`${now()}  gestionale sull'area ${passato.area}: le Richieste ci sono, l'ordine parte`);
         base = { ...p, entryUrl: entry };
       } else {

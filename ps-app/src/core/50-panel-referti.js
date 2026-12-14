@@ -81,7 +81,7 @@
       if (letto) {
         this._labLetto = Date.now();
         this._autoEsito = null;   // (riuscita: l'errore della lettura da sé, nella barra della Tabella, non vale più)
-        if (firma != null && this.epLettura() === ep) labLetto(ep, firma);
+        if (firma != null && this.epLettura() === ep) this.labLettoQui(ep, firma);
       }
       return letto;
     }
@@ -194,12 +194,12 @@
       // Guardato di chi è, e non è di un altro: lo sa la copia salvata (chiRef: senza, al telefono non
       // va), e un «di un altro paziente» di prima — una copia vecchia — non vale più per questa.
       if (id.esito !== "altro") {
-        if (fallito(this.episodeId, e.id)?.altro) togliFallito(this.episodeId, e.id);
+        if (this.fallitoDi(this.episodeId, e.id)?.altro) this.togliFallitoQui(this.episodeId, e.id);
         if (hasExt() && size) ask({ t: "chiRef", id: e.id, ep: this.episodeId, chi: id.esito === "ok" ? "ok" : "nv", size }).catch(() => {});
       }
       if (id.esito === "altro") {
         tabStore.set(this.txtKey(e.id), { ts: Date.now(), altro: true });
-        segnaFallito(this.episodeId, e.id, { altro: true });   // (da solo non si riprende più)
+        this.fallitoQui(this.episodeId, e.id, { altro: true });   // (da solo non si riprende più)
         if (hasExt()) {
           await ask({ t: "delRef", id: e.id, ep: this.episodeId }).catch(() => {});
           const c = { ...(this.refCache || {}) };
@@ -265,7 +265,7 @@
         const r = await fn();
         // preso: niente più da riprovare — tranne «di un altro paziente», che lo toglie solo la
         // lettura di questa copia (leggiTesto), mai il fatto di averla presa
-        if (r && r.salvato && !fallito(this.episodeId, e.id)?.altro) togliFallito(this.episodeId, e.id);
+        if (r && r.salvato && !this.fallitoDi(this.episodeId, e.id)?.altro) this.togliFallitoQui(this.episodeId, e.id);
         return r;
       }).finally(() => this.refCoda.delete(e.id));
     }
@@ -323,9 +323,16 @@
     refertoRotto(e, err) {
       const why = `${(err && (err.head || err.message)) || "non letto"}${err && err.body ? ` — ${err.body}` : ""}${err && err.diag ? ` [${err.diag}]` : ""}`;
       this.refBusy = { ...(this.refBusy || {}), [e.id]: why };
-      segnaFallito(this.episodeId, e.id);
-      this.segnaDiagnosi({ cosa: `referto ${shortLabel(e.label)} (${e.sistema || "?"})`, url: e.url, html: (err && err.html) || "", diag: why, quando: now() });
+      this.fallitoQui(this.episodeId, e.id);
       this.log(`${now()}  ${shortLabel(e.label)}: referto non letto (${why})`);
+      // (Fix 3.99.3) la build Infermeria e una pagina «solo Esami» letta da un altro: nel registro degli errori niente che
+      // dica il paziente — né l'episodio, né il numero del referto, né l'indirizzo o la pagina della diagnosi (e nella
+      // build Infermeria il service worker non lo scrive nemmeno su disco: bg.js segnaErrore)
+      if (INFERMERIA || this.soloQui()) {
+        segnaErrore("referto", { sistema: String(e.sistema || "").slice(0, 20), motivo: String((err && (err.head || err.message)) || "non letto").slice(0, 120) });
+        return;
+      }
+      this.segnaDiagnosi({ cosa: `referto ${shortLabel(e.label)} (${e.sistema || "?"})`, url: e.url, html: (err && err.html) || "", diag: why, quando: now() });
       segnaErrore("referto", { episodio: this.episodeId || "", referto: e.id, sistema: e.sistema || "", motivo: why.slice(0, 200) });
     }
 
@@ -338,7 +345,7 @@
     async saveAllReferti({ ferma, aspetta, auto = false } = {}) {
       if (!hasExt() || this._salva) return;   // due clic non sono due salvataggi
       const todo = this.refertiMostrati().filter((e) => !(this.refCache || {})[e.id]
-        && this.refBusy?.[e.id] !== true && !(this.refCoda && this.refCoda.has(e.id)) && (!auto || riprovaDaSolo(this.episodeId, e.id)));
+        && this.refBusy?.[e.id] !== true && !(this.refCoda && this.refCoda.has(e.id)) && (!auto || this.riprovaQui(this.episodeId, e.id)));
       if (!todo.length) return;
       this._salva = { fatti: 0, totale: todo.length };
       this.refBusy = this.refBusy || {};
@@ -353,7 +360,7 @@
         })).then(async (r) => {
           if (!r.salvato) {
             this.refBusy[e.id] = r.perche || "non salvato";
-            segnaFallito(this.episodeId, e.id);
+            this.fallitoQui(this.episodeId, e.id);
             this.log(`${now()}  referto non salvato (${shortLabel(e.label)}): ${this.refBusy[e.id]}`);
             return;
           }
@@ -401,7 +408,7 @@
       if (this.ordineInCorso()) return this.autoDopoOrdine({ referti, apertura });
       await Promise.all([this.refreshRefCache().catch(() => {}), this.caricaStorico().catch(() => {})]);
       if (this.epLettura() !== ep || this._auto || this._salva || this._refreshAll || this._sotto) return;
-      const tutti = store.get(AUTO_CARICA, {}) || {};
+      const tutti = this.autoTutti();
       const prima = tutti[ep] || {};
       const ora = Date.now();
       const firma = firmaLab(document, location.href);
@@ -409,19 +416,19 @@
       const aMeta = this.esiti.some((e) => e.kind === "valori" && !e.storico);   // la finestra Risultati: il laboratorio non ha finito
       const cambiato = labInPagina && firma !== prima.lab;
       // (la regola sola — serveLab: mai letto, la firma cambiata, a metà da più di 30 minuti; una riprova sola)
-      const leggiLab = serveLab(ep, firma, labInPagina, aMeta, ora);
+      const leggiLab = this.serveLabQui(ep, firma, labInPagina, aMeta, ora);
       const perServe = !prima.lab ? "mai letti" : cambiato ? "la pagina è cambiata" : "a metà, letti più di 30 minuti fa";
       // …e con la Tabella esami accesa, all'apertura: anche quando la copia che la Tabella mostra non ha quello che la
       // pagina mostra (letturaApertura, 54) — una volta per pagina, detto nel Registro, mai ripetuta dalle ricariche
       const tab = apertura ? this.aperturaTabella({ ep, firma, labInPagina, serve: leggiLab, perServe, prima }) : null;
       const leggiVal = tab ? tab.leggi : leggiLab;
-      const daSalvare = !referti ? [] : this.refertiMostrati().filter((e) => !(this.refCache || {})[e.id] && riprovaDaSolo(ep, e.id));
+      const daSalvare = !referti ? [] : this.refertiMostrati().filter((e) => !(this.refCache || {})[e.id] && this.riprovaQui(ep, e.id));
       if (!leggiVal && !daSalvare.length) return;
       for (const k of Object.keys(tutti)) if (ora - (tutti[k]?.ts || 0) > 24 * 3600e3) delete tutti[k];
       // la firma del laboratorio si scrive solo a lettura riuscita (qui sotto):
       // una lettura fallita non deve sembrare fatta
       tutti[ep] = { ...prima, ts: ora, ...(leggiVal ? { parz: ora } : {}) };
-      store.set(AUTO_CARICA, tutti);
+      this.autoScrivi(tutti);
       const au = this._auto = { ep, nLab: leggiVal ? (this.conPortale() ? 1 : 0) + this.finestreMancanti({ incomplete: true }).length : 0,
         nRef: daSalvare.length, labFatto: !leggiVal, stop: false };
       const ferma = () => au.stop || this.epLettura() !== ep;
@@ -438,10 +445,10 @@
           await aspetta();
           if (!ferma()) letto = await this.caricaValori({ ferma, aspetta }).catch(() => false);
           if (letto) {
-            labLetto(ep, firma);
-            togliFallito(ep, "lab");
+            this.labLettoQui(ep, firma);
+            this.togliFallitoQui(ep, "lab");
           } else if (!ferma()) {
-            segnaFallito(ep, "lab", { firma });   // (una pagina cambiata: si riconta da uno — segnaFallito)
+            this.fallitoQui(ep, "lab", { firma });   // (una pagina cambiata: si riconta da uno — segnaFallito)
             // (la Tabella lo dice nella barra, col perché e «↻ Riprova»)
             this._autoEsito = this.notaPortale ? `Valori non letti: ${this.notaPortale}` : "Valori non letti";
           }
@@ -457,6 +464,48 @@
       return { lab: leggiVal, letto };
     }
     fermaAuto() { if (this._auto) this._auto.stop = true; }
+    // (Fix 3.99.3) Il segno delle letture da sé (autoCarica.v1: la firma del laboratorio letta, «letti alle») e quelle non
+    // riuscite (autoFalliti.v1) sono del MEDICO: nel localStorage del gestionale, per tutte le sue schede. Una pagina
+    // «solo Esami» letta da un altro (soloQui) non lascia lì niente: un'infermiera che apre il paziente sul PC del medico
+    // segnava la firma come letta, e poi il medico, aprendolo, non leggeva da sé (serveLab: la stessa firma) e la Tabella
+    // diceva «letti alle» con l'ora di lei. Lì i segni stanno nella scheda (tabStore, sessionStorage: come i valori letti;
+    // la pagina d'accesso li toglie), con la stessa regola (serveLab, riprovaDaSolo).
+    autoTutti() { return this.soloQui() ? (tabStore.get(AUTO_QUI, null) || {}) : (store.get(AUTO_CARICA, {}) || {}); }
+    autoScrivi(t) { if (this.soloQui()) tabStore.set(AUTO_QUI, t); else store.set(AUTO_CARICA, t); }
+    labLettoQui(ep, firma, ora = Date.now()) {
+      if (!this.soloQui()) return labLetto(ep, firma, ora);
+      if (!ep || typeof firma !== "string") return;
+      const t = this.autoTutti();
+      t[ep] = { ...(t[ep] || {}), ts: ora, lab: firma, parz: ora, letto: ora };
+      this.autoScrivi(t);
+    }
+    fallitoQui(ep, id, extra = {}) {
+      if (!this.soloQui()) return segnaFallito(ep, id, extra);
+      if (!ep || !id) return;
+      const f = tabStore.get(FALLITI_QUI, null) || {}, k = ep + "|" + id;
+      const r0 = f[k], r = r0 && extra.firma !== undefined && r0.firma !== extra.firma ? null : r0;
+      f[k] = { ...(r || {}), ts: Date.now(), n: ((r && r.n) || 0) + 1, ...extra };
+      tabStore.set(FALLITI_QUI, f);
+    }
+    togliFallitoQui(ep, id) {
+      if (!this.soloQui()) return togliFallito(ep, id);
+      const f = tabStore.get(FALLITI_QUI, null) || {};
+      if (f[ep + "|" + id]) { delete f[ep + "|" + id]; tabStore.set(FALLITI_QUI, f); }
+    }
+    fallitoDi(ep, id) { return this.soloQui() ? (tabStore.get(FALLITI_QUI, null) || {})[ep + "|" + id] || null : fallito(ep, id); }
+    riprovaQui(ep, id, firma, ora = Date.now()) {
+      if (!this.soloQui()) return riprovaDaSolo(ep, id, firma, ora);
+      const r = this.fallitoDi(ep, id);
+      if (!r) return true;
+      if (r.altro) return false;
+      if (firma !== undefined && r.firma !== firma) return true;
+      return r.n === 1 && ora - (r.ts || 0) >= RIPROVA_MS;
+    }
+    serveLabQui(ep, firma, labInPagina, aMeta, ora = Date.now()) {
+      if (!this.soloQui()) return serveLab(ep, firma, labInPagina, aMeta, ora);
+      const prima = this.autoTutti()[ep] || {};
+      return !!labInPagina && (firma !== prima.lab || (!!aMeta && ora - (prima.parz || 0) >= PARZ_MS)) && this.riprovaQui(ep, "lab", firma, ora);
+    }
     // (la Tabella esami, 54: la decisione all'apertura e il suo segno — qui solo il ponte verso le sue funzioni)
     aperturaTabella(x) { return tabellaApertura(this, x); }
     aperturaFine(ep, firma, letto) { tabellaAperturaFine(ep, firma, letto); }
@@ -545,7 +594,7 @@
     async espandi(id) {
       const e = this.esiti.find((x) => x.id === id);
       if (!e) return;
-      segnaVisti(this.episodeId, [id]);
+      if (!this.soloQui()) segnaVisti(this.episodeId, [id]);   // (Fix 3.99.3: «visto» è del medico — mai da una pagina «solo Esami» di un altro)
       // TC, ecografie, RM, visite: niente testo, il PDF nel visore (preso prima, se manca)
       if (hasExt() && !testoAuto(e)) return this.apriNelVisore(e);
       if (this.espanso === undefined) this.espanso = this._autoAperto || null;   // da qui decide il medico

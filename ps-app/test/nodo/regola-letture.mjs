@@ -28,6 +28,11 @@ const taglia = (src, da, a) => {
 const MIN = 60e3;
 const EC = taglia(leggi("ps-app/src/core/16-esiti-carrello.js"), "  const FALLITI = ", "  // Che cosa la pagina dice del laboratorio");
 const AUTO = taglia(leggi("ps-app/src/core/50-panel-referti.js"), "    async autoCarica(", "    fermaAuto()");
+// (Fix 3.99.3) i segni delle letture da sé, del medico o — soloQui — della scheda: i metodi veri del pannello
+const QUI = taglia(leggi("ps-app/src/core/50-panel-referti.js"), "    // (Fix 3.99.3) Il segno delle letture da sé", "    // (la Tabella esami, 54: la decisione all'apertura");
+const metodiQui = (R, store, tabStore = { get: () => null, set() {} }) => new Function("store", "AUTO_CARICA", "tabStore", "AUTO_QUI", "FALLITI_QUI", "PARZ_MS", "RIPROVA_MS",
+  "serveLab", "riprovaDaSolo", "labLetto", "segnaFallito", "fallito", "togliFallito", `return class { ${QUI} };`)(store, "autoCarica.v1", tabStore, "autoCarica.qui.v1", "autoFalliti.qui.v1",
+  30 * 60e3, 2 * 60e3, R.serveLab, R.riprovaDaSolo, R.labLetto, R.segnaFallito, R.fallito, R.togliFallito).prototype;
 const P75 = leggi("ps-app/src/core/75-ponte.js");
 const LEGGI = taglia(P75, "    if (pagina && !riga?.prec) {", "    // quando il PC li ha letti");
 
@@ -46,11 +51,12 @@ function pc() {
       "fallito", "togliFallito", "sleep", "now", "window", "INFERMERIA", `return ({ ${AUTO} });`)(
       () => true, store, "autoCarica.v1", D, () => pag.firma, {}, { href: "" }, (e) => e.tipo, R.serveLab, R.riprovaDaSolo, R.labLetto, R.segnaFallito,
       R.fallito, R.togliFallito, async () => {}, () => "", { addEventListener() {}, removeEventListener() {} }, false);
+    Object.setPrototypeOf(metodo, metodiQui(R, store));
     return Object.assign(metodo, {
       // (il laboratorio della pagina: a metà, una finestra Risultati; finito, il referto del LIS)
       esiti: [...(pag.lab ? [pag.aMeta ? { kind: "valori", storico: false, tipo: "lab" } : { kind: "referto", id: "L1", tipo: "lab" }] : []), ...(pag.referti || []).map((id) => ({ kind: "referto", id, tipo: "rx" }))],
       refCache: Object.fromEntries((pag.salvati || []).map((id) => [id, 1])),
-      epDiQuesta: () => "E7", epLettura: () => "E7", finestreMancanti: () => [], ordineInCorso: () => false, refreshRefCache: async () => {}, caricaStorico: async () => {}, conPortale: () => true, log() {}, render() {},
+      epDiQuesta: () => "E7", epLettura: () => "E7", soloQui: () => false, finestreMancanti: () => [], ordineInCorso: () => false, refreshRefCache: async () => {}, caricaStorico: async () => {}, conPortale: () => true, log() {}, render() {},
       refertiMostrati() { return this.esiti.filter((e) => e.kind === "referto" && e.tipo !== "lab"); },
       caricaValori: async () => { conta.valori++; return pag.riesce !== false; }, caricaReferti: async () => { conta.referti++; },
       conta,
@@ -90,7 +96,7 @@ console.log("\nregola-letture (a) · la stessa tabella di verità dal PC e dal t
   }
   check(!/PARZ_MS|prima\.lab|prima\.parz/.test(LEGGI) && /serveLab\(p\.ep, pagina\.firma, pagina\.lab, pagina\.aMeta\)/.test(LEGGI),
     "il telefono non ha una sua copia della regola: chiede serveLab");
-  check(/const leggiLab = serveLab\(/.test(AUTO) && !/PARZ_MS/.test(AUTO), "il pannello nemmeno");
+  check(/const leggiLab = this\.serveLabQui\(/.test(AUTO) && /if \(!this\.soloQui\(\)\) return serveLab\(/.test(QUI) && !/PARZ_MS/.test(AUTO), "il pannello nemmeno");
   check(/serveLab\(ep, firma, lab,/.test(leggi("ps-app/src/core/76-ponte-gestionale.js")), "la scheda dietro del telefono (e il ⟳ del tabellone, via autoCarica) la stessa");
 }
 
@@ -126,7 +132,7 @@ console.log("\nregola-letture (c) · una riprova sola, poi a mano; «altro» mai
   avanti(60 * MIN);
   check(R.riprovaDaSolo("E7", "r2") === false, "un PDF di un altro paziente: da sé mai");
   const P50 = leggi("ps-app/src/core/50-panel-referti.js");
-  check(/\(!auto \|\| riprovaDaSolo\(this\.episodeId, e\.id\)\)/.test(taglia(P50, "    async saveAllReferti(", "    // dopo i valori, i referti")),
+  check(/\(!auto \|\| this\.riprovaQui\(this\.episodeId, e\.id\)\)/.test(taglia(P50, "    async saveAllReferti(", "    // dopo i valori, i referti")),
     "↻ e il tocco (auto falso) ci provano sempre; solo il caricamento da sé guarda le riprove");
 }
 

@@ -447,7 +447,7 @@
     }
     if (!panel.entry) return "modello della pagina non letto";
     if (!(panel.entry.labUrl || panel.entry.radioUrl) && !panel.soloEsami) {
-      return `pagina senza i pulsanti delle richieste (a[title="Richieste Laboratorio"], a[title="Richieste Radiologia"]) e non certa come pagina di un paziente: ${
+      return `pagina coi pulsanti delle richieste ${panel.entry.spente ? "spenti" : "assenti"} (a[title="Richieste Laboratorio"], a[title="Richieste Radiologia"]) e non certa come pagina di un paziente: ${
         panel.soloEsamiPerche || `pagina «${tipo || "senza MVPG"}»`}`;
     }
     if (!panel.epLettura()) return `nessun episodio della pagina (pagina «${tipo || "senza MVPG"}»)`;
@@ -466,6 +466,16 @@
     if (tabellaSchede(panel).includes(k)) return true;
     if (INFERMERIA) infRifiuta("scheda della Tabella", `«${k}» non c'è in questa build`);
     throw new StopError("Non da questa pagina", `«${k}»: la pagina non ha i pulsanti per farlo`);
+  }
+  // Il Registro, quando la Tabella si monta: quali schede e perché, (Fix 3.99.3) chi legge — il medico di questo PC (come
+  // una pagina sua), o solo per questa scheda (soloQui) e perché —, e la pagina (l'MVPG).
+  function tabellaMontataNota(panel) {
+    const solo = tabellaSchede(panel);
+    const chi = INFERMERIA || !panel.soloEsami ? "" : panel.medicoQui() ? `il medico nel gestionale (${panel.chiQuiVia || "?"}): letture come sempre · `
+      : `${panel.chiQui === false ? "nel gestionale non c'è il medico di questo PC" : "non so se nel gestionale c'è il medico di questo PC"}: letto solo per questa scheda (niente portale, archivio, telefono) · `;
+    return `${INFERMERIA ? "build Infermeria, solo Esami (sola lettura) · " : solo.length === 1 || !solo.includes("richieste")
+      ? `pagina coi pulsanti delle richieste ${panel.soloEsami && panel.soloEsami.spente ? "spenti (sola lettura)" : "assenti"}: solo Esami · ${chi}` : ""}pagina «${
+      param(location.href, "MVPG") || (panel.soloEsami && panel.soloEsami.tipo) || "senza MVPG"}»`;
   }
   const tabellaPossibile = (panel) => !tabellaPerche(panel);
   // (la build Infermeria: l'interruttore sta nella pagina della stazione, «Tabella esami nel gestionale» — in
@@ -532,7 +542,7 @@
     // (le finestre MAI lette: una letta a metà la rilegge la regola di sempre, serveLab, dopo 30 minuti — non ogni apertura)
     const mancanti = panel.finestreMancanti().filter((e) => !panel.rottiTab.has(e.id)).length;
     const d = letturaApertura({ serve: !!x.serve, labInPagina: !!x.labInPagina, conPortale: panel.conPortale(), lettoMai: !prima.letto && !prima.lab,
-      copiaValori, nuoviDopo, mancanti, riprova: riprovaDaSolo(x.ep, "lab", x.firma, ora), segno, firma: x.firma, ora, riprovaMs: RIPROVA_MS });
+      copiaValori, nuoviDopo, mancanti, riprova: panel.riprovaQui(x.ep, "lab", x.firma, ora), segno, firma: x.firma, ora, riprovaMs: RIPROVA_MS });
     const motivo = d.codice === "serve" ? `sì: ${x.perServe || "la regola di sempre"}` : APERTURA_PAROLE[d.codice] || d.codice;
     tabellaAperturaDice(panel, `${motivo} · ${tabellaAperturaStato(panel, { copiaValori, letto: Number(prima.letto) || 0, labInPagina: x.labInPagina, nuoviDopo, mancanti, conPortale: panel.conPortale() })}`);
     if (d.leggi) {
@@ -609,7 +619,7 @@
     // scheda clinica solo se è una lettura del laboratorio — valori, o il portale —: una scheda nata da un referto
     // archiviato (archiviaReferto) porta l'ora di quel referto, e non diceva «letti alle» di un laboratorio mai letto)
     const lettiAlle = Math.max(oraCopiaLab(panel), Number(panel._labLetto) || 0,
-      Number(((store.get(AUTO_CARICA, {}) || {})[panel.epLettura()] || {}).letto) || 0);
+      Number((panel.autoTutti()[panel.epLettura()] || {}).letto) || 0);   // (Fix 3.99.3: soloQui, solo quelle di questa scheda)
     const legge = !!(panel._refreshAll || panel._sotto || (panel._auto && !panel._auto.labFatto));
     const occupato = !!(panel._refreshAll || panel._sotto || panel._auto || panel._salva);
     // in arrivo: il pannello sta leggendo da sé (o sta per farlo, all'apertura) — la riserva d'altezza
@@ -1199,10 +1209,7 @@
           sovra: false, verso: null, suggerisci: false, tAp: 0, tCh: 0, blocco: false, fuoriDa: null };   // (si parte sempre dagli Esiti: le Richieste sono un'azione, non uno stato da ricordare)
         tabellaLega(panel);
         p.dopo.parentNode.insertBefore(host, p.dopo);
-        const solo = tabellaSchede(panel);
-        tabellaDice(panel, `montata — ${INFERMERIA ? "build Infermeria, solo Esami (sola lettura) · " : solo.length === 1 || !solo.includes("richieste")
-          ? "pagina senza i pulsanti delle richieste: solo Esami · " : ""}pagina «${
-          param(location.href, "MVPG") || (panel.soloEsami && panel.soloEsami.tipo) || "senza MVPG"}» · ${p.via}`);
+        tabellaDice(panel, `montata — ${tabellaMontataNota(panel)} · ${p.via}`);
         if (typeof ResizeObserver === "function") { try { new ResizeObserver(() => tabellaAdatta()).observe(TB.bar); } catch { /* niente */ } }
       }
       tabellaDisegna(panel);
@@ -1645,7 +1652,7 @@
       panel.render();
       return;
     }
-    segnaVisti(panel.episodeId, [id]);
+    if (!panel.soloQui()) segnaVisti(panel.episodeId, [id]);   // (Fix 3.99.3: «visto» è del medico — mai da una pagina «solo Esami» di un altro)
     const buf = bufDaB64(g.data);
     if (!(await panel.vediReferto(e, buf).catch(() => false))) {
       // (la build Infermeria: niente scheda — il visore, o niente)

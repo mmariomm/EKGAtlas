@@ -74,8 +74,9 @@ const ponteSuScheda = async (cmd, args) => {
 };
 
 const ev = { addListener() {} };
-function pc(chi, { solo = false, medico = false } = {}) {
-  const sw = swNuovo(discoNuovo(), {
+function pc(chi, { solo = false, medico = false, disco = null, cassa = new Map() } = {}) {
+  const sw = swNuovo(disco || discoNuovo(), {
+    // (la cassa: le chiavi, come l'IndexedDB vero — un service worker ripartito la ritrova)
     chrome: () => ({
       runtime: { id: "abc", onMessage: ev, onStartup: ev, onInstalled: ev, getURL: (p) => "chrome-extension://abc/" + p, getManifest: () => ({ version: "3.99.3" }), getContexts: async () => [], getPlatformInfo: async () => ({}) },
       tabs: { query: async () => [], create: async () => ({}) }, alarms: { get: async () => null, create() {}, clear: async () => true, onAlarm: ev },
@@ -83,7 +84,7 @@ function pc(chi, { solo = false, medico = false } = {}) {
     }),
     globali: () => ({
       WebSocket: WSdi(chi), crypto: webcrypto, TextEncoder, TextDecoder, btoa, atob, URL, URLSearchParams, setInterval: () => 0, clearInterval: () => {},
-      self: solo ? { PSA_SOLO_STAZIONE: true, PSA_INFERMERIA: true } : {}, PSA_CASSA: new Map(), PONTE_HOST_FISSO: "", indexedDB: undefined,
+      self: solo ? { PSA_SOLO_STAZIONE: true, PSA_INFERMERIA: true } : {}, PSA_CASSA: cassa, PONTE_HOST_FISSO: "", indexedDB: undefined,
       corto: (s, n = 160) => String(s == null ? "" : s).slice(0, n), ospite: async () => ({ ok: true }),
       stampaPdf: async () => ({ ok: true, esito: "stampato", stampante: "x", copie: 1 }), ruotaDi: () => "auto", altaDi: () => "", STAMPA_PDF_MAX: 15e6,
       psaGestionale: async () => true, ponteIndirizzo: async () => "https://ripetitore.finto",
@@ -92,6 +93,7 @@ function pc(chi, { solo = false, medico = false } = {}) {
   });
   sw.codice("{ const n = Date.now; Date.now = () => n() + (globalThis.__salto || 0); }");
   for (const f of ["ponte-cripto.js", "presa.js", "fuori-sw.js", "cassa.js", "archivio.js", "stazione-sw.js"]) sw.carica("extension/" + f);
+  sw.cassa = cassa;
   return sw;
 }
 async function collega(medico, stazione, nome) {
@@ -157,7 +159,7 @@ check(!medico.ev("typeof PONTE_AZ !== 'undefined'") && !!(await medico.ev(`chrom
 console.log("\nlo stesso numero due volte (la risposta persa): fatto una volta sola, e niente giro subito");
 {
   const aid = azioni[0].aid, x = medico.ev("stmDi")(idA);
-  const e = await medico.ev("stmMappaFai")(x, { aid, ep: "700108", dove: "letto:obi2@ps", base: { dove: "tray" } });
+  const e = await medico.ev("stmMappaFai")(x, { aid, ep: "700108", dove: "letto:obi2@ps", base: { dove: "tray" }, eta: 1000 });
   check(e.ok && e.rivisto && G.spostamenti === 1 && azioni.length === 1, "rifatto con lo stesso numero: l'esito di prima, niente al gestionale, niente spostato di nuovo");
   // una stazione che rimanda all'infinito lo stesso numero: nessun giro subito (niente ciclo stretto)
   await sposta(inf, "700003", "letto:obi4@ps");
@@ -208,7 +210,7 @@ console.log("\nla mappa vecchia, la coda corta, solo `posto`");
   const x = medico.ev("stmDi")(idA);
   const out = await medico.ev("stmMappaManda")(x, medico.ev("staMappaPulita")(gest.ponteMappaStazione()));
   await giri(20);
-  check(out && azioni.slice(prima).every((a) => a.tipo === "posto" && Object.keys(a).every((k) => ["cmd", "aid", "tipo", "ep", "dove", "base"].includes(k))), "a ponteAzione solo spostamenti, solo con i loro campi");
+  check(out && azioni.slice(prima).every((a) => a.tipo === "posto" && Object.keys(a).every((k) => ["cmd", "aid", "tipo", "ep", "dove", "base", "stazione"].includes(k))), "a ponteAzione solo spostamenti, solo con i loro campi (e il nome della stazione, per il Registro)");
   check(medico.ev("staMossa")({ aid: "stAAAAAAAAAA", ep: "700001", tipo: "dfAggiungi", testo: "x", dove: "nulla" }) === null
     && JSON.stringify(Object.keys(medico.ev("staMossa")({ aid: "stAAAAAAAAAA", ep: "700001", tipo: "dfAggiungi", testo: "x", dove: "tray" })).sort()) === '["aid","base","dove","ep"]',
     "staMossa: un posto non valido cade; il tipo e il testo non passano mai");
@@ -218,7 +220,7 @@ console.log("\nla mappa vecchia, la coda corta, solo `posto`");
 console.log("\nil tetto, e quello che arriva a metà del giro");
 {
   const x = medico.ev("stmDi")(idA);
-  const mossa = (i) => ({ aid: "stTETTO" + String(i).padStart(6, "0"), ep: "700106", dove: i % 2 ? "letto:obi3@ps" : "area:attesa@ps", base: {} });
+  const mossa = (i) => ({ aid: "stTETTO" + String(i).padStart(6, "0"), ep: "700106", dove: i % 2 ? "letto:obi3@ps" : "area:attesa@ps", base: {}, eta: 1000 });
   await medico.ev("x => { x.mappaBudget = []; }")(x);
   const es = [];
   for (let i = 0; i < 7; i++) es.push(await medico.ev("stmMappaFai")(x, mossa(i)));
@@ -253,7 +255,7 @@ console.log("\nla pausa senza telefono: un altro nome nella testata del gestiona
   await giro(medico);
   const M2 = await mappaSu(inf);
   check(M2 && !M2.m && M2.via === "pausa" && G.letture === l, "un altro utente nel gestionale (senza iPhone associato): la mappa via dalla stazione, il gestionale non letto");
-  const e = await medico.ev("stmMappaFai")(medico.ev("stmDi")(idA), { aid: "stPAUSA0000001", ep: "700001", dove: "tray", base: {} });
+  const e = await medico.ev("stmMappaFai")(medico.ev("stmDi")(idA), { aid: "stPAUSA0000001", ep: "700001", dove: "tray", base: {}, eta: 1000 });
   check(!e.ok && /pausa/.test(e.errore), "…e nessuno spostamento applicato");
   await operatore("Dott. Medico Uno");
   await giro(medico);
@@ -293,6 +295,123 @@ console.log("\nscollegata: la stazione toglie la mappa");
   await sala.ev("stzScollega()");
   await giri(40);
   check(!(await mappaSu(sala)), "«Scollega» sulla stazione: la mappa se ne va da storage.session");
+}
+
+// ------------------------------------------------------------------ Fix 3.99.3
+console.log("\n(Fix 3.99.3) chi ha spostato: la stazione, col suo nome — mai «iPhone»");
+{
+  check(azioni.length > 0 && azioni.every((a) => a.stazione === "Infermeria" || a.stazione === "Sala"), `a ponteAzione arriva il nome della stazione (${[...new Set(azioni.map((a) => a.stazione))].join(", ")})`);
+  // il `fatto` vero di ponteEsegui (75-ponte.js): il Registro del PC del medico e la striscia
+  const FATTO = da(P75, "    // (Fix 3.99.3) chi l'ha chiesto", '    if (cmd === "pazienti")');
+  const fattoDi = (cmd, a) => {
+    const PN = { righe: [], strisce: [], striscia: null, runState: null, root: { activeElement: null }, render() {}, log(x) { this.righe.push(x); }, segnala(x, o) { this.strisce.push({ ...x, ms: o && o.ms }); } };
+    return { PN, fatto: new Function("cmd", "a", "PN", "now", FATTO + "\nreturn fatto;")(cmd, a, PN, () => "10:00") };
+  };
+  const st = fattoDi("azione", { aid: "stAAAAAAAAAAAA", tipo: "posto", ep: "700001", dove: "tray", stazione: "Sala" });
+  st.fatto({ ok: true, dati: { esito: "fatta" }, registro: "posto di BIANCHI ANNA" });
+  check(st.PN.righe.length === 1 && st.PN.righe[0] === "10:00  Infermeria Sala · posto di BIANCHI ANNA", `nel Registro: «${st.PN.righe[0]}»`);
+  check(st.PN.strisce.length === 1 && /^Infermeria Sala: ha spostato BIANCHI ANNA$/.test(st.PN.strisce[0].testo) && st.PN.strisce[0].ms > 0, `e si vede: la striscia «${st.PN.strisce[0] && st.PN.strisce[0].testo}», per un po'`);
+  const inf1 = fattoDi("azione", { aid: "stAAAAAAAAAAAA", tipo: "posto", stazione: "Infermeria 482" });
+  inf1.fatto({ ok: true, dati: { esito: "fatta" }, registro: "posto di X" });
+  check(inf1.PN.righe[0] === "10:00  Infermeria 482 · posto di X", "un nome che dice già «Infermeria»: non due volte");
+  const tel = fattoDi("azione", { aid: "tel-123456789", tipo: "posto", stazione: "Sala" });
+  tel.fatto({ ok: true, dati: { esito: "fatta" }, registro: "posto di X" });
+  check(tel.PN.righe[0] === "10:00  iPhone · posto di X" && !tel.PN.strisce.length, "dal telefono (un numero non di una stazione): «iPhone», come sempre, e niente striscia");
+  const gia = fattoDi("azione", { aid: "stAAAAAAAAAAAA", tipo: "posto", stazione: "Sala" });
+  gia.PN.striscia = { tag: "Ordine", testo: "in corso" };
+  gia.fatto({ ok: true, dati: { esito: "fatta" }, registro: "posto di X" });
+  check(gia.PN.righe.length === 1 && !gia.PN.strisce.length, "una striscia già occupata (un ordine): solo il Registro, la striscia resta all'ordine");
+}
+
+console.log("\n(Fix 3.99.3) uno spostamento che aspetta troppo: tolto sulla stazione, rifiutato dal PC");
+const m2 = pc("medico2", { medico: true });
+await m2.ev("staCaricato");
+const sC = pc("inf2", { solo: true });
+await collega(m2, sC, "Corsia");
+const id2 = m2.ev("stmAttive()")[0].id;
+await giri(40);
+await m2.ev(`chrome.storage.session.set({ "ponte.operatore": { nome: "Dott. Medico Uno", ts: Date.now() } })`);
+await m2.ev("stazioneMappa")(id2, true);
+await giro(m2);
+{
+  check(!!(await mappaSu(sC)).m, "una seconda coppia: la mappa c'è");
+  const n0 = G.spostamenti;
+  const r1 = await sposta(sC, "700106", "letto:obi1@ps");
+  check(r1.ok && (await mappaSu(sC)).coda.length === 1, "uno spostamento in coda");
+  // il PC del medico non risponde (nessun giro) per più di 2 minuti
+  sC.ev("globalThis.__salto = 2 * 60e3 + 1000");
+  const cambiata = await sC.ev("stzMappaControlla()");
+  const M3 = await mappaSu(sC);
+  const ultimo = M3.rifiuti.slice(-1)[0];
+  check(cambiata && M3.coda.length === 0 && ultimo && ultimo.testo === "Spostamento non fatto: il PC del medico non rispondeva" && ultimo.scaduta, `sulla stazione: tolto dalla coda, e detto «${ultimo && ultimo.testo}»`);
+  check(!M3.m && M3.via === "vecchia" && M3.ts > 0, "e senza una mappa nuova da 2 minuti: la mappa (i nomi) via da storage.session, resta solo l'ora dell'ultima (`via: vecchia`)");
+  check(!/BIANCHI|VERDI|GIALLI|ROSA/.test(JSON.stringify(await sC.ev(`chrome.storage.session.get(null)`))), "nessun nome resta in storage.session della stazione");
+  const vietato = await sposta(sC, "700108", "letto:obi2@ps");
+  check(!vietato.ok && /non è aggiornata/.test(vietato.why), "e non si sposta niente finché non arriva una mappa nuova");
+  await giro(m2);
+  check(G.spostamenti === n0, "il PC del medico, tornato, non lo fa (non c'è più)");
+  const M4 = await mappaSu(sC);
+  check(!!M4.m && M4.via === "" && M4.m.pazienti.length > 0, "una mappa nuova: i nomi tornano");
+  sC.ev("globalThis.__salto = 0");
+  // il PC del medico rifiuta da sé uno spostamento più vecchio di 2 minuti (l'età la dice la stazione), o senza età
+  const x2 = m2.ev("stmDi")(id2);
+  const vecchio = await m2.ev("stmMappaFai")(x2, { aid: "stVECCHIO00001", ep: "700106", dove: "letto:obi1@ps", base: {}, eta: 3 * 60e3 });
+  const senza = await m2.ev("stmMappaFai")(x2, { aid: "stSENZAETA0001", ep: "700106", dove: "letto:obi1@ps", base: {} });
+  check(!vecchio.ok && vecchio.rifiutata && /troppo vecchio/.test(vecchio.errore) && !senza.ok && /troppo vecchio/.test(senza.errore) && G.spostamenti === n0,
+    `sul PC: fatto 3 minuti fa, o senza età — rifiutato («${vecchio.errore}»), niente spostato`);
+  // l'età vera viaggia: fatto 90 secondi fa, entro i 2 minuti — sì
+  const r2 = await sposta(sC, "700106", "letto:obi1@ps");
+  const da90 = Date.now() - 90e3;
+  await sC.ev(`stzMappa.coda = stzMappa.coda.map((a) => ({ ...a, ts: ${da90} }))`);
+  await giro(m2);
+  check(r2.ok && G.spostamenti === n0 + 1 && G.posti["700106"] === "letto:obi1@ps", "fatto 90 secondi fa: il PC lo fa (l'età, misurata dalla stazione, è sotto i 2 minuti)");
+}
+
+let m3 = null;
+console.log("\n(Fix 3.99.3) «spenta» con la stazione assente: detto al contatto dopo, anche dopo un riavvio del PC");
+{
+  const coppie = async (m) => (await m.ev(`chrome.storage.local.get("stazione.coppie")`))["stazione.coppie"] || {};
+  check((await coppie(m2))[id2].mappaSu === true, "il PC ricorda su disco che la stazione ha una sua mappa (`mappaSu`)");
+  // la stazione si stacca (la sua presa chiusa); il medico spegne la mappa
+  await sC.ev("stz.presa.ferma()");
+  await giri(40);
+  check(!m2.ev("stmDi")(id2).presa.pari, "la stazione non c'è");
+  await m2.ev("stazioneMappa")(id2, false);
+  await giro(m2);
+  check(!!(await mappaSu(sC)).m, "spenta mentre la stazione è assente: lei non l'ha saputo (la mappa è ancora lì)");
+  check((await coppie(m2))[id2].mappaSu === true, "…e il PC lo ricorda");
+  // il service worker del PC riparte (la memoria va: mappaVista): resta il disco
+  await m2.ev("for (const x of stm.stazioni.values()) x.presa.ferma()");
+  m2.vivo = false;
+  m3 = pc("medico3", { medico: true, disco: m2.disco, cassa: m2.cassa });
+  await m3.ev("staCaricato");
+  await m3.ev("stmAvvia()");
+  await sC.ev("stzAssicura()");
+  await giri(60); await new Promise((r) => setTimeout(r, 30)); await giri(40);
+  check(!!m3.ev("stmDi")(id2).presa.pari, "la stazione torna, il PC (ripartito) la sente");
+  await m3.ev("stmMappaGiro()"); await giri(60);
+  const M5 = await mappaSu(sC);
+  check(M5 && !M5.m && M5.via === "spenta", "al contatto dopo la stazione la toglie (`via: spenta`)");
+  check((await coppie(m3))[id2].mappaSu === false, "e il PC lo segna come detto");
+  const prima = G.letture;
+  await m3.ev("stmMappaGiro()"); await giri(30);
+  check(G.letture === prima, "poi niente più (né mandata, né detta di nuovo)");
+}
+
+console.log("\n(Fix 3.99.3) chi è nel gestionale è il medico di questo PC? (chiQuiSw: per la Tabella di una pagina in sola lettura)");
+{
+  // m3: nessun iPhone associato; la mappa condivisa è stata accesa da «Dott. Medico Uno» (mappaOp)
+  const a = await m3.ev("chiQuiSw")("Dott. Medico Uno"), b = await m3.ev("chiQuiSw")("Inf. Rossi Anna");
+  check(a.medico === true && a.via === "mappa condivisa" && b.medico === false, `senza iPhone: chi ha acceso la mappa è il medico (${JSON.stringify(a)}), un altro nome no (${JSON.stringify(b)})`);
+  m3.ev(`globalThis.pt = { coppia: { operatore: "Dott. Altro Medico" } }`);
+  const c = await m3.ev("chiQuiSw")("DOTT. ALTRO MEDICO"), d = await m3.ev("chiQuiSw")("Dott. Medico Uno");
+  check(c.medico === true && c.via === "iPhone" && d.medico === false, "con un iPhone associato vale il suo operatore (lo stesso segnale della pausa), prima della mappa");
+  m3.ev(`globalThis.pt = { coppia: { operatore: "Dott. Altro Medico", pausa: { ts: 1, operatore: "INF. ROSSI ANNA" } } }`);
+  check((await m3.ev("chiQuiSw")("Inf. Rossi Anna")).medico === false, "l'iPhone in pausa per un altro utente: quell'altro non è il medico");
+  const vuoto = pc("vuoto", { medico: true });
+  await vuoto.ev("staCaricato");
+  const e = await vuoto.ev("chiQuiSw")("Dott. Medico Uno"), f = await m3.ev("chiQuiSw")("");
+  check(e.medico === null && f.medico === null, "mai un iPhone associato, mai una mappa accesa (o nessun nome nella testata): non si sa — null, e la pagina legge solo per sé");
 }
 
 await giri(5);

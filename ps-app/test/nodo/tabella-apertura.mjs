@@ -33,6 +33,8 @@ const PURA = taglia(T54, "  function letturaApertura(", "  // «Apri» solo su u
 const APERTURA = taglia(T54, "  const TAB_AUTO = ", "  // Una volta per pagina, dall'avvio");
 const EC = taglia(leggi("16-esiti-carrello.js"), "  const FALLITI = ", "  // Che cosa la pagina dice del laboratorio");
 const AUTO = taglia(leggi("50-panel-referti.js"), "    async autoCarica(", "    fermaAuto()");
+// (Fix 3.99.3) i segni delle letture da sé (del medico, o — soloQui — della scheda): i metodi veri del pannello
+const QUI = taglia(leggi("50-panel-referti.js"), "    // (Fix 3.99.3) Il segno delle letture da sé", "    // (la Tabella esami, 54: la decisione all'apertura");
 const MIN = 60e3;
 const { letturaApertura } = new Function(`${PURA}\nreturn { letturaApertura };`)();
 
@@ -86,13 +88,16 @@ function pc() {
       "segnaFallito", "fallito", "togliFallito", "sleep", "now", "window", "INFERMERIA", `return ({ ${AUTO} });`)(
       () => true, store, "autoCarica.v1", D, () => pag.firma, {}, { href: "" }, (e) => e.tipo, R.serveLab, R.riprovaDaSolo, R.labLetto, R.segnaFallito,
       R.fallito, R.togliFallito, async () => {}, () => "10:00", { addEventListener: (t, f) => { if (t === "pagehide") via = f; }, removeEventListener() {} }, false);
+    Object.setPrototypeOf(metodi, new Function("store", "AUTO_CARICA", "tabStore", "AUTO_QUI", "FALLITI_QUI", "PARZ_MS", "RIPROVA_MS",
+      "serveLab", "riprovaDaSolo", "labLetto", "segnaFallito", "fallito", "togliFallito", `return class { ${QUI} };`)(store, "autoCarica.v1", tabStore, "autoCarica.qui.v1", "autoFalliti.qui.v1",
+      30 * 60e3, R.RIPROVA_MS, R.serveLab, R.riprovaDaSolo, R.labLetto, R.segnaFallito, R.fallito, R.togliFallito).prototype);
     const p = Object.assign(metodi, {
       // (il laboratorio della pagina: a metà, una finestra Risultati; finito, il referto del LIS)
       esiti: pag.lab ? [{ kind: pag.aMeta ? "valori" : "referto", id: "L1", tipo: "lab", storico: false, ts: pag.tsLab || 0 }] : [],
       collapsed: pannello !== "aperto", fissata: pannello === "aperto", refCache: {}, storico: copia.valori ? { righe: [1], letto: copia.letto || 0 } : null,
       // (le finestre Risultati mai lette: la regola «finestre» della 3.98.7 la prova tabella-completa.mjs; qui nessuna)
       finestreMancanti: () => [], rottiTab: new Set(),
-      epDiQuesta: () => "E7", epLettura: () => "E7", ordineInCorso: () => false, refreshRefCache: async () => {}, caricaStorico: async () => {}, conPortale: () => pag.portale !== false,
+      epDiQuesta: () => "E7", epLettura: () => "E7", soloQui: () => false, ordineInCorso: () => false, refreshRefCache: async () => {}, caricaStorico: async () => {}, conPortale: () => pag.portale !== false,
       log: (x) => righe.push(x), render() {}, refertiMostrati: () => [], risKey: (id) => `ris.E7.${id}`, datiEsiti: () => (copia.valori ? { righe: [1] } : null),
       caricaValori: async () => {
         conta.valori++;
