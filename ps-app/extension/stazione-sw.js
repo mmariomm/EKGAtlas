@@ -1090,12 +1090,12 @@ function stzDisinstalla() {
   x.detto = detto;
   stzDis = x;
   stz.chiusa = "la stazione si sta disinstallando (dal telefono del medico): qui non si stampa più";
-  try { if (typeof infInCorso !== "undefined") infInCorso = x.pronti; } catch { /* (la Stampa Infermeria: niente sgombero delle 12 ore intanto) */ }
+  try { if (typeof infInCorso !== "undefined") infInCorso = x.pronti; } catch { /* (la Stampa Infermeria: niente sgombero delle 20:30 intanto) */ }
   return { ok: true, dati: { ricevuto: true }, poi: () => {
     (async () => {
       const fino = staOra() + STZ_DIS_FOGLIO;
       while ((stz.stampa.size || stz.inCorso.size) && staOra() < fino) await staAttendi(1e3);
-      // (il segno delle 12 ore: un service worker che riparte a metà si toglie da sé — infermeria-sw.js)
+      // (il segno dello sgombero (le 20:30): un service worker che riparte a metà si toglie da sé — infermeria-sw.js)
       const segno = async () => { try { await chrome.storage.local.set({ "infermeria.tolta": staOra() }); } catch { /* niente */ } };
       await segno();
       await disSgombera({

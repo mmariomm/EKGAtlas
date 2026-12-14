@@ -41,7 +41,7 @@ const SORG = pezzo("  const esc = ", "  const ICO = {")
   + pezzo("  // La lista delle associazioni. In memoria", "  // (3.96.4) Più PC su un telefono: al più PC_MAX")
   + pezzo("  // ------------------------------------------------------- i dispositivi", "  // ------------------------------------------------- il QR, inquadrato qui")
   + pezzo("  function dimentica(fase) {", "  async function parti(c) {");
-const ESPORTA = ["vistaDispositivi", "disApri", "disChiudi", "disinstallaRiga", "disEvento", "disEsitoTesto", "disLeggi", "foglioDisinstalla", "dimGiu", "dimMuovi", "dimSu",
+const ESPORTA = ["vistaDispositivi", "disPulisci", "disApri", "disChiudi", "disinstallaRiga", "disEvento", "disEsitoTesto", "disLeggi", "foglioDisinstalla", "dimGiu", "dimMuovi", "dimSu",
   "discoScrivi", "fileScrivi", "salvaPcs", "DISP", "REG", "DIM_W2", "DIS_NO", "DIS_SPENTO", "DIS_SPENTA"];
 function mondo() {
   const T = { avvisi: [], render: 0, chiesti: [], attiva: [], presaChiusa: 0 };
@@ -318,6 +318,24 @@ console.log("\nun altro PC, disinstallato: com'è andata, e sul telefono di lui 
     "(3.97.0) la build intera da uno zip estratto: la cartella dello zip resta, detto; e sempre i file in Download");
   check(m.f.disEsitoTesto({ ricevuto: true, registro: true, disco: "avviata", dati: true, chrome: "ora" }, "sta") === "Tolta da Chrome e cancellati i dati. Cartelle su disco: l'aiutante di stampa ha controllato la cartella e ha cominciato a cancellarla; se ci è riuscito non lo so ancora. Su quel PC guarda che %LOCALAPPDATA%\\PSAssist non ci sia più (com'è andata è scritto in %TEMP%\\psassist-disinstalla.log); se c'è, la toglie «Disinstalla Stampa Infermeria.cmd».",
     "una Stampa Infermeria tutta tolta: «Tolta da Chrome e cancellati i dati. Cartelle su disco: l'aiutante di stampa ha controllato la cartella e ha cominciato a cancellarla; se ci è riuscito non lo so ancora. Su quel PC guarda che %LOCALAPPDATA%\\PSAssist non ci sia più (com'è andata è scritto in %TEMP%\\psassist-disinstalla.log); se c'è, la toglie «Disinstalla Stampa Infermeria.cmd».»");
+  {
+    // (3.99.4) l'aiutante rifiuta prima di cancellare (installa.ps1 -Togli -Controlla): il perché del PC, sul telefono
+    const why = "la cartella %LOCALAPPDATA%\\PSAssist non è di PS Assist (manca stampa\\installa.ps1): non la tocco";
+    const q = m.f.disPulisci({ ricevuto: true, disco: "no", why: why + "\n<b>x</b>" + "y".repeat(200), dati: true, chrome: "ora" });
+    const t = m.f.disEsitoTesto(q, "pc");
+    check(q.why && q.why.length <= 120 && !/\n/.test(q.why) && t.includes(`l'aiutante di stampa non l'ha cancellata: «${why} <b>x</b>`) && /: si toglie con disinstalla\.cmd su quel PC\./.test(t),
+      `un rifiuto dell'aiutante: il suo perché sul telefono, corto, una riga («${t.slice(0, 150)}…»)`);
+    // per la strada vera: l'evento del PC (disEvento → disPulisci), poi il foglio
+    const x = { fase: "lavoro", tipo: "pc", id: "X", nome: "Box 9", passi: {} };
+    m.f.disEvento({ evento: "disinstalla", passi: { ricevuto: true, disco: "no", why: "<b>x</b> la cartella non è di PS Assist" }, fine: true }, x);
+    x.fase = "esito"; x.testo = m.f.disEsitoTesto(x.passi, "pc");
+    m.S.dis = x;
+    const h = m.f.foglioDisinstalla();
+    check(x.passi.why === "<b>x</b> la cartella non è di PS Assist" && /«&lt;b&gt;x&lt;\/b&gt; la cartella non è di PS Assist»/.test(h) && !/<b>x<\/b>/.test(h),
+      "…dall'evento del PC al foglio: il perché c'è, e come testo, mai come HTML");
+    check(!("why" in m.f.disPulisci({ disco: "avviata", why: "x" })) && !("why" in m.f.disPulisci({ disco: "no", why: 5 })), "il perché solo con «no», e solo un testo");
+    m.S.dis = null;
+  }
   check(/«Disinstalla Stampa Infermeria\.cmd» su quel PC/.test(m.f.disEsitoTesto({ dati: true, chrome: "ora", disco: "no" }, "sta")) && /chrome:\/\/extensions/.test(m.f.disEsitoTesto({ dati: true, chrome: false, disco: "avviata" }, "pc")),
     "quello che resta, col modo di toglierlo: lo script giusto per ogni build; non tolta da Chrome: «chrome://extensions, «Rimuovi»»");
 }

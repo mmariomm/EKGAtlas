@@ -4415,6 +4415,9 @@
     if (DIS_DISCO.has(q.disco)) o.disco = q.disco;
     if (Number.isSafeInteger(q.pagine)) o.pagine = q.pagine;
     if (q.chrome === "ora" || q.chrome === false) o.chrome = q.chrome;
+    // (3.99.4) perché l'aiutante di stampa non ha cancellato le cartelle (i suoi controlli, prima di toccare niente): le
+    // parole del PC, corte, come testo — una riga sola, niente caratteri di controllo
+    if (o.disco === "no" && typeof q.why === "string") { const w = q.why.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 120); if (w) o.why = w; }
     return o;
   }
   // Com'è andata, in parole: che cosa è tolto, che cosa resta e come si toglie (`tipo`: "pc" o "sta")
@@ -4431,7 +4434,7 @@
     if (q.disco === "avviata" && tipo === "pc" && q.installata === false) f.push("Cartelle su disco: l'aiutante di stampa sta cancellando la sua; la cartella da cui Chrome caricava PS Assist (uno zip estratto) resta, e si cancella a mano.");
     else if (q.disco === "avviata") f.push("Cartelle su disco: l'aiutante di stampa ha controllato la cartella e ha cominciato a cancellarla; se ci è riuscito non lo so ancora. Su quel PC guarda che %LOCALAPPDATA%\\PSAssist non ci sia più (com'è andata è scritto in %TEMP%\\psassist-disinstalla.log); se c'è, la toglie " + (tipo === "sta" ? "«Disinstalla Stampa Infermeria.cmd»" : "disinstalla.cmd") + ".");
     else if (q.disco === "senza") f.push("Cartelle su disco: su quel PC non c'è l'aiutante di stampa; la cartella da cui Chrome la caricava resta, e si cancella a mano.");
-    else if (q.disco === "no") f.push(`Sul disco resta la cartella di PS Assist: si toglie con ${cmd} su quel PC.`);
+    else if (q.disco === "no") f.push(`Sul disco resta la cartella di PS Assist${q.why ? ` — l'aiutante di stampa non l'ha cancellata: «${q.why}»` : ""}: si toglie con ${cmd} su quel PC.`);
     else f.push(`Cartelle su disco: non so; se restano, si tolgono con ${cmd} su quel PC.`);
     if (tipo === "pc" && (q.pagine === 0 || q.pagine === -1)) f.push("Nel sito del gestionale restano le note del pannello (nessuna sua scheda era aperta): si tolgono da Chrome, «Cancella dati di navigazione».");
     if (q.registro === false) f.push("Fra gli altri PC può restare fino a 7 giorni.");
