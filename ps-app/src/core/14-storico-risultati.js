@@ -340,7 +340,10 @@
   // Risultati); qui diventano UNA tabella, la stessa per la Tabella esami, gli Esiti, il telefono e il tabellone.
   //  · una colonna del portale allo stesso minuto di una (o più) finestre Risultati è lo stesso prelievo visto
   //    dal portale: i suoi valori entrano nella colonna della finestra — ognuno in quella che ha lo stesso
-  //    analita; se non ce l'ha nessuna, in quella che ne ha di più in comune —, e la colonna del portale sparisce;
+  //    analita. (3.99.4) Un analita che NESSUNA finestra di quel minuto ha resta nella colonna del portale: prima
+  //    andava alla finestra «con più analiti in comune», e una troponina finiva attribuita alla richiesta del POC.
+  //    Un valore è di una richiesta solo se la finestra di QUELLA richiesta ha quell'analita. La colonna del portale
+  //    sparisce solo quando tutti i suoi valori sono andati in una finestra;
   //    dove la finestra ha un valore, vale la finestra (scegliCella: se diverso, il portale resta sotto, in vista), dove
   //    non ce l'ha resta quello del portale: niente si perde.
   //  · le colonne del portale senza una finestra (i giorni prima, i prelievi già refertati) restano: la storia.
@@ -356,15 +359,17 @@
       if (cand.length) assorbite.set(i, cand);
     });
     let righe = st.righe.map((r) => ({ ...r, valori: [...r.valori] }));
-    for (const [p, cand] of assorbite) {
-      // quanti analiti la colonna del portale ha in comune con ciascuna finestra
-      const comuni = cand.map((c) => righe.reduce((n, r) => n + (conValore(r, p) && conValore(r, c.i) ? 1 : 0), 0));
-      const meglio = cand[comuni.indexOf(Math.max(...comuni))];
+    for (const [p, cand] of [...assorbite]) {
+      let resta = 0;
       for (const r of righe) {
         if (!conValore(r, p)) continue;
-        const dove = cand.find((c) => conValore(r, c.i) && stessoValore(r.valori[c.i].v, r.valori[p].v)) || cand.find((c) => conValore(r, c.i)) || meglio;
+        const dove = cand.find((c) => conValore(r, c.i) && stessoValore(r.valori[c.i].v, r.valori[p].v)) || cand.find((c) => conValore(r, c.i));
+        // (nessuna finestra di quel minuto ha questo analita: resta del portale, nella sua colonna)
+        if (!dove) { resta++; continue; }
         r.valori[dove.i] = scegliCella(r.valori[dove.i], r.valori[p]);
+        r.valori[p] = { v: "", stato: 0 };
       }
+      if (resta) assorbite.delete(p);
     }
     const resta = st.date.map((d, i) => i).filter((i) => !assorbite.has(i));
     const date = resta.map((i) => {
