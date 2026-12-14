@@ -22,7 +22,12 @@
   // Dal tabellone non si ordina: si apre un paziente (lo apre una scheda del
   // gestionale, col SUO indirizzo, che il gestionale stesso ha dato) e si
   // sposta un letto (lo scrive una scheda del gestionale).
-  let TAB_SCHEDE = null;   // quante schede del gestionale rispondono (null: non si sa ancora)
+  let TAB_SCHEDE = null;
+  // (Fix 3.99.3) chi è nel gestionale, per il service worker: { medico: true|false|null, via } (chiQuiSw, stazione-sw.js)
+  let CHI_QUI = null;
+  // (Fix 3.99.3) i segni delle letture da sé di una pagina «solo Esami» letta da un altro (soloQui): nella scheda, mai nello
+  // stato del medico (autoCarica.v1, autoFalliti.v1) — Panel.autoTutti, 50-panel-referti.js
+  const AUTO_QUI = "autoCarica.qui.v1", FALLITI_QUI = "autoFalliti.qui.v1";   // quante schede del gestionale rispondono (null: non si sa ancora)
   async function tabelloneChiede(m) {
     const r = await ask({ t: "tabellone", ...m });
     if (!(r && r.ok) && PANNELLO && m.cosa !== "sync") {
@@ -308,17 +313,22 @@
     if (hasExt()) {
       let fatto = false;
       const via = (r) => { if (fatto) return; fatto = true; bootGestionale(r && r.ok ? r : null); };
+      // (Fix 3.99.3) chi è nel gestionale (la testata) è il medico di questo PC? Chiesto insieme a ordineChi, così
+      // bootGestionale lo sa subito (una pagina in sola lettura: soloQui). Senza risposta: non si sa (null).
+      const nomeQui = operatoreInPagina();
+      const quiP = nomeQui ? ask({ t: "chiQui", nome: nomeQui }).then((r) => (r && r.ok ? r : null)).catch(() => null) : Promise.resolve(null);
+      const viaChi = (r) => quiP.then((q) => { if (!fatto) CHI_QUI = q; via(r); });
       ascoltaPdf();
       // la lista smart aperta dietro per «segue il gestionale»: si legge e basta
       if (eSmart(document, location.href)) {
         ask({ t: "smartChi" }).then((r) => {
           if (r && r.ok) { fatto = true; (r.solo === "triage" ? triageSottoQui() : smartSottoQui()).catch(() => ask({ t: "smartFine", esito: "errore" })); }
-          else ask({ t: "ordineChi" }).then(via);
+          else ask({ t: "ordineChi" }).then(viaChi);
         });
         setTimeout(() => via(null), 3000);
         return;
       }
-      ask({ t: "ordineChi" }).then(via);
+      ask({ t: "ordineChi" }).then(viaChi);
       setTimeout(() => via(null), 3000);
       return;
     }
@@ -551,18 +561,23 @@
       // la lista di un'area ha, riga per riga, i link per ordinare di ognuno:
       // non è la pagina di un paziente (quello del primo in elenco)
       if (eListaArea(document, location.href)) panel.entry = { labUrl: null, radioUrl: null };
-      // (3.99.3) senza i pulsanti delle richieste (un login che non ordina): la pagina di UN paziente certa? Allora la
-      // Tabella esami c'è lo stesso, solo «Esami» (epLettura). Niente ordini: il pannello la tratta come prima.
+      // (3.99.3) coi pulsanti delle richieste assenti o spenti (la pagina in sola lettura: patientModel, pulsanteAcceso):
+      // la pagina di UN paziente certa? Allora la Tabella esami c'è lo stesso, solo «Esami» (epLettura). Niente ordini.
+      // (Fix 3.99.3) E chi legge lo dice la testata, non i pulsanti: il medico di questo PC (CHI_QUI.medico === true)
+      // legge come sempre (medicoQui); un altro, o chi non si sa, legge solo per questa scheda (soloQui).
       else if (!(panel.entry.labUrl || panel.entry.radioUrl)) {
         const pp = paginaPaziente(document, location.href);
-        if (pp.ep && pp.ep === panel.episodeId) panel.soloEsami = pp;
-        else panel.soloEsamiPerche = pp.motivo || "l'episodio della pagina non è certo";
+        if (pp.ep && pp.ep === panel.episodeId) {
+          panel.soloEsami = { ...pp, ...(panel.entry.spente ? { spente: true } : {}) };
+          panel.chiQui = CHI_QUI && typeof CHI_QUI.medico === "boolean" ? CHI_QUI.medico : null;
+          panel.chiQuiVia = (CHI_QUI && CHI_QUI.via) || "";
+        } else panel.soloEsamiPerche = pp.motivo || "l'episodio della pagina non è certo";
       }
       panel.esiti = esitiModel(document, location.href);
       // le richieste che la pagina elenca, con il loro stato: per la riga dei
       // Pazienti, le Dimissioni e le Richieste (solo la pagina del paziente,
       // non la lista del PS, che porta l'episodio del primo in elenco)
-      if (panel.episodeId && (panel.entry.labUrl || panel.entry.radioUrl)) leggiStatoPagina(panel.episodeId, document);
+      if (panel.episodeId && (panel.entry.labUrl || panel.entry.radioUrl || panel.medicoQui())) leggiStatoPagina(panel.episodeId, document);
       // Se una riga di prelievo non si lascia leggere, il Registro lo dice
       // subito e con le sue parole: senza questo, un prelievo che non diventa
       // una colonna è indistinguibile da un prelievo che non esiste. Quando
@@ -626,7 +641,9 @@
       // only a page that can actually order is a patient: the ER worklist
       // classifies the same way but its episode belongs to someone in the list
       // (la scheda di un ordine non è il medico che apre il paziente: niente «visto adesso»)
-      if (panel.entry && (panel.entry.labUrl || panel.entry.radioUrl) && !LAVORO && !PONTE_VALORI) {
+      // (Fix 3.99.3: anche la pagina in sola lettura col medico nel gestionale — medicoQui —, come una sua: mai quella
+      // di un altro utente, soloQui)
+      if (panel.entry && (panel.entry.labUrl || panel.entry.radioUrl || panel.medicoQui()) && !LAVORO && !PONTE_VALORI) {
         const an = anagraficaPagina(document);
         rememberPatient(panel.episodeId, nomeInPagina(), location.href, triageDi(document), an.eta, an.sesso, improntaNascita(nascitaInPagina(document)));
         cartellaLettaQui(panel.episodeId);   // per il telefono: la cartella come la pagina l'ha caricata

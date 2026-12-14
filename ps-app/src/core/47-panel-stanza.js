@@ -14,13 +14,20 @@
     // suoi link portano quello del primo in elenco, che non è «qui».
     epDiQuesta() { return this.episodeId && !this.listaPs() ? this.episodeId : ""; }
     // (3.99.3) L'episodio da LEGGERE (la Tabella esami, la lettura del laboratorio all'apertura): quello di epDiQuesta,
-    // o — sulla pagina di un paziente certa ma senza i pulsanti delle richieste (paginaPaziente: un login che non
-    // ordina, o la build Infermeria) — il suo. Mai per ordinare: ordini, Richieste e telefono guardano epDiQuesta.
-    // (3.99.3) Una pagina «solo Esami» della build del medico (un login che non ordina): quello che si legge resta in
-    // questa scheda — niente portale, niente archivio del PC, niente copie dei referti salvate, niente per il telefono.
-    soloQui() { return !INFERMERIA && !!this.soloEsami && !this.epDiQuesta(); }
+    // o — sulla pagina di un paziente certa ma coi pulsanti delle richieste assenti o spenti (paginaPaziente, `soloEsami`:
+    // la pagina in sola lettura, o la build Infermeria) — il suo. Mai per ordinare: gli ordini guardano entry.labUrl.
+    // (Fix 3.99.3) Due cose separate:
+    //  - QUALI SCHEDE: i pulsanti assenti o spenti → la Tabella ha solo «Esami» (`soloEsami`; Richieste e Farmaci non
+    //    potrebbero funzionare) — per chiunque, anche il medico su un paziente di un'altra area;
+    //  - CHI LEGGE (soloQui): niente portale, niente archivio del PC, niente copie dei referti, niente per il telefono,
+    //    nessun segno nello stato del medico — quando chi è nel gestionale (la testata) NON è il medico di questo PC, o
+    //    non si sa (`chiQui`: true il medico, false un altro, null non si sa — chiQuiSw, stazione-sw.js: l'operatore
+    //    dell'iPhone associato, se no quello che ha acceso la mappa condivisa). Col medico, la pagina in sola lettura legge
+    //    come una pagina sua (epDiQuesta: il telefono, il portale, l'archivio), solo senza le schede che non vanno.
+    medicoQui() { return !INFERMERIA && !!this.soloEsami && this.chiQui === true; }
+    soloQui() { return !INFERMERIA && !!this.soloEsami && this.chiQui !== true; }
     epLettura() { return this.epDiQuesta() || (this.soloEsami && this.soloEsami.ep && this.soloEsami.ep === this.episodeId ? this.episodeId : ""); }
-    listaPs() { return this.pageType === "patient" && !(this.entry && (this.entry.labUrl || this.entry.radioUrl)); }
+    listaPs() { return this.pageType === "patient" && !(this.entry && (this.entry.labUrl || this.entry.radioUrl)) && !this.medicoQui(); }
     // Richieste | Esiti nella fila delle schede: dove c'è un paziente — la sua
     // pagina, una sua pagina «altra», il carrello di una sua richiesta (lì
     // dopo un errore c'è il resoconto, e dagli Esiti ci si torna). Sulla

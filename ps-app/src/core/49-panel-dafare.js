@@ -164,8 +164,9 @@
         const ep = this.epDiQuesta();
         return ep ? nomeInPagina() || tuttiPazienti().find((p) => p.ep === ep)?.name || "" : "";
       }
-      const puoOrdinare = !!(this.entry && (this.entry.labUrl || this.entry.radioUrl));
-      return this.pageType === "patient" && puoOrdinare ? nomeInPagina() : "";
+      // (la pagina che ordina, o — Fix 3.99.3 — quella in sola lettura col medico nel gestionale, medicoQui: come una sua)
+      const suo = !!(this.entry && (this.entry.labUrl || this.entry.radioUrl)) || this.medicoQui();
+      return this.pageType === "patient" && suo ? nomeInPagina() : "";
     }
 
     // La chiave del paziente di questa pagina: una sola, usata dalla nota,
