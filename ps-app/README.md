@@ -2124,7 +2124,9 @@ che non può leggere niente: cifrato da un capo all'altro, nessun dato su nessun
   IndexedDB — chiavi, registrazioni, zip —, la Cache Storage; nella build intera anche le note del pannello nel sito del
   gestionale, dalle sue schede aperte); per ultimo **via da Chrome** (`chrome.management.uninstallSelf`, senza dialogo).
   Il telefono dice com'è andata davvero, es. «Tolta da Chrome e cancellati i dati. Cartelle su disco: le sta cancellando
-  l'aiutante di stampa.» o «… Sul disco resta la cartella di PS Assist: si toglie con disinstalla.cmd su quel PC.» (un
+  l'aiutante di stampa.» o «… Sul disco resta la cartella di PS Assist: si toglie con disinstalla.cmd su quel PC.» —
+  con, quando l'aiutante ha rifiutato prima di cancellare (3.99.4, i controlli di `installa.ps1 -Togli`), il suo perché:
+  «… resta la cartella di PS Assist — l'aiutante di stampa non l'ha cancellata: «<perché>»…», corto, come testo (un
   aiutante di prima della 5 fa «togli» solo per la Stampa Infermeria — vedi `stampa/README.md`, «Togliere»). **La
   conferma promette solo quello che succederà** (3.97.0): il PC dice nel `dispositivo` che cosa farebbe col disco
   (`togli`: `"tutto"` — l'aiutante 5 o più, e l'estensione caricata da `%LOCALAPPDATA%\PSAssist\estensione`, cioè con
@@ -3048,7 +3050,13 @@ stesso pezzo di codice, `public/ponte/app.js` e `54-tabella-esami.js`, uguale ca
   confermato. Il preferito imparato ricorda che era scritto a mano; un preferito di prima, imparato dalla tendina,
   si scrive anche lui così, come descrizione (mai più la tendina dal telefono o da «Farmaci»: il giro del pannello,
   ⋯ → Terapia, la usa ancora).
-- **Un PC di prima** non manda le scatole: il foglio lo dice («aggiorna PS Assist sul PC») e non scrive niente.
+- **Un PC di prima** non manda le scatole: il foglio lo dice («aggiorna PS Assist sul PC») e non scrive niente. Le
+  scatole rimaste al telefono da una lettura di prima non partono mai verso un PC che dice una versione più vecchia
+  della 3.99.4 (né da «Conferma» né dalla coda: «Sul PC c'è PS Assist di prima: aggiorna PS Assist sul PC…»,
+  `terPcSa`): un PC 3.99.2 prenderebbe la voce e butterebbe via in silenzio le scatole che non conosce (le note, la
+  velocità, l'ora). **Un telefono di prima con un PC 3.99.4**: la voce di prima (la descrizione, dose, unità, via,
+  diluizione, le spunte, frequenza e durata; o la voce della tendina) si scrive come l'avrebbe scritta un PC 3.99.2. Le
+  prove, coi file della 3.99.2 dalla storia: `test/nodo/telefono-coda-gestionale.mjs` §14.
 - Prove: `test/nodo/farmaco-libero.mjs` (le scatole dal modulo, la partenza, Dose e Unità, le migliaia, che cosa si
   manda, la riga scritta e riletta nella pagina d'esempio), `test/nodo/tabella-farmaci.mjs` (il comando uguale, il
   service worker), `test/nodo/terapia-area.mjs`, `test/terapia-libera.mjs` e `test/ext-terapia.mjs` (nel browser).
