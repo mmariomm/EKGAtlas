@@ -21,6 +21,9 @@ jobs:
         working-directory: ps-app
     steps:
       - uses: actions/checkout@v4
+        with:
+          # (le prove delle versioni miste prendono i file della 3.99.2 e della 3.99.3 dalla storia: git show 527037f, 6545a76)
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22

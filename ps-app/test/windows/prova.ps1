@@ -370,7 +370,10 @@ try {
   Check ($t.r -and $t.r.ok -eq $false -and (Tutto $CASA) -eq $foto) "la build intera che chiede di togliere la Stampa Infermeria: ok:false, niente toccato (got $($t.r | ConvertTo-Json -Compress))"
   $t = Chiedi '{"t":"togli"}' $STAZIONE
   $via = Aspetta { -not (Test-Path -LiteralPath $CASA) } 60
-  Check ($t.r -and $t.r.ok -and $via -and -not (Chiavi) -and (Canarini) -and (Get-Content -LiteralPath $LOGDIS -Raw -Encoding UTF8) -match 'aiutante \(infermeria\)  tolta') "la Stampa Infermeria si toglie (le 20:30, o «Disinstalla»): ok, e via tutto entro 60 s, annotato (got $($t.r | ConvertTo-Json -Compress))"
+  $logd = if (Test-Path -LiteralPath $LOGDIS) { Get-Content -LiteralPath $LOGDIS -Raw -Encoding UTF8 } else { '' }
+  $resta = if (Test-Path -LiteralPath $CASA) { @(Get-ChildItem -LiteralPath $CASA -Recurse -Force -ErrorAction SilentlyContinue | Select-Object -First 5 | ForEach-Object { $_.FullName.Substring($CASA.Length) }) -join ', ' } else { '' }
+  # (sul no, che cosa manca: la cartella e quello che c'è ancora dentro, le chiavi, i canarini, le ultime righe del registro)
+  Check ($t.r -and $t.r.ok -and $via -and -not (Chiavi) -and (Canarini) -and $logd -match 'aiutante \(infermeria\)  tolta') "la Stampa Infermeria si toglie (le 20:30, o «Disinstalla»): ok, e via tutto entro 60 s, annotato (got $($t.r | ConvertTo-Json -Compress); via=$via chiavi=$(Chiavi) canarini=$(Canarini) resta=[$resta] registro=[$(Breve (($logd -split "`n" | Select-Object -Last 4) -join ' | '))])"
 
   # ---- 7. la politica degli script «Restricted» (com'è di solito su Windows 10/11), simulata per il processo --
   Titolo 'Con la politica degli script «Restricted» (PSExecutionPolicyPreference, per i processi figli)'

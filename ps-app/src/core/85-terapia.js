@@ -37,6 +37,10 @@
   }
   const stessaTerapiaConf = (r, v) => confTer(r.descr) === confTer(v.descr) && stessoNumeroTer(r.qta, v.qta)
     && confTer(r.um) === confTer(v.um ? v.um.t : "") && confTer(r.via) === confTer(v.via ? v.via.t : "");
+  // (3.99.4) la descrizione come va nella riga, per ⋯ → Terapia del pannello (51-panel-schede.js, «＋ inserito così»): quella
+  // di un farmaco scritto a mano in maiuscolo come le scritte del gestionale (libAlto, 54), gli spazi in fila. Stava nel pezzo
+  // «farmaco scritto a mano» condiviso col telefono, che la 3.99.4 ha tolto: il pannello la usa ancora, ed è qui.
+  const farmacoTesto = (v) => (v && v.nuovo ? libAlto(String(v.descr == null ? "" : v.descr).replace(/\s+/g, " ").trim()) : (v && v.descr) || "");
   const eTerapie = (url = location.href) => param(url, "MVPG") === "PsoEpisodioTerapieImposta";
   // il pulsante «Terapia» (la prescrizione) di QUESTO episodio, uno solo — o i suoi uguali
   // (un pulsante spento — il paziente in sola lettura: class="myButtonDisable", disabled, href="#" — non si preme mai;
