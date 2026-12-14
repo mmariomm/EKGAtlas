@@ -950,6 +950,8 @@ sezione("(3.99.3) la mappa condivisa: spenta di default, accesa dal medico; tras
   const letto = M && M.m.mappe.flatMap((m) => m.letti.map((l) => `letto:${l.id}@${m.k}`)).find((d) => !M.m.pazienti.some((p) => p.dove === d));
   if (chi && letto) {
     await giro(); await sospendi(800);   // (la mappa fresca, appena prima di trascinare)
+    await pSta.setViewportSize({ width: 1280, height: 1400 });   // (il paziente e il letto tutti e due nello schermo: il trascinamento è del mouse vero)
+    await pSta.locator(`#mappe .stp[data-ep="${chi.ep}"]`).scrollIntoViewIfNeeded().catch(() => {});
     const da = await pSta.locator(`#mappe .stp[data-ep="${chi.ep}"]`).boundingBox(), a = await pSta.locator(`#mappe [data-dove="${letto}"]`).boundingBox();
     await pSta.mouse.move(da.x + 10, da.y + 8); await pSta.mouse.down(); await pSta.mouse.move(a.x + 20, a.y + 20, { steps: 8 }); await pSta.mouse.up();
     const att = await finche(() => pSta.locator("#mappe .stp.attesa").count(), 5000);
@@ -981,6 +983,7 @@ sezione("(3.99.3) la mappa condivisa: spenta di default, accesa dal medico; tras
   await sw.evaluate((id) => stazioneMappa(id, false), staId);
   await giro();
   check(!!(await finche(async () => { const x = await mappaSta(); return x && !x.m && x.via === "spenta"; }, 15000)), "spenta dal medico: la mappa via dalla stazione");
+  await pSta.locator("#vstampa").click().catch(() => {});   // (di nuovo la vista Stampa: le sezioni dopo la usano)
 }
 
 // ===========================================================================

@@ -245,6 +245,10 @@ await staCtx.close();
 // ===========================================================================
 // ===========================================================================
 sezione("(3.99.3) la Tabella esami nel gestionale: solo «Esami», solo le finestre Risultati della pagina");
+// (la stazione, riaperta: la sezione di prima ha chiuso il suo Chrome)
+staCtx = await lancia(PROF.sta, MINI);
+staSw = await swDi(staCtx);
+await staSw.evaluate(() => staCaricato).catch(() => {});
 {
   const ES = join(root, "esempi-gestionale");
   const paz = readFileSync(join(ES, "paziente-2.html"), "utf8").replace(/<a[^>]*title="Richieste (Laboratorio|Radiologia)"[^>]*>[\s\S]*?<\/a>/g, "");
@@ -303,6 +307,7 @@ sezione("(3.99.3) un messaggio fuori dall'elenco: rifiutato, nessuna scheda, nes
   check(conti.schede === 0 && conti.script === 0 && staCtx.pages().length === pagine0, `nessuna scheda creata, nessun executeScript (${JSON.stringify(conti)})`);
   await pg.close();
 }
+await staCtx.close();
 
 sezione("installata da zero: la pagina si apre da sola, e mostra solo il QR, le stampanti e lo stato");
 infermeria(MINI2);
