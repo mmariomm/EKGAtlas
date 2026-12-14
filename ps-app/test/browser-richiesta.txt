@@ -45,3 +45,4 @@ richiesta 2026-12-13T18:40Z (3.99.1: il «↓» fino al portale, ext-storico con
 2026-12-13 3.99.3: la Stampa Infermeria con la Tabella esami (solo Esami, sola lettura, per operatore) e la mappa condivisa; la Tabella senza i pulsanti delle richieste — ext-mini ed ext-stazione nuove
 richiesta 2026-12-14 (3.99.3, secondo giro: la stazione col suo ripetitore, ext-mini ed ext-stazione; run.mjs [pdf-fermato] con la porta spenta)
 richiesta 2026-12-14 (3.99.3, terzo giro: ext-mini con la stazione riaperta, ext-stazione col trascinamento nello schermo)
+richiesta 2026-12-14 (3.99.3, quarto giro: ext-mini senza ponteAvvia nella Stampa Infermeria, il foglio di stile della pagina d'esempio fuori dal conto)
