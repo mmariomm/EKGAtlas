@@ -189,7 +189,7 @@ check(/if \(!auto\) S\.riprendi = null;/.test(tutto) && /S\.riprendi = null; ren
   "un tocco su un paziente o su «‹» dalla copia: «dov'eri» non vale più; «‹» senza sessione non rilegge (niente «PC non raggiungibile: niente fatto»)");
 // (giro 18) le domande lasciate senza risposta da una sessione finita non diventano il perché dell'elenco: con la copia
 // a schermo l'icona avrebbe detto «Sessione chiusa» anche dopo, a sessione nuova aperta («riparti», l'estensione riavviata)
-check((tutto.match(/new Error\("Sessione chiusa"\)/g) || []).length === 1 && (tutto.match(/erroreChiusa\(\)/g) || []).length >= 4
+check((tutto.match(/new Error\("Sessione chiusa"\)/g) || []).length === 1 && (tutto.match(/erroreChiusa\(a?\)/g) || []).length >= 4
   && /catch \(e\) \{ if \(!\(e && e\.chiusa\)\) S\.erroreLista = e\.message; \}/.test(tutto) && /if \(S\.daCopia && !e\.chiusa\) S\.erroreLista = e\.message;/.test(tutto),
   "«Sessione chiusa» delle domande in volo non va in S.erroreLista (carica, aggiornaLista): l'icona non lo ripete a sessione nuova");
 // (3.95) a schermo: «PDF» e «Vedi» dalla copia, con o senza PC; scaricati, nella copia
