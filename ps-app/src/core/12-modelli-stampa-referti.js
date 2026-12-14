@@ -538,6 +538,11 @@
       .filter((x) => x && !/TAMPONE|MOLECOL|SARS|COV|VIRUS|ANTIGEN/i.test(x));
     const pacchetto = String(label || "").replace(/\s+/g, " ").trim();
     if ((Array.isArray(exams) ? exams.length : 0) < 2) return pacchetto;
+    // (3.99.4) Un pacchetto con l'esame urine E un esame del sangue: «Leucociti», «Emoglobina», «Glucosio», «pH»,
+    // «Proteine»… ci sono in tutt'e due, e dal nome non si sa di quale sono. Non si indovina il sangue: la riga
+    // porta tutto il pacchetto (materialeDi: «?», una riga a sé — mai nella riga del sangue)
+    const urine = tutti.filter((x) => /URIN/i.test(x));
+    if (urine.length && urine.length < tutti.length && /^(?:leucocit|emoglobin|glucosio|glicosur|ph\b|protein|eritroc|emazie|bilirubin|urobilin|chetoni|corpi chetonici|nitriti|peso specifico|sodio|potassio|cloro|creatinin|azot|urea|amilasi|calcio|fosfat|magnesio|osmolal|albumin)/i.test(String(nome || "").replace(/^\s*(?:S|P|B)\s*-\s*/i, "").trim())) return tutti.join("; ");
     // cK+, cNa+, ctHb, cGlu, cLac, Hctc… sono i nomi dell'emogasanalizzatore:
     // in un pacchetto con l'emocromo e l'EGA, quei valori sono dell'EGA
     // (anche «tHb», l'emoglobina totale dell'emogasanalizzatore: «t» come in ctHb — mai l'«Emoglobina» dell'emocromo)
@@ -601,7 +606,10 @@
       }],
     }));
     if (!righe.length) return null;
-    return { paziente: { idMPI: "", cognome: "", nome: nomeInPagina() },
+    // (il nome: quello della pagina aperta — la finestra letta da qui è del paziente di questa pagina. Una lettura
+    // fatta per un ALTRO episodio, «Aggiorna da solo», porta il suo: `meta.nome`, il nome che la lista ha dato a
+    // quell'episodio — mai quello della pagina che la scheda mostra in quel momento)
+    return { paziente: { idMPI: "", cognome: "", nome: typeof meta?.nome === "string" ? meta.nome : nomeInPagina() },
              // l'episodio per cui la finestra è stata letta (`epRis`: non `ep`, che è l'episodio da cui il medico
              // ha aperto il portale — scegliScheda e «identità confermata dal paziente da cui l'hai aperta»): due
              // letture dello stesso episodio sono dello stesso paziente, e si sommano (unisciStorico)

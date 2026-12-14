@@ -272,9 +272,15 @@
   // lì. Il contatore va passato ai livelli sotto — quando stava dentro la
   // funzione ogni ricorsione ripartiva da zero e il tetto vero era 6+6×6 = 43.
   const MAX_TENTATIVI = 6;
-  async function fetchPdf(url, { signal, hop = 0, budget } = {}) {
+  // `stretto` (3.99.4): una lettura che il medico non ha cliccato — «Aggiorna da solo» — segue la stessa regola della
+  // build Infermeria: dopo il rinvio solo i passi dal meta refresh e dai src di frame/iframe/embed/object, e solo se
+  // sono un documento (INF_PDF, o un percorso .pdf) e non un indirizzo che scrive o esce (INF_SCRIVE); mai un link,
+  // un modulo, un window.open, il testo di uno script, la replica del visualizzatore. `budget`: { n (i tentativi),
+  // get (le GET fatte davvero: chi chiama le conta tutte), max (il tetto dei tentativi, se più basso di 6) }.
+  async function fetchPdf(url, { signal, hop = 0, budget, stretto = false } = {}) {
     infPorta({ url, method: "GET", tipo: "pdf", hop });   // (la build Infermeria: il rinvio del referto della pagina, e i suoi passi)
     budget = budget || { n: 0 };
+    const severo = INFERMERIA || stretto;
     const target = new URL(url, location.href);
     if (target.origin !== location.origin) {
       throw new StopError("Richiesta fuori dall'ospedale bloccata", `destinazione inattesa: ${target.origin}`);
@@ -293,6 +299,7 @@
     let res, buf;
     try {
       try {
+        budget.get = (budget.get || 0) + 1;   // (ogni GET, anche quella che non riesce)
         res = await fetch(target.href, { signal: ctl.signal, credentials: "same-origin", cache: "no-store", redirect: INFERMERIA ? "manual" : "follow" });
       } catch (e) {
         // Solo l'errore di rete (TypeError) si traduce: timeout e stop
@@ -336,14 +343,19 @@
       const fuoriQui = new Set();   // dove rimanda, quando rimanda a un altro server
       const attempt = async (raw, via) => {
         if (!raw || /^(javascript:|#|about:)/i.test(raw)) return null;
-        if (++budget.n > MAX_TENTATIVI) return null;
+        if (!stretto && ++budget.n > MAX_TENTATIVI) return null;
         let u; try { u = new URL(String(raw).replace(/&amp;/gi, "&").trim(), base); } catch { return null; }
         if (u.origin !== location.origin && /^https?:$/.test(u.protocol)) fuoriQui.add(u.origin);
         if (u.origin !== location.origin || u.href === base) return null;
         if (tried.includes(u.href)) return null;
+        if (stretto) {
+          // (un passo che non è un documento, o che scrive o esce, non si chiede nemmeno; il tetto è quello di chi chiama)
+          if ((!INF_PDF.test(u.href) && !/\.pdf$/i.test(u.pathname)) || INF_SCRIVE.test(u.href)) return null;
+          if (++budget.n > Math.min(MAX_TENTATIVI, budget.max || MAX_TENTATIVI)) return null;
+        }
         tried.push(u.href);
         try {
-          const r = await fetchPdf(u.href, { signal, hop: hop + 1, budget });
+          const r = await fetchPdf(u.href, { signal, hop: hop + 1, budget, stretto });
           return r ? { ...r, via: r.via || via } : r;
         } catch (e) { if (e?.name === "AbortError" || e?.infermeria) throw e; return null; }   // (un passo che la porta rifiuta ferma la lettura)
       };
@@ -351,7 +363,7 @@
       // 1. explicit references in the markup (old apps still use <frameset>)
       // (la build Infermeria: solo i src di frame, iframe, embed e object — mai un link, un modulo, un window.open, uno script)
       const domCands = [];
-      for (const el of doc.querySelectorAll(INFERMERIA ? "frame[src], iframe[src], embed[src], object[data]" : 'frame[src], iframe[src], embed[src], object[data], a[href], form[action]')) {
+      for (const el of doc.querySelectorAll(severo ? "frame[src], iframe[src], embed[src], object[data]" : 'frame[src], iframe[src], embed[src], object[data], a[href], form[action]')) {
         const v = el.getAttribute("src") || el.getAttribute("data") || el.getAttribute("href") || el.getAttribute("action");
         const loose = el.tagName === "FRAME" || el.tagName === "IFRAME" || el.tagName === "EMBED" || el.tagName === "OBJECT";
         if (v && (loose || /jasperservlet|uploaddownload|\.pdf|report|stampa/i.test(v))) domCands.push(v);
@@ -378,12 +390,12 @@
         }
       }
       domCands.push(rinvio ? rinvio[1].trim().replace(/^(["'])([\s\S]*)\1$/, "$2").trim() : undefined);
-      if (!INFERMERIA) for (const m of text.matchAll(/window\.open\(\s*["']([^"']+)["']/gi)) domCands.push(m[1]);
+      if (!severo) for (const m of text.matchAll(/window\.open\(\s*["']([^"']+)["']/gi)) domCands.push(m[1]);
       for (const c of domCands) { const r = await attempt(c, "link nella pagina"); if (r) return r; }
 
       // 2. a whole direct-pdf URL sitting in the viewer's own script
       // (la build Infermeria no: il testo di uno script non è una pagina che il gestionale indica)
-      if (!INFERMERIA) for (const c of pdfCandidates(text)) { const r = await attempt(c, "URL nello script"); if (r) return r; }
+      if (!severo) for (const c of pdfCandidates(text)) { const r = await attempt(c, "URL nello script"); if (r) return r; }
 
       // Qui prima c'era una terza strada: prendere l'id del documento dalla
       // pagina e COSTRUIRE l'indirizzo del PDF. È stata tolta. Un indirizzo
@@ -394,6 +406,7 @@
       // 3. replay the viewer (sandboxed) and take the URL/Blob it produces
       // (la build Infermeria no: la replica fa girare gli script del visualizzatore, e quelli chiedono quello che vogliono)
       if (INFERMERIA) throw new ViewerError(target.href);
+      if (stretto) throw new ViewerError(target.href);   // (né per una lettura da sé: «Aggiorna da solo»)
       try { return { ...(await harvestInlinePdf(target.href, { html: text, baseUrl: base, signal })), via: "replay del visualizzatore" }; }
       catch (e) {
         if (e?.name === "AbortError") throw e;
