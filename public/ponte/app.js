@@ -1762,7 +1762,7 @@
   // per lui la coda parte solo a mano — da sé, una conferma di ore prima arriverebbe come se fosse di adesso
   const gVerN = (v) => String(v || "").split(".").map((x) => Number(x) || 0);
   const gVecchio = (pc) => {
-    const p = S.pcs.find((x) => x.id === pc), v = p && typeof p.ver === "string" && /^\d{1,4}(\.\d{1,6}){0,3}$/.test(p.ver) ? gVerN(p.ver) : null;
+    const p = (S.coppia && S.coppia.id === pc ? S.coppia : null) || S.pcs.find((x) => x.id === pc), v = p && typeof p.ver === "string" && /^\d{1,4}(\.\d{1,6}){0,3}$/.test(p.ver) ? gVerN(p.ver) : null;
     if (!v) return true;
     for (const [i, m] of [3, 98, 5].entries()) if ((v[i] || 0) !== m) return (v[i] || 0) < m;
     return false;
