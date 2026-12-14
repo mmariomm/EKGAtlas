@@ -32,7 +32,7 @@ import { parse, pezzi } from "./dom-modulo.mjs";
 let ko = 0, ok = 0;
 const check = (c, m) => { if (c) { ok++; console.log("  ✓ " + m); } else { ko++; console.log("  ✗ " + m); } };
 const json = (x) => JSON.stringify(x);
-const SRC54 = leggi("src/core/54-tabella-esami.js"), APP = leggi("../public/ponte/app.js"), S76 = leggi("src/core/76-ponte-gestionale.js"), S85 = leggi("src/core/85-terapia.js");
+const SRC54 = leggi("src/core/54-tabella-esami.js"), APP = leggi("../public/ponte/app.js"), S76 = leggi("src/core/76-ponte-gestionale.js"), S85 = leggi("src/core/85-terapia.js"), S10 = leggi("src/core/10-pagine.js");
 const pezzo = (src, da, a) => { const i = src.indexOf(da), j = src.indexOf(a, i + da.length); if (i < 0 || j < 0) throw new Error("non trovato: " + da); return src.slice(i, j); };
 const funzione = (src, testa) => { const i = src.indexOf(testa); if (i < 0) throw new Error("non trovata: " + testa); return src.slice(i, src.indexOf("\n  }\n", i) + 4); };
 const riga = (src, testa) => { const i = src.indexOf(testa); if (i < 0) throw new Error("non trovata: " + testa); return src.slice(i, src.indexOf("\n", i) + 1); };
@@ -227,7 +227,8 @@ console.log("\n2b. senza un pulsante «Terapia» da premere: un'altra area, spen
     const document = parse(leggi("esempi-gestionale/" + file)), registro = [], traccia = [];
     const param = (u, k) => { try { return new URL(u, "https://g.invalid/").searchParams.get(k); } catch { return null; } };
     const f = new Function("document", "param", "segnaErrore", "terT", "areaInTesta", "areeLeggi", "titoloArea", "areaVaiNome",
-      `${["  const normTer = ", "  const spentoTer = ", "  function linkTerapia(", "  function terapiaSpenta(", "  const TERAPIA_SPENTA = "].map((t) => t.includes("function") ? funzione(S85, t) : riga(S85, t)).join("\n")}
+      `${funzione(S10, "  function pulsanteAcceso(a) {")}
+      ${["  const normTer = ", "  function linkTerapia(", "  function terapiaSpenta(", "  const TERAPIA_SPENTA = "].map((t) => t.includes("function") ? funzione(S85, t) : riga(S85, t)).join("\n")}
       ${funzione(S76, "  function terapiaAltraArea(ep) {")}\n${funzione(S76, "  function senzaPulsanteTer(ep, quale) {")}
       return { linkTerapia, terapiaSpenta, senzaPulsanteTer };`)(document, param, (tipo, dati) => registro.push([tipo, dati]), (...a) => traccia.push(a),
       () => testa, () => ({ membri }), (k, l) => ({ alta: "Alta intensità", bassa: "Bassa" }[k] || l), (k) => ({ alta: "Alta intensità", bassa: "Bassa" }[k] || k));
@@ -250,6 +251,11 @@ console.log("\n2b. senza un pulsante «Terapia» da premere: un'altra area, spen
   const strano = prova("paziente-1.html");
   strano.document.querySelector('a[title="Apri Terapia"]').attrs.disabled = "";
   check(strano.f.linkTerapia("700001") === null && strano.f.terapiaSpenta("700001"), "un pulsante col suo indirizzo ma «disabled»: spento, mai premuto");
+  const aria = prova("paziente-1.html");
+  aria.document.querySelector('a[title="Apri Terapia"]').attrs["aria-disabled"] = "true";
+  check(aria.f.linkTerapia("700001") === null && aria.f.terapiaSpenta("700001"), "…o aria-disabled=\"true\": spento, mai premuto");
+  check(!/spentoTer/.test(S85) && (S85.match(/pulsanteAcceso\(a\)/g) || []).length === 2,
+    "acceso o spento: un solo giudizio, pulsanteAcceso (10-pagine.js) — lo stesso degli ordini e della Tabella");
   // (3) assente: la frase di sempre
   const as = prova("paziente-1.html");
   const t = as.document.querySelector('a[title="Apri Terapia"]');
