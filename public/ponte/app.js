@@ -2031,8 +2031,9 @@
     if (scritturaInVolo() || gGiro || azGiro || S.rinnovando) return false;
     for (const a of S.attese.values()) if (a.msg && !a.msg.auto) return false;   // (un invio, o una domanda del medico, in corso)
     if (S.azioni.some((a) => a.stato === "invio")) return false;
-    // (il testo scritto e non mandato: la cartella, il «+ nota», la Terapia, l'etichetta, gli esami scelti)
-    if (S.promTesto || (S.sel && S.sel.size) || (S.tf && S.tf.q) || (S.eti && S.eti.testo)) return false;
+    // (il testo scritto e non mandato: la cartella, il «+ nota», la Terapia — le sue scatole toccate, anche una tendina o
+    // una spunta, o «Conferma» in corso —, l'etichetta, gli esami scelti)
+    if (S.promTesto || (S.sel && S.sel.size) || (S.tf && ((S.tf.toccati && S.tf.toccati.size) || S.tf.stato)) || (S.eti && S.eti.testo)) return false;
     for (const b of (S.cbozze && S.cbozze.values()) || []) if (b && b.size) return false;
     for (const el of document.querySelectorAll("#app textarea, #app input:not([type]), #app input[type=text], #app input[type=search], #app input[type=number]")) if (String(el.value || "").trim()) return false;
     return true;
