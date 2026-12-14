@@ -136,7 +136,10 @@
     const eta = oggi.getFullYear() - 2000 - n(cf.slice(6, 8)) - (oggi.getMonth() < mese || (oggi.getMonth() === mese && oggi.getDate() < giorno) ? 1 : 0);
     return eta < 0 ? eta + 100 : eta;
   }
-  // la data di nascita della riga in corpo 120% del riquadro: solo per farne l'impronta
+  // La data di nascita del paziente, dalla riga in corpo 120% del riquadro in testa alla scheda
+  // («17/05/1949 (77) M»), la stessa riga di etaInPagina: per farne l'impronta e per confrontarla
+  // col referto, mai tenuta così com'è. (Fino alla 3.99.4 ce n'era una seconda in 16-esiti-carrello.js,
+  // che cercava la data in tutto il riquadro: questa, cucita dopo, era già quella che girava.)
   function nascitaInPagina(doc = document) {
     const r = riquadroPaziente(doc);
     if (!r) return "";

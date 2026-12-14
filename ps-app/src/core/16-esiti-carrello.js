@@ -37,13 +37,7 @@
     if (lungo) return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, "0")} min`;
     return min < 60 ? `${min}′` : `${Math.floor(min / 60)}h${String(min % 60).padStart(2, "0")}`;
   }
-  // La data di nascita del paziente, dal riquadro in testa alla scheda
-  // («17/05/1949 (77) M»): serve solo a confrontarla col referto, non si tiene.
-  function nascitaInPagina(doc = document) {
-    const r = riquadroPaziente(doc);
-    const m = r && /\b(\d{1,2}\/\d{1,2}\/\d{4})\s*\(\d{1,3}\)/.exec((r.textContent || "").replace(/\s+/g, " "));
-    return m ? m[1] : "";
-  }
+  // (la data di nascita del paziente, nascitaInPagina, sta in 22-pazienti-aree.js, accanto a etaInPagina)
   // Il codice fiscale scritto nel riquadro del paziente (uno solo, o niente).
   function cfInRiquadro(doc = document) {
     const r = riquadroPaziente(doc);
