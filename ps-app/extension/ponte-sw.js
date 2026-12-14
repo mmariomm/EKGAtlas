@@ -2403,17 +2403,44 @@ const ponteTerapiaRq = ponteRqDoppio(PONTE_TERAPIA_RQ);
 const ponteTerapiaRqTutti = ponteTerapiaRq.tutti;
 // i comandi della Terapia che «Farmaci» (la Tabella esami del PC) manda come il telefono (ponteTerapiaDalPc)
 const PONTE_TERAPIA_DAL_PC = new Set(["terapie", "terapiaCerca", "terapiaAggiungi", "terapiaFine"]);
-const ponteTerapiaOpz = (o) => (o && typeof o.v === "string" && o.v && o.v.length <= 40 && typeof o.t === "string" && o.t.length <= 80 ? { v: o.v, t: o.t } : null);
+// (3.99.4: le voci intere — fino a 400 per tendina, valore 80, scritta 160 —, come le manda la scheda, vociTer)
+const ponteTerapiaOpz = (o) => (o && typeof o.v === "string" && o.v && o.v.length <= 80 && typeof o.t === "string" && o.t.length <= 160 ? { v: o.v, t: o.t } : null);
+// I campi della riga nuova (3.99.4, campiRigaTer in 85-terapia.js): le scatole del telefono e di «Farmaci». Solo la
+// loro forma — nome, scritta, tipo, voci, il valore che la pagina mette da sé —, mai i tecnici; un campo storto si toglie.
+const PONTE_TER_TECNICI = new Set(["TERAPIA_PROG", "EPISODIO_ID", "ORIGINE", "CODICE", "PRINCIPIO_ATTIVO", "TERAPIA_SERIALIZED"]);
+const ponteTerNome = (k) => typeof k === "string" && /^[A-Z][A-Z0-9_]{0,39}$/.test(k) && !PONTE_TER_TECNICI.has(k);
+function ponteTerapiaCampi(a) {
+  if (!Array.isArray(a)) return [];
+  const t = (x, n) => (typeof x === "string" ? x.slice(0, n) : "");
+  return a.slice(0, 40).map((c) => {
+    if (!c || !ponteTerNome(c.k) || !["testo", "tendina", "spunta"].includes(c.tipo) && !c.sola) return null;
+    const x = { k: c.k, l: t(c.l, 40), tipo: t(c.tipo, 12), obbl: c.obbl === true };
+    if (c.sola) { x.sola = true; x.val = t(c.val, 200); return x; }
+    if (c.tipo === "testo") { x.max = Number.isInteger(c.max) && c.max > 0 ? Math.min(c.max, 4000) : 0; x.val = t(c.val, 200); }
+    if (c.tipo === "spunta") x.val = c.val === true;
+    if (c.tipo === "tendina") {
+      x.opz = (Array.isArray(c.opz) ? c.opz : []).map(ponteTerapiaOpz).filter(Boolean).slice(0, 400);
+      x.vuota = c.vuota !== false; x.val = ponteTerapiaOpz(c.val);
+      if (c.taglio === true || (Array.isArray(c.opz) && x.opz.length < c.opz.length)) x.taglio = true;
+      if (c.scelta === true) x.scelta = true;
+    }
+    return x;
+  }).filter(Boolean);
+}
+// il valore di una scatola mandato dal telefono: un testo (200), una spunta, una voce ({ v, t }; vuota: v "")
+const ponteTerScatola = (x) => (typeof x === "string" ? (x.length <= 200 ? x.trim() : undefined) : typeof x === "boolean" ? x
+  : x && typeof x === "object" && typeof x.v === "string" && typeof x.t === "string" && x.v.length <= 80 && x.t.length <= 160 ? { v: x.v, t: x.t } : undefined);
 // una lettura della pagina: le righe confermate (quello che la pagina ne mostra) e le voci delle tendine, niente altro
 function ponteTerapiaPulita(l) {
   if (!l || typeof l !== "object" || !Array.isArray(l.righe)) return null;
   const t = (x, n) => (typeof x === "string" ? x.slice(0, n) : "");
-  const opz = (a) => (Array.isArray(a) ? a.map(ponteTerapiaOpz).filter(Boolean).slice(0, 60) : []);
+  const opz = (a) => (Array.isArray(a) ? a.map(ponteTerapiaOpz).filter(Boolean).slice(0, 400) : []);
   return {
     ep: t(l.ep, 40), letto: Number(l.letto) || ponteOra(),
     righe: l.righe.slice(-200).filter((r) => r && typeof r.descr === "string").map((r) => ({ prog: t(r.prog, 20), descr: t(r.descr, 200), qta: t(r.qta, 10),
       um: t(r.um, 80), via: t(r.via, 80), dil: t(r.dil, 80), continua: r.continua === true, bisogno: r.bisogno === true, freq: t(r.freq, 4), ora: t(r.ora, 11) })),
     opz: { um: opz(l.opz && l.opz.um), via: opz(l.opz && l.opz.via), dil: opz(l.opz && l.opz.dil), bisogno: t(l.opz && l.opz.bisogno, 40) },
+    ...(Array.isArray(l.campi) ? { campi: ponteTerapiaCampi(l.campi) } : {}),
   };
 }
 // un farmaco (dal telefono, o un preferito): la scritta della voce e la dose; niente note, niente ora. Un campo storto: null
@@ -2427,6 +2454,13 @@ function ponteTerapiaVoce(x) {
   const v = { descr, codice: testo("codice", 40), qta: testo("qta", 10), um: opz("um"), via: opz("via"), dil: opz("dil"), continua: x.continua === true, bisogno: x.bisogno === true };
   if (descr.length < 3 || descr.length > 200 || [v.codice, v.qta, v.um, v.via, v.dil, freq, durata].includes(false)) return null;
   if (x.nuovo === true) { if (v.codice) return null; v.nuovo = true; }
+  // (3.99.4) le scatole: { NOME: valore }, solo nomi di campi della riga, mai i tecnici né la descrizione; solo scritto a mano
+  if (x.campi != null) {
+    if (!v.nuovo || typeof x.campi !== "object" || Array.isArray(x.campi)) return null;
+    const e = Object.entries(x.campi);
+    if (e.length > 40 || e.some(([k, y]) => !ponteTerNome(k) || k === "DESCRIZIONE" || ponteTerScatola(y) === undefined)) return null;
+    v.campi = Object.fromEntries(e.map(([k, y]) => [k, ponteTerScatola(y)]));
+  }
   if (freq) v.freq = freq;
   if (durata) v.durata = durata;
   return v;

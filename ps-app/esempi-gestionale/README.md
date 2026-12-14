@@ -11,6 +11,7 @@ autentiche senza avere accesso al gestionale — e senza che nulla di reale esca
 | `paziente-2.html` | scheda paziente con **risultati di laboratorio in corso** (icona colorata) |
 | `paziente-attesa.html` | `paziente-2` con, in fondo al diario, una richiesta di laboratorio **in attesa** (`prenotata.gif`, l'«orologio» del diario vero; RICHIESTA_ID 880022, titolo inventato) — scritta a mano, non da `tools/esempi.mjs` (che non la tocca: rigenerare gli esempi non la perde) |
 | `paziente-presa-carico.html` | `paziente-2` com'è prima della presa in carico: la barra col solo «Presa Carico», l'anamnesi in sola lettura (derivata a mano da `paziente-2`, non da `tools/esempi.mjs`) |
+| `paziente-sola-lettura.html` | `paziente-1` com'è quando il gestionale mostra il paziente **in sola lettura** (3.99.4, dalle pagine vere): i pulsanti della barra ci sono ma spenti — «Apri Terapia», «Richieste Laboratorio», «Richieste Radiologia», «Richieste Consulenza», «Apri Diario Clinico», «Apri Dimissione» con `class="myButtonDisable" disabled href="#" style="color:grey"` — e i campi di testo `readonly` (derivata a mano da `paziente-1`, non da `tools/esempi.mjs`; per `test/nodo/terapia-area.mjs`) |
 | `crea-laboratorio.html`, `crea-laboratorio-2.html` | nuova richiesta di laboratorio |
 | `crea-radiologia.html` | nuova richiesta di radiologia |
 | `esami-poc.html`, `esami-urgenze.html`, `esami-centrale.html` | carrello + catalogo dei tre laboratori |

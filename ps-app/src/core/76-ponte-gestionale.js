@@ -267,6 +267,21 @@
     if (!da || !a) return null;
     return { k: kp, da, a, testo: `Sul PC è aperta l'area «${da}»: questo paziente è in «${a}». La terapia si può scrivere solo dall'area giusta.` };
   }
+  // Nessun pulsante da premere (prima di ogni clic): tre casi, e per ognuno la frase vera — (1) il gestionale su un'altra
+  // area, se è certo (terapiaAltraArea); (2) il pulsante c'è ma è spento: il paziente in sola lettura (terapiaSpenta,
+  // 85-terapia.js) — mai premuto; (3) il pulsante non c'è. Il caso (mai il paziente) va nel Registro degli errori e
+  // nella traccia, così la prossima registrazione dice quale è stato. `quale`: «Terapia» (la pagina del paziente) o
+  // «Prescrizione» (la pagina Terapia tenuta).
+  function senzaPulsanteTer(ep, quale) {
+    const ar = terapiaAltraArea(ep), spento = !ar && terapiaSpenta(ep), caso = ar ? "altra area" : spento ? "pulsante spento" : "pulsante assente";
+    segnaErrore("terapia pulsante", { caso, pulsante: quale });
+    terT("pagina", ar ? `nella pagina non c'è il pulsante «${quale}»: il gestionale è su un'altra area`
+      : spento ? `il pulsante «${quale}» c'è ma è spento (class myButtonDisable, disabled): il paziente è in sola lettura — non lo premo`
+      : `nella pagina non c'è il pulsante «${quale}»`, ar ? { caso, testa: ar.da, paziente: ar.a } : { caso });
+    if (ar) return { ok: false, testo: ar.testo, area: { k: ar.k, da: ar.da, a: ar.a }, perche: caso };
+    if (spento) return { ok: false, testo: TERAPIA_SPENTA, perche: caso };
+    return { ok: false, testo: quale === "Terapia" ? "nella pagina del paziente sul PC non c'è il pulsante «Terapia»" : "nella pagina Terapia non c'è il pulsante «Prescrizione»", perche: caso };
+  }
   async function ponteTerapiaQui() {
     const c = PONTE_TERAPIA;
     // Partita da «Farmaci» nella Tabella esami del PC (non dal telefono): i passi di questa scheda — questi, e quelli
@@ -297,12 +312,7 @@
       const nome = nomeInPagina();
       if (!nome || !ugualeTer(nome, c.nome)) return fine({ ok: false, grave: "nome diverso" });
       const a = linkTerapia(c.ep);
-      if (!a) {
-        const ar = terapiaAltraArea(c.ep);
-        terT("pagina", ar ? "nella pagina del paziente non c'è il pulsante «Terapia»: il gestionale è su un'altra area" : "nella pagina del paziente non c'è il pulsante «Terapia»",
-          ar ? { testa: ar.da, paziente: ar.a } : null);
-        return fine(ar ? { ok: false, testo: ar.testo, area: { k: ar.k, da: ar.da, a: ar.a } } : { ok: false, testo: "nella pagina del paziente sul PC non c'è il pulsante «Terapia»" });
-      }
+      if (!a) return fine(senzaPulsanteTer(c.ep, "Terapia"));
       if (!(await terapiaAspetta())) return fine({ ok: false, testo: ordine });
       const via = await ask({ t: "ponteTerapiaPagina" });
       terT("pagina", via && via.ok ? "la scheda dietro, sulla pagina del paziente (episodio e nome uguali): premo il suo pulsante «Terapia»" : "il service worker non dà il via alla pagina Terapia");
@@ -319,10 +329,7 @@
     // GET) — e il lavoro si fa sulla pagina che torna, coi controlli di sempre
     if (c.fase === "rileggo") {
       const a = linkTerapia(c.ep);
-      if (!a) {
-        const ar = terapiaAltraArea(c.ep);
-        return fine(ar ? { ok: false, testo: ar.testo, area: { k: ar.k, da: ar.da, a: ar.a } } : { ok: false, testo: "nella pagina Terapia non c'è il pulsante «Prescrizione»" });
-      }
+      if (!a) return fine(senzaPulsanteTer(c.ep, "Prescrizione"));
       if (!(await terapiaAspetta())) return fine({ ok: false, testo: ordine });
       const via = await ask({ t: "ponteTerapiaPagina" });
       terT("pagina", via && via.ok ? "la scheda tenuta dalla ricerca: rileggo la pagina col suo pulsante «Prescrizione»" : "il service worker non dà il via alla rilettura");
@@ -336,8 +343,8 @@
     // stessa: per un farmaco scritto a mano, il suo testo con la forza — «FUROSEMIDE 20MG» —, maiuscole a parte)
     if (dopo) {
       const prima = new Set(c.prima || []);
-      const riga = lettura.righe.find((r) => r.prog && !prima.has(r.prog) && ugualeTer(r.descr, v.descr) && r.qta === normTer(v.qta)
-        && ugualeTer(r.um, v.um ? v.um.t : "") && ugualeTer(r.via, v.via ? v.via.t : ""));
+      // (3.99.4: confrontate come le scrive la pagina — «0,5» e «0.5», maiuscole, µg/mcg —, mai più largo: stessaTerapiaConf)
+      const riga = lettura.righe.find((r) => r.prog && !prima.has(r.prog) && stessaTerapiaConf(r, v));
       terT("controllo", riga ? "dopo «Conferma»: la terapia è fra le confermate, con un TERAPIA_PROG nuovo — farmaco, dose, unità e via uguali"
         : "dopo «Conferma»: fra le confermate non c'è una riga nuova con farmaco, dose, unità e via uguali", { prima: prima.size, ora: lettura.righe.length });
       return fine(riga ? { ok: true, riga, lettura } : { ok: false, incerto: true, testo: "dopo «Conferma» la terapia non si vede fra le confermate", lettura });

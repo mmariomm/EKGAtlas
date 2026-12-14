@@ -1,197 +1,216 @@
 #!/usr/bin/env node
 /*
- * Il farmaco scritto a mano (farmacoLibero): la tavola di verità e l'invariante, senza browser.
+ * La riga della terapia (3.99.4, deciso dal medico: «dammi tutte le scatole da riempire… quella del testo diventa
+ * descrizione. Ma non devi cercare o abbinare la descrizione ad un farmaco in prontuario» — «la via: una tendina» —
+ * «le migliaia sono 25000, senza punto»), senza browser, con le funzioni VERE:
  *  1. il pezzo è UGUALE in public/ponte/app.js e in src/core/54-tabella-esami.js (lo stesso testo, carattere per carattere);
- *  2. la tavola: quello che il medico scrive → descrizione, dose, unità, via (e «di serie»), diluizione, frequenza,
- *     al bisogno — con le voci delle tendine della pagina Terapia d'esempio (test/fixtures/terapie.mjs) e con altre;
- *  3. su ogni riga l'invariante: ogni parola scritta è nella descrizione, in un campo o in tutt'e due (mai in
- *     nessuno); niente inventato (ogni campo viene da parole scritte, la via di serie a parte, segnata); niente
- *     convertito (la dose è il numero com'è scritto, l'unità è la voce che è la parola scritta o un suo sinonimo);
- *  4. il divario fra la descrizione e i campi (detto, mai riscritto), e il testo che va nella riga.
+ *  2. le scatole vengono dal modulo: campiRigaTer (85-terapia.js) sulla pagina Terapia d'esempio (test/fixtures/
+ *     terapie.mjs, in un DOM finto) — ogni campo della riga nuova nell'ordine della pagina, con la sua scritta, il tipo,
+ *     le voci, il valore di partenza; anche VELOCITA, che le pagine d'esempio prima non avevano; i tecnici (TERAPIA_PROG,
+ *     CODICE, PRINCIPIO_ATTIVO…), i nascosti, quelli in sola lettura o spenti, no;
+ *  3. la partenza: la via EV se la tendina ne ha UNA, se no vuota e «Conferma» spento; la diluizione vuota; la
+ *     frequenza com'è nella pagina; la descrizione vuota;
+ *  4. Dose e Unità dalla descrizione («furosemide 20mg» → 20 · mg), solo una dose certa, solo finché non le tocca lui;
+ *     «25.000», «1,000», «1.000.000» mai (le migliaia si scrivono senza punto), «25000» sì;
+ *  5. la scatola Dose: «25.000» rifiutato («Le migliaia si scrivono senza punto: 25000», «Conferma» spento), «25000»,
+ *     «2,5», «0.5», «1/2» sì;
+ *  6. che cosa si manda (terVoce): la descrizione in maiuscolo, e SOLO le scatole diverse da come la pagina le mette —
+ *     la frequenza com'è scritta nella sua scatola, mai letta dalla descrizione; mai un campo tecnico;
+ *  7. la riga scritta e riletta nella pagina d'esempio (scatoleTer, rilettaScatoleTer, il DOM finto): le scatole nei loro
+ *     campi, il resto com'era; un campo tecnico mandato: stop, niente scritto;
+ *  8. il riepilogo scatola per scatola, il divario fra descrizione e dose (detto, mai riscritto), i preferiti.
  * (npm run test:nodo)
  */
 import { leggi } from "./chrome-finto.mjs";
-import { UM, VIE, DILUIZIONI } from "../fixtures/terapie.mjs";
+import { parse, pezzi } from "./dom-modulo.mjs";
+import { paginaTerapie, UM, VIE, DILUIZIONI } from "../fixtures/terapie.mjs";
 
 let ko = 0, ok = 0;
 const check = (c, m) => { if (c) { ok++; console.log("  ✓ " + m); } else { ko++; console.log("  ✗ " + m); } };
 const json = (x) => JSON.stringify(x);
-const DA = "  // ---- il farmaco scritto a mano: QUESTO pezzo", A = "  // ---- fine del farmaco scritto a mano ----";
+const DA = "  // ---- la riga della terapia: QUESTO pezzo", A = "  // ---- fine della riga della terapia ----";
 const pezzo = (src) => { const i = src.indexOf(DA), j = src.indexOf(A, i); if (i < 0 || j < 0) throw new Error("pezzo non trovato"); return src.slice(i, j + A.length); };
 const PC = pezzo(leggi("src/core/54-tabella-esami.js")), TEL = pezzo(leggi("../public/ponte/app.js"));
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 console.log("1. lo stesso pezzo sul PC e sul telefono");
 check(PC === TEL, `public/ponte/app.js e 54-tabella-esami.js: lo stesso testo (${PC.length} caratteri)`);
-const fai = (src) => new Function(`${src}\nreturn { farmacoLibero, farmacoTesto, farmacoDaLibero, farmacoChips, farmacoCampi, farmacoDivario, libAlto };`)();
-const L = fai(PC), T = fai(TEL);
+const NOMI = "terIniziali, terRiempiDose, terMancano, terVoce, terRiepilogo, terDaPreferito, farmacoDivario, terDoseDice, terDoseInTesto, terScatolaHtml, terVisibili, terDaElemento, TER_TECNICI";
+const fai = (src) => new Function("esc", `${src}\nreturn { ${NOMI} };`)(esc);
+const T = fai(TEL);
+check(!/farmacoLibero|tendinaTerapia|terapiaCerca|LIB_VIA|LIB_FREQ/.test(TEL), "niente più riconoscimento della via o della frequenza, niente ricerca nella tendina dei farmaci");
+const APP = leggi("../public/ponte/app.js"), S54 = leggi("src/core/54-tabella-esami.js");
+check(!/terapiaCerca|cercaFarmaco|cercaPresto|nomeCercaTer/.test(APP) && !/terapiaCerca|farmaciCerca|FARM_CERCA_MS/.test(S54),
+  "il telefono e «Farmaci» non chiedono più al PC di cercare nella tendina (né il ritardo dopo i tasti)");
 
-const lista = (l, numeri = false) => l.map((t, i) => ({ v: numeri ? String(i + 1) : t, t }));
-// (bisogno: come la pagina d'esempio chiama la spunta AL_BISOGNO — il title della sua cella)
-const OPZ = { um: lista(UM), via: lista(VIE), dil: lista(DILUIZIONI, true), bisogno: "Al bisogno" };
-const SENZA_AB = { ...OPZ, bisogno: "" }, AB = { ...OPZ, bisogno: "AB" };          // la spunta senza nome, o con un altro
-const ALTO = { um: lista(UM.map((x) => x.toUpperCase())), via: lista(VIE.map((x) => x.toUpperCase())), dil: lista(DILUIZIONI.map((x) => x.toUpperCase()), true) };
-const SENZA_SL = { ...OPZ, via: OPZ.via.filter((o) => o.t !== "sl") };
-const SENZA_EV = { ...OPZ, via: OPZ.via.filter((o) => o.t !== "ev") };          // solo «ev lenta», «ev inf»: mai di serie
-const DUE_EV = { ...OPZ, via: [...OPZ.via, { v: "EV2", t: "EV" }] };              // due voci «EV»: nessuna di serie
+// ------------------------------------------------------------------ 2. le scatole, dal modulo
+console.log("\n2. le scatole vengono dal modulo della pagina (campiRigaTer, il DOM finto)");
+const S85 = leggi("src/core/85-terapia.js");
+const pagina = () => parse(paginaTerapie({ ep: "700003", nome: "ROSSI MARIO", salvate: [{ descr: "PARACETAMOLO 1000 MG FL", qta: "1", um: "fl", via: "ev", dil: "", continua: false, bisogno: false, freq: "", durata: "1", prog: "101" }] }));
+const scritti = [];
+const F = pezzi(S85, ["normTer", "ugualeTer", "campoTer", "righeTerapia", "vociTer", "OPZ_TER_MAX", "TECNICI_TER", "TESTO_TER", "titoloColonnaTer", "scrittaCampoTer",
+  "campiRigaTer", "VUOTA_TER", "scriviTer", "cambiatoTer", "NOMI_TER", "valoreScatolaTer", "elementiScatolaTer", "scriviScatolaTer", "scatolaUgualeTer", "scatoleTer", "rilettaScatoleTer"],
+  "const terT = (...a) => globalThis.__passi && globalThis.__passi.push(a); class Event { constructor(type) { this.type = type; } }");
+const doc = pagina(), form = doc.querySelector('form[name="EpisodioTerapia"]');
+const campi = F.campiRigaTer(form, "2");
+const forma = campi.map((c) => `${c.k}:${c.l}:${c.tipo}`);
+check(json(forma) === json(["DESCRIZIONE:Descrizione:testo", "QUANTITA:Quantità:testo", "UM:UM:tendina", "SOMMINISTRAZIONE_VIA:Via:tendina", "PRESC_DATA:Ora:testo",
+  "TERAPIA_DILUIZIONE_ID:Diluizione:tendina", "CONTINUA:Continua:spunta", "AL_BISOGNO:Al bisogno:spunta", "FREQUENZA:Frequenza:testo", "DURATA:Durata:testo",
+  "VELOCITA:Velocità ml/h:testo", "NOTE:Note:testo"]), `le scatole della pagina d'esempio, nel suo ordine: ${forma.join(" · ")}`);
+check(campi.some((c) => c.k === "VELOCITA" && c.max === 6), "VELOCITA («Velocità ml/h»), che le pagine d'esempio prima non avevano: c'è, dal modulo — nessuna lista scritta nel codice");
+check(!campi.some((c) => F.TECNICI_TER.has(c.k)) && json([...F.TECNICI_TER].sort()) === json(["CODICE", "EPISODIO_ID", "ORIGINE", "PRINCIPIO_ATTIVO", "TERAPIA_PROG", "TERAPIA_SERIALIZED"]),
+  "i tecnici non sono scatole: TERAPIA_PROG, EPISODIO_ID, ORIGINE, CODICE, PRINCIPIO_ATTIVO (nascosti, chi è la riga e il farmaco della tendina), TERAPIA_SERIALIZED");
+const cUM = campi.find((c) => c.k === "UM"), cVIA = campi.find((c) => c.k === "SOMMINISTRAZIONE_VIA"), cDIL = campi.find((c) => c.k === "TERAPIA_DILUIZIONE_ID");
+check(json(cUM.opz.map((o) => o.t)) === json(UM) && json(cVIA.opz.map((o) => o.t)) === json(VIE) && cDIL.opz.length === DILUIZIONI.length && cDIL.opz[0].v === "1" && cUM.vuota && !cUM.taglio,
+  "le tendine con le voci della pagina (valore e scritta), la voce vuota, la lista intera");
+check(campi.find((c) => c.k === "DURATA").val === "1" && campi.find((c) => c.k === "FREQUENZA").val === "" && cVIA.val === null && campi.find((c) => c.k === "QUANTITA").max === 10,
+  "i valori che la pagina mette da sé: DURATA «1», FREQUENZA vuota, la via vuota; QUANTITA 10 caratteri");
+{
+  // un campo in sola lettura, uno spento, uno obbligatorio, una tendina lunga (500 voci) e una voce troppo lunga
+  const lunghe = Array.from({ length: 500 }, (_, i) => `<option value="u${i}">unità ${i}</option>`).join("");
+  const d2 = parse(paginaTerapie({ ep: "700003", nome: "ROSSI MARIO" }).replace('name="NOTE_1"', 'name="NOTE_1" readonly').replace('name="FREQUENZA_1"', 'name="FREQUENZA_1" required')
+    .replace('name="DURATA_1"', 'name="DURATA_1" disabled').replace(/<select name="UM_1" class="AFCSelect">/, `<select name="UM_1" class="AFCSelect">${lunghe}<option value="${"x".repeat(90)}">lunga</option>`));
+  const c2 = F.campiRigaTer(d2.querySelector('form[name="EpisodioTerapia"]'), "1");
+  const um2 = c2.find((c) => c.k === "UM");
+  check(!c2.some((c) => c.k === "NOTE" || c.k === "DURATA") && c2.find((c) => c.k === "FREQUENZA").obbl === true,
+    "un campo in sola lettura o spento non è una scatola (la pagina lo tiene com'è); uno obbligatorio lo dice");
+  check(um2.opz.length === 400 && um2.taglio === true, `una tendina di ${500 + 11 + 1} voci: ne arrivano 400, e «taglio» lo dice (il telefono lo scrive sotto la scatola)`);
+  const html = T.terScatolaHtml({ ...um2 }, null, { id: "t", cl: "tc", dis: false });
+  check(/Sul PC la lista ha più voci: qui ne arrivano 400/.test(html), "…sotto la scatola Unità: «Sul PC la lista ha più voci: qui ne arrivano 400. Se manca quella giusta, scegli sul PC.»");
+}
 
-// [scritto, voci, atteso] — atteso: descr, qta, um (scritta), via (scritta), serie, dil (scritta), freq, bis, nome
-const C = (descr, qta = "", um = "", via = "", serie = false, dil = "", freq = "", bis = false) => ({ descr, qta, um, via, serie, dil, freq, bis });
-const CASI = [
-  // i due esempi del medico
-  ["furosemide 20mg", OPZ, C("FUROSEMIDE 20MG", "20", "mg", "ev", true)],
-  ["ceftriaxone 2 g ev in 100 ml sf", OPZ, C("CEFTRIAXONE 2 G", "2", "g", "ev", false, "fisiologica 100 ml")],
-  // la virgola, il punto, la frazione
-  ["ketoprofene 2,5 mg im", OPZ, C("KETOPROFENE 2,5 MG", "2,5", "mg", "im")],
-  ["diazepam 0.5 mg os", OPZ, C("DIAZEPAM 0.5 MG", "0.5", "mg", "os")],
-  ["midazolam 2.5mg ev", OPZ, C("MIDAZOLAM 2.5MG", "2.5", "mg", "ev")],
-  ["bisoprololo 1/2 cpr os", OPZ, C("BISOPROLOLO 1/2 CPR", "1/2", "cpr", "os")],
-  ["bisoprololo 1/2cp per os", OPZ, C("BISOPROLOLO 1/2CP", "1/2", "cpr", "os")],
-  // mcg e mg, µg, UI e U
-  ["vitamina b12 1000 mcg im", OPZ, C("VITAMINA B12 1000 MCG", "1000", "mcg", "im")],
-  ["cianocobalamina 500 µg im", OPZ, C("CIANOCOBALAMINA 500 µG", "500", "mcg", "im")],
-  ["fentanil 50 mcg in 10 ml sf ev", OPZ, C("FENTANIL 50 MCG", "50", "mcg", "ev", false, "fisiologica 10 ml")],
-  ["eparina 5000 UI sc", OPZ, C("EPARINA 5000 UI", "5000", "UI", "sc")],
-  ["enoxaparina 4000 ui sc", OPZ, C("ENOXAPARINA 4000 UI", "4000", "UI", "sc")],
-  ["insulina rapida 10 U sc", OPZ, C("INSULINA RAPIDA 10 U", "", "", "sc")],                  // U non è una voce: resta, il campo a lui
-  // cc e cm3 SONO ml (un sinonimo, come mcg/µg: mai una conversione) — la descrizione com'è scritta, la dose nei campi
-  ["sf 500cc", OPZ, C("SF 500CC", "500", "ml", "ev", true)],
-  ["SF 500cc", OPZ, C("SF 500CC", "500", "ml", "ev", true)],
-  ["SF 500 CC ev", OPZ, C("SF 500 CC", "500", "ml", "ev")],
-  ["glucosata 5% 250cm3 ev", OPZ, C("GLUCOSATA 5% 250CM3", "250", "ml", "ev")],
-  ["sf 100 cm3", OPZ, C("SF 100 CM3", "100", "ml", "ev", true)],
-  ["sf 500cc", { ...OPZ, um: lista(["mg", "g", "fl"]) }, C("SF 500CC", "", "", "ev", true)],                     // la pagina non ha ml: resta scritto
-  ["sf 500cc", { ...OPZ, um: [...lista(UM), { v: "ML2", t: "ML" }] }, C("SF 500CC", "", "", "ev", true)],      // due voci ml: nessuna
-  ["sf 500cc", { ...OPZ, um: [...lista(UM), { v: "cc", t: "cc" }] }, C("SF 500CC", "500", "cc", "ev", true)],   // la pagina ha «cc»: quella
-  // un'unità che non è una voce: la forza resta nel nome
-  ["sf 500 litri", OPZ, C("SF 500 LITRI", "", "", "ev", true)],
-  ["morfina 10 mg/ml ev", OPZ, C("MORFINA 10 MG/ML", "", "", "ev")],
-  ["potassio cloruro 20 meq in 500 ml sf", OPZ, C("POTASSIO CLORURO 20 MEQ", "", "", "ev", true, "fisiologica 500 ml")],
-  ["glucosio 33% 2 fl ev", OPZ, C("GLUCOSIO 33% 2 FL", "2", "fl", "ev")],
-  // due numeri con l'unità: nessuna dose (non si indovina quale)
-  ["paracetamolo 500 mg 2 cpr os", OPZ, C("PARACETAMOLO 500 MG 2 CPR", "", "", "os")],
-  ["adrenalina 1 mg 1 fl im", OPZ, C("ADRENALINA 1 MG 1 FL", "", "", "im")],
-  ["amoxicillina 1 g x 3 os", OPZ, C("AMOXICILLINA 1 G X 3", "1", "g", "os")],
-  // la diluizione: una voce sola, o resta scritta
-  ["ceftriaxone 2 g in 100 ml", OPZ, C("CEFTRIAXONE 2 G IN 100 ML", "2", "g", "ev", true)],          // fisiologica o glucosata 100: ambigua
-  ["ceftriaxone 2 g ev in sf", OPZ, C("CEFTRIAXONE 2 G IN SF", "2", "g", "ev")],                     // fisiologica da quanti ml?
-  ["ceftriaxone 2 g in 250 ml sg ev", OPZ, C("CEFTRIAXONE 2 G IN 250 ML SG", "2", "g", "ev")],      // glucosata 5% o 10%
-  ["pantoprazolo 40 mg ev in 100 ml sf", OPZ, C("PANTOPRAZOLO 40 MG", "40", "mg", "ev", false, "fisiologica 100 ml")],
-  ["ketoprofene 160mg ev in 100ml sf", OPZ, C("KETOPROFENE 160MG", "160", "mg", "ev", false, "fisiologica 100 ml")],
-  ["amiodarone 300 mg in 250 ml glucosata 5% ev", OPZ, C("AMIODARONE 300 MG", "300", "mg", "ev", false, "glucosata 5% 250 ml")],
-  // la via: una voce, due parole, sinonimi; una via che la pagina non ha resta scritta (e niente EV di serie)
-  ["ketorolac 30 mg ev lenta", OPZ, C("KETOROLAC 30 MG", "30", "mg", "ev lenta")],
-  ["salbutamolo 2 puff inal", OPZ, C("SALBUTAMOLO 2 PUFF", "2", "puff", "inal")],
-  ["salbutamolo 2 puff aerosol", OPZ, C("SALBUTAMOLO 2 PUFF", "2", "puff", "inal")],
-  ["omeprazolo 20 mg per os", OPZ, C("OMEPRAZOLO 20 MG", "20", "mg", "os")],
-  ["diclofenac 75 mg intratecale", OPZ, C("DICLOFENAC 75 MG INTRATECALE", "75", "mg", "")],
-  ["nitroglicerina 0,3 mg sl", SENZA_SL, C("NITROGLICERINA 0,3 MG SL", "0,3", "mg", "")],
-  ["metoclopramide 10 mg ev im", OPZ, C("METOCLOPRAMIDE 10 MG EV IM", "10", "mg", "")],           // due vie: nessuna
-  ["paracetamolo 1 g os", OPZ, C("PARACETAMOLO 1 G", "1", "g", "os")],
-  // la via di serie: EV, solo se la pagina ha UNA voce che è proprio «EV»
-  ["paracetamolo", OPZ, C("PARACETAMOLO", "", "", "ev", true)],
-  ["furosemide 20mg", SENZA_EV, C("FUROSEMIDE 20MG", "20", "mg", "")],
-  ["furosemide 20mg", DUE_EV, C("FUROSEMIDE 20MG", "20", "mg", "")],
-  ["furosemide 20mg im", SENZA_EV, C("FUROSEMIDE 20MG", "20", "mg", "im")],
-  // la frequenza non si legge (LIB_FREQ spento: che cosa vuol dire FREQUENZA non si sa): resta nella descrizione
-  ["paracetamolo 1 g os ogni 8 ore", OPZ, C("PARACETAMOLO 1 G OGNI 8 ORE", "1", "g", "os")],
-  ["amoxicillina 1 g os x3", OPZ, C("AMOXICILLINA 1 G X3", "1", "g", "os")],
-  ["ketoprofene 50 mg os bid", OPZ, C("KETOPROFENE 50 MG BID", "50", "mg", "os")],
-  ["naloxone 0,4 mg ev ogni 2 ore ogni 4 ore", OPZ, C("NALOXONE 0,4 MG OGNI 2 ORE OGNI 4 ORE", "0,4", "mg", "ev")],
-  // «al bisogno»: la spunta, solo se la pagina la chiama proprio «Al bisogno»
-  ["paracetamolo 1 g os ogni 8h al bisogno", OPZ, C("PARACETAMOLO 1 G OGNI 8H", "1", "g", "os", false, "", "", true)],
-  ["tramadolo 100 mg im al bisogno", OPZ, C("TRAMADOLO 100 MG", "100", "mg", "im", false, "", "", true)],
-  ["tramadolo 100 mg im al bisogno", SENZA_AB, C("TRAMADOLO 100 MG AL BISOGNO", "100", "mg", "im")],
-  ["tramadolo 100 mg im al bisogno", AB, C("TRAMADOLO 100 MG AL BISOGNO", "100", "mg", "im")],
-  // maiuscole, minuscole, spazi
-  ["  FUROSEMIDE   20  MG  ", OPZ, C("FUROSEMIDE 20 MG", "20", "mg", "ev", true)],
-  ["Furosemide 20 Mg EV", OPZ, C("FUROSEMIDE 20 MG", "20", "mg", "ev")],
-  ["furosemide 20mg", ALTO, C("FUROSEMIDE 20MG", "20", "MG", "EV", true)],
-  ["ceftriaxone 2 g ev in 100 ml sf", ALTO, C("CEFTRIAXONE 2 G", "2", "G", "EV", false, "FISIOLOGICA 100 ML")],
-  ["ringer 500 ml ev", OPZ, C("RINGER 500 ML", "500", "ml", "ev")],
-  ["ondansetron 4 mg ev", OPZ, C("ONDANSETRON 4 MG", "4", "mg", "ev")],
-  ["acido acetilsalicilico 100 mg", OPZ, C("ACIDO ACETILSALICILICO 100 MG", "100", "mg", "ev", true)],
+// ------------------------------------------------------------------ 3. la partenza
+console.log("\n3. la partenza: via EV (se ce n'è UNA), diluizione vuota, frequenza come la pagina");
+const v0 = T.terIniziali(campi);
+check(v0.SOMMINISTRAZIONE_VIA && v0.SOMMINISTRAZIONE_VIA.t === "ev" && v0.TERAPIA_DILUIZIONE_ID === null && v0.FREQUENZA === "" && v0.DURATA === "1" && v0.DESCRIZIONE === "" && v0.CONTINUA === false,
+  `la partenza: via ${v0.SOMMINISTRAZIONE_VIA && v0.SOMMINISTRAZIONE_VIA.t}, diluizione vuota, frequenza «», durata «1» (come la pagina)`);
+const senzaEv = campi.map((c) => (c.k === "SOMMINISTRAZIONE_VIA" ? { ...c, opz: c.opz.filter((o) => o.t !== "ev") } : c));
+const dueEv = campi.map((c) => (c.k === "SOMMINISTRAZIONE_VIA" ? { ...c, opz: [...c.opz, { v: "EV2", t: "EV" }] } : c));
+for (const [nome, cc] of [["senza «ev» (solo «ev lenta», «ev inf»)", senzaEv], ["con due voci «EV»", dueEv]]) {
+  const v = T.terIniziali(cc);
+  v.DESCRIZIONE = "furosemide 20mg";
+  const m = T.terMancano(cc, v), html = T.terScatolaHtml(cc.find((c) => c.k === "SOMMINISTRAZIONE_VIA"), v.SOMMINISTRAZIONE_VIA, { id: "t", cl: "tc", dis: false });
+  check(v.SOMMINISTRAZIONE_VIA === null && m.includes("Via: da scegliere") && /Via: da scegliere/.test(html), `una tendina ${nome}: la via parte vuota, «Via: da scegliere», «Conferma» spento (${json(m)})`);
+  v.SOMMINISTRAZIONE_VIA = cc.find((c) => c.k === "SOMMINISTRAZIONE_VIA").opz.find((o) => o.t === "im");
+  check(!T.terMancano(cc, v).length, "…scelta lui (im): si può confermare");
+}
+check(json(T.terMancano(campi, { ...v0, DESCRIZIONE: "fu" })) === json(["Descrizione (almeno 3 caratteri)"]), "la descrizione, almeno 3 caratteri");
+{
+  const ob = campi.map((c) => (c.k === "VELOCITA" ? { ...c, obbl: true } : c)), v = { ...T.terIniziali(ob), DESCRIZIONE: "sf 500 ml" };
+  check(json(T.terMancano(ob, v)) === json(["Velocità ml/h: la pagina lo vuole pieno"]), "un campo che la pagina vuole pieno, vuoto: «Conferma» spento, e dice quale");
+}
+
+// ------------------------------------------------------------------ 4. Dose e Unità dalla descrizione
+console.log("\n4. Dose e Unità dalla descrizione: una dose certa, finché non le tocca lui");
+const um = cUM.opz;
+const DOSI = [
+  ["furosemide 20mg", "20", "mg"], ["furosemide 20 mg ev", "20", "mg"], ["ketoprofene 2,5 mg", "2,5", "mg"], ["diazepam 0.5 mg", "0.5", "mg"], ["bisoprololo 1/2 cpr", "1/2", "cpr"],
+  ["vitamina b12 1000 mcg", "1000", "mcg"], ["cianocobalamina 500 µg", "500", "mcg"], ["SF 500cc", "500", "ml"], ["sf 100 cm3", "100", "ml"],
+  ["eparina 25000 UI", "25000", "UI"], ["eparina 25.000 UI", "", ""], ["paracetamolo 1,000 g", "", ""], ["eparina 1.000.000 UI", "", ""], ["eparina 25.000UI", "", ""],
+  ["ceftriaxone 2 g in 100 ml sf", "2", "g"], ["paracetamolo 500 mg 2 cpr", "", ""], ["insulina 10 U", "", ""], ["morfina 10 mg/ml", "", ""], ["paracetamolo 0,500 g", "0,500", "g"],
+  ["paracetamolo", "", ""],
 ];
-
-console.log(`\n2. la tavola (${CASI.length} righe) e 3. l'invariante su ogni riga`);
-const SIN = { um: [["mcg", "µg", "ug"], ["cp", "cpr"], ["ml", "cc", "cm3"]], via: [["ev", "e.v.", "endovena"], ["im", "i.m.", "intramuscolo"], ["sc", "s.c.", "sottocute"], ["os", "per os"], ["sl", "sublinguale"], ["inal", "aerosol"], ["rett", "rettale"]] };
-const stessa = (parola, o, classi) => { const w = parola.toLowerCase(), t = o.t.toLowerCase(), v = o.v.toLowerCase(); return w === t || w === v || classi.some((k) => k.includes(w) && (k.includes(t) || k.includes(v))); };
-function invariante(scritto, x, opz) {
-  const parole = scritto.split(/\s+/).filter(Boolean);
-  const perche = [];
-  // ogni parola: nella descrizione, in un campo, o in tutt'e due — nell'ordine, nessuna persa, nessuna aggiunta
-  if (json(x.pezzi.map((p) => p.t)) !== json(parole)) perche.push("le parole non sono quelle scritte");
-  if (x.pezzi.some((p) => !["descr", "dose", "via", "dil", "freq", "bisogno"].includes(p.dove))) perche.push("una parola senza posto");
-  const inDescr = x.pezzi.filter((p) => p.dove === "descr" || p.dove === "dose").map((p) => p.t);
-  if (x.descr !== L.libAlto(inDescr.join(" "))) perche.push("la descrizione non è il testo scritto (meno via e diluizione)");
-  if (x.descr.toLowerCase() !== inDescr.join(" ").toLowerCase()) perche.push("la descrizione cambia più delle maiuscole");
-  const di = (k) => x.pezzi.filter((p) => p.dove === k).map((p) => p.t);
-  // la dose: il numero com'è scritto, e la voce è l'unità scritta (o un sinonimo) — niente convertito
-  const dose = di("dose");
-  if (!!x.qta !== !!dose.length || !!x.um !== !!x.qta) perche.push("dose e unità senza le loro parole");
-  if (x.qta) {
-    const tutto = dose.join(" "), m = /^(\S+?)\s*(\S+)$/.exec(dose.length === 2 ? tutto : tutto.replace(/^([\d.,/]+)/, "$1 "));
-    if (!m || m[1] !== x.qta || !stessa(m[2], x.um, SIN.um) || !opz.um.includes(x.um)) perche.push(`la dose non è quella scritta (${tutto} → ${x.qta} ${x.um && x.um.t})`);
-  }
-  // la via: una voce della pagina, dalle parole scritte; o di serie (EV proprio, segnata), solo senza una via scritta
-  if (x.via && !opz.via.includes(x.via)) perche.push("una via che la pagina non ha");
-  if (x.via && !x.viaSerie && !stessa(di("via").join(" "), x.via, SIN.via)) perche.push("la via non è quella scritta");
-  if (x.viaSerie && (di("via").length || !/^ev$/i.test(x.via.t))) perche.push("la via di serie non è EV, o c'era una via scritta");
-  if (!x.via && di("via").length) perche.push("parole tolte per una via che non c'è");
-  // la diluizione: mai di serie; ogni sua parola nella voce
-  if (!!x.dil !== !!di("dil").length || (x.dil && !opz.dil.includes(x.dil))) perche.push("la diluizione senza le sue parole");
-  if (!!x.freq !== !!di("freq").length || (x.freq && !di("freq").join(" ").includes(x.freq))) perche.push("la frequenza non è quella scritta");
-  if (x.bisogno !== !!di("bisogno").length) perche.push("«al bisogno» non scritto");
-  return perche;
+for (const [d, q, u] of DOSI) {
+  const v = { ...v0, DESCRIZIONE: d };
+  T.terRiempiDose(campi, v, new Set());
+  check(v.QUANTITA === q && (v.UM ? v.UM.t : "") === u, `«${d}» → Dose ${v.QUANTITA || "—"} · Unità ${v.UM ? v.UM.t : "—"}${q ? "" : " (resta vuota, a lui)"}`);
 }
-for (const [scritto, opz, a] of CASI) {
-  const x = L.farmacoLibero(scritto, opz), y = T.farmacoLibero(scritto, opz);
-  const vale = { descr: x.descr, qta: x.qta, um: x.um ? x.um.t : "", via: x.via ? x.via.t : "", serie: x.viaSerie, dil: x.dil ? x.dil.t : "", freq: x.freq, bis: x.bisogno };
-  const inv = invariante(scritto, x, opz);
-  check(json(vale) === json(a) && !inv.length && json(x) === json(y),
-    `«${scritto}»${opz === OPZ ? "" : " (altre voci)"} → ${x.descr} · dose ${x.qta || "—"} · unità ${vale.um || "—"} · via ${vale.via || "—"}${x.viaSerie ? " (di serie)" : ""}${x.dil ? ` · dil. ${vale.dil}` : ""}${x.freq ? ` · ogni ${x.freq} ore` : ""}${x.bisogno ? " · al bisogno" : ""}${json(vale) === json(a) ? "" : `  ATTESO ${json(a)}`}${inv.length ? `  INVARIANTE: ${inv.join("; ")}` : ""}`);
+{
+  const v = { ...v0, DESCRIZIONE: "furosemide 20mg" }, toccati = new Set();
+  T.terRiempiDose(campi, v, toccati);
+  v.QUANTITA = "40"; toccati.add("QUANTITA");
+  v.DESCRIZIONE = "furosemide 80mg";
+  T.terRiempiDose(campi, v, toccati);
+  check(v.QUANTITA === "40" && v.UM.t === "mg", "toccata la Dose da lui: la descrizione cambiata non la riscrive più");
+  const w = { ...v0, DESCRIZIONE: "furosemide 20mg" };
+  T.terRiempiDose(campi, w, new Set()); w.DESCRIZIONE = "furosemide"; T.terRiempiDose(campi, w, new Set());
+  check(w.QUANTITA === "" && w.UM === null, "non toccate: la dose tolta dalla descrizione, Dose e Unità tornano come le mette la pagina");
 }
 
-// ------------------------------------------------------------------ 3b. la frequenza, spenta
-// La regola della frequenza c'è, ma spenta (LIB_FREQ = ""): si accende con UN significato deciso dal medico. Questa
-// prova la accende per finta, col significato «ore», e resta SPENTA finché non si sa (PROVA_FREQ): allora si
-// accende anche qui, e la tavola sopra cambia di conseguenza.
-const PROVA_FREQ = false;
-console.log(`\n3b. la frequenza: ${PROVA_FREQ ? "accesa (ore)" : "spenta — la prova è qui, non eseguita"}`);
-check(/\n  const LIB_FREQ = "";\n/.test(PC), "nel codice LIB_FREQ è spento: la frequenza scritta resta nella descrizione");
-if (PROVA_FREQ) {
-  const F = fai(PC.replace('\n  const LIB_FREQ = "";\n', '\n  const LIB_FREQ = "ore";\n'));
-  for (const [scritto, freq, descr] of [["paracetamolo 1 g os ogni 8 ore", "8", "PARACETAMOLO 1 G"], ["paracetamolo 1 g os ogni 8h", "8", "PARACETAMOLO 1 G"],
-    ["naloxone 0,4 mg ev ogni 2 ore ogni 4 ore", "", "NALOXONE 0,4 MG OGNI 2 ORE OGNI 4 ORE"], ["amoxicillina 1 g os x3", "", "AMOXICILLINA 1 G X3"]]) {
-    const x = F.farmacoLibero(scritto, OPZ);
-    check(x.freq === freq && x.descr === descr && !invariante(scritto, x, OPZ).length, `(ore) «${scritto}» → frequenza ${x.freq || "—"} · ${x.descr}`);
-  }
+// ------------------------------------------------------------------ 5. la scatola Dose
+console.log("\n5. la scatola Dose: le migliaia senza punto");
+for (const [q, atteso] of [["25.000", "Le migliaia si scrivono senza punto: 25000"], ["1,000", "Le migliaia si scrivono senza punto: 1000"], ["1.000.000", "Le migliaia si scrivono senza punto: 1000000"],
+  ["25000", ""], ["2,5", ""], ["0.5", ""], ["1/2", ""], ["0,500", ""], ["", ""], ["venti", "La dose è un numero: 20, 2,5 o 1/2"], ["20 mg", "La dose è un numero: 20, 2,5 o 1/2"]]) {
+  check(T.terDoseDice(q) === atteso, `«${q}» → ${atteso ? `«${atteso}»` : "va"}`);
+}
+{
+  const v = { ...v0, DESCRIZIONE: "eparina 25.000 UI", QUANTITA: "25.000", UM: um.find((o) => o.t === "UI") };
+  const m = T.terMancano(campi, v), html = T.terScatolaHtml(campi.find((c) => c.k === "QUANTITA"), v.QUANTITA, { id: "t", cl: "tc", dis: false });
+  check(json(m) === json(["Quantità: Le migliaia si scrivono senza punto: 25000"]) && /id="t_dice"[^>]*>Le migliaia si scrivono senza punto: 25000</.test(html),
+    "«25.000» scritto nella Dose: sotto la scatola «Le migliaia si scrivono senza punto: 25000», e «Conferma» spento");
+  v.QUANTITA = "25000";
+  check(!T.terMancano(campi, v).length && T.terVoce(campi, v).campi.QUANTITA === "25000", "«25000»: si conferma, e si scrive 25000");
 }
 
-// ------------------------------------------------------------------ 4. il nome per la tendina, il testo nella riga, il divario
-console.log("\n4. il nome per la tendina, il testo che va nella riga, il divario fra descrizione e campi");
-check(L.farmacoLibero("furosemide 20mg ev", OPZ).nome === "furosemide" && L.farmacoLibero("ceftriaxone 2 g ev in 100 ml sf", OPZ).nome === "ceftriaxone"
-  && L.farmacoLibero("sf 500 litri", OPZ).nome === "sf 500 litri" && L.farmacoLibero("sf 500cc", OPZ).nome === "sf",
-  "la ricerca nella tendina: solo il nome (via dose, unità, via e diluizione; la forza che non è una dose resta)");
-const v = L.farmacoDaLibero(L.farmacoLibero("furosemide 20mg", OPZ));
-check(v.nuovo && v.codice === "" && v.viaSerie && v.dil === null && v.durata === "" && !v.continua, "pronto per la dose: scritto a mano, senza codice, la via di serie segnata, la diluizione vuota");
-check(json(L.farmacoChips(L.farmacoLibero("furosemide 20mg", OPZ))) === json([["Dose", "20"], ["Unità", "mg"], ["Via", "ev · di serie"]]),
-  "la riga «Inserisci»: Dose 20 · Unità mg · Via ev · di serie");
-check(L.farmacoTesto({ descr: " furosemide   20mg ", nuovo: true }) === "FUROSEMIDE 20MG" && L.farmacoTesto({ descr: "Sf 500cc" }) === "Sf 500cc",
-  "il testo nella riga: scritto a mano in maiuscolo e gli spazi in fila; una voce della tendina com'è");
-check(L.farmacoDivario({ ...v }, OPZ) === "", "dose e unità dei campi uguali a quelle della descrizione: niente da dire");
-check(L.farmacoDivario({ ...v, qta: "40" }, OPZ) === "Nella descrizione c'è 20MG, nei campi 40 mg", `cambiata la dose: «${L.farmacoDivario({ ...v, qta: "40" }, OPZ)}» (la descrizione non si riscrive)`);
-check(L.farmacoDivario({ ...v, um: OPZ.um.find((o) => o.t === "g") }, OPZ) === "Nella descrizione c'è 20MG, nei campi 20 g", "cambiata l'unità: detto");
-// «SF 500CC» nella descrizione e 500 ml nei campi: la stessa cosa (cc È ml), niente da dire; 1000 ml sì
-const sf = L.farmacoDaLibero(L.farmacoLibero("SF 500cc", OPZ)), ml = OPZ.um.find((o) => o.t === "ml");
-check(sf.qta === "500" && sf.um === ml && L.farmacoDivario(sf, OPZ) === "" && T.farmacoDivario(sf, OPZ) === ""
-  && L.farmacoDivario({ ...sf, descr: "SF 500CM3" }, OPZ) === "" && L.farmacoDivario({ ...sf, descr: "sf 500 CC" }, OPZ) === "",
-  "«SF 500CC» (o 500CM3, 500 CC) nella descrizione e 500 ml nei campi: la stessa dose, nessun avviso");
-check(L.farmacoDivario({ ...sf, qta: "1000" }, OPZ) === "Nella descrizione c'è 500CC, nei campi 1000 ml", `cambiata la dose di «SF 500CC»: «${L.farmacoDivario({ ...sf, qta: "1000" }, OPZ)}»`);
-check(L.farmacoDivario({ ...v, descr: "furosemide" }, OPZ) === "" && L.farmacoDivario({ ...v, qta: "40", nuovo: false }, OPZ) === "",
-  "una descrizione senza dose, o un farmaco della tendina: niente");
-const campi = L.farmacoCampi({ ...v, qta: "20" });
-check(json(campi) === json([["Descrizione", "FUROSEMIDE 20MG"], ["Dose", "20"], ["Unità", "mg"], ["Via", "ev"], ["Diluizione", "—"]]),
-  `il riepilogo, campo per campo: ${campi.map((c) => c.join(" ")).join(" · ")}`);
+// ------------------------------------------------------------------ 6. che cosa si manda
+console.log("\n6. che cosa si manda: la descrizione, e solo le scatole diverse da come la pagina le mette");
+const furo = { ...v0, DESCRIZIONE: "furosemide 20mg" };
+T.terRiempiDose(campi, furo, new Set());
+const vf = T.terVoce(campi, furo);
+check(vf.descr === "FUROSEMIDE 20MG" && vf.nuovo === true && vf.codice === "" && json(vf.campi) === json({ QUANTITA: "20", UM: { v: "mg", t: "mg" }, SOMMINISTRAZIONE_VIA: { v: "ev", t: "ev" } })
+  && vf.qta === "20" && vf.um.t === "mg" && vf.via.t === "ev" && vf.dil === null && !("freq" in vf) && vf.durata === "1",
+  `«furosemide 20mg»: FUROSEMIDE 20MG, e nella riga solo Quantità 20, UM mg, Via ev (${json(vf.campi)}); la diluizione vuota e la durata «1» come la pagina: non si toccano`);
+{
+  const v = { ...v0, DESCRIZIONE: "paracetamolo 1 g os ogni 8 ore" };
+  T.terRiempiDose(campi, v, new Set());
+  const x = T.terVoce(campi, v);
+  check(x.descr === "PARACETAMOLO 1 G OS OGNI 8 ORE" && !("FREQUENZA" in x.campi) && !("freq" in x), "«ogni 8 ore» nella descrizione resta lì: la frequenza non si legge dal testo");
+  v.FREQUENZA = "8"; v.SOMMINISTRAZIONE_VIA = cVIA.opz.find((o) => o.t === "os");
+  const y = T.terVoce(campi, v);
+  check(y.campi.FREQUENZA === "8" && y.freq === "8" && y.campi.SOMMINISTRAZIONE_VIA.t === "os", "la scatola Frequenza: com'è scritta («8»), nient'altro");
+  const cf = campi.map((c) => (c.k === "FREQUENZA" ? { k: "FREQUENZA", l: "Frequenza", tipo: "tendina", opz: [{ v: "8", t: "ogni 8 ore" }, { v: "12", t: "ogni 12 ore" }], vuota: true, val: { v: "12", t: "ogni 12 ore" } } : c));
+  const z = T.terIniziali(cf);
+  check(z.FREQUENZA && z.FREQUENZA.v === "12" && !("FREQUENZA" in T.terVoce(cf, { ...z, DESCRIZIONE: "x ogni 8 ore" }).campi) && !("freq" in T.terVoce(cf, { ...z, DESCRIZIONE: "xyz" })),
+    "una Frequenza che è una tendina: le sue voci, la sua scelta di partenza (ogni 12 ore), e non si scrive se lui non la cambia");
+}
+{
+  const conTecnici = [...campi, { k: "CODICE", l: "Codice", tipo: "testo", val: "" }, { k: "TERAPIA_PROG", l: "Prog", tipo: "testo", val: "" }];
+  const v = { ...T.terIniziali(conTecnici), DESCRIZIONE: "sf 500 ml", CODICE: "999", TERAPIA_PROG: "5" };
+  const x = T.terVoce(conTecnici, v);
+  check(!("CODICE" in x.campi) && !("TERAPIA_PROG" in x.campi) && !T.terVisibili(conTecnici).some((c) => c.k === "CODICE"), "un campo tecnico, anche se arrivasse: nessuna scatola, niente scritto");
+}
+
+// ------------------------------------------------------------------ 7. nella pagina d'esempio
+console.log("\n7. la riga scritta e riletta nella pagina d'esempio (scatoleTer, rilettaScatoleTer)");
+{
+  const d = pagina(), f = d.querySelector('form[name="EpisodioTerapia"]');
+  const v = { ...v0, DESCRIZIONE: "paracetamolo 1 g", FREQUENZA: "8", VELOCITA: "100" };
+  T.terRiempiDose(campi, v, new Set());
+  const voce = T.terVoce(campi, v);
+  globalThis.__passi = [];
+  const r = await F.scatoleTer(f, "2", voce, () => false);
+  const el = (k) => f.elements.find((x) => x.name === `${k}_2`);
+  const hidden = ["CODICE", "PRINCIPIO_ATTIVO", "TERAPIA_PROG", "EPISODIO_ID", "ORIGINE"].map((k) => f.elements.filter((x) => x.name === `${k}_2`).map((x) => x.value).join("|"));
+  check(r === null && el("QUANTITA").value === "1" && el("UM").value === "g" && el("SOMMINISTRAZIONE_VIA").value === "ev" && el("FREQUENZA").value === "8" && el("VELOCITA").value === "100"
+    && el("DURATA").value === "1" && el("NOTE").value === "" && el("PRESC_DATA").value === "" && el("TERAPIA_DILUIZIONE_ID").value === "" && hidden.every((x) => /^\|?$/.test(x)),
+    `scritte Quantità 1, UM g, Via ev, Frequenza 8, Velocità 100; Durata «1», note, ora, diluizione com'erano; i nascosti vuoti (${json(hidden)})`);
+  el("DESCRIZIONE").value = voce.descr;
+  check(F.rilettaScatoleTer(f, "2", voce) === "", "riletta: ogni scatola scritta col suo valore, il resto com'era");
+  el("NOTE").value = "x";
+  check(F.rilettaScatoleTer(f, "2", voce) === "le note", "…e una nota comparsa nella riga: «le note» non tornano, stop");
+  const d2 = pagina(), f2 = d2.querySelector('form[name="EpisodioTerapia"]');
+  const r2 = await F.scatoleTer(f2, "2", { ...voce, campi: { CODICE: "123", QUANTITA: "1" } }, () => false);
+  check(r2 && /CODICE/.test(r2.stop) && f2.elements.find((x) => x.name === "QUANTITA_2").value === "" && f2.elements.find((x) => x.name === "CODICE_2").value === "",
+    `un campo tecnico mandato (CODICE): «${r2 && r2.stop}» — niente scritto, nemmeno la quantità`);
+}
+
+// ------------------------------------------------------------------ 8. il riepilogo, il divario, i preferiti
+console.log("\n8. il riepilogo scatola per scatola, il divario, i preferiti");
+const riep = T.terRiepilogo(campi, furo);
+check(json(riep) === json([["Descrizione", "FUROSEMIDE 20MG"], ["Quantità", "20"], ["UM", "mg"], ["Via", "ev"], ["Ora", "—"], ["Diluizione", "—"], ["Continua", "no"], ["Al bisogno", "no"],
+  ["Frequenza", "—"], ["Durata", "1"], ["Velocità ml/h", "—"], ["Note", "—"]]), `il riepilogo, nell'ordine della pagina: ${riep.map((x) => x.join(" ")).join(" · ")}`);
+check(T.farmacoDivario(campi, furo) === "", "dose e unità uguali a quelle della descrizione: niente da dire");
+check(T.farmacoDivario(campi, { ...furo, QUANTITA: "40" }) === "Nella descrizione c'è 20MG, nei campi 40 mg", "cambiata la dose: detto, la descrizione non si riscrive, e non blocca");
+check(!T.terMancano(campi, { ...furo, QUANTITA: "40" }).length, "…e «Conferma» resta acceso (il divario avvisa e basta)");
+check(T.farmacoDivario(campi, { ...v0, DESCRIZIONE: "SF 500cc", QUANTITA: "500", UM: um.find((o) => o.t === "ml") }) === "", "«SF 500CC» nella descrizione e 500 ml nei campi: la stessa dose (cc È ml), niente da dire");
+{
+  const pref = { descr: "KETOPROFENE 160 MG", qta: "160", um: { v: "mg", t: "mg" }, via: { v: "im", t: "im" }, dil: { v: "1", t: "fisiologica 100 ml" }, continua: false, bisogno: true, freq: "12", durata: "1" };
+  const x = T.terDaPreferito(campi, pref);
+  check(x.val.DESCRIZIONE === "KETOPROFENE 160 MG" && x.val.QUANTITA === "160" && x.val.UM.t === "mg" && x.val.SOMMINISTRAZIONE_VIA.t === "im" && x.val.TERAPIA_DILUIZIONE_ID.t === "fisiologica 100 ml"
+    && x.val.AL_BISOGNO === true && x.val.FREQUENZA === "12" && x.toccati.has("QUANTITA"), "un preferito: le scatole piene com'era confermato (e toccate: la descrizione non le cambia)");
+  const y = T.terDaPreferito(campi, { ...pref, via: { v: "xx", t: "intratecale" } });
+  check(y.val.SOMMINISTRAZIONE_VIA && y.val.SOMMINISTRAZIONE_VIA.t === "ev", "un preferito con una via che la tendina non ha: la scatola resta com'era (EV di partenza)");
+}
 
 console.log(`\nfarmaco-libero: ${ok} ✓, ${ko} ✗`);
 process.exit(ko ? 1 : 0);
