@@ -81,7 +81,7 @@ async function annAnnuncio() {
     a.tel = await annImpronta("tel", ora || c.stanza);
   }
   const codice = (x) => String(x || "").replace(/\D/g, "");
-  const l = PsaArchivio.staNomi(PsaArchivio.stazioni(o)).filter((c) => codice(c.codice).length === 6);
+  const l = PsaArchivio.staNomi(PsaArchivio.stazioni(o), { sentite: o && o[PsaArchivio.CHIAVE.stazioneSentite] }).filter((c) => codice(c.codice).length === 6);
   const riga = async (c) => ({ nome: String(c.etichetta).slice(0, 40), tag: await annImpronta("sta", codice(c.codice)) });
   if (l.length) a.sta = await riga(PsaArchivio.staScelta(o.stampa, l) || l[0]);
   if (l.length > 1) a.stas = await Promise.all(l.slice(0, PsaArchivio.STA_MAX).map(riga));

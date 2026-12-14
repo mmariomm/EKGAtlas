@@ -224,7 +224,7 @@ async function mostraStazione() {
     const stato = el("span", { className: "stato " + (x.presente ? "ok" : "warn"), textContent: `${nome} · collegata ${x.via === "telefono" ? "dal telefono " : ""}alle ${hhmm(x.dal)}` });
     // (3.96.7) che cosa è, e la versione: una riga sua (la prima resta com'era)
     const chi = [x.solo === true ? "Stampa Infermeria" : x.solo === false ? "un PC intero che fa da stazione" : "", x.ver ? `PS Assist ${x.ver}` : ""].filter(Boolean).join(" · ");
-    const riga = el("p", { className: "hint", textContent: `${x.presente ? "Risponde adesso" : "Adesso non risponde (Chrome chiuso su quel PC, o la rete)"} · codice ${x.codice}, lo stesso sulla stazione.${x.alias ? ` Sulla sua pagina si chiama «${x.nome}».` : ""}${Number.isFinite(x.fino) && x.fino > Date.now() ? ` Si toglie da sola ${PA ? PA.quando(x.fino) : `alle ${hhmm(x.fino)}`}.` : ""}` });
+    const riga = el("p", { className: "hint", textContent: `${x.presente ? "Risponde adesso" : "Adesso non risponde (Chrome chiuso su quel PC, o la rete)"} · codice ${x.codice}, lo stesso sulla stazione.${x.alias ? ` Sulla sua pagina si chiama «${x.nome}».` : ""}${x.tieni === true ? " Resta installata: non si toglie da sola." : Number.isFinite(x.fino) && x.fino > Date.now() ? ` Si toglie da sola ${PA ? PA.quando(x.fino) : `alle ${hhmm(x.fino)}`}.` : ""}` });
     riga.style.marginTop = "8px";
     const h = salute({ vivo: !!x.presente, ultimo: x.presente ? Date.now() : Number(x.sentito) || 0, ver: x.ver || "", agg: aggDi(x.agg) }, ref);
     const via = el("button", { className: "via", textContent: staArmata === (x.id || "uno") ? `Scollego? Gli ordini non stamperanno più in ${nome}` : "Scollega" });

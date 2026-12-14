@@ -14,8 +14,9 @@ Su un PC se ne installa una sola. Se Windows dice «Windows ha protetto il PC»:
     %LOCALAPPDATA%\PSAssist\estensione. Da lì si aggiorna da sola.
 
 2 - Installa Stampa Infermeria.cmd
-    Il PC dell'infermeria, che stampa gli ordini del medico. Si toglie da sola
-    dopo 12 ore. Guida passo passo: pacchetto\infermeria\LEGGIMI.txt.
+    Il PC dell'infermeria, che stampa gli ordini del medico. Chiede il nome della
+    postazione e se resta installata; se no, si toglie da sola alle 20:30.
+    Guida passo passo: pacchetto\infermeria\LEGGIMI.txt.
 
 3 - Disinstalla.cmd
     Toglie PS Assist da questo PC, per questo utente (l'una o l'altra):
