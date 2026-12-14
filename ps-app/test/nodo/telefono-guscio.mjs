@@ -35,7 +35,9 @@ async function rete(req) {
   if (sito.lento) await attendi(sito.lento);
   if (sito.giu) throw new TypeError("Failed to fetch");
   const v = sito.v, p = u.pathname;
-  const r = sito.rotto.has(p) ? new Response("no", { status: 500 }) : new Response(corpo(p, v), { status: 200, headers: { "content-type": p.endsWith(".css") ? "text/css" : "text/plain", "content-security-policy": "default-src 'self'" } });
+  const r = sito.rotto.has(p) ? new Response("no", { status: 500 }) : new Response(corpo(p, v), { status: 200, headers: { "content-type": p.endsWith(".css") ? "text/css" : "text/plain", "content-security-policy": "default-src 'self'",
+    // (come un sito vero: la lunghezza del corpo, e la compressione detta dal server)
+    "content-length": String(new TextEncoder().encode(corpo(p, v)).length), "content-encoding": "gzip" } });
   Object.defineProperty(r, "type", { value: "basic" });
   return r;
 }
@@ -64,7 +66,7 @@ function nuovoSw() {
     addEventListener: (t, f) => { asc[t] = f; }, skipWaiting: async () => {},
     clients: { claim: async () => {}, matchAll: async () => [{ postMessage: (m) => messaggi.push(m) }] },
   };
-  const ctx = vm.createContext({ self, caches, fetch: rete, Request, Response, URL, setTimeout: (f, ms) => setTimeout(f, Math.min(ms, 300)), Promise, Uint8Array, Number, String, Error, Set });
+  const ctx = vm.createContext({ self, caches, fetch: rete, Request, Response, Headers, URL, setTimeout: (f, ms) => setTimeout(f, Math.min(ms, 300)), Promise, Uint8Array, Number, String, Error, Set });
   vm.runInContext(SW, ctx, { filename: "sw.js" });
   const evento = async (t, x = {}) => {
     const attese = [];
@@ -81,15 +83,22 @@ const segnati = (html) => Object.fromEntries([...html.matchAll(/(?:src|href)="([
 
 // ================================================================== 1. il service worker
 console.log("\nil guscio a generazioni: mai app.js di una versione con app.css di un'altra");
+// (sullo stesso sito c'è anche EKG Atlas, con le sue casse; e la cassa del guscio di una versione di prima)
+for (const n of ["ekg-atlas-v7", "workbox-precache-v2-https://ripetitore.finto/", "ponte-guscio-3.99.1"]) await (await caches.open(n)).put("https://ripetitore.finto/x", new Response("x"));
 const w = nuovoSw();
 await (await w.evento("install")).fine;
 await (await w.evento("activate")).fine;
+const CASSA = /const CASSA = "([^"]+)"/.exec(SW)[1];
+check(casse.has("ekg-atlas-v7") && casse.has("workbox-precache-v2-https://ripetitore.finto/") && !casse.has("ponte-guscio-3.99.1") && casse.has(CASSA),
+  `attivato: via solo le casse «ponte-guscio-» di prima — quelle di EKG Atlas restano (${[...casse.keys()].join(", ")})`);
 let p1 = await w.apri();
 await p1.fine;
 const f1 = segnati(p1.html);
 check(f1["app.js"] === "app.js?g=1" && f1["app.css"] === "app.css?g=1" && f1["cripto.js"] === "cripto.js?g=1" && /<!--v1-->/.test(p1.html),
   `installato: la pagina della generazione 1, coi suoi file segnati (${Object.values(f1).join(", ")})`);
-check(p1.r.headers.get("content-security-policy") === "default-src 'self'", "l'HTML riscritto tiene le intestazioni del sito (la sua CSP)");
+check(p1.r.headers.get("content-security-policy") === "default-src 'self'" && p1.r.headers.get("content-type") === "text/plain", "l'HTML riscritto tiene le intestazioni del sito (la sua CSP, il tipo)");
+check(p1.r.headers.get("content-length") === null && p1.r.headers.get("content-encoding") === null,
+  "…tranne la lunghezza e la compressione: il corpo riscritto è più lungo, ed è testo semplice");
 check((await w.file(f1["app.js"])).includes("v1") && (await w.file(f1["app.css"])).includes("v1"), "app.js e app.css della generazione 1");
 // una versione nuova sul sito: app.js E app.css cambiano
 sito.v = 2;
