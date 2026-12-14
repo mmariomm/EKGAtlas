@@ -73,9 +73,11 @@ self.addEventListener("install", (e) => {
   // (il guscio intero, o niente: un sw.js nuovo con la rete che cade resta da installare, e vale quello di prima)
   e.waitUntil(aggiornaOra().then(() => self.skipWaiting()));
 });
+// (caches.keys() sono TUTTE le casse del sito, e qui c'è anche EKG Atlas con le sue: via solo le casse del guscio del
+// telefono — il nome comincia con «ponte-guscio-» — che non sono quella di adesso)
 self.addEventListener("activate", (e) => {
   e.waitUntil(caches.keys()
-    .then((k) => Promise.all(k.filter((x) => x !== CASSA).map((x) => caches.delete(x))))
+    .then((k) => Promise.all(k.filter((x) => x.startsWith("ponte-guscio-") && x !== CASSA).map((x) => caches.delete(x))))
     .then(() => self.clients.claim()));
 });
 // L'HTML: si guarda la rete (al più 3 secondi: con la rete lenta l'app si apre lo stesso, con quello che ha, e la
@@ -87,7 +89,11 @@ async function pagina(req) {
   const copia = g ? await c.match(chiave("./", g)) : null;
   if (!copia) return fetch(req);
   const testo = (await copia.text()).replace(SEGNATI, (x, a, f) => `${a}="${f}?g=${g}"`);
-  return new Response(testo, { status: copia.status, statusText: copia.statusText, headers: copia.headers });
+  // (le intestazioni della copia — la Content-Security-Policy compresa —, tranne la lunghezza e la compressione: il corpo
+  // riscritto ha un'altra lunghezza, ed è testo semplice)
+  const h = new Headers(copia.headers);
+  h.delete("content-length"); h.delete("content-encoding");
+  return new Response(testo, { status: copia.status, statusText: copia.statusText, headers: h });
 }
 // Un file del guscio: quello della generazione che la pagina ha segnato (`?g=`), se c'è ancora; se no (o senza segno:
 // il manifesto, le icone, jsqr caricato dopo) quello della generazione di adesso; nessuno, la rete.
