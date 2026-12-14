@@ -353,8 +353,9 @@
   //   2. «pdf», il primo passo: il rinvio di un referto che QUESTA pagina indica (il link «REFERTO» di una sua riga:
   //      …/Sa4ViewerExtRedirect.do?…, identico al link della pagina);
   //   3. «pdf», i passi dopo (al più due, dal visualizzatore che quel rinvio ha dato): un indirizzo dello stesso sito
-  //      che è un documento — uploaddownloadservlet, jasperservlet, get_pdf, refertostream, mimetype=application/pdf, o
-  //      un percorso che finisce in .pdf (INF_PDF) —, mai un modulo che scrive (ccsForm, Insert, Delete, Update) né
+  //      che è un documento — nel PERCORSO uploaddownloadservlet, jasperservlet, get_pdf, refertostream, o che finisce
+  //      in .pdf (INF_PDF); della query solo `mimetype=application/pdf`; mai con un MVPG (infDocumento) —, mai un modulo
+  //      che scrive (ccsForm, Insert, Delete, Update) né
   //      un'uscita. I passi si prendono solo dal meta refresh e dai src di frame/iframe/embed/object (fetchPdf), mai da
   //      un link, un modulo, un window.open o il testo di uno script; e un rinvio HTTP non si segue mai da sé
   //      (redirect: "manual": il rinvio è un'eccezione, annotata — infRinvio).
@@ -365,7 +366,16 @@
   // quello che il service worker tiene per questa build (infCache, i referti). Vuoti: niente si tiene.
   let INF_OP = "", INF_EP = "";
   // (i soli punti d'arrivo di un documento: niente «viewer», «report», «stampa» — nomi che anche una pagina qualunque ha)
-  const INF_PDF = /uploaddownloadservlet|jasperservlet|get_pdf|refertostream|mimetype=application\/pdf/i;
+  // (Fix 3.99.3) nel PERCORSO, mai nell'indirizzo intero: `…/menuPsoEpisodio.do?MVPG=PsoRichiestaCreaRcs&r=get_pdf`
+  // passava. Della query vale solo il parametro `mimetype=application/pdf` (infDocumento); e un passo con un MVPG — una
+  // pagina del gestionale, non un documento — è rifiutato comunque.
+  const INF_PDF = /uploaddownloadservlet|jasperservlet|get_pdf|refertostream/i;
+  function infDocumento(u) {
+    if ([...u.searchParams.keys()].some((k) => /^mvpg$/i.test(k))) return "un passo che non è un documento (una pagina del gestionale: MVPG)";
+    const mime = u.searchParams.getAll("mimetype");
+    if (INF_PDF.test(u.pathname) || /\.pdf$/i.test(u.pathname) || (mime.length === 1 && /^application\/pdf$/i.test(mime[0]))) return "";
+    return "un passo che non è un documento";
+  }
   const INF_SCRIVE = /[?&](ccsForm|Insert|Delete|Update|Save|Salva|Conferma)=|logout|logoff|signout|esci\b/i;
   function infRifiuta(cosa, dettaglio) {
     const d = String(dettaglio || "").slice(0, 160);
@@ -401,8 +411,7 @@
         return "";
       }
       if (hop > 2) return "troppi passi";
-      if (!INF_PDF.test(u.href) && !/\.pdf$/i.test(u.pathname)) return "un passo che non è un documento";
-      return "";
+      return infDocumento(u);
     }
     return `richiesta di tipo ${tipo}`;
   }

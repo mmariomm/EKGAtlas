@@ -154,7 +154,9 @@ Dalla 3.99.3 (richiesta del medico) fa altre due cose, e solo quelle:
   l'infermiera trascina un paziente nel suo posto. Lo spostamento si vede subito «⏳ in attesa»;
   lo fa il PC del medico al giro dopo (pochi secondi), coi controlli della coda del telefono — se
   intanto qualcuno l'aveva cambiato: «**Non applicata:** <motivo>», e il paziente torna dov'era.
-  Col PC del medico lontano: «non aggiornata dalle HH:MM», e non si trascina.
+  Col PC del medico lontano: «non aggiornata dalle HH:MM», e non si trascina; dopo 2 minuti senza
+  una mappa nuova i nomi spariscono («Mappa non aggiornata», finché ne arriva una), e uno spostamento
+  che il PC del medico non ha fatto si toglie: «Spostamento non fatto: il PC del medico non rispondeva».
 
 1. **Installa.** Scarica `ps-app/dist/ps-assist-lettura.zip` (o solo
    `ps-app/infermeria/Installa Stampa Infermeria.cmd`, tasto destro → «Salva link con nome») e fai
@@ -1202,8 +1204,10 @@ laboratorio a tutta larghezza — i fuori norma per primi col valore di prima, p
 nella vista Compatta — e sotto i referti, una riga ciascuno con la conclusione su due righe (un
 clic, o il passaggio del mouse, per il testo intero), «in corso» in grigio. Spento, nella pagina
 non c'è niente; spegnerlo la toglie subito anche dalle altre schede.
-(3.99.3) Su una pagina del paziente **senza i pulsanti delle richieste** (un login che non ordina) la Tabella
-c'è lo stesso, solo «Esami», se la pagina è certamente di un paziente (regola 15); nella **Stampa Infermeria**
+(3.99.3) Su una pagina del paziente coi pulsanti delle richieste **assenti o spenti** (il gestionale la mostra in sola
+lettura: un login che non può, o un paziente di un'altra area) la Tabella c'è lo stesso, solo «Esami», se la pagina è
+certamente di un paziente; e se nel gestionale non c'è il medico di questo PC (o non si sa) quello che legge resta in
+quella scheda (regola 15); nella **Stampa Infermeria**
 è la sola cosa che PS Assist fa nel gestionale (vedi «Installare la stampa in Infermeria»).
 
 - **Ridotta, di default.** Il corpo si apre **sopra la pagina** (il diario non si muove), sotto la
@@ -3222,16 +3226,20 @@ col nome soltanto (mai mentre scrive).
    indica (`…/RcsAccessiRisultatiElenco.do` con il suo `RCS_ACCESSO_ID`, identica al link «Visualizza
    Risultati» di una sua riga), (2) il rinvio di un referto che QUESTA pagina indica
    (`…/Sa4ViewerExtRedirect.do?…`, identico al link «REFERTO» di una sua riga), e solo dopo «⭳ Carica i
-   referti», (3) al più due passi dopo quel rinvio, nello stesso sito, solo verso un documento
-   (`uploaddownloadservlet`, `jasperservlet`, `get_pdf`, `refertostream`, `mimetype=application/pdf`, o un
-   percorso che finisce in `.pdf`), presi **solo** dal meta refresh e dai `src` di frame, iframe, embed e object —
+   referti», (3) al più due passi dopo quel rinvio, nello stesso sito, solo verso un documento — guardato nel
+   **percorso** (`uploaddownloadservlet`, `jasperservlet`, `get_pdf`, `refertostream`, o che finisce in `.pdf`);
+   della query vale solo il parametro `mimetype=application/pdf`; un passo con un `MVPG` (una pagina del gestionale) è
+   rifiutato comunque (`infDocumento`) —, presi **solo** dal meta refresh e dai `src` di frame, iframe, embed e object —
    mai da un link, un modulo, un `window.open` o il testo di uno script —, mai un modulo che scrive (`ccsForm`,
    `Insert`, `Delete`, `Update`) né un'uscita. Un rinvio HTTP (302) non si segue mai da sé (`redirect: "manual"`):
    la lettura si ferma e lo si annota; così un passo rifiutato. Tutto il resto è un'eccezione, annotata: niente POST, niente
    moduli, niente clic sui bottoni del gestionale, niente schede (nemmeno di sottofondo), niente replica del
    visualizzatore, niente portale (un rinvio fuori dal sito si ferma lì: «Il referto si apre dall'icona del
    gestionale»). Al service worker la pagina chiede solo gli errori, pdf.js e i referti salvati su quel PC
-   (coi byte già letti: il service worker non segue indirizzi per lei).
+   (coi byte già letti: il service worker non segue indirizzi per lei). Gli errori, in questa build, **mai su disco** e
+   senza niente che dica il paziente (né episodio, né numero del referto, né indirizzo): in memoria nel service worker
+   (`bgInfErrori`, `segnaErrore` in `bg.js`). pdf.js entra nella scheda con `chrome.scripting.executeScript` (il permesso
+   `scripting` e l'host del gestionale, che la build ha): nessuna risorsa aperta alle pagine.
    **E una seconda, per gli aggiornamenti (da sé):** il service worker legge
    `ps-app/dist/VERSION.txt` da `raw.githubusercontent.com` (al più ogni sei ore, e di nuovo subito
    prima di applicare) e, una volta
@@ -3313,7 +3321,11 @@ col nome soltanto (mai mentre scrive).
     leggono: in questa build non è aperto a loro; muore con Chrome) — **per episodio e per chi è nel gestionale**
     (un'impronta del nome della testata, `infermeria-sw.js`): un altro utente sullo stesso PC non riceve niente di
     quello che ha letto un altro, rilegge col suo accesso; senza sapere chi è, niente si tiene. Al più 30 episodi
-    e 30 referti (24 ore). Mai nello specchio del tabellone, mai nella scheda clinica dell'archivio, mai in
+    e 30 referti (24 ore), e **al più 4,5 MB in tutto** (1,5 i valori, 3 i referti; un episodio al più 1 MB, un referto
+    3 MB) sui 10 MB di `storage.session`: il resto è dello stato della stazione, che stampa. Il posto si fa **prima** di
+    scrivere (i più vecchi per primi), e una scrittura rifiutata dalla memoria piena toglie quello che la Tabella tiene e
+    riprova una volta; lo stato della stazione che non si scrive fa lo stesso (`staSess`) e, se nemmeno così, lo dice
+    (mai in silenzio). Mai nello specchio del tabellone, mai nella scheda clinica dell'archivio, mai in
     `storage.local`. La **mappa condivisa** sta in memoria e in `storage.session`. Le **12 ore** (si toglie
     da sola) e **«Disinstalla»** dal telefono tolgono tutto: le chiavi della Tabella da ogni scheda aperta del
     gestionale (`disPagine`, prima di svuotare) e, se nessuna è aperta ma una si carica prima che
@@ -3382,18 +3394,30 @@ col nome soltanto (mai mentre scrive).
     quel PC. Niente «Aggiorna da solo», niente lista smart, niente lettura dietro, niente portale, niente a
     tempo. Sulla **pagina della stazione** la mappa condivisa arriva dal PC del medico (lui chiede, la stazione
     risponde, regola 21); la pagina non chiede niente al gestionale.
-    **Un login che non ordina, sulla build del medico (3.99.3).** Se la pagina di un paziente non ha i pulsanti
-    «Richieste Laboratorio/Radiologia» (un'infermiera nel gestionale del PC del medico) ma è **certa** — il
-    modulo della scheda clinica (`AmbulatorioPSO`, `MVPG=PsoEpisodioClinicoAmbulatorio`) col suo episodio,
-    l'indirizzo che non ne dice un altro, nessun altro episodio nella pagina (`paginaPaziente`) — la Tabella
-    esami c'è lo stesso, con **la sola scheda «Esami»** (niente Richieste, niente Farmaci), e all'apertura legge
-    i valori dalle finestre Risultati (i referti solo da un clic). Quello che legge **resta in quella scheda**: niente
-    portale in sottofondo, niente nell'archivio del PC (le schede cliniche), niente copie dei referti salvate, niente
-    per il telefono né per «Aggiorna da solo», e le copie che il medico ha già salvato non si mostrano lì. Il
-    pannello resta quello della lista (nessun ordine, nessuna Richiesta, il telefono e la pausa come prima:
-    `epDiQuesta` non cambia, la Tabella legge con `epLettura`). Il Registro dice sempre perché: «Tabella esami:
-    montata — pagina senza i pulsanti delle richieste: solo Esami · pagina «MVPG» · …», o «non la metto: …»
-    col nome della pagina e il pezzo che manca.
+    **Una pagina in sola lettura, sulla build del medico (3.99.3, corretta).** Due cose separate.
+    *Quali schede:* quando il gestionale mostra il paziente in sola lettura i pulsanti «Richieste
+    Laboratorio/Radiologia» **ci sono, spenti** (`class="myButtonDisable" disabled href="#"`, grigi; così anche «Apri
+    Terapia», «Apri Diario Clinico», «Apri Dimissione»; le caselle readonly) — un login che non può, o un paziente di
+    un'altra area, **anche al medico**. Un pulsante conta solo acceso (`pulsanteAcceso`, `patientModel`: lo stesso
+    giudizio per gli ordini — `avviaLavoro` dice «le Richieste sono spente» — e per la Tabella). Assenti o spenti, e la
+    pagina **certa** (il modulo `AmbulatorioPSO`, `MVPG=PsoEpisodioClinicoAmbulatorio`, col suo episodio; l'indirizzo
+    che non ne dice un altro; nessun altro episodio nella pagina: `paginaPaziente`), la Tabella esami c'è con **la sola
+    scheda «Esami»** (Richieste e Farmaci non potrebbero funzionare), e all'apertura legge i valori dalle finestre
+    Risultati (i referti solo da un clic). *Chi legge* lo dice la testata, non i pulsanti (`chiQuiSw` in
+    `stazione-sw.js`, chiesto all'avvio della pagina): il nome «connesso come …» confrontato con l'**operatore
+    dell'iPhone associato** (chi era nel gestionale quando l'ha associato o riconfermato: lo stesso segnale che mette
+    l'iPhone in pausa), o — senza iPhone — con chi ha acceso la **mappa condivisa** (`mappaOp`). Il medico: la pagina
+    legge come una sua (portale, archivio, telefono, come nella 3.99.2), solo senza le schede che non vanno. Un altro —
+    **o non si sa** (mai un iPhone associato né una mappa accesa, nessun nome nella testata, nessuna risposta) —:
+    quello che legge **resta in quella scheda** (`soloQui`): niente portale in sottofondo, niente nell'archivio del PC,
+    niente copie dei referti salvate, niente per il telefono né per «Aggiorna da solo», le copie che il medico ha già
+    salvato non si mostrano, e **nessun segno nello stato del medico**: né la firma del laboratorio letta né «letti
+    alle» (`autoCarica.v1`), né le riprove (`autoFalliti.v1`), né «visto» sui referti — stanno nella scheda
+    (sessionStorage), così il medico, aprendo poi lo stesso paziente, legge da sé come sempre; nel registro degli
+    errori niente episodio né referto. Il Registro dice sempre perché: «Tabella esami: montata — pagina coi pulsanti
+    delle richieste spenti (sola lettura): solo Esami · il medico nel gestionale (iPhone): letture come sempre · pagina
+    «MVPG» · …» (o «nel gestionale non c'è il medico di questo PC / non so se…: letto solo per questa scheda»), o «non
+    la metto: …» col nome della pagina e il pezzo che manca.
 16. **I fogli di dimissione sono modelli, non cartelle**: sono l'unica cosa che sopravvive alla
     pulizia del logout, proprio perché non contengono il paziente. Per questo l'editor offre
     **⧉ Copia senza salvare** — chi vuole un foglio su misura non è mai costretto a salvarlo — e
@@ -3536,22 +3560,28 @@ col nome soltanto (mai mentre scrive).
     **«Mappa condivisa»** (le sue Impostazioni, spenta di default), il PC del medico le manda la mappa (cmd
     `mappa`, sul canale della stazione) quando cambia e ogni ~20 secondi (5 con la pagina della stazione aperta)
     finché la stazione c'è; la **risposta** della stazione porta i suoi spostamenti in coda `{aid, ep, dove,
-    base}` (al più 5); il PC li fa nella scheda del gestionale (`ponteAzione` di 75-ponte.js, **solo `posto`**: dalla
+    base, eta}` (al più 5; `eta`: da quanti ms, misurato dalla stazione); il PC li fa nella scheda del gestionale (`ponteAzione` di 75-ponte.js, **solo `posto`**: dalla
     stazione nient'altro si accetta), una volta per numero — in un registro **suo** (`stazione.mappa.aid` in
     `storage.session`, al più 300 numeri, 12 ore; mai quello del telefono) —, coi controlli su quello che la
     stazione aveva visto (`base`): il primo vince, un secondo in conflitto (un'altra stazione, il medico sul PC) è
     rifiutato col perché; l'esito torna col giro dopo («Non applicata: <motivo>»), e un giro subito parte solo per
     un esito nuovo (uno spostamento già visto, rimandato, non fa girare niente). Prima di **ogni** spostamento si
     ricontrolla tutto: la mappa ancora accesa per quella stazione, non scollegata, prima della sua ora, il PC non in
-    sola lettura né in pausa; e al più **5 spostamenti ogni 20 secondi** per stazione (gli altri rifiutati, non in
-    coda). La stazione non manda mai un comando. **La pausa** vale anche senza iPhone: la mappa si accende per chi è
+    sola lettura né in pausa, lo spostamento fatto da **non più di 2 minuti** (`eta`; senza, rifiutato); e al più **5
+    spostamenti ogni 20 secondi** per stazione (gli altri rifiutati, non in coda). Fatto, il PC del medico lo scrive nel
+    Registro come «Infermeria <nome della stazione> · posto di …» (mai «iPhone») e lo mostra sulla striscia per un po'. La stazione non manda mai un comando. **La pausa** vale anche senza iPhone: la mappa si accende per chi è
     nel gestionale in quel momento (la testata delle sue pagine), e con un altro nome nella testata (o nessuno da
     un'ora) il PC smette di mandarla e di fare spostamenti finché non torna lui. Il PC smette (e una volta dice alla
-    stazione di toglierla) quando il medico la spegne o in pausa; non manda più a una stazione scollegata,
+    stazione di toglierla — assente in quel momento, al contatto dopo: lo ricorda su disco, `mappaSu` nella coppia,
+    anche se il service worker riparte) quando il medico la spegne o in pausa; non manda più a una stazione scollegata,
     dimenticata, disinstallata o arrivata all'ora in cui si toglie (`fino`). Nella mappa solo chi è adesso nella
     lista del PS (né episodi precedenti, né chi non si vede da 12 ore) e chi è al triage sulla mappa. Sulla stazione la mappa sta in memoria e in `storage.session`; «Scollega»,
     la revoca, le 12 ore e «Disinstalla» la tolgono. Vecchia di un minuto: «non aggiornata dalle HH:MM», niente
-    trascinamento. Prova: `test/nodo/mappa-condivisa.mjs`.
+    trascinamento. **La stazione non si fida di una mappa vecchia:** senza una nuova da 2 minuti toglie i nomi dallo
+    schermo e da `storage.session` (resta l'ora dell'ultima) e mostra «Mappa non aggiornata» finché non ne arriva una
+    (`stzMappaControlla`, anche con una sveglia di Chrome); uno spostamento in coda che il PC non ha fatto in 2 minuti si
+    toglie e l'infermiera lo legge: «Spostamento non fatto: il PC del medico non rispondeva». Prova:
+    `test/nodo/mappa-condivisa.mjs`, `test/nodo/infermeria-quota.mjs`.
 22. **«Accetta in ambulatorio» dal telefono: la freccia della lista del triage, una volta, e vista.**
     Cambia lo stato del paziente nel gestionale (il medico lo prende in carico): parte solo dal
     secondo tocco col nome, e solo dalla pagina del gestionale. La scheda di sottofondo apre la

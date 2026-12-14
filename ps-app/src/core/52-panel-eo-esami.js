@@ -97,7 +97,7 @@
     async openReferto(id) {
       const r = this.esiti.find((x) => x.id === id);
       if (!r) return;
-      segnaVisti(this.episodeId, [id]);
+      if (!this.soloQui()) segnaVisti(this.episodeId, [id]);   // (Fix 3.99.3: «visto» è del medico)
       if ((this.refCache || {})[id] && hasExt()) {          // saved copy → instant, no server
         const got = await ask({ t: "getRef", id, ep: this.episodeId });
         if (got && got.ok && got.data) {

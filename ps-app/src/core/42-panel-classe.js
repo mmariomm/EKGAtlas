@@ -628,7 +628,9 @@
       if (this.pageType !== "patient") return "richieste";
       // senza i link per ordinare non è la scheda di un paziente ma la lista
       // del pronto soccorso: lì si mostra l'elenco dei pazienti
-      if (!(this.entry && (this.entry.labUrl || this.entry.radioUrl))) return "home";
+      if (this.listaPs()) return "home";
+      // (Fix 3.99.3) la pagina in sola lettura col medico nel gestionale (medicoQui): gli Esiti — da qui non si ordina
+      if (!(this.entry && (this.entry.labUrl || this.entry.radioUrl))) return "esiti";
       return this.haRisultati() ? "esiti" : "richieste";
     }
     haRisultati() { return this.esiti.length > 0 || !!this.datiEsiti(); }

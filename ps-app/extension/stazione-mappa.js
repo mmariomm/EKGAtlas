@@ -7,10 +7,14 @@
 // subito, col segno «in attesa»; il PC del medico lo fa al suo giro dopo e dice com'è andata — rifiutato: «Non
 // applicata: <motivo>», e il paziente torna dov'era (la mappa che arriva è quella vera). Con la mappa vecchia (il PC
 // del medico non risponde da un minuto) si vede «non aggiornata dalle HH:MM» e non si trascina.
+// (Fix 3.99.3) Da due minuti senza una mappa nuova i nomi non si mostrano più: «Mappa non aggiornata» finché ne arriva
+// una (il service worker li toglie anche da storage.session: stzMappaControlla; qui non si aspetta lui, che può dormire).
+// Uno spostamento che il PC del medico non ha fatto in due minuti: «Spostamento non fatto: il PC del medico non
+// rispondeva».
 // Le regole del ridisegno (3.99.0): mai sotto un trascinamento (si ridisegna quando finisce), mai sopra chi scrive.
 /* global chiedi, hhmm, el, $ */
 (() => {
-  const K = "stazione.mappa", VECCHIA = 60e3, RIFIUTO_MS = 15e3;
+  const K = "stazione.mappa", VECCHIA = 60e3, SCADE = 2 * 60e3, RIFIUTO_MS = 15e3, SCADUTO_MS = 2 * 60e3;
   const INF = self.PSA_INFERMERIA === true;
   let dati = null, stazione = null, vista = "", trascina = null, daRifare = false, rifiutoVisto = "";
 
@@ -50,30 +54,37 @@
     return m.pazienti.map((p) => (coda.has(p.ep) ? { ...p, dove: coda.get(p.ep).dove, attesa: true } : p));
   }
 
+  // «Non applicata: <motivo>», o (uno spostamento scaduto) il suo testo: l'ultimo rifiuto, per un po'
+  function rifiuto() {
+    const r = ((dati && dati.rifiuti) || []).slice(-1)[0];
+    const mostra = !!r && Date.now() - (r.ts || 0) < (r.scaduta ? SCADUTO_MS : RIFIUTO_MS);
+    if (mostra && r.aid !== rifiutoVisto) setTimeout(disegna, (r.scaduta ? SCADUTO_MS : RIFIUTO_MS) + 100);
+    if (mostra) rifiutoVisto = r.aid;
+    const chi = r && dati.m ? (dati.m.pazienti.find((p) => p.ep === r.ep) || {}).nome : "";
+    $("mrif").textContent = !mostra ? "" : r.testo ? `${r.testo}${chi ? ` (${chi})` : ""}` : `Non applicata${chi ? ` (${chi})` : ""}: ${r.motivo}`;
+    $("mrif").className = mostra ? "msg mrif ko" : "msg mrif";
+  }
   function disegna() {
     if (vista !== "mappa") return;
     if (trascina) { daRifare = true; return; }   // (mai sotto il dito)
     const box = $("mappe");
     const s = $("mstato");
-    if (!dati || !dati.m) {
-      s.className = "mstato";
-      s.textContent = dati && dati.via === "pausa" ? "Ferma: sul PC del medico è entrato un altro utente." : dati && dati.via === "spenta" ? "Il medico non la condivide più con questa stazione."
+    // (Fix 3.99.3) senza una mappa nuova da due minuti: niente nomi, anche se il service worker non li ha ancora tolti
+    const scaduta = !!(dati && dati.m) && Date.now() - (dati.ts || 0) > SCADE;
+    if (!dati || !dati.m || scaduta) {
+      s.className = scaduta || (dati && dati.via === "vecchia") ? "mstato vecchia" : "mstato";
+      s.textContent = scaduta || (dati && dati.via === "vecchia")
+        ? `Mappa non aggiornata${dati.ts ? ` dalle ${hhmm(dati.ts)}` : ""}: il PC del medico non risponde. I pazienti tornano qui quando arriva una mappa nuova.`
+        : dati && dati.via === "pausa" ? "Ferma: sul PC del medico è entrato un altro utente." : dati && dati.via === "spenta" ? "Il medico non la condivide più con questa stazione."
         : "Il medico non la condivide con questa stazione (si accende sul suo PC: Impostazioni → Stazione di stampa).";
       box.replaceChildren();
-      $("mrif").className = "msg mrif";
+      rifiuto();
       return;
     }
     const ok = fresca();
     s.className = ok ? "mstato" : "mstato vecchia";
     s.textContent = ok ? `aggiornata alle ${hhmm(dati.ts)} · trascina un paziente nel suo posto` : `non aggiornata dalle ${hhmm(dati.ts)} · il PC del medico non risponde: per ora non si sposta niente`;
-    // «Non applicata: <motivo>» — l'ultimo rifiuto, per qualche secondo
-    const r = (dati.rifiuti || []).slice(-1)[0];
-    const mostraR = r && Date.now() - (r.ts || 0) < RIFIUTO_MS;
-    if (mostraR && r.aid !== rifiutoVisto) setTimeout(disegna, RIFIUTO_MS + 100);
-    if (mostraR) rifiutoVisto = r.aid;
-    const chi = r ? (dati.m.pazienti.find((p) => p.ep === r.ep) || {}).nome : "";
-    $("mrif").textContent = mostraR ? `Non applicata${chi ? ` (${chi})` : ""}: ${r.motivo}` : "";
-    $("mrif").className = mostraR ? "msg mrif ko" : "msg mrif";
+    rifiuto();
     const tutti = posti();
     const largo = Math.max(320, box.clientWidth || $("mapbox").clientWidth - 52);
     const parti = [];
