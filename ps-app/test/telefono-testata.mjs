@@ -52,6 +52,7 @@ const PAZ = [
   { ep: "1", nome: "VERDI GIOVANNA", eta: 77, posto: "OBI 2" },
   { ep: "2", nome: "DELL'ACQUAFREDDA BONAVENTURA MARIAGRAZIA", eta: 101, posto: "Codici minori 14", omonimo: true },
   { ep: "3", nome: "ZANETTI-CAVALLARI ERMENEGILDA", eta: 1, posto: "Alta 3", prec: true },
+  { ep: "4", nome: "DELL'ACQUAFREDDA BONAVENTURA MARIAGRAZIA", eta: 88, posto: "Codici minori 14", prec: true, omonimo: true },   // (3.99.4: nome lungo, episodio precedente)
 ];
 const SCHERMI = [
   { k: "lista", vista: { nome: "lista", ep: "" }, modo: "lista" },
@@ -60,6 +61,7 @@ const SCHERMI = [
   { k: "paziente", vista: { nome: "paziente", ep: "1" } },
   { k: "paziente lungo", vista: { nome: "paziente", ep: "2" } },
   { k: "paziente prec", vista: { nome: "paziente", ep: "3" } },
+  { k: "paziente prec lungo", vista: { nome: "paziente", ep: "4" } },
   { k: "dispositivi", vista: { nome: "dispositivi", ep: "" } },
   { k: "dafare", vista: { nome: "dafare", ep: "" } },
   { k: "registrazioni", vista: { nome: "registrazioni", ep: "" } },
@@ -191,6 +193,12 @@ for (const tema of ["light", "dark"]) {
       segna(`w:${sc.k}`, !m.titTesto.trim() || m.tit.w >= TIT_MIN, `${dove} il titolo è largo ${Math.round(m.tit.w)} px (almeno ${TIT_MIN}): «${m.titTesto}»`);
       segna(`r:${sc.k}`, m.titRighe.length <= 2, `${dove} il titolo in ${m.titRighe.length} righe (al più 2): ${JSON.stringify(m.titRighe)}`);
       segna(`1:${sc.k}`, !unaLettera(m.titRighe).length, `${dove} una riga del titolo è una lettera sola: ${JSON.stringify(m.titRighe)}`);
+      // (3.99.4) sul paziente l'età e il letto si vedono SEMPRE, interi (il nome si accorcia coi puntini): con due
+      // omonimi è l'età che li distingue — anche a 320 px, col nome lungo e con «Episodio precedente»
+      if (sc.k.startsWith("paziente")) {
+        const p = PAZ.find((x) => x.ep === sc.vista.ep), ag = `${p.eta === 1 ? "1 anno" : `${p.eta} anni`} · ${p.posto}`, visto = m.titRighe.join(" ").replace(/\s+/g, " ");
+        segna(`eta:${sc.k}`, visto.includes(ag), `${dove} l'età e il letto («${ag}») interi nel titolo: ${JSON.stringify(m.titRighe)}`);
+      }
       const dentro = m.ico.every((b) => b.l >= -0.5 && b.r <= vw + 0.5 && b.w >= 44 - 0.5 && b.h >= 44 - 0.5);
       const attesi = (sc.k.startsWith("paziente") || !["lista", "mappa", "triage"].includes(sc.k) ? 1 : 0) + (sc.k === "dafare" ? 0 : 1) + 1;
       segna(`b:${sc.k}`, dentro && m.ico.length === attesi, `${dove} «‹», «Da fare» e ⋯ interi nello schermo e da 44 pt: ${JSON.stringify(m.ico.map((b) => [b.a, Math.round(b.l), Math.round(b.r), Math.round(b.w), Math.round(b.h)]))}`);

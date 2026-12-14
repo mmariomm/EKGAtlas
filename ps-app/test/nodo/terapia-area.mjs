@@ -1,15 +1,18 @@
 #!/usr/bin/env node
 /*
  * La Terapia dal telefono (e da «Farmaci» sul PC) (3.98.4), senza browser:
- *  1. «SF 500cc», dose 500 · ml · EV, scritto a mano: dal telefono (scegliFarmaco e confermaFarmaco VERI di
- *     public/ponte/app.js) e da «Farmaci» (le funzioni VERE di 54-tabella-esami.js) lo stesso comando, `nuovo`,
+ *  1. «SF 500cc», dose 500 · ml · EV, scritto a mano: dal telefono (apriFarmaco, le scatole e confermaFarmaco VERI di
+ *     public/ponte/app.js, 3.99.4) e da «Farmaci» (le funzioni VERE di 54-tabella-esami.js) lo stesso comando, `nuovo`,
  *     descrizione «SF 500CC» com'è scritta, dose 500 nell'unità ml della pagina d'esempio; il service worker VERO lo
  *     porta così alla scheda dietro; e nel motore (85-terapia.js) un farmaco `nuovo` non arriva mai alla tendina —
  *     il «non è nella tendina» è solo della strada della tendina (il motore sulla pagina d'esempio, in Chromium:
  *     test/terapia-libera.mjs);
  *  2. il gestionale sul PC su un'altra area: la scheda dietro (terapiaAltraArea, 76-ponte-gestionale.js, la funzione
  *     VERA) lo dice solo se è certa — l'area in testa e quella del paziente, tutt'e due note e diverse —, coi nomi;
- *     se no la frase di sempre;
+ *     se no la frase di sempre; 2b (3.99.4) i tre casi senza un pulsante da premere (senzaPulsanteTer, linkTerapia,
+ *     terapiaSpenta, sulle pagine d'esempio paziente-1 e paziente-sola-lettura, nel DOM finto): un'altra area, il
+ *     pulsante spento (sola lettura: mai premuto), il pulsante che non c'è — ognuno con la sua frase, e il caso nel
+ *     Registro e nella traccia;
  *  3. il service worker VERO: la lettura, la ricerca e l'aggiunta fermate dall'area dicono la frase precisa coi due
  *     nomi (e `area` per il bottone del telefono); incerto: la frase di prima; un'area detta DOPO il pulsante
  *     (la pagina Terapia aperta) non vale; il numero della terapia resta aperto — lo stesso rq si rifà, da capo, e
@@ -23,7 +26,8 @@
 import vm from "node:vm";
 import { webcrypto } from "node:crypto";
 import { discoNuovo, swNuovo, leggi, giri } from "./chrome-finto.mjs";
-import { UM, VIE, DILUIZIONI } from "../fixtures/terapie.mjs";
+import { paginaTerapie } from "../fixtures/terapie.mjs";
+import { parse, pezzi } from "./dom-modulo.mjs";
 
 let ko = 0, ok = 0;
 const check = (c, m) => { if (c) { ok++; console.log("  ✓ " + m); } else { ko++; console.log("  ✗ " + m); } };
@@ -33,12 +37,13 @@ const pezzo = (src, da, a) => { const i = src.indexOf(da), j = src.indexOf(a, i 
 const funzione = (src, testa) => { const i = src.indexOf(testa); if (i < 0) throw new Error("non trovata: " + testa); return src.slice(i, src.indexOf("\n  }\n", i) + 4); };
 const riga = (src, testa) => { const i = src.indexOf(testa); if (i < 0) throw new Error("non trovata: " + testa); return src.slice(i, src.indexOf("\n", i) + 1); };
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const LIBERO_TEL = pezzo(APP, "  // ---- il farmaco scritto a mano: QUESTO pezzo", "  // ---- fine del farmaco scritto a mano ----");
+const LIBERO_TEL = pezzo(APP, "  // ---- la riga della terapia: QUESTO pezzo", "  // ---- fine della riga della terapia ----");
 const PURE = pezzo(SRC54, "  // ---- la scheda «Farmaci»: le parti pure", "  // dove il riquadro può esserci");
-const P = new Function(`${PURE}\nreturn { farmacoScelto, farmacoComando, farmaciEsito, farmacoLibero, farmacoDaLibero };`)();
-// le voci della pagina Terapia d'esempio (test/fixtures/terapie.mjs), come le legge il PC (valore = scritta)
-const lista = (l, numeri = false) => l.map((t, i) => ({ v: numeri ? String(i + 1) : t, t }));
-const OPZ = { um: lista(UM), via: lista(VIE), dil: lista(DILUIZIONI, true), bisogno: "Al bisogno" };
+const P = new Function("esc", `${PURE}\nreturn { farmacoComando, farmaciEsito, terIniziali, terRiempiDose };`)(esc);
+// le scatole della pagina Terapia d'esempio (test/fixtures/terapie.mjs), come le legge il PC (campiRigaTer, la funzione vera, nel DOM finto)
+const F85 = pezzi(S85, ["normTer", "vociTer", "OPZ_TER_MAX", "TECNICI_TER", "TESTO_TER", "titoloColonnaTer", "scrittaCampoTer", "campiRigaTer"]);
+const CAMPI = F85.campiRigaTer(parse(paginaTerapie({ ep: "700003", nome: "ROSSI MARIO" })).querySelector('form[name="EpisodioTerapia"]'), "1");
+const OPZ = Object.fromEntries([["um", "UM"], ["via", "SOMMINISTRAZIONE_VIA"], ["dil", "TERAPIA_DILUIZIONE_ID"]].map(([a, k]) => [a, CAMPI.find((c) => c.k === k).opz]));
 const ML = OPZ.um.find((o) => o.t === "ml"), EV = OPZ.via.find((o) => o.t === "ev");
 
 // il telefono: le funzioni vere, su uno stato finto; chiedi raccoglie i comandi e risponde con `risposte`
@@ -58,15 +63,17 @@ function telefonoNuovo(risposte = {}) {
     avviso = (t) => avvisi.push(t), nonSo = () => "non so", aggiornaLista = () => Promise.resolve(), ATTESA_TERAPIA = 130e3, ATTESA_AREA = 90e3;
     const chi = (p) => [p.nome, Number.isInteger(p.eta) ? p.eta + " anni" : "", p.posto].filter(Boolean).join(" · ");
     const allergieHtml = (p) => (p && p.allergie ? "<div>" + esc(p.allergie.t) + "</div>" : "");
-    const opzTer = (l) => (l && l.opz) || { um: [], via: [], dil: [] };
+    const perFotogramma = (fn) => fn;
     ${LIBERO_TEL}
     ${pezzo(APP, "  const errDa = ", "  // Un comando al PC. `auto`")}
-    ${funzione(APP, "  function scegliFarmaco(v) {")}\n${funzione(APP, "  async function confermaFarmaco(ep) {")}
+    ${funzione(APP, "  function apriFarmaco(ep) {")}\n${funzione(APP, "  async function confermaFarmaco(ep) {")}
     ${funzione(APP, "  function terAreaMetti(ep, e) {")}\n${funzione(APP, "  async function areaTerapia(ep) {")}\n${funzione(APP, "  function terAreaHtml(ep, dopo = \"\") {")}
     ${funzione(APP, "  function riepilogoHtml(p, f) {")}
-    return { scegliFarmaco, confermaFarmaco, farmacoLibero, farmacoDaLibero, areaTerapia, terAreaHtml, riepilogoHtml, errDa };`)(S, chiedi, (ep) => (ep === paz.ep ? paz : null), avvisi, esc);
-  S.terapie.set("700003", { ep: "700003", letto: 1, opz: OPZ, righe: [{ prog: "101", descr: "PARACETAMOLO 1000 MG FL" }], pref: [] });
-  S.tf = { ep: "700003", passo: "scegli", q: "", voci: null, qVoci: "", cerca: "", errVoci: "", v: null, altro: false, rq: "", stato: "", esito: null };
+    // (il medico scrive la descrizione nella sua scatola: Dose e Unità la seguono, come scriveScatola)
+    const scrivi = (d) => { S.tf.val.DESCRIZIONE = d; terRiempiDose(S.terapie.get(S.tf.ep).campi, S.tf.val, S.tf.toccati); };
+    return { apriFarmaco, scrivi, confermaFarmaco, terVoce, areaTerapia, terAreaHtml, riepilogoHtml, errDa };`)(S, chiedi, (ep) => (ep === paz.ep ? paz : null), avvisi, esc);
+  S.terapie.set("700003", { ep: "700003", letto: 1, opz: OPZ, campi: CAMPI, righe: [{ prog: "101", descr: "PARACETAMOLO 1000 MG FL" }], pref: [] });
+  t.apriFarmaco("700003");
   return { S, t, mandati, avvisi, paz };
 }
 globalThis.__nrq = 0;
@@ -76,20 +83,19 @@ console.log("1. «SF 500cc», dose 500 · ml · EV: scritto a mano, dal telefono
 const tel1 = telefonoNuovo();
 {
   const { S, t, mandati } = tel1;
-  // il medico scrive «SF 500cc» e tocca «Inserisci» (tlibero: farmacoDaLibero(farmacoLibero(q, opz)))
-  const x = t.farmacoLibero("SF 500cc", OPZ);
-  check(x.descr === "SF 500CC" && x.qta === "500" && x.um === ML && x.via === EV && x.viaSerie,
-    `la riga «Inserisci»: ${x.descr} · Dose ${x.qta} · Unità ${x.um && x.um.t} · Via ${x.via && x.via.t} (di serie) — cc è ml, la voce «ml» della pagina d'esempio`);
-  t.scegliFarmaco(t.farmacoDaLibero(x));
-  // il medico rivede: dose 500, unità ml, via EV (com'erano già)
-  S.tf.v.qta = "500"; S.tf.v.um = ML; S.tf.v.via = EV;
+  // il medico scrive «SF 500cc» nella scatola Descrizione: Dose 500, Unità ml (cc è ml), la via EV di partenza
+  t.scrivi("SF 500cc");
+  const x = S.tf.val;
+  check(x.QUANTITA === "500" && json(x.UM) === json(ML) && json(x.SOMMINISTRAZIONE_VIA) === json(EV) && x.TERAPIA_DILUIZIONE_ID === null,
+    `le scatole: Dose ${x.QUANTITA} · Unità ${x.UM && x.UM.t} · Via ${x.SOMMINISTRAZIONE_VIA && x.SOMMINISTRAZIONE_VIA.t} · Diluizione vuota — la voce «ml» della pagina d'esempio`);
   t.confermaFarmaco("700003");
   const m = mandati.find((y) => y.cmd === "terapiaAggiungi");
-  check(m && m.voce.nuovo === true && m.voce.descr === "SF 500CC" && m.voce.codice === "" && m.voce.qta === "500" && json(m.voce.um) === json(ML) && json(m.voce.via) === json(EV) && m.voce.dil === null,
+  check(m && m.voce.nuovo === true && m.voce.descr === "SF 500CC" && m.voce.codice === "" && m.voce.qta === "500" && json(m.voce.um) === json(ML) && json(m.voce.via) === json(EV) && m.voce.dil === null
+    && json(m.voce.campi) === json({ QUANTITA: "500", UM: ML, SOMMINISTRAZIONE_VIA: EV }),
     `il comando del telefono: ${json(m && m.voce)}`);
-  const pc = P.farmacoScelto(P.farmacoDaLibero(P.farmacoLibero("SF 500cc", OPZ)));
-  pc.qta = "500"; pc.um = ML; pc.via = EV;
-  const c = P.farmacoComando("700003", pc, { righe: [{ prog: "101" }] }, m.rq);
+  const pv = P.terIniziali(CAMPI);
+  pv.DESCRIZIONE = "SF 500cc"; P.terRiempiDose(CAMPI, pv, new Set());
+  const c = P.farmacoComando("700003", pv, { righe: [{ prog: "101" }], campi: CAMPI }, m.rq);
   check(json({ ...c }) === json({ cmd: "terapiaAggiungi", ep: m.ep, voce: m.voce, visti: m.visti, rq: m.rq }), "«Farmaci» sul PC: lo stesso comando, byte per byte");
   check(!/Nella descrizione/.test(t.riepilogoHtml(tel1.paz, S.tf)), "il riepilogo: «SF 500CC» nella descrizione e 500 ml nei campi sono la stessa dose — nessun avviso");
 }
@@ -210,10 +216,55 @@ const altraArea = (testa, membri) => {
   check(altraArea(null, { 700003: { k: "bassa" } }) === null, "l'area in testa non si legge: non si sa (la frase di sempre)");
   check(altraArea({ k: "alta", label: "AREA ALTA INTENSITA'" }, {}) === null, "l'area del paziente non la sa nessuna lista: non si sa");
   check(altraArea({ k: "bassa", label: "AREA MEDIA - BASSA INTENSITA'" }, { 700003: { k: "bassa" } }) === null, "la stessa area: il perché è un altro (la frase di sempre)");
+}
+
+// ------------------------------------------------------------------ 2b. nessun pulsante da premere: tre casi
+console.log("\n2b. senza un pulsante «Terapia» da premere: un'altra area, spento (sola lettura), assente — sulle pagine d'esempio");
+{
+  const SOLA = "il gestionale mostra questo paziente in sola lettura: il pulsante «Terapia» è spento. Aprilo sul PC: se è grigio anche lì, non dipende da PS Assist.";
+  // le funzioni vere (85-terapia.js e 76-ponte-gestionale.js) su una pagina d'esempio nel DOM finto; il Registro e la traccia raccolti
+  const prova = (file, { testa = null, membri = {} } = {}) => {
+    const document = parse(leggi("esempi-gestionale/" + file)), registro = [], traccia = [];
+    const param = (u, k) => { try { return new URL(u, "https://g.invalid/").searchParams.get(k); } catch { return null; } };
+    const f = new Function("document", "param", "segnaErrore", "terT", "areaInTesta", "areeLeggi", "titoloArea", "areaVaiNome",
+      `${["  const normTer = ", "  const spentoTer = ", "  function linkTerapia(", "  function terapiaSpenta(", "  const TERAPIA_SPENTA = "].map((t) => t.includes("function") ? funzione(S85, t) : riga(S85, t)).join("\n")}
+      ${funzione(S76, "  function terapiaAltraArea(ep) {")}\n${funzione(S76, "  function senzaPulsanteTer(ep, quale) {")}
+      return { linkTerapia, terapiaSpenta, senzaPulsanteTer };`)(document, param, (tipo, dati) => registro.push([tipo, dati]), (...a) => traccia.push(a),
+      () => testa, () => ({ membri }), (k, l) => ({ alta: "Alta intensità", bassa: "Bassa" }[k] || l), (k) => ({ alta: "Alta intensità", bassa: "Bassa" }[k] || k));
+    return { f, registro, traccia, document };
+  };
+  // (1) il pulsante c'è, acceso: linkTerapia lo dà, niente da dire
+  const ok1 = prova("paziente-1.html");
+  check(!!ok1.f.linkTerapia("700001") && !ok1.f.terapiaSpenta("700001"), "paziente-1: il pulsante «Terapia» c'è, acceso (class=\"myButton\", il suo href): si preme");
+  // (2) spento: la pagina in sola lettura — linkTerapia non lo dà MAI, la frase vera, il caso nel Registro e nella traccia
+  const sp = prova("paziente-sola-lettura.html");
+  const a = sp.document.querySelector('a[title="Apri Terapia"]');
+  check(a && a.getAttribute("class") === "myButtonDisable" && a.hasAttribute("disabled") && a.getAttribute("href") === "#" && sp.document.querySelectorAll("textarea[readonly]").length >= 4,
+    "paziente-sola-lettura: «Apri Terapia» c'è ma spento (myButtonDisable, disabled, href=\"#\", grigio), i campi di testo in sola lettura");
+  const r2 = sp.f.senzaPulsanteTer("700001", "Terapia");
+  check(sp.f.linkTerapia("700001") === null && r2.testo === SOLA && !r2.area && r2.perche === "pulsante spento", `spento: niente da premere, e la frase «${r2.testo}»`);
+  check(json(sp.registro) === json([["terapia pulsante", { caso: "pulsante spento", pulsante: "Terapia" }]]) && sp.traccia.some((x) => /spento/.test(x[1]) && x[2].caso === "pulsante spento"),
+    "il caso nel Registro degli errori («terapia pulsante», caso «pulsante spento») e nella traccia — niente del paziente");
+  check(SOLA.length + "Non confermata: ".length <= 170 && `Non confermata: ${SOLA}`.length > 0, `la frase sta nei 160 caratteri che il service worker tiene (${SOLA.length})`);
+  // un pulsante acceso col suo href ma «disabled» (non deve succedere, ma): mai premuto
+  const strano = prova("paziente-1.html");
+  strano.document.querySelector('a[title="Apri Terapia"]').attrs.disabled = "";
+  check(strano.f.linkTerapia("700001") === null && strano.f.terapiaSpenta("700001"), "un pulsante col suo indirizzo ma «disabled»: spento, mai premuto");
+  // (3) assente: la frase di sempre
+  const as = prova("paziente-1.html");
+  const t = as.document.querySelector('a[title="Apri Terapia"]');
+  t.padre.figli = t.padre.figli.filter((x) => x !== t);
+  const r3 = as.f.senzaPulsanteTer("700001", "Terapia");
+  check(r3.testo === "nella pagina del paziente sul PC non c'è il pulsante «Terapia»" && r3.perche === "pulsante assente" && as.registro[0][1].caso === "pulsante assente",
+    `assente: la frase di sempre («${r3.testo}»), e «pulsante assente» nel Registro`);
+  // (1) un'altra area, certa: la sua frase, anche se il pulsante fosse spento
+  const ar = prova("paziente-sola-lettura.html", { testa: { k: "alta", label: "AREA ALTA INTENSITA'" }, membri: { 700001: { k: "bassa" } } });
+  const r1 = ar.f.senzaPulsanteTer("700001", "Terapia");
+  check(r1.testo === "Sul PC è aperta l'area «Alta intensità»: questo paziente è in «Bassa». La terapia si può scrivere solo dall'area giusta." && json(r1.area) === json({ k: "bassa", da: "Alta intensità", a: "Bassa" })
+    && ar.registro[0][1].caso === "altra area", "un'altra area, certa: la frase dell'area (col bottone sul telefono), «altra area» nel Registro");
   const S = funzione(S76, "  async function ponteTerapiaQui() {");
-  check(/if \(!a\) \{\n        const ar = terapiaAltraArea\(c\.ep\);/.test(S) && S.includes(`{ ok: false, testo: "nella pagina del paziente sul PC non c'è il pulsante «Terapia»" }`)
-    && /const ar = terapiaAltraArea\(c\.ep\);\n        return fine\(ar \? \{ ok: false, testo: ar\.testo, area: \{ k: ar\.k, da: ar\.da, a: ar\.a \} \} : \{ ok: false, testo: "nella pagina Terapia non c'è il pulsante «Prescrizione»" \}\);/.test(S),
-    "ponteTerapiaQui: senza il pulsante «Terapia» (e, tenuta, senza «Prescrizione») chiede l'area; se non è certa, la frase di sempre — prima di ogni clic");
+  check((S.match(/if \(!a\) return fine\(senzaPulsanteTer\(c\.ep, "(Terapia|Prescrizione)"\)\);/g) || []).length === 2,
+    "ponteTerapiaQui: senza un pulsante da premere (la pagina del paziente, e la Terapia tenuta) chiede a senzaPulsanteTer, prima di ogni clic");
 }
 
 // ------------------------------------------------------------------ 3. il service worker: la frase, `area`, il numero aperto
@@ -319,7 +370,7 @@ console.log("\n4. il telefono: il bottone sotto la frase, areaApri e nient'altro
   let area = RISPOSTA_AREA;
   const tel = telefonoNuovo({ terapiaAggiungi: () => area, areaApri: { ok: true, dati: { ep: "700003", da: "700003", area: "Bassa" } } });
   const { S, t, mandati } = tel;
-  t.scegliFarmaco(t.farmacoDaLibero(t.farmacoLibero("SF 500cc", OPZ)));
+  t.scrivi("SF 500cc");
   await t.confermaFarmaco("700003");
   const primo = mandati.find((y) => y.cmd === "terapiaAggiungi");
   check(S.tf.esito && S.tf.esito.tono === "err" && S.tf.esito.testo === `Non confermata. ${PRECISA}` && S.tf.rq === primo.rq, `il telefono: «${S.tf.esito && S.tf.esito.testo}», il numero tenuto (${S.tf.rq})`);
@@ -348,7 +399,7 @@ console.log("\n4. il telefono: il bottone sotto la frase, areaApri e nient'altro
   // l'area che il PC non può aprire, o un no: la ragione di sempre, e il tocco dopo è una richiesta nuova
   const tel = telefonoNuovo({ terapiaAggiungi: { ok: false, riprova: true, area: AREA, errore: `Non confermata. ${PRECISA}` },
     areaApri: { ok: false, errore: "In Imposta il gestionale non offre l'area Bassa: niente cambiato" } });
-  tel.t.scegliFarmaco(tel.t.farmacoDaLibero(tel.t.farmacoLibero("SF 500cc", OPZ)));
+  tel.t.scrivi("SF 500cc");
   await tel.t.confermaFarmaco("700003");
   await tel.t.areaTerapia("700003");
   const x = tel.S.terArea.get("700003"), html = tel.t.riepilogoHtml(tel.paz, tel.S.tf);
@@ -363,8 +414,8 @@ console.log("\n4. il telefono: il bottone sotto la frase, areaApri e nient'altro
     "errDa: `area` solo se ben fatta");
   check(/if \(e\.area\) terAreaMetti\(ep, e\); else if \(!auto && !\(e\.smart && e\.smart\.altra\)\) errore\(e\);/.test(APP)
     && /ar \? `<div class="vuoto">\$\{ar\.fatto \? "" : `<p class="tesito err" role="alert">\$\{esc\(ar\.testo\)\}<\/p>`\}\$\{terAreaHtml\(p\.ep, "tocca per leggere la terapia"\)\}/.test(APP)
-    && /f\.errVoci = e\.offline \? "Senza collegamento col PC" : e\.message; if \(e\.area\) terAreaMetti\(f\.ep, e\);/.test(APP),
-    "la lettura e la ricerca fermate: la frase e lo stesso bottone (nella scheda Terapia, sotto la tendina)");
+    && !/terapiaCerca/.test(APP),
+    "la lettura fermata: la frase e lo stesso bottone (nella scheda Terapia); la ricerca nella tendina dei farmaci non c'è più (3.99.4)");
   check(/else if \(a === "tarea"\) areaTerapia\(b\.dataset\.ep \|\| ep\);/.test(APP) && /const SERVE_PC = new Set\(\[[^\]]*"tarea"/.test(APP), "il bottone: areaTerapia, solo col PC collegato");
 }
 {
