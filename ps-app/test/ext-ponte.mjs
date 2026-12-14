@@ -296,6 +296,9 @@ await telCtx.routeWebSocket(/\/ponte\/ws/, (ws) => {
   server.onClose((code, reason) => ws.close(chiusura(code, reason)));
 });
 const testoTel = (t) => t.locator("#app").innerText().catch(() => "");
+// il titolo in testa, riga per riga: il nome e «· età · letto» (3.99.4: due pezzi del titolo, .nm e .ag, che innerText
+// separerebbe con un a capo) in una riga, la riga piccola («Episodio precedente») sotto
+const testaTel = (t) => t.locator(".top .tit").evaluate((el) => (el.children.length ? [...el.children].map((c) => c.innerText.replace(/\s*\n\s*/g, " ").trim()).filter(Boolean).join("\n") : el.innerText)).catch(() => "");
 async function aspettaTel(t, re, timeout = 20000) {
   const ok = await finche(async () => re.test(await testoTel(t)), timeout);
   return ok ? testoTel(t) : "";
@@ -912,7 +915,7 @@ check(/BIANCHI ANNA/.test(await aspettaTel(tel, /BIANCHI ANNA/, 10000)) && await
 await tocca(tel, '.paz[data-ep="999001"]');
 await aspettaTel(tel, /Rileggi/, 20000);
 await tocca(tel, '[data-a="scheda"][data-s="richieste"]');
-check(await tel.locator(".top .tit").innerText() === "ROSSI MARIO · 77 anni · OBI 2", `in testa il nome intero, l'età e il posto, e nient'altro: «ROSSI MARIO · 77 anni · OBI 2» (${(await tel.locator(".top .tit").innerText()).replace(/\n/g, " / ")})`);
+check(await testaTel(tel) === "ROSSI MARIO · 77 anni · OBI 2", `in testa il nome intero, l'età e il posto, e nient'altro: «ROSSI MARIO · 77 anni · OBI 2» (${(await testaTel(tel)).replace(/\n/g, " / ")})`);
 check(await tel.evaluate(() => { const s = document.querySelector(".seg"), n = document.querySelector(".dfriga"); return !!s && !!n && !!(n.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING); }),
   "la riga del Da fare sta sotto il nome, prima delle schede");
 await tocca(tel, "button.dfriga");
@@ -1008,7 +1011,7 @@ await aspettaTel(tel, /ROSSI MARIO/, 10000);
 await tocca(tel, '.top [data-a="dafare"]');
 await finche(async () => (await tel.locator(".dfg").count()) === 1, 8000);
 await tocca(tel, '[data-a="dfindietro"]');
-check(await finche(async () => (await tel.locator(".top button.tit").count()) === 1 && /ROSSI MARIO/.test(await tel.locator(".top .tit").innerText()), 8000), "dal paziente: «Da fare», poi «‹» — di nuovo sul paziente");
+check(await finche(async () => (await tel.locator(".top button.tit").count()) === 1 && /ROSSI MARIO/.test(await testaTel(tel)), 8000), "dal paziente: «Da fare», poi «‹» — di nuovo sul paziente");
 // (prima, «Da fare» era una scelta ricordata: chi l'aveva torna alla Lista)
 await tel.evaluate(() => localStorage.setItem("psassist.ponte.modo", "dafare"));
 await riapriApp(tel);
@@ -1103,7 +1106,7 @@ sezione("i pin «Da rivedere»: dal telefono e dal PC, cifrati sul ponte");
   await shot(tel, "pin-telefono");
   // un tocco: il PC lo conosce adesso → si apre come sempre
   await tocca(tel, '[data-a="pinapri"]');
-  check(await finche(async () => (await tel.locator(".top button.tit").count()) === 1 && /ROSSI MARIO/.test(await tel.locator(".top .tit").innerText()), 10000), "un tocco su un pin che il PC conosce: si apre il paziente");
+  check(await finche(async () => (await tel.locator(".top button.tit").count()) === 1 && /ROSSI MARIO/.test(await testaTel(tel)), 10000), "un tocco su un pin che il PC conosce: si apre il paziente");
   // il telefono lo toglie: sul PC non c'è più
   await menuPin();
   await tocca(tel, '.foglio [data-a="pintogli"]');
@@ -2296,7 +2299,7 @@ await tocca(tel, '[data-a="indietro"]');
 await tocca(tel, '.paz[data-ep="999002"]');
 await aspettaTel(tel, /Dol th/, 15000);
 check(await tel.locator('[data-a="scheda"][data-s="richieste"].on').count() === 1, "l'ultima scheda scelta (Richieste) resta quella, anche per un altro paziente");
-check(await tel.locator(".top .tit").innerText() === `BIANCHI ANNA · ${ETA_B} anni`, `l'età che la testata non dice viene dal codice fiscale: «BIANCHI ANNA · ${ETA_B} anni»`);
+check(await testaTel(tel) === `BIANCHI ANNA · ${ETA_B} anni`, `l'età che la testata non dice viene dal codice fiscale: «BIANCHI ANNA · ${ETA_B} anni»`);
 await tocca(tel, '[data-a="esame"]:has-text("TROPONINA US")');
 await tel.locator("#quesito").fill("controllo");
 await tocca(tel, "#ordina"); await sospendi(900); await tocca(tel, "#ordina");
@@ -2366,7 +2369,7 @@ check(/Non partita · BIANCHI ANNA/.test(suRossi) && await tel.locator("main > .
   "l'ordine finito male si vede anche dalla pagina di un altro paziente, in testa");
 await tocca(tel, '.ordbar[data-a="paz"]');
 await aspettaTel(tel, /Esiti/, 10000);
-check(await tel.locator(".top .tit").innerText() === `BIANCHI ANNA · ${ETA_B} anni` && await tel.locator(".ordbar").count() === 0 && /Non partita/.test(await testoTel(tel)),
+check(await testaTel(tel) === `BIANCHI ANNA · ${ETA_B} anni` && await tel.locator(".ordbar").count() === 0 && /Non partita/.test(await testoTel(tel)),
   "toccato: si è sul suo paziente, dove l'ordine ha la sua carta (e niente barra)");
 await tocca(tel, '[data-a="indietro"]');
 await aspettaTel(tel, /Non partita · BIANCHI ANNA/, 10000);
@@ -2385,8 +2388,8 @@ await tocca(tel, "button.prec");
 await tocca(tel, '.paz[data-ep="998002"]');
 check(/Episodio precedente: per ordinare apri quello di oggi/.test(await aspettaTel(tel, /per ordinare apri quello di oggi/, 15000)) && await tel.locator("#ordina").count() === 0,
   "un episodio precedente si legge, ma non si ordina");
-check(await tel.locator(".top .tit").innerText() === `BIANCHI ANNA · ${ETA_B} anni\nEpisodio precedente`,
-  `in testa lo dice, e l'età (mai vista la sua pagina: dal codice fiscale che il PC conosce) (${(await tel.locator(".top .tit").innerText()).replace(/\n/g, " / ")})`);
+check(await testaTel(tel) === `BIANCHI ANNA · ${ETA_B} anni\nEpisodio precedente`,
+  `in testa lo dice, e l'età (mai vista la sua pagina: dal codice fiscale che il PC conosce) (${(await testaTel(tel)).replace(/\n/g, " / ")})`);
 await tocca(tel, '[data-a="indietro"]');
 await tocca(tel, '.paz[data-ep="999003"]');
 await aspettaTel(tel, /VERDI LUCA/, 15000);
@@ -2488,7 +2491,7 @@ const due = await aspettaTel(tel, /…9004/, 10000);
 check(/ROSSI MARIO · …9001/.test(due) && /ROSSI MARIO · …9004/.test(due), "(nell'elenco: «⚠ ROSSI MARIO · …9001» e «⚠ ROSSI MARIO · …9004»)");
 await tocca(tel, '.paz[data-ep="999001"]');
 await aspettaTel(tel, /Richieste/, 10000);
-const testaOm = await tel.locator(".top .tit").innerText();
+const testaOm = await testaTel(tel);
 check(testaOm === "⚠ ROSSI MARIO · …9001 · 77 anni · OBI 2", `in testa il segno che li distingue, come nell'elenco: «⚠ ROSSI MARIO · …9001 · 77 anni · OBI 2» (${testaOm})`);
 await tocca(tel, '[data-a="scheda"][data-s="richieste"]');
 await aspettaTel(tel, /Dol th/, 10000);
@@ -2709,7 +2712,7 @@ sezione("la mappa sul telefono: sola lettura, Lista · Mappa, Alta · Bassa");
 
   // un tocco su un letto occupato apre il paziente, come una riga della lista
   await tocca(tel, '.mappa .letto.occ[data-ep="999002"]');
-  check(/BIANCHI ANNA · \d+ anni/.test(await aspettaTel(tel, /Richieste/, 10000) && await tel.locator(".top .tit").innerText()), "un tocco sul letto occupato: la schermata del paziente, come da una riga della lista");
+  check(/BIANCHI ANNA · \d+ anni/.test(await aspettaTel(tel, /Richieste/, 10000) && await testaTel(tel)), "un tocco sul letto occupato: la schermata del paziente, come da una riga della lista");
   await tocca(tel, '[data-a="indietro"]');
   await aspettaTel(tel, /Alta/, 10000);
   const torna = await modoTel();
