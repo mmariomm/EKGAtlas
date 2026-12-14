@@ -467,5 +467,21 @@ console.log("\n4. il telefono: il bottone sotto la frase, areaApri e nient'altro
   check(chiamate.includes("farmacoTesto") && !manca.length, `⋯ → Terapia del pannello: ogni funzione che chiama c'è in un frammento (${chiamate.length} nomi${manca.length ? `; mancano: ${manca.join(", ")}` : ""})`);
 }
 
+// (3.99.4) la scritta di una colonna (titoloColonnaTer): nella pagina vera fra due <td> della riga c'è un <input
+// type="hidden"> (PRINCIPIO_ATTIVO_n), e il browser lo lascia figlio della riga — non è una colonna. Visto nel browser:
+// «UM» sulla Quantità, «Via» sull'UM… Qui un DOM piccolo con quella forma.
+{
+  const el = (tag, attrs = {}, figli = [], testo = "") => { const e = { tagName: tag, attrs, children: figli, parentElement: null, textContent: testo || figli.map((f) => f.textContent).join(""),
+    getAttribute: (k) => (k in attrs ? attrs[k] : null), closest(sel) { for (let x = this; x; x = x.parentElement) if ((sel === "td" && x.tagName === "TD") || (/^table/.test(sel) && x.tagName === "TABLE")) return x; return null; } };
+    for (const f of figli) f.parentElement = e; return e; };
+  const intest = ["", "Descrizione", "Quantità", "UM", "Via"].map((t) => el("TD", {}, [], t));
+  const q = el("INPUT", { name: "QUANTITA_1" });
+  const riga = el("TR", {}, [el("TD"), el("TD", {}, [el("INPUT", { name: "DESCRIZIONE_1" })]), el("INPUT", { type: "hidden", name: "PRINCIPIO_ATTIVO_1" }), el("TD", {}, [q]), el("TD")]);
+  const testa = el("TR", {}, intest), tab = el("TABLE", { id: "TerapiaTable1" }, [testa, riga]);
+  tab.rows = [testa, riga];
+  const f = new Function("normTer", `${funzione(S85, "  function titoloColonnaTer(el) {")}\nreturn titoloColonnaTer;`)((x) => String(x || "").replace(/\s+/g, " ").trim());
+  check(f(q) === "Quantità", `una colonna dopo un <input type="hidden"> fra le celle: la sua scritta giusta («${f(q)}»)`);
+}
+
 console.log(`\nterapia-area: ${ok} ✓, ${ko} ✗`);
 process.exit(ko ? 1 : 0);

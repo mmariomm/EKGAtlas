@@ -639,9 +639,11 @@ try {
     check(/Descrizione\s*FUROSEMIDE 20MG\s*Quantità\s*20\s*UM\s*mg\s*Via\s*ev\s*Ora\s*—\s*Diluizione\s*—/.test(riep13), `il riepilogo, scatola per scatola (${riep13.replace(/\s+/g, " ")})`);
     // la dose con il punto delle migliaia: detto sotto la scatola, «Conferma» spento; senza punto, di nuovo acceso
     await tel.locator("#t_QUANTITA").fill("20.000");
-    check(/Le migliaia si scrivono senza punto: 20000/.test(await tel.locator("#t_dice").innerText()) && await tel.locator('[data-a="tconferma"]').isDisabled(), "«20.000» nella Dose: «Le migliaia si scrivono senza punto: 20000», «Conferma» spento");
+    // (il riepilogo e «Conferma» si rifanno al fotogramma dopo la lettera — riepPresto —: si aspetta quel fotogramma)
+    check(await finche(async () => /Le migliaia si scrivono senza punto: 20000/.test(await tel.locator("#t_dice").innerText()) && await tel.locator('[data-a="tconferma"]').isDisabled(), 3000),
+      `«20.000» nella Dose: «Le migliaia si scrivono senza punto: 20000», «Conferma» spento («${await tel.locator("#t_dice").innerText().catch(() => "?")}»)`);
     await tel.locator("#t_QUANTITA").fill("20");
-    check(!(await tel.locator('[data-a="tconferma"]').isDisabled()), "«20»: «Conferma» di nuovo acceso");
+    check(await finche(async () => !(await tel.locator('[data-a="tconferma"]').isDisabled()), 3000), "«20»: «Conferma» di nuovo acceso");
     await foto("3b-scritto-a-mano-riepilogo");
     await tel.locator('[data-a="tconferma"]').click();
     check(/Confermata/.test(await aspettaEsito(/Confermata|Non confermata|Non so se|Errore grave/)), `«${await esito()}»`);
