@@ -1616,6 +1616,8 @@ function ordPubblicoOra(rec, l = []) {
   // (i fogli della stazione di stampa: «in Infermeria», non «su Zebra ZD421»)
   const sta = (xs) => xs.length > 0 && xs.every((x) => x.stazione);
   const su = (xs) => `${sta(xs) ? "in" : "su"} ${dove(xs)}`;
+  // (chi non risponde è la stazione, non la sua stampante: il suo nome e basta)
+  const chiNon = (xs) => (sta(xs) && rec.destNome ? rec.destNome : dove(xs));
   const etichette = (xs) => xs.some((x) => x.tipo === "etichette");
   const cosa = (xs) => (etichette(xs) ? "Etichette NON stampate" : "Fogli NON stampati");
   const alle = `${st.riassunto ? st.riassunto + " " : ""}alle ${ORA(rec.agg)}`;
@@ -1660,7 +1662,7 @@ function ordPubblicoOra(rec, l = []) {
       // (la stazione di stampa non ha stampato: mai da soli qui — «Stampa qui», un tocco)
       if (rotti.length && sta(rotti)) {
         const muta = rotti.find((x) => x.nonRisponde);
-        const titolo = muta ? `${dove(rotti)} non risponde` : cosa(rotti);
+        const titolo = muta ? `${chiNon(rotti)} non risponde` : cosa(rotti);
         return alTel(E("warn", titolo, muta ? `${cosa(rotti)}: stampa qui?` : rotti[0].why, st.riassunto),
           E("warn", titolo, `${cosa(rotti)}: aspettano qualcuno al PC`, muta ? "" : rotti[0].why, st.riassunto));
       }
@@ -1712,7 +1714,7 @@ function ordPubblicoOra(rec, l = []) {
       // (una frase sola, sul PC e sul telefono, con la stazione o con la stampante: il titolo dice dove, l'invito è uno)
       if (ignoti.length) {
         const forse = `${etichette(ignoti) ? "Etichette forse stampate" : "Foglio forse stampato"} ${su(ignoti)}`, guarda = `guarda lì prima di ristampar${etichette(ignoti) ? "le" : "lo"}`;
-        const perche = sta(ignoti) ? (/non risponde/.test(ignoti[0].why) ? `${dove(ignoti)} non risponde` : "") : ignoti[0].why || "l'aiutante non ha detto com'è andata";
+        const perche = sta(ignoti) ? (/non risponde/.test(ignoti[0].why) ? `${chiNon(ignoti)} non risponde` : "") : ignoti[0].why || "l'aiutante non ha detto com'è andata";
         return alTel(E("warn", forse, guarda, perche, st.riassunto), E("warn", forse, guarda, st.riassunto));
       }
       if (non.length) return E("warn", "Stampa interrotta", `non usciti: ${non.map((x) => x.name).join(", ")}`, rec.interrotta, st.riassunto);
@@ -1732,12 +1734,15 @@ function ordPubblicoOra(rec, l = []) {
 // Una fonte sola per i nomi che il medico vede: la stazione col nome che le ha dato («Rinomina»: staNomi, il suo
 // `alias`), la stampante col suo (`stampa.alias` per questo PC, `stAlias` nella coppia di una stazione). Letti da
 // staDecidiOra (che legge già tutto questo) e tenuti qui in memoria: ordPubblico è sincrona.
-//   stMem.qui: gli alias delle stampanti di questo PC · stMem.sta: { [id]: { alias, etichetta } }
+//   stMem.qui: gli alias delle stampanti di questo PC · stMem.sta: { [id]: { alias, etichetta, stampanti } } (stampanti: quelle
+//   vere che la stazione ha detto, { etichette, a4 })
 let stMem = { qui: null, sta: {} };
 function stMemDa(o) {
   if (typeof PsaArchivio === "undefined") return;
   const sta = {};
-  for (const c of PsaArchivio.staNomi(PsaArchivio.stazioni(o))) sta[c.id] = { alias: c.stAlias || null, etichetta: c.etichetta };
+  for (const c of PsaArchivio.staNomi(PsaArchivio.stazioni(o), { sentite: o && o[PsaArchivio.CHIAVE.stazioneSentite] })) {
+    sta[c.id] = { alias: c.stAlias || null, etichetta: c.etichetta, stampanti: c.stampanti && typeof c.stampanti === "object" ? c.stampanti : null };
+  }
   stMem = { qui: (o && o[PsaArchivio.CHIAVE.stampaAlias]) || null, sta };
 }
 // le coppie [nome vero, alias] delle stampanti di questi fogli (quelle di questo PC, o della loro stazione)
@@ -1754,7 +1759,10 @@ function stCoppieFogli(fogli) {
 const stVedi = (testo, fogli) => (typeof PsaArchivio === "undefined" ? String(testo || "") : PsaArchivio.stNeiTesti(testo, stCoppieFogli(fogli)));
 // Il nome della stazione negli ordini (`destNome`, e la `stampante` dei suoi fogli): quello di adesso — rinominata
 // intanto, gli ordini lo dicono col nome nuovo (la striscia, il telefono, «Stampa qui», la Ristampa). Per numero:
-// una stazione che non c'è più tiene il nome che aveva.
+// una stazione che non c'è più tiene il nome che aveva. (3.99.4, il medico: «nella stampa non mi esce il nuovo nome»)
+// Un foglio della stazione dice anche la stampante, quando il medico le ha dato un nome: «Infermeria · Sala rossa
+// etichette» — la stampante vera che l'ha stampato (`dove`), o, finché non è uscito, quella che la stazione usa per quel
+// tipo di foglio. Così il testo «Stampato in …», l'ordine, il telefono e la Ristampa di un ordine nato prima del nome.
 function ordNomiVivi(l) {
   let cambiato = false;
   for (const r of l) {
@@ -1763,7 +1771,11 @@ function ordNomiVivi(l) {
     if (v && v.etichetta && r.destNome !== v.etichetta) { r.destNome = corto(v.etichetta, 40); cambiato = true; }
     for (const f of Array.isArray(r.fogli) ? r.fogli : []) {
       const w = f && f.stazione && stMem.sta[f.sta || r.destSta || ""];
-      if (w && w.etichetta && f.stampante !== w.etichetta) { f.stampante = corto(w.etichetta, 80); cambiato = true; }
+      if (!w || !w.etichetta) continue;
+      const vera = f.dove || (w.stampanti && PsaArchivio.stTipo(f.tipo) ? w.stampanti[PsaArchivio.stTipo(f.tipo)] : "") || "";
+      const alias = vera ? PsaArchivio.stAlias(w.alias, f.tipo, vera) : "";
+      const nome = corto(alias ? `${w.etichetta} · ${alias}` : w.etichetta, 80);
+      if (f.stampante !== nome) { f.stampante = nome; cambiato = true; }
     }
   }
   return cambiato;
@@ -1815,7 +1827,7 @@ async function stampaDove(d, sta = "", nome = "") {
     const sc = await staDecidiOra();
     return sc.dest === "stazione" ? { dest: "stazione", destSta: sc.sta, destNome: corto(sc.nome, 40) } : { dest: "qui" };
   }
-  const l = PsaArchivio.staNomi(await PsaArchivio.stazioniLeggi());
+  const l = (await PsaArchivio.staNomiLeggi());
   const id = typeof sta === "string" && /^[\w-]{1,24}$/.test(sta) ? sta : "";
   const c = id ? l.find((x) => x.id === id) : null;
   return { dest: "stazione", destSta: id, destNome: corto(c ? c.etichetta : nome || "Infermeria", 40) };
@@ -1824,7 +1836,7 @@ async function stampaDove(d, sta = "", nome = "") {
 // delle stazioni, stazione-sw.js). Un posto solo: bg.js, ponte-sw.js ed etichetta-sw.js la chiedono qui.
 async function staDecidiOra() {
   const K = PsaArchivio.CHIAVE;
-  const [o, x] = await Promise.all([chrome.storage.local.get([...PsaArchivio.STA_DECIDI_CHIAVI]), chrome.storage.session.get(K.stazionePubblico).catch(() => ({}))]);
+  const [o, x] = await Promise.all([chrome.storage.local.get([...PsaArchivio.STA_DECIDI_CHIAVI, K.stazioneSentite]), chrome.storage.session.get(K.stazionePubblico).catch(() => ({}))]);
   const pub = x[K.stazionePubblico], presenti = {};
   for (const c of (pub && Array.isArray(pub.tutte) ? pub.tutte : [])) if (c && c.id) presenti[c.id] = !!c.presente;
   if (typeof stMemDa === "function") stMemDa(o);   // (3.98.5: i nomi, per ordPubblico)

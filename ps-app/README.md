@@ -2070,7 +2070,7 @@ che non può leggere niente: cifrato da un capo all'altro, nessun dato su nessun
   medico nella risposta al suo saluto, cifrata come sempre), l'ultimo segno di vita («viva ora», «ultimo segno di vita:
   ieri alle 22:14») e com'è: «attiva», «silenziosa da 3 giorni» (dopo un giorno senza segni: «spenta o disinstallata, non lo
   so»), «non aggiornata (ferma alla 3.95.4)» (rispetto alla versione più nuova che si conosce). **«Disinstallata» solo con
-  un segno esplicito**: la Stampa Infermeria che si toglie da sola (le sue 12 ore) lo dice al suo PC andandosene, e resta
+  un segno esplicito**: la Stampa Infermeria che si toglie da sola (alle 20:30, se non resta installata) lo dice al suo PC andandosene, e resta
   in elenco 7 giorni; passata l'ora che aveva detto senza che il PC l'abbia sentita: «scaduta»; disinstallata dal telefono
   (3.96.9, qui sotto): «disinstallata dal telefono oggi alle 14:32», 7 giorni. Una disinstallazione a mano non la sa
   nessuno. Si guarda e basta: i comandi sono «Dimentica» e «Disinstalla», qui sotto.
@@ -2453,7 +2453,7 @@ telefono), li stampa sulle sue stampanti e dice com'è andata.
   (una riga per stazione, con **Scollega**; sul telefono la stessa cosa è **Dimentica**, la riga trascinata a sinistra)
   o sul telefono in ⋯ → Dispositivi: un nome solo per il PC
   del medico, che vale dappertutto da questa parte; vuoto, torna il suo. La quinta: «Sul PC ci sono
-  già 4 stazioni: scollegane una». La Stampa Infermeria dice al PC quando si toglie (le sue 12 ore):
+  già 4 stazioni: scollegane una». La Stampa Infermeria dice al PC quando si toglie (le 20:30 fissate all'installazione; o che resta, `tieni`):
   passata l'ora (e dieci minuti), il PC la toglie da sé dall'elenco, e — se era quella scelta — lo
   dice («Infermeria si è tolta da sola: ora si stampa su questo PC»). Un PC intero non si toglie mai:
   spento, «non risponde».
@@ -3413,7 +3413,7 @@ stesso pezzo di codice, `public/ponte/app.js` e `54-tabella-esami.js`, uguale ca
     scrivere (i più vecchi per primi), e una scrittura rifiutata dalla memoria piena toglie quello che la Tabella tiene e
     riprova una volta; lo stato della stazione che non si scrive fa lo stesso (`staSess`) e, se nemmeno così, lo dice
     (mai in silenzio). Mai nello specchio del tabellone, mai nella scheda clinica dell'archivio, mai in
-    `storage.local`. La **mappa condivisa** sta in memoria e in `storage.session`. Le **12 ore** (si toglie
+    `storage.local`. La **mappa condivisa** sta in memoria e in `storage.session`. Le **20:30** (si toglie
     da sola) e **«Disinstalla»** dal telefono tolgono tutto: le chiavi della Tabella da ogni scheda aperta del
     gestionale (`disPagine`, prima di svuotare) e, se nessuna è aperta ma una si carica prima che
     l'estensione se ne vada, da quella, prima di ogni altra cosa (`bootInfermeria`, `infermeria.tolta`); poi
@@ -3674,7 +3674,7 @@ stesso pezzo di codice, `public/ponte/app.js` e `54-tabella-esami.js`, uguale ca
     anche se il service worker riparte) quando il medico la spegne o in pausa; non manda più a una stazione scollegata,
     dimenticata, disinstallata o arrivata all'ora in cui si toglie (`fino`). Nella mappa solo chi è adesso nella
     lista del PS (né episodi precedenti, né chi non si vede da 12 ore) e chi è al triage sulla mappa. Sulla stazione la mappa sta in memoria e in `storage.session`; «Scollega»,
-    la revoca, le 12 ore e «Disinstalla» la tolgono. Vecchia di un minuto: «non aggiornata dalle HH:MM», niente
+    la revoca, le 20:30 e «Disinstalla» la tolgono. Vecchia di un minuto: «non aggiornata dalle HH:MM», niente
     trascinamento. **La stazione non si fida di una mappa vecchia:** senza una nuova da 2 minuti toglie i nomi dallo
     schermo e da `storage.session` (resta l'ora dell'ultima) e mostra «Mappa non aggiornata» finché non ne arriva una
     (`stzMappaControlla`, anche con una sveglia di Chrome); uno spostamento in coda che il PC non ha fatto in 2 minuti si

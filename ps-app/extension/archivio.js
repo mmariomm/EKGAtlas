@@ -54,6 +54,7 @@ globalThis.PsaArchivio = globalThis.PsaArchivio || (function () {
     stampaScelta: "stampa.scelta",       // session · bg.js (stampaPubblica): dove stampano gli ordini, deciso (staDecidi) — letta dal pannello
     aggiornaUltima: "aggiornaUltima",    // local · aggiorna.js — letta da ponte-sw.js, ponte.js
     stazioneTolte: "stazione.tolte",     // local · stazione-sw.js (3.96.7: le stazioni che si sono tolte da sole) — letta da stampanti.js
+    stazioneSentite: "stazione.sentite", // local · stazione-sw.js (STA.sentite): { [id]: ts } l'ultima volta che ognuna si è fatta sentire — letta da staNomi
     ponteOrdini: "ponte.ordini",         // session · ponte-sw.js — ripulita da bg.js
     ponteValori: "ponte.valori",         // session · ponte-sw.js — letta da bg.js
     ordini: "ordini",                    // session · bg.js (ORD) — letta da registra.js, ponte-sw.js (onChanged)
@@ -142,15 +143,32 @@ globalThis.PsaArchivio = globalThis.PsaArchivio || (function () {
   const staPulito = (t) => String(t || "").replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ").replace(/\s+/g, " ").trim().slice(0, 40);
   const staNome = (c) => staPulito(c && c.nome) || "Infermeria";
   // il nome che si mostra: quello che il medico le ha dato su questo PC (`alias`), se no il suo (quello della sua
-  // pagina); con due nomi mostrati uguali, le ultime tre cifre del codice (lo stesso sulla sua pagina)
-  function staNomi(l) {
+  // pagina); con due nomi mostrati uguali, le ultime tre cifre del codice (lo stesso sulla sua pagina).
+  // (3.99.4) Le tre cifre solo fra stazioni VIVE adesso: una che non c'è più (scollegata, scaduta, che non si sente da
+  // STA_VIVA — la Stampa Infermeria reinstallata è una stazione nuova, la vecchia resta ricordata qualche giorno)
+  // non le fa mettere a una viva: la viva tiene il suo nome, e le cifre le prende quella che non c'è più (nelle liste
+  // le due restano distinte). `sentite`: { [id]: ts } (CHIAVE.stazioneSentite); senza, ognuna conta come viva.
+  const STA_VIVA = 24 * 3600e3;
+  function staNomi(l, { sentite = null, ora = Date.now() } = {}) {
     const mostra = (c) => staPulito(c && c.alias) || staNome(c);
-    const conta = new Map();
-    for (const c of l) { const k = mostra(c).toLowerCase(); conta.set(k, (conta.get(k) || 0) + 1); }
+    const s = sentite && typeof sentite === "object" ? sentite : null;
+    const viva = (c) => !c.revoca && !staScaduta(c, ora) && (!s || ora - Math.max(Number(s[c.id]) || 0, Number(c.dal) || 0) < STA_VIVA);
+    const vive = new Map(), tutte = new Map();
+    for (const c of l) {
+      const k = mostra(c).toLowerCase();
+      tutte.set(k, (tutte.get(k) || 0) + 1);
+      if (viva(c)) vive.set(k, (vive.get(k) || 0) + 1);
+    }
     return l.map((c) => {
-      const nome = staNome(c), m = mostra(c), cifre = String(c.codice || "").replace(/\D/g, "").slice(-3);
-      return { ...c, nome, etichetta: conta.get(m.toLowerCase()) > 1 && cifre ? `${m} ${cifre}` : m };
+      const nome = staNome(c), m = mostra(c), k = m.toLowerCase(), cifre = String(c.codice || "").replace(/\D/g, "").slice(-3);
+      const doppia = viva(c) ? vive.get(k) > 1 : tutte.get(k) > 1;
+      return { ...c, nome, etichetta: doppia && cifre ? `${m} ${cifre}` : m };
     });
+  }
+  // le stazioni (come stazioniLeggi) coi nomi da mostrare: quelle di storage.local, con quando si sono fatte sentire
+  async function staNomiLeggi(opz) {
+    const o = await chrome.storage.local.get([CHIAVE.stazioneCoppie, CHIAVE.stazioneCoppia, CHIAVE.stazioneSentite]);
+    return staNomi(stazioni(o, opz), { sentite: o[CHIAVE.stazioneSentite] });
   }
   // la scelta del medico (`stampa.dove`, `stampa.doveSta`) fra le stazioni `l` (attive): la stazione, o null (questo PC).
   // Una scelta di prima (senza `doveSta`) vale solo con una stazione sola.
@@ -174,8 +192,8 @@ globalThis.PsaArchivio = globalThis.PsaArchivio || (function () {
   const STA_AVVISO_DURA = 12 * 3600e3;   // l'avviso «si è tolta da sola» si dice mezza giornata
   function staDecidi(o, { presenti = null, ora = Date.now() } = {}) {
     const s = (o && o[CHIAVE.stampa]) || {};
-    const tutte = staNomi(stazioni(o, { ora })).map((c) => ({ id: c.id, nome: c.nome, etichetta: c.etichetta,
-      presente: !!(presenti && presenti[c.id]), ...(Number.isFinite(c.fino) ? { fino: c.fino } : {}) }));
+    const tutte = staNomi(stazioni(o, { ora }), { sentite: o && o[CHIAVE.stazioneSentite], ora }).map((c) => ({ id: c.id, nome: c.nome, etichetta: c.etichetta,
+      presente: !!(presenti && presenti[c.id]), ...(Number.isFinite(c.fino) ? { fino: c.fino } : {}), ...(c.tieni === true ? { tieni: true } : {}) }));
     // (3.98.5) e le stampanti, col nome che il medico ha dato loro: quelle di questo PC e quelle che ogni stazione ha detto
     const nomiSta = new Map(stazioni(o, { ora }).map((c) => [c.id, stDiStazione(c)]));
     for (const x of tutte) { const n = nomiSta.get(x.id); if (n) x.stampanti = n; }
@@ -188,6 +206,7 @@ globalThis.PsaArchivio = globalThis.PsaArchivio || (function () {
   }
   // le chiavi di storage.local da cui dipende (chi la legge da sé, chi la ripubblica quando cambiano)
   const STA_DECIDI_CHIAVI = Object.freeze([CHIAVE.stampa, CHIAVE.stazioneCoppie, CHIAVE.stazioneCoppia, CHIAVE.stazioneAvviso, CHIAVE.stampaAlias]);
+  // (CHIAVE.stazioneSentite non è fra queste: chi si fa sentire non rifà la scelta; staDecidiOra la legge in più, per staNomi)
 
   // ------------------------------------------------- il nome delle stampanti (3.98.5)
   // Il medico può dare un nome suo a una stampante («Sala rossa etichette»): un nome da mostrare e basta — mai il nome
@@ -290,8 +309,8 @@ globalThis.PsaArchivio = globalThis.PsaArchivio || (function () {
       // (3.96.9) disinstallata dal telefono («Disinstalla» in Dispositivi): il segno esplicito che si aspettava
       if (x.tolta.come === "telefono") return { stato: { tono: "no", testo: "disinstallata" }, vita: { tono: "", testo: `disinstallata dal telefono ${q}` }, agg };
       return x.tolta.come === "tolta"
-        ? { stato: { tono: "no", testo: o("disinstallata", "disinstallato") }, vita: { tono: "", testo: `${o("si è tolta", "si è tolto")} da sola ${q}: 12 ore dopo l'installazione` }, agg }
-        : { stato: { tono: "no", testo: "scaduta" }, vita: { tono: "", testo: `doveva togliersi da sola ${q} (12 ore dopo l'installazione): da allora non si sente` }, agg };
+        ? { stato: { tono: "no", testo: o("disinstallata", "disinstallato") }, vita: { tono: "", testo: `${o("si è tolta", "si è tolto")} da sola ${q}, all'ora scelta all'installazione` }, agg }
+        : { stato: { tono: "no", testo: "scaduta" }, vita: { tono: "", testo: `doveva togliersi da sola ${q} (l'ora scelta all'installazione): da allora non si sente` }, agg };
     }
     const fa = x.ultimo ? ora - x.ultimo : Infinity, zitta = !x.vivo && !!x.ultimo && fa >= SILENZIO;
     const vita = x.vivo ? { tono: "ok", testo: o("viva ora", "vivo ora") }
@@ -307,7 +326,7 @@ globalThis.PsaArchivio = globalThis.PsaArchivio || (function () {
     return { stato, vita, agg };
   }
 
-  return Object.freeze({ CHIAVE, registro, cambia, STA_MAX, STA_FINO_MARGINE, staScaduta, stazioni, stazioniLeggi, staNomi, staScelta, staPulito, staDecidi, STA_DECIDI_CHIAVI,
+  return Object.freeze({ CHIAVE, registro, cambia, STA_MAX, STA_FINO_MARGINE, staScaduta, stazioni, stazioniLeggi, staNomi, staNomiLeggi, staScelta, staPulito, staDecidi, STA_DECIDI_CHIAVI,
     ST_TIPI, stTipo, stReale, stAlias, stAliasMetti, stMostra, stDiQui, stDiStazione, stNeiTesti, stCoppie,
     salute, quando, verCmp });
 })();

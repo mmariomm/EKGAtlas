@@ -115,6 +115,23 @@ const id = medico.ev("stmAttive()")[0]?.id;
 const coppia = () => medico.ev(`stmDi(${JSON.stringify(id)}).coppia`);
 check(rc.ok && id && coppia().stampanti && coppia().stampanti.etichette === "Zebra ZD421" && coppia().stampanti.a4 === "HP LaserJet A4",
   `la stazione dice le sue due stampanti nella risposta al saluto (cifrata come sempre): ${JSON.stringify(coppia().stampanti)}`);
+// (3.99.4) quando si toglie: le 20:30 (fino a più di 13 ore da adesso), o «resta installata» (`tieni`) — il PC del medico
+// lo sa dal saluto, e lo dice in Dispositivi (stmSaluteTel) e nelle Impostazioni
+{
+  const saluta = () => medico.ev(`(async () => { const x = stmDi(${JSON.stringify(id)}); stmFineSessione(x); return !!(await stmSessione(x)); })()`);
+  const f20 = Date.now() + 20 * 3600e3;
+  inf.codice(`infFino = async () => ${f20};`);
+  check(await saluta() && coppia().fino === f20 && coppia().tieni === false, "le 20:30 di domani (20 ore da adesso): il PC del medico le tiene (`fino`)");
+  inf.codice("infFino = async () => Infinity;");
+  check(await saluta() && coppia().tieni === true && coppia().fino == null, "«resta installata»: `tieni`, e nessun `fino` (il PC non la toglie mai dall'elenco da sé)");
+  const tel = await medico.ev(`stmSaluteTel(${JSON.stringify(id)})`);
+  check(tel.tieni === true && !("finoTra" in tel), `per il telefono (⋯ → Dispositivi): ${JSON.stringify(tel)}`);
+  check(!medico.ev("PsaArchivio.staScaduta")(coppia(), Date.now() + 30 * 24 * 3600e3), "dopo un mese: non scaduta");
+  inf.codice(`infFino = async () => ${f20};`);
+  check(await saluta() && coppia().fino === f20 && coppia().tieni === false, "rilanciata con «no»: di nuovo `fino`");
+  inf.codice("infFino = async () => Date.now() + 12 * 3600e3;");
+  await saluta();
+}
 const rin = (x) => medico.ev("stampanteRinomina")(x);
 let r = await rin({ sta: id, tipo: "etichette", stampante: "Zebra ZD421", nome: "Sala rossa etichette" });
 check(r.ok && r.dati.alias === "Sala rossa etichette" && r.dati.mostra === "Sala rossa etichette (Zebra ZD421)" && PA.stAlias(coppia().stAlias, "etichette", "Zebra ZD421") === "Sala rossa etichette",
@@ -214,7 +231,7 @@ const rotta = ordine("stampa", [{ name: "Etichette", tipo: "etichette", stato: "
 const l = [rotta];
 b.ev("ordNomiVivi")(l);
 let p = b.ev("ordPubblico")(rotta, l);
-check(rotta.destNome === "Sala rossa" && rotta.fogli[0].stampante === "Sala rossa", `un ordine nato prima del nome: dice «Sala rossa» (destNome «${rotta.destNome}», il foglio «${rotta.fogli[0].stampante}»)`);
+check(rotta.destNome === "Sala rossa" && rotta.fogli[0].stampante === "Sala rossa · Sala rossa etichette", `un ordine nato prima del nome: dice «Sala rossa», e il foglio la stampante col suo nome (destNome «${rotta.destNome}», il foglio «${rotta.fogli[0].stampante}»)`);
 check(/«Sala rossa etichette» \(Zebra ZD421\) risulta spenta o offline/.test(p.dettaglio),
   `la striscia (e il telefono: le stesse parole, «pubblico»): «${p.titolo} · ${p.testo} · ${p.dettaglio}»`);
 const reale = b.ev("ordPubblico")(rotta, l, true);
@@ -267,6 +284,47 @@ await b.ev("stampaPubblica()");
 await giri(40); await attendi(50);
 const dopo = ((await b.ev(`chrome.storage.session.get("ordini")`)).ordini || [])[0] || {};
 check(dopo.destNome === "OBI nord" && /OBI nord non risponde/.test(JSON.stringify(dopo.pubblico)), `rinominata ancora, con un ordine che c'è: lo dice subito col nome nuovo («${dopo.pubblico && dopo.pubblico.testo}»)`);
+
+// (3.99.4, il medico: «nella stampa non mi esce il nuovo nome, mi esce Infermeria 856») — dove è stampato un foglio della
+// stazione: la stazione E la stampante col nome del medico, «Stampato in OBI nord · Sala rossa etichette»
+{
+  const fatto = ordine("avviso", [{ name: "Etichette", tipo: "etichette", stato: "stampato", stampante: "Infermeria", stazione: true, sta: id, dove: "Zebra ZD421", why: "" }]);
+  b.ev("ordNomiVivi")([fatto]);
+  const pp = b.ev("ordPubblico")(fatto, [fatto]);
+  check(/Stampato in OBI nord · Sala rossa etichette/.test(`${pp.titolo} ${pp.testo}`), `stampato dalla stazione: «${pp.titolo} · ${pp.testo}»`);
+  // un ordine nato prima che la stampante avesse un nome, ancora da stampare (niente `dove`): la stampante che la stazione usa
+  const presto = ordine("stampa", [{ name: "Lista", tipo: "a4", stato: "attesa", stampante: "Infermeria", stazione: true, sta: id, why: "" }]);
+  b.ev("ordNomiVivi")([presto]);
+  check(presto.fogli[0].stampante === "OBI nord", `l'A4 della stazione (HP LaserJet A4) non ha un nome: solo la stazione («${presto.fogli[0].stampante}»)`);
+  // la stampante rinominata adesso: l'ordine di prima, ristampato o guardato, lo dice col nome nuovo
+  await b.ev(`(async () => { const v = (await chrome.storage.local.get("stazione.coppie"))["stazione.coppie"]; v[${JSON.stringify(id)}].stAlias = PsaArchivio.stAliasMetti(v[${JSON.stringify(id)}].stAlias, "a4", "HP LaserJet A4", "A4 infermieri"); await chrome.storage.local.set({ "stazione.coppie": v }); })()`);
+  await b.ev("staDecidiOra()");
+  b.ev("ordNomiVivi")([presto]);
+  const fatto2 = { ...presto, stato: "avviso", fogli: [{ ...presto.fogli[0], stato: "stampato", dove: "HP LaserJet A4" }] };
+  b.ev("ordNomiVivi")([fatto2]);
+  const p2 = b.ev("ordPubblico")(fatto2, [fatto2]);
+  check(presto.fogli[0].stampante === "OBI nord · A4 infermieri" && /Stampato in OBI nord · A4 infermieri/.test(`${p2.titolo} ${p2.testo}`),
+    `rinominata la stampante dopo l'ordine: «${presto.fogli[0].stampante}», «${p2.titolo} · ${p2.testo}»`);
+  const muto = ordine("stampa", [{ name: "Lista", tipo: "a4", stato: "fallito", stampante: "Infermeria", stazione: true, sta: id, dove: "HP LaserJet A4", why: "OBI nord non risponde", nonRisponde: true }]);
+  b.ev("ordNomiVivi")([muto]);
+  const p3 = b.ev("ordPubblico")(muto, [muto]);
+  check(/OBI nord non risponde/.test(JSON.stringify(p3)) && !/A4 infermieri non risponde/.test(JSON.stringify(p3)), `chi non risponde è la stazione: «${p3.titolo} · ${p3.testo}»`);
+}
+// (3.99.4) le tre cifre («Infermeria 856») solo fra stazioni vive: la Stampa Infermeria reinstallata è una stazione nuova, e
+// quella di prima (che non si sente più) non gliele fa mettere
+{
+  const ORA = Date.now(), G = 24 * 3600e3;
+  const c = (id, codice, x = {}) => ({ id, nome: "Infermeria", codice, dal: ORA - 3 * G, ...x });
+  const nomi = (l, sentite) => PA.staNomi(l, { sentite, ora: ORA }).map((y) => y.etichetta).join(" | ");
+  check(nomi([c("a", "111856"), c("b", "222123")], { a: ORA - 2 * G, b: ORA - 60e3 }) === "Infermeria 856 | Infermeria",
+    `quella di ieri che non si sente da 2 giorni e quella nuova: la nuova «Infermeria», la vecchia con le cifre (${nomi([c("a", "111856"), c("b", "222123")], { a: ORA - 2 * G, b: ORA - 60e3 })})`);
+  check(nomi([c("a", "111856"), c("b", "222123")], { a: ORA - 5 * 60e3, b: ORA - 60e3 }) === "Infermeria 856 | Infermeria 123", "due vive con lo stesso nome: le cifre a tutt'e due");
+  check(nomi([c("a", "111856", { fino: ORA - 3600e3 }), c("b", "222123")], { b: ORA }) === "Infermeria 856 | Infermeria", "una scaduta (la sua ora è passata): non le mette alla viva");
+  check(nomi([c("a", "111856", { revoca: ORA - 60e3 }), c("b", "222123")], { a: ORA, b: ORA }) === "Infermeria 856 | Infermeria", "una scollegata: nemmeno");
+  check(nomi([c("a", "111856"), c("b", "222123", { dal: ORA - 60e3 })], { a: ORA - 3 * G }) === "Infermeria 856 | Infermeria", "una appena collegata (mai sentita, ma `dal` di adesso) conta come viva");
+  check(nomi([c("a", "111856"), c("b", "222123")]) === "Infermeria 856 | Infermeria 123", "senza sapere chi si sente: come prima (le cifre a tutt'e due)");
+  check(nomi([c("a", "111856", { alias: "OBI" }), c("b", "222123")], { a: 0, b: ORA }) === "OBI | Infermeria", "nomi diversi: niente cifre");
+}
 
 // ------------------------------------------------------------------ 4. il telefono
 console.log("\nil telefono: «Stampanti» in Dispositivi, «Rinomina», e la scelta «Dove stampa»");

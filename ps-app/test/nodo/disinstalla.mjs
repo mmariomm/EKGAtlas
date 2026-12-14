@@ -295,7 +295,7 @@ console.log("\nun altro PC, disinstallato: com'è andata, e sul telefono di lui 
   check(/<li class="ok"><span aria-hidden="true">✓<\/span>Fuori dall&#39;elenco dei PC<\/li>/.test(m.f.foglioDisinstalla()), "ogni passo, appena arriva");
   m.f.disEvento({ evento: "disinstalla", passi: { ricevuto: true, registro: true, disco: "avviata", dati: true, pagine: 0, chrome: "ora", fiorellino: "x" }, fine: true });
   await p;
-  check(m.S.dis.fase === "esito" && m.S.dis.testo.startsWith("Tolta da Chrome e cancellati i dati. Cartelle su disco: le sta cancellando l'aiutante di stampa. Nel sito del gestionale restano le note del pannello")
+  check(m.S.dis.fase === "esito" && m.S.dis.testo.startsWith("Tolta da Chrome e cancellati i dati. Cartelle su disco: l'aiutante di stampa ha controllato la cartella e ha cominciato a cancellarla; se ci è riuscito non lo so ancora. Su quel PC guarda che %LOCALAPPDATA%\\PSAssist non ci sia più (com'è andata è scritto in %TEMP%\\psassist-disinstalla.log); se c'è, la toglie disinstalla.cmd. Nel sito del gestionale restano le note del pannello")
     && !("fiorellino" in m.S.dis.passi), `«${m.S.dis.testo}»`);
   check(m.T.presaChiusa === 1 && m.S.pcs.map((q) => q.id).join() === "B" && chiaviDi(m, "A").length === 0 && m.T.attiva.length === 1 && m.T.attiva[0].id === "B" && m.S.vista.nome === "dispositivi",
     "la presa chiusa, di lui niente sul telefono, e si passa all'altro PC restando in Dispositivi");
@@ -310,14 +310,14 @@ console.log("\nun altro PC, disinstallato: com'è andata, e sul telefono di lui 
   await attendi(200);
   presaFinta.ultima.onclose();
   await p;
-  check(m.S.dis.testo === "Non so se si è tolta da Chrome: il collegamento si è chiuso prima. Cartelle su disco: le sta cancellando l'aiutante di stampa. Restano solo i file che avevi scaricato nella cartella Download."
+  check(m.S.dis.testo === "Non so se si è tolta da Chrome: il collegamento si è chiuso prima. Cartelle su disco: l'aiutante di stampa ha controllato la cartella e ha cominciato a cancellarla; se ci è riuscito non lo so ancora. Su quel PC guarda che %LOCALAPPDATA%\\PSAssist non ci sia più (com'è andata è scritto in %TEMP%\\psassist-disinstalla.log); se c'è, la toglie disinstalla.cmd. Restano solo i file che avevi scaricato nella cartella Download."
     || m.S.dis.testo.startsWith("Ha ricevuto il comando"), `«${m.S.dis.testo}»`);
   check(/l'aiutante di stampa sta cancellando la sua; la cartella da cui Chrome caricava PS Assist \(uno zip estratto\) resta, e si cancella a mano\./.test(m.f.disEsitoTesto({ disco: "avviata", dati: true, chrome: "ora", installata: false }, "pc"))
     && /Restano solo i file che avevi scaricato nella cartella Download\./.test(m.f.disEsitoTesto({ disco: "avviata", dati: true, chrome: "ora", installata: false }, "pc"))
-    && m.f.disEsitoTesto({ disco: "avviata", dati: true, chrome: "ora", installata: true }, "pc") === "Tolta da Chrome e cancellati i dati. Cartelle su disco: le sta cancellando l'aiutante di stampa. Restano solo i file che avevi scaricato nella cartella Download.",
+    && m.f.disEsitoTesto({ disco: "avviata", dati: true, chrome: "ora", installata: true }, "pc") === "Tolta da Chrome e cancellati i dati. Cartelle su disco: l'aiutante di stampa ha controllato la cartella e ha cominciato a cancellarla; se ci è riuscito non lo so ancora. Su quel PC guarda che %LOCALAPPDATA%\\PSAssist non ci sia più (com'è andata è scritto in %TEMP%\\psassist-disinstalla.log); se c'è, la toglie disinstalla.cmd. Restano solo i file che avevi scaricato nella cartella Download.",
     "(3.97.0) la build intera da uno zip estratto: la cartella dello zip resta, detto; e sempre i file in Download");
-  check(m.f.disEsitoTesto({ ricevuto: true, registro: true, disco: "avviata", dati: true, chrome: "ora" }, "sta") === "Tolta da Chrome e cancellati i dati. Cartelle su disco: le sta cancellando l'aiutante di stampa.",
-    "una Stampa Infermeria tutta tolta: «Tolta da Chrome e cancellati i dati. Cartelle su disco: le sta cancellando l'aiutante di stampa.»");
+  check(m.f.disEsitoTesto({ ricevuto: true, registro: true, disco: "avviata", dati: true, chrome: "ora" }, "sta") === "Tolta da Chrome e cancellati i dati. Cartelle su disco: l'aiutante di stampa ha controllato la cartella e ha cominciato a cancellarla; se ci è riuscito non lo so ancora. Su quel PC guarda che %LOCALAPPDATA%\\PSAssist non ci sia più (com'è andata è scritto in %TEMP%\\psassist-disinstalla.log); se c'è, la toglie «Disinstalla Stampa Infermeria.cmd».",
+    "una Stampa Infermeria tutta tolta: «Tolta da Chrome e cancellati i dati. Cartelle su disco: l'aiutante di stampa ha controllato la cartella e ha cominciato a cancellarla; se ci è riuscito non lo so ancora. Su quel PC guarda che %LOCALAPPDATA%\\PSAssist non ci sia più (com'è andata è scritto in %TEMP%\\psassist-disinstalla.log); se c'è, la toglie «Disinstalla Stampa Infermeria.cmd».»");
   check(/«Disinstalla Stampa Infermeria\.cmd» su quel PC/.test(m.f.disEsitoTesto({ dati: true, chrome: "ora", disco: "no" }, "sta")) && /chrome:\/\/extensions/.test(m.f.disEsitoTesto({ dati: true, chrome: false, disco: "avviata" }, "pc")),
     "quello che resta, col modo di toglierlo: lo script giusto per ogni build; non tolta da Chrome: «chrome://extensions, «Rimuovi»»");
 }
@@ -334,7 +334,7 @@ console.log("\nun altro PC, disinstallato: com'è andata, e sul telefono di lui 
   await giri();
   check(m.T.chiesti[0].cmd === "stazioneDisinstalla" && m.T.chiesti[0].args.sta === "S1" && m.T.chiesti[0].args.nome === "Infermeria" && /^rq-/.test(m.T.chiesti[0].rq),
     "«stazioneDisinstalla» al PC in uso: il numero della stazione e il nome che il telefono ha mostrato");
-  check(m.S.dis.testo === "Tolta da Chrome e cancellati i dati. Cartelle su disco: le sta cancellando l'aiutante di stampa." && m.T.chiesti.some((c) => c.cmd === "dispositivo"), `«${m.S.dis.testo}», e l'elenco riletto dal PC`);
+  check(m.S.dis.testo === "Tolta da Chrome e cancellati i dati. Cartelle su disco: l'aiutante di stampa ha controllato la cartella e ha cominciato a cancellarla; se ci è riuscito non lo so ancora. Su quel PC guarda che %LOCALAPPDATA%\\PSAssist non ci sia più (com'è andata è scritto in %TEMP%\\psassist-disinstalla.log); se c'è, la toglie «Disinstalla Stampa Infermeria.cmd»." && m.T.chiesti.some((c) => c.cmd === "dispositivo"), `«${m.S.dis.testo}», e l'elenco riletto dal PC`);
   const h = m.f.vistaDispositivi();
   check(/Infermeria<\/b>[\s\S]*?>disinstallata<\/span><i><\/i>disinstallata dal telefono oggi alle \d\d:\d\d</.test(h), "la postazione: «disinstallata dal telefono oggi alle HH:MM» (lo dice il PC, 7 giorni)");
 }
@@ -605,12 +605,12 @@ console.log("\nnei sorgenti");
   check(/^\$STAZIONE = 'chrome-extension:\/\/afheakecoidbgjomgfnjmnkblgfhehbl\/'/m.test(host) && /^\$COMPLETA = 'chrome-extension:\/\/jhhlgabilanhhnncahahclcjbefaofij\/'/m.test(host)
     && /^\s+if \(\$ORIGINE -cne \$STAZIONE -and \$ORIGINE -cne \$COMPLETA\) \{ throw 'domanda sconosciuta' \}$/m.test(togli)
     && (host.match(/chrome-extension:\/\/[a-p]{32}\//g) || []).sort().join() === [`chrome-extension://${ID_INF}/`, `chrome-extension://${ID_INTERA}/`].sort().join()
-    && (host.match(/\$STAZIONE\b/g) || []).length === 2 && (host.match(/\$COMPLETA\b/g) || []).length === 2 && !/-like|-match|-notmatch|\*/.test(togli.split("\n").find((l) => /\$ORIGINE/.test(l)) || "*"),
+    && (host.match(/\$STAZIONE\b/g) || []).length === 3 && /^\s+\$solo = if \(\$ORIGINE -ceq \$STAZIONE\) \{ 'infermeria' \} else \{ 'completa' \}$/m.test(togli) && (host.match(/\$COMPLETA\b/g) || []).length === 2 && !/-like|-match|-notmatch|\*/.test(togli.split("\n").find((l) => /\$ORIGINE/.test(l)) || "*"),
     "host.ps1: «togli» solo dalle due origini scritte per intero (Stampa Infermeria e build intera), confronto esatto (-cne), niente di più largo");
   check(/^\$VERSIONE = '5'/m.test(host) && /const DIS_AIUTANTE_INTERA = 5;/.test(dis), "l'aiutante dice 5: la build intera promette le cartelle solo con lui (disCartelle)");
   // installa.ps1 -Togli: i percorsi scritti per intero, prima i controlli, poi (solo se passano) si cancella
   const ips = readFileSync(join(radice, "ps-app/stampa/installa.ps1"), "utf8");
-  const blocco = ips.slice(ips.indexOf("if ($Togli) {"), ips.indexOf("function Versione"));
+  const blocco = ips.slice(ips.indexOf("if ($Togli) {"), ips.indexOf("# ---- ripristinare"));
   const at = (re) => { const m = re.exec(blocco); return m ? m.index : -1; };
   const primoVia = Math.min(...[/Remove-Item/, /\.Delete\(/, /rd \/s|rmdir/i].map(at).filter((i) => i >= 0));
   check(/^if \(-not \(\[string\]\$env:LOCALAPPDATA\)\.Trim\(\)\) \{ .*exit 1 \}$/m.test(ips) && ips.indexOf("$env:LOCALAPPDATA).Trim()") < ips.indexOf("$CASA = Join-Path $env:LOCALAPPDATA 'PSAssist'"),
@@ -619,14 +619,14 @@ console.log("\nnei sorgenti");
     && /\$base -match '\^\[A-Za-z\]:\\\\\[\^\\\\\]'/.test(blocco),
     "-Togli: la cartella è <LOCALAPPDATA>\\PSAssist, scritta per intero, locale, senza «..», la stessa di $CASA");
   check(/\$CHIAVI = 'HKCU:\\Software\\Google\\Chrome\\NativeMessagingHosts\\it\.psassist\.stampa', 'HKCU:\\Software\\Microsoft\\Edge\\NativeMessagingHosts\\it\.psassist\.stampa'$/m.test(ips)
-    && (blocco.match(/Remove-Item -(?:Literal)?Path \$\w+/g) || []).every((x) => /\$(k|tolgo|_)$/.test(x)) && /foreach \(\$k in \$CHIAVI\)/.test(blocco),
+    && (blocco.match(/Remove-Item -(?:Literal)?Path \$\w+/g) || []).every((x) => /\$(k|tolgo|_|f)$/.test(x)) && /foreach \(\$k in \$CHIAVI\)/.test(blocco),
     "-Togli: del registro solo le due chiavi HKCU scritte per intero; dal disco solo $tolgo (e i psassist-* temporanei)");
   check(at(/'installa\.ps1'/) > 0 && at(/'host\.ps1'/) > 0 && at(/Collegamento \$tolgo/) > 0 && at(/if \(\$no\) \{ Fine \$false/) > at(/Collegamento \$tolgo/)
     && Math.max(at(/'installa\.ps1'/), at(/'host\.ps1'/), at(/Collegamento \$tolgo/), at(/if \(\$no\) \{ Fine \$false/)) < primoVia,
     "-Togli: il segno (stampa\\installa.ps1, stampa\\host.ps1) e i collegamenti (junction, symlink) si guardano prima di ogni Remove-Item");
   check(/function Collegamento\(\[string\]\$dir\)[\s\S]*?ReparsePoint\) \{ return \$x\.FullName \}[\s\S]*?if \(\$x\.PSIsContainer\)/.test(ips) && ips.indexOf("function Collegamento") < ips.indexOf("if ($Togli) {"),
     "Collegamento: guarda ogni cosa dentro, e in un collegamento non entra (lo trova prima)");
-  check(/psassist-agg-\*'[^\n]*Collegamento \$_\.FullName/.test(blocco) && /resta = /.test(blocco), "i resti di un aggiornamento: anche lì niente attraverso un collegamento; e il controllo di quello che resta");
+  check(/psassist-agg-\*'[^\n]*Via \$f/.test(blocco) && /function Via\(\[string\]\$dir\) \{[\s\S]*?\$c = Collegamento \$dir\r?\n\s+if \(\$c\) \{ throw/.test(ips) && /resta = /.test(blocco), "i resti di un aggiornamento: anche lì niente attraverso un collegamento; e il controllo di quello che resta");
 
 }
 

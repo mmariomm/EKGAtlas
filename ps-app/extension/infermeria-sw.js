@@ -11,7 +11,8 @@
  * mini fino alla 3.87): un'associazione col telefono rimasta da allora si chiude,
  * una volta. Il collegamento della stazione e le stampanti restano.
  *
- * Un'installazione vale 12 ore: poi si toglie da sola, tutta (sotto, «12 ore e poi via»).
+ * Un'installazione vale fino alle 20:30 (o resta, se all'installazione si è scelto così): poi si toglie da sola, tutta
+ * (sotto, «alle 20:30 e poi via»).
  */
 /* global pt, ponteCaricato, ponteVia, staCaricato, stzAvvia, stz, stzScollega, staAttendi, ospite, annForse, annSpento: writable, cassaSvuota, cassaTogli, disPagine */
 
@@ -39,30 +40,37 @@ const infermeriaPulita = (async () => {
 // All'avvio di Chrome: la stazione sul ponte (anche senza nessuna pagina aperta).
 chrome.runtime.onStartup?.addListener(() => { staCaricato.then(() => stzAvvia()).catch(() => {}); });
 
-// ================================================================ 12 ore e poi via
-// Il medico installa la stazione sul PC dell'infermeria per un turno: 12 ore dopo l'installazione si toglie
-// da sola, e su quel PC non resta niente di PS Assist. L'inizio: `quando` in installata.json (lo scrive
-// installa.ps1: l'ora dell'installazione); senza (un'installazione di prima che si è aggiornata, o
-// l'estensione caricata senza l'installazione), o nel futuro, la prima volta che questa versione gira.
-// Tenuto in storage.local (sopravvive all'aggiornamento); un `quando` nuovo (l'installazione rilanciata)
-// fa ripartire le 12 ore. Mai più tardi del dovuto. Alla scadenza (una sveglia di Chrome, e lo stesso
-// controllo a ogni avvio del service worker: Chrome chiuso alla scadenza, si toglie al prossimo avvio)
-// un foglio in arrivo o in stampa si finisce (al più INF_ATTESA_MAX), poi, ogni passo anche se quello
+// ================================================================ alle 20:30 e poi via (o «resta installata»)
+// (3.99.4, richiesta del medico) La stazione si toglie da sola alla prima 20:30 (ora di questo PC) almeno un'ora dopo
+// l'installazione: installata alle 19:29, alle 20:30 di oggi; alle 19:45 o alle 20:31, alle 20:30 di domani. Le
+// 20:30 le calcola installa.ps1 e le scrive in installata.json (`scade`, un istante fisso: cambiare l'ora o il fuso del
+// PC dopo non lo sposta), con `nome` (il nome della postazione, chiesto all'installazione) e `tieni` (la risposta a
+// «resta installata?»: true, e non si toglie mai da sola — si toglie solo con «Disinstalla» dal telefono o dal PC del
+// medico, o con «3 - Disinstalla»). Senza `scade` (un installata.json di prima) le 20:30 si calcolano qui da `quando`;
+// senza installata.json (caricata senza l'installazione), dalla prima volta che questa versione gira.
+// Tenuto in storage.local (sopravvive all'aggiornamento, che copia installata.json com'è: l'ora non si sposta); un
+// `quando` nuovo (l'installazione rilanciata) rilegge tutto: nome, scelta, ora. Mai più tardi del dovuto: una scadenza
+// più lontana di INF_AVANTI_MAX vuol dire un orologio tornato indietro, e la stazione si toglie subito. Alla scadenza
+// (una sveglia di Chrome, e lo stesso controllo a ogni avvio del service worker: Chrome chiuso alla scadenza, si toglie
+// al prossimo avvio) un foglio in arrivo o in stampa si finisce (al più INF_ATTESA_MAX), poi, ogni passo anche se quello
 // prima non è andato:
 //   a. scollegata dal PC del medico («Scollega»: lo sa adesso, se c'è) e fuori dal registro dei PC;
 //   b. via tutto quello che l'estensione tiene: storage.local (anche i referti salvati), storage.session (anche la mappa
 //      condivisa), la cassa (IndexedDB), la Cache Storage; e (3.99.3) quello che la Tabella esami ha messo nel sito del
 //      gestionale (le sue chiavi in sessionStorage e localStorage) da ogni scheda aperta (disPagine, disinstalla-sw.js) —
 //      una scheda che si carica prima che l'estensione se ne vada lo pulisce da sé (bootInfermeria, `infermeria.tolta`);
-//   c. l'aiutante si toglie da sé ({t:"togli"}: installa.ps1 -Togli -Zitto, come disinstalla.cmd);
+//   c. l'aiutante si toglie da sé ({t:"togli"}: installa.ps1 -Togli -Zitto -Solo infermeria, come disinstalla.cmd);
 //   d. l'estensione si toglie da Chrome (management.uninstallSelf, senza dialogo) — anche se c. non va.
-const INF_DURATA = 12 * 3600e3;                 // quanto vale un'installazione
+const INF_ALLE = [20, 30];                      // l'ora in cui si toglie da sola (di questo PC)
+const INF_PRIMA_MIN = 3600e3;                   // …la prima almeno così lontana dall'installazione
+const INF_AVANTI_MAX = 27 * 3600e3;             // nessuna scadenza vera è più lontana di così da adesso
 const INF_ATTESA_MAX = 3 * 60e3;                // un foglio a metà alla scadenza: lo si finisce, ma al più tanto
 const INF_RIPROVA = 2e3;                        // (e lo si riguarda così spesso)
 const INF_DETTO = 1500;                         // «scollegata» detto al PC del medico: il tempo che parta
 const INF_ALLARME = "infermeria-togli";
-const INF_OROLOGIO = "infermeria.orologio";     // storage.local: { inizio, visto, scade } (visto: l'ultimo `quando` letto)
+const INF_OROLOGIO = "infermeria.orologio";     // storage.local: { visto, scade, tieni } (visto: l'ultimo `quando` letto)
 const INF_TOLTA = "infermeria.tolta";           // storage.local: la scadenza è arrivata (uno sgombero fermato a metà riparte)
+const INF_NOME = "stazione.nome";               // storage.local: il nome della stazione (STA.nome, stazione-sw.js)
 const INF_DAL = Date.UTC(2024, 0, 1);           // un `quando` di prima non è un'ora vera
 const infOra = () => Date.now();
 const infVale = () => typeof self !== "undefined" && self.PSA_SOLO_STAZIONE === true;
@@ -71,30 +79,50 @@ const infEntro = (p, ms) => {
   let t;
   return Promise.race([Promise.resolve().then(() => p).catch(() => null), new Promise((r) => { t = setTimeout(r, ms, null); })]).finally(() => clearTimeout(t));
 };
-
-async function infQuando() {
+// La prima 20:30 (ora di questo PC) almeno un'ora dopo `t` — la stessa regola di installa.ps1 (Alle2030).
+function infAlle2030(t) {
+  const d = new Date(t);
+  d.setHours(INF_ALLE[0], INF_ALLE[1], 0, 0);
+  if (d.getTime() - t < INF_PRIMA_MIN) { d.setDate(d.getDate() + 1); d.setHours(INF_ALLE[0], INF_ALLE[1], 0, 0); }
+  return d.getTime();
+}
+const infMs = (x) => (typeof x === "number" && Number.isFinite(x) && x >= INF_DAL ? x : null);
+// installata.json: { quando, scade?, tieni?, nome? } (lo scrive installa.ps1), o null
+async function infInstallata() {
   try {
     const r = await fetch(chrome.runtime.getURL("installata.json"), { cache: "no-store" });
     if (!r.ok) return null;
-    const q = (await r.json()).quando;
-    return typeof q === "number" && Number.isFinite(q) ? q : null;
+    const j = await r.json();
+    return j && typeof j === "object" ? j : null;
   } catch { return null; }
 }
-// La scadenza: l'inizio + 12 ore (0: adesso).
+// (come i nomi delle stazioni: niente caratteri di controllo, spazi semplici, al più 40)
+const infNome = (x) => (typeof x === "string" ? x.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ").replace(/\s+/g, " ").trim().slice(0, 40) : "");
+// La scadenza: un istante (0: adesso; Infinity: resta installata).
 async function infScadenza() {
-  const ora = infOra(), q = await infQuando();
+  const ora = infOra(), f = await infInstallata();
   const o = await chrome.storage.local.get([INF_OROLOGIO, INF_TOLTA]);
   if (o[INF_TOLTA]) return 0;
   const s = o[INF_OROLOGIO];
-  const prima = s && Number.isFinite(s.inizio) ? s : null;
-  let inizio = prima ? prima.inizio : ora;   // (la prima volta, senza un `quando` buono: da adesso)
-  // un `quando` buono (non nel futuro) che non si era ancora visto: l'installazione, nuova o rilanciata.
-  // (Uno nel futuro si ricorda come visto: quando diventa passato non sposta più niente.)
-  if (q !== null && q >= INF_DAL && q <= ora && (!prima || q !== prima.visto)) inizio = q;
-  const scade = inizio + INF_DURATA;
-  const visto = q !== null ? q : prima ? prima.visto : null;
-  if (!prima || prima.inizio !== inizio || prima.visto !== visto || prima.scade !== scade) await chrome.storage.local.set({ [INF_OROLOGIO]: { inizio, visto, scade } });
-  return scade;
+  // (uno della 3.99.3 e di prima: { inizio, visto, scade } con le 12 ore — l'ora che aveva resta quella)
+  const prima = s && (s.tieni === true || Number.isFinite(s.scade)) ? s : null;
+  const q = f ? infMs(f.quando) : null;
+  let x = prima, nome = "";
+  if (q !== null && (!prima || q !== prima.visto)) {
+    // un'installazione, nuova o rilanciata: quello che ha scritto installa.ps1
+    const tieni = f.tieni === true, sc = infMs(f.scade);
+    x = { visto: q, tieni, scade: tieni ? null : sc !== null && sc > q ? sc : infAlle2030(q) };
+    nome = infNome(f.nome);
+  } else if (!prima) x = { visto: q, tieni: false, scade: infAlle2030(ora) };
+  if (!prima || prima.visto !== x.visto || prima.tieni !== x.tieni || prima.scade !== x.scade || "inizio" in prima) {
+    await chrome.storage.local.set({ [INF_OROLOGIO]: { visto: x.visto, tieni: x.tieni === true, scade: x.scade } });
+  }
+  // il nome scelto all'installazione diventa il nome della stazione (quello che il PC del medico mostra, se lì non
+  // l'hanno rinominata)
+  if (nome) await chrome.storage.local.set({ [INF_NOME]: nome });
+  if (x.tieni === true) return Infinity;
+  if (x.scade - ora > INF_AVANTI_MAX) return 0;   // l'orologio è tornato indietro: mai più tardi del dovuto
+  return x.scade;
 }
 // (per stazione-sw.js: il saluto al PC del medico dice quando questa stazione si toglie — `fino`)
 async function infFino() { return infVale() ? infScadenza() : 0; }
@@ -103,6 +131,7 @@ async function infControlla() {
   if (!infVale()) return false;
   if (infInCorso) return infInCorso;
   const scade = await infScadenza();
+  if (scade === Infinity) { try { await chrome.alarms.clear(INF_ALLARME); } catch { /* niente */ } return false; }
   if (scade > infOra()) {
     try { await chrome.alarms.create(INF_ALLARME, { when: scade }); } catch { /* il controllo all'avvio resta */ }
     return false;
@@ -114,7 +143,7 @@ function infTogli() {
   return infInCorso || (infInCorso = infSgombera());
 }
 async function infSgombera() {
-  stz.chiusa = "la stazione dell'infermeria si sta togliendo (12 ore dall'installazione): qui non si stampa più";
+  stz.chiusa = "la stazione dell'infermeria si sta togliendo (l'ora scelta all'installazione): qui non si stampa più";
   await infEntro(chrome.storage.local.set({ [INF_TOLTA]: infOra() }), 5e3);
   // Un foglio in arrivo o in stampa: si finisce, ma al più INF_ATTESA_MAX. (Il service worker che si ferma
   // intanto: la sveglia lo riporta qui, e i fogli a metà, che stavano in memoria, non ci sono più.)
@@ -187,7 +216,7 @@ if (infVale()) {
 // tutto o niente, nessuna voce fuori indice); una set rifiutata (la memoria piena: qualcos'altro ha riempito) toglie
 // tutto il resto della Tabella e riprova una volta. Lo stato della stazione che non si scrive fa lo stesso (staSess,
 // stazione-sw.js: infLibera, poi di nuovo).
-// Lo sgombero (le 12 ore, «Disinstalla») svuota storage.session: tutto se ne va in un colpo.
+// Lo sgombero (le 20:30, «Disinstalla») svuota storage.session: tutto se ne va in un colpo.
 const INF_CACHE = "inf.cache:", INF_REF = "inf.ref:", INF_REF_IND = "inf.ref.indice", INF_CACHE_IND = "inf.cache.indice";
 const INF_CACHE_MAX = 30, INF_CACHE_UNO = 1e6, INF_CACHE_TOT = 1.5e6;
 const INF_REF_MAX = 30, INF_REF_UNO = 3e6, INF_REF_TOT = 3e6, INF_REF_TTL = 24 * 3600e3;

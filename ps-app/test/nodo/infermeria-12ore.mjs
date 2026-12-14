@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /*
- * La Stampa Infermeria vale 12 ore dall'installazione, poi si toglie da sola (extension/infermeria-sw.js,
- * «12 ore e poi via»). Il service worker VERO della build solo stazione (stazione-sw.js coi file che carica
+ * La Stampa Infermeria si toglie da sola alla prima 20:30 almeno un'ora dopo l'installazione (3.99.4; fino alla 3.99.3
+ * dopo 12 ore), o resta se all'installazione si è scelto così (extension/infermeria-sw.js, «alle 20:30 e poi via»). Il service worker VERO della build solo stazione (stazione-sw.js coi file che carica
  * prima, infermeria-sw.js, registro-sw.js, e `ospite` com'è in bg.js) in una vm, sul chrome.storage finto
  * di chrome-finto.mjs, con le sveglie di Chrome, l'aiutante di stampa e management.uninstallSelf finti, e
  * un orologio finto (Date.now). Nessuna rete: fetch è finto (installata.json, il registro), le prese pure.
@@ -13,8 +13,13 @@ import { discoNuovo, swNuovo, giri, leggi, sveglieFinte, aiutanteFinto, gestione
 let ko = 0, ok = 0;
 const check = (c, m) => { if (c) { ok++; console.log("  ✓ " + m); } else { ko++; console.log("  ✗ " + m); } };
 const attendi = (ms) => new Promise((r) => setTimeout(r, ms));
-const ORA = 1_760_000_000_000;   // (ottobre 2025)
-const H = 3600e3, DURATA = 12 * H;
+// l'ora di questo PC: Roma (le 20:30 sono le sue), con l'ora legale
+process.env.TZ = "Europe/Rome";
+const H = 3600e3;
+const ORA = new Date(2025, 9, 9, 10, 0, 0).getTime();   // giovedì 9 ottobre 2025, alle 10:00 di Roma
+const DURATA = 10.5 * H;                                // …e si toglie alle 20:30 di quel giorno
+// la regola, scritta qui di nuovo: la prima 20:30 almeno un'ora dopo `t`
+const alle2030 = (t) => { const d = new Date(t); d.setHours(20, 30, 0, 0); if (d.getTime() - t < H) { d.setDate(d.getDate() + 1); d.setHours(20, 30, 0, 0); } return d.getTime(); };
 const STAZIONE = "chrome-extension://afheakecoidbgjomgfnjmnkblgfhehbl/";
 
 // `ospite` (e le sue costanti) di bg.js, com'è: sopra sendNativeMessage
@@ -117,10 +122,10 @@ console.log("\ninfermeria-sw.js: prima della scadenza, niente");
   await T.semina();
   await T.avvia();
   const o = T.disco.local["infermeria.orologio"];
-  check(o && o.inizio === ORA - H && o.scade === ORA - H + DURATA, "l'inizio è `quando` di installata.json, la scadenza 12 ore dopo");
+  check(o && o.visto === ORA - H && o.scade === ORA + DURATA && o.tieni === false, "da `quando` di installata.json (le 9:00): le 20:30 di quel giorno");
   const s = await T.sveglie.get("infermeria-togli");
-  check(s && s.scheduledTime === ORA - H + DURATA, "una sveglia di Chrome alla scadenza");
-  T.ora = ORA - H + DURATA - 60e3;
+  check(s && s.scheduledTime === ORA + DURATA, "una sveglia di Chrome alla scadenza");
+  T.ora = ORA + DURATA - 60e3;
   await T.suona();
   await T.avvia();
   check(!T.tolta() && !T.nativo.chiesti.some((m) => m.t === "togli") && T.disco.local["stazione.qui"] && T.cassa.size === 1,
@@ -219,51 +224,105 @@ for (const [nome, file] of [["senza `quando` (un'installazione di prima che si a
   const T = pc({ file });
   await T.semina();
   await T.avvia();
-  check(T.disco.local["infermeria.orologio"] && T.disco.local["infermeria.orologio"].inizio === ORA, "l'inizio: la prima volta che gira");
-  T.ora = ORA + 11 * H;
+  check(T.disco.local["infermeria.orologio"] && T.disco.local["infermeria.orologio"].scade === ORA + DURATA, "dalla prima volta che gira (le 10:00): le 20:30 di quel giorno");
+  T.ora = ORA + 10 * H;
   await T.avvia();
-  check(!T.tolta() && T.disco.local["infermeria.orologio"].inizio === ORA, "11 ore dopo, riavviata: lo stesso inizio, niente tolto");
+  check(!T.tolta() && T.disco.local["infermeria.orologio"].scade === ORA + DURATA, "10 ore dopo, riavviata: la stessa scadenza, niente tolto");
   T.ora = ORA + DURATA + 1e3;
   await T.avvia();
   await attendi(50); await giri(60);
-  check(T.tolta(), "12 ore dopo la prima volta: via");
+  check(T.tolta(), "alle 20:30: via");
 }
 
-console.log("\ninfermeria-sw.js: `quando` nel futuro (l'orologio di Windows avanti)");
+console.log("\ninfermeria-sw.js: le 20:30, a varie ore d'installazione (anche il giorno che cambia l'ora legale)");
 {
-  const T = pc({ file: { da: "installa.cmd", quando: ORA + 5 * H } });
+  const T = pc({ file: { da: "installa.cmd", quando: ORA } });
+  const sw = await T.avvia();
+  const f = sw.ev("infAlle2030");
+  for (const [hh, mm, giorno] of [[8, 0, 0], [19, 29, 0], [19, 30, 0], [19, 45, 1], [20, 29, 1], [20, 30, 1], [20, 31, 1], [23, 59, 1], [0, 10, 0]]) {
+    const t = new Date(2025, 9, 9, hh, mm).getTime(), x = new Date(f(t));
+    check(x.getDate() === 9 + giorno && x.getHours() === 20 && x.getMinutes() === 30 && f(t) === alle2030(t),
+      `installata alle ${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}: alle 20:30 di ${giorno ? "domani" : "oggi"}`);
+  }
+  const t = new Date(2026, 2, 28, 19, 45).getTime(), x = new Date(f(t));   // sabato; la notte dopo, l'ora legale
+  check(x.getDate() === 29 && x.getHours() === 20 && x.getMinutes() === 30 && f(t) - t === 23.75 * H, "la sera prima dell'ora legale, alle 19:45: le 20:30 di domenica (23 ore e 45 vere, non 24 e 45)");
+}
+
+console.log("\ninfermeria-sw.js: `scade` scritto da installa.ps1 vale com'è; un orologio tornato indietro non la tiene di più");
+{
+  const S = ORA + DURATA;
+  const T = pc({ file: { da: "installa.cmd", quando: ORA, scade: S, tieni: false, nome: "Infermeria" } });
   await T.semina();
   await T.avvia();
-  check(T.disco.local["infermeria.orologio"].inizio === ORA, "l'inizio: la prima volta che gira, non il futuro");
-  T.ora = ORA + 6 * H;   // ora quel `quando` è passato
+  check(T.disco.local["infermeria.orologio"].scade === S && (await T.sveglie.get("infermeria-togli")).scheduledTime === S, "la sveglia all'istante scritto");
+  process.env.TZ = "America/New_York";   // il fuso del PC cambiato
   await T.avvia();
-  check(T.disco.local["infermeria.orologio"].inizio === ORA, "diventato passato, non sposta niente");
-  T.ora = ORA + DURATA + 1e3;
+  process.env.TZ = "Europe/Rome";
+  check(!T.tolta() && T.disco.local["infermeria.orologio"].scade === S, "il fuso cambiato: lo stesso istante, niente tolto");
+  T.ora = ORA - 2 * 24 * H;   // l'orologio di Windows indietro di due giorni
   await T.avvia();
   await attendi(50); await giri(60);
-  check(T.tolta(), "via a prima volta + 12 ore, non più tardi");
+  check(T.tolta(), "l'orologio indietro di due giorni (la scadenza a più di 27 ore): via subito, mai più tardi del dovuto");
 }
 
-console.log("\ninfermeria-sw.js: l'installazione rilanciata fa ripartire le 12 ore");
+console.log("\ninfermeria-sw.js: un aggiornamento non sposta l'ora (installata.json passa com'è; l'orologio della 3.99.3 resta)");
+{
+  const T = pc({ file: { da: "installa.cmd", quando: ORA } });
+  await T.semina();
+  T.disco.local["infermeria.orologio"] = { inizio: ORA, visto: ORA, scade: ORA + 12 * H };   // com'era nella 3.99.3
+  await T.avvia();
+  const o = T.disco.local["infermeria.orologio"];
+  check(o.scade === ORA + 12 * H && !("inizio" in o) && o.visto === ORA, "la stazione della 3.99.3 aggiornata: si toglie quando doveva (12 ore), non alle 20:30");
+  T.ora = ORA + 11 * H;
+  await T.avvia();
+  check(!T.tolta(), "dopo 11 ore: ancora lì");
+}
+
+console.log("\ninfermeria-sw.js: «resta installata» e il nome della postazione");
+{
+  const T = pc({ file: { da: "installa.cmd", quando: ORA, tieni: true, nome: "  Sala\tRossa  " } });
+  await T.semina();
+  const sw = await T.avvia();
+  const o = T.disco.local["infermeria.orologio"];
+  check(o.tieni === true && o.scade === null && !(await T.sveglie.get("infermeria-togli")), "tieni: nessuna scadenza, nessuna sveglia");
+  check(await sw.ev("infFino")() === Infinity, "infFino: Infinity (il saluto al PC del medico dice `tieni`, non `fino`)");
+  check(T.disco.local["stazione.nome"] === "Sala Rossa" && await sw.ev("stzNome")() === "Sala Rossa", "il nome scelto all'installazione è il nome della stazione (pulito)");
+  T.ora = ORA + 3 * 24 * H;
+  await T.avvia();
+  await T.suona();
+  await attendi(50); await giri(30);
+  check(!T.tolta() && !T.nativo.chiesti.some((m) => m.t === "togli"), "tre giorni dopo: ancora lì");
+  // rilanciata con «no»: di nuovo le 20:30 (e un altro nome)
+  T.file = { da: "installa.cmd", quando: T.ora, tieni: false, scade: alle2030(T.ora), nome: "Infermeria OBI" };
+  await T.avvia();
+  check(T.disco.local["infermeria.orologio"].tieni === false && T.disco.local["infermeria.orologio"].scade === alle2030(T.ora) && T.disco.local["stazione.nome"] === "Infermeria OBI",
+    "rilanciata con «no» e un altro nome: le 20:30, e il nome nuovo");
+  T.ora = alle2030(T.ora) + 1e3;
+  await T.suona();
+  await attendi(50); await giri(60);
+  check(T.tolta(), "alle 20:30: via");
+}
+
+console.log("\ninfermeria-sw.js: l'installazione rilanciata rifà l'ora");
 {
   const T = pc({ file: { da: "installa.cmd", quando: ORA } });
   await T.semina();
   T.ora = ORA + H;
   await T.avvia();
-  T.ora = ORA + 11 * H;
-  T.file = { da: "installa.cmd", quando: ORA + 11 * H };   // installa.ps1 di nuovo
+  T.ora = ORA + 9.75 * H;   // le 19:45
+  T.file = { da: "installa.cmd", quando: T.ora, scade: alle2030(T.ora) };   // installa.ps1 di nuovo
   await T.avvia();
   const o = T.disco.local["infermeria.orologio"];
-  check(o.inizio === ORA + 11 * H && (await T.sveglie.get("infermeria-togli")).scheduledTime === ORA + 23 * H, "l'inizio e la sveglia: dal nuovo `quando`");
+  check(o.scade === ORA + 34.5 * H && (await T.sveglie.get("infermeria-togli")).scheduledTime === ORA + 34.5 * H, "rilanciata alle 19:45: le 20:30 di domani, e la sveglia");
   T.ora = ORA + DURATA + 1e3;
   await T.suona();
   await T.avvia();
   await attendi(50); await giri(30);
-  check(!T.tolta(), "alla scadenza di prima: niente");
-  T.ora = ORA + 23 * H;
+  check(!T.tolta(), "alle 20:30 di oggi: niente");
+  T.ora = ORA + 34.5 * H;
   await T.suona();
   await attendi(50); await giri(60);
-  check(T.tolta(), "alla scadenza nuova: via");
+  check(T.tolta(), "alle 20:30 di domani: via");
 }
 
 console.log("\ninfermeria-sw.js: Chrome chiuso a cavallo della scadenza");
@@ -273,7 +332,7 @@ console.log("\ninfermeria-sw.js: Chrome chiuso a cavallo della scadenza");
   await T.avvia();
   T.chiudiChrome();   // le sveglie, perse
   T.ora = ORA + 20 * H;
-  await T.avvia();    // Chrome riaperto il giorno dopo
+  await T.avvia();    // Chrome riaperto il mattino dopo
   await attendi(50); await giri(60);
   check(T.tolta() && prima(T, "scollega", "togli"), "al primo avvio dopo la scadenza: via");
 }
@@ -286,7 +345,7 @@ console.log("\nhost.ps1 / host.cmd: «togli» solo dalla Stampa Infermeria");
     "host.ps1: un'altra origine ha «domanda sconosciuta» (dalla 3.97.0 le origini accettate sono due: la stazione e la build intera, test/nodo/disinstalla.mjs)");
   check(/'togli' \{[\s\S]*?-Togli -Zitto[\s\S]*?-WorkingDirectory \$TEMP -WindowStyle Hidden[\s\S]*?Rispondi @\{ ok = \$true \}/.test(host), "installa.ps1 -Togli -Zitto da %TEMP%, senza finestre, poi «ok»");
   const ins = leggi("stampa/installa.ps1");
-  check(/if \(-not \$Zitto\) \{ try \{ Start-Process -FilePath 'chrome' -ArgumentList 'chrome:\/\/extensions'/.test(ins) && /"quando":' \+ \[long\]/.test(ins), "installa.ps1: -Zitto non apre chrome://extensions; installata.json con «quando»");
+  check(/if \(-not \$Zitto -and -not \$env:PSA_PROVA_SENZA_CHROME\) \{ try \{ Start-Process -FilePath 'chrome' -ArgumentList 'chrome:\/\/extensions'/.test(ins) && /quando = \(Millisecondi \(Get-Date\)\)/.test(ins), "installa.ps1: -Zitto non apre chrome://extensions; installata.json con «quando»");
 }
 
 console.log(`\n${ko ? "INFERMERIA-12ORE: " + ko + " NON VANNO" : "INFERMERIA-12ORE: TUTTO OK"} (${ok} controlli)`);

@@ -1174,7 +1174,7 @@ async function ponteStampanti() {
   const s = o.stampa || {}, al = o[PONTE_K.stampaAlias];
   const nome = (x) => (typeof x === "string" && x.trim() ? corto(x.trim(), 60) : "");
   const et = nome(s.etichette), a4 = nome(s.a4);
-  const stazioni = (PsaArchivio.staNomi(await PsaArchivio.stazioniLeggi().catch(() => []))).map((c) => {
+  const stazioni = ((await PsaArchivio.staNomiLeggi().catch(() => []))).map((c) => {
     const n = PsaArchivio.stDiStazione(c);
     return { id: c.id, nome: corto(c.etichetta, 40), ...(n ? { etichette: n.etichette, a4: n.a4 } : { dette: false }) };
   });
@@ -1251,7 +1251,7 @@ function ponteVersione() {
 }
 // (con due o più stazioni: `stazioni`, una riga per ognuna; `stazione`, la prima, per un telefono di prima)
 async function ponteStazioniDi() {
-  const l = PsaArchivio.staNomi(await PsaArchivio.stazioniLeggi().catch(() => []));
+  const l = (await PsaArchivio.staNomiLeggi().catch(() => []));
   if (!l.length) return [];
   // (quello che stazione-sw.js scrive per le pagine del PC: `presente` = la stazione è nella sua stanza adesso)
   const pub = (await chrome.storage.session.get(PONTE_K.stazionePubblico).catch(() => ({})))[PONTE_K.stazionePubblico];
@@ -1280,7 +1280,7 @@ async function ponteStazioniDi() {
 // Quale: il suo numero (`sta`, che il telefono ha con più stazioni); senza, la sola che c'è, e solo se ha il nome che il
 // telefono ha mostrato (`nome`) — mai un'altra al suo posto (il telefono può avere un elenco di prima).
 async function ponteStazioneScollega(d) {
-  const l = PsaArchivio.staNomi(await PsaArchivio.stazioniLeggi());
+  const l = (await PsaArchivio.staNomiLeggi());
   const nome = typeof d.nome === "string" ? d.nome.slice(0, 60) : "";
   const c = typeof d.sta === "string" && d.sta ? (/^[\w-]{1,24}$/.test(d.sta) ? l.find((y) => y.id === d.sta) || null : null)
     : l.length === 1 && corto(l[0].etichetta, 40) === nome ? l[0] : null;
@@ -1319,7 +1319,7 @@ async function ponteDisinstallaOra(s, d) {
   const dici = (chi) => (passi, fine) => ponteInvia(s, { evento: "disinstalla", chi, passi, ...(fine ? { fine: true } : {}) });
   if (d.cmd === "stazioneDisinstalla") {
     if (typeof stmDisinstalla !== "function") return { risposta: { ok: false, errore: "Comando sconosciuto" } };
-    const l = PsaArchivio.staNomi(await PsaArchivio.stazioniLeggi());
+    const l = (await PsaArchivio.staNomiLeggi());
     const nome = typeof d.nome === "string" ? d.nome.slice(0, 60) : "";
     const c = typeof d.sta === "string" && d.sta ? (/^[\w-]{1,24}$/.test(d.sta) ? l.find((y) => y.id === d.sta) || null : null)
       : l.length === 1 && corto(l[0].etichetta, 40) === nome ? l[0] : null;
@@ -1983,7 +1983,7 @@ async function ponteStampaDove() {
   const quiNomi = qui && (qui.etichette || qui.a4) ? { stampanti: qui } : {};
   if (!l.length) return { stazione: "", auto, anag: true, ...eti, ...quiNomi };
   // (con più: chi risponde adesso, e fra quanto si toglie da sola — `fra`, non l'ora: l'orologio del telefono non è questo)
-  const piu = l.length > 1 ? { stazioni: l.map((c) => ({ id: c.id, nome: corto(c.etichetta, 40), presente: c.presente, ...(Number.isFinite(c.fino) ? { fra: Math.max(0, c.fino - Date.now()) } : {}), ...suNomi(c) })),
+  const piu = l.length > 1 ? { stazioni: l.map((c) => ({ id: c.id, nome: corto(c.etichetta, 40), presente: c.presente, ...(Number.isFinite(c.fino) ? { fra: Math.max(0, c.fino - Date.now()) } : {}), ...(c.tieni === true ? { tieni: true } : {}), ...suNomi(c) })),
     doveSta: sc.sta } : {};
   const una = l.length === 1 && suNomi(l[0]).stampanti ? { stazioneStampanti: suNomi(l[0]).stampanti } : {};
   return { stazione: corto(sc.nome, 40), dove: sc.dest, auto, anag: true, ...eti, ...piu, ...quiNomi, ...una };

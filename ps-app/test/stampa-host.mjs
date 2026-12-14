@@ -39,14 +39,16 @@ const check = (c, m) => { console.log((c ? "  ✓ " : "  ✗ ") + m); if (!c) fa
     "più di una: «,Nx» in coda alle opzioni di SumatraPDF (noscale,disable-auto-rotation,3x), prima di chiamarlo");
   check(/Rispondi @\{ ok = \$true; esito = \$r\.esito; stampante = \$r\.stampante; pagina = \$r\.pagina; copie = \$r\.copie; versione = \$VERSIONE \}/.test(ps),
     "e la risposta dice le copie mandate e la versione");
-  // lo scambio: manifest.json copiato per ultimo, dopo il resto e installata.json — «chi» (che legge la
-  // versione da lì) dice la nuova solo a copia finita, mai a metà (Get-ChildItem copia in ordine alfabetico)
-  const copia = ps.slice(ps.indexOf("function Aggiorna"), ps.indexOf("# a metà: torna quella di prima"));
-  const tutto = copia.indexOf("Get-ChildItem -LiteralPath $nuova | Where-Object { $_.Name -ne 'manifest.json' } | Copy-Item -Destination $EST -Recurse -Force");
-  const marca = copia.indexOf("Copy-Item -LiteralPath (Join-Path $prima 'installata.json') -Destination $EST -Force");
-  const man = copia.indexOf("Copy-Item -LiteralPath (Join-Path $nuova 'manifest.json') -Destination $EST -Force");
-  check(tutto > 0 && marca > tutto && man > marca && !/Get-ChildItem -LiteralPath \$nuova \| Copy-Item/.test(copia),
-    "aggiorna: prima tutto tranne manifest.json, poi installata.json, manifest.json per ultimo");
+  // (3.99.4) lo scambio: la nuova si prepara intera ACCANTO (estensione.nuova: tutto tranne manifest.json, poi
+  // installata.json, manifest.json per ultimo), poi due rinomine; un'interruzione fra le due la ripara l'avvio dopo
+  // (Ripara). Provato davvero su Windows: test/windows/prova.ps1.
+  const copia = ps.slice(ps.indexOf("function Aggiorna"), ps.indexOf("# l'aiutante stesso"));
+  const tutto = copia.indexOf("Get-ChildItem -LiteralPath $nuova -Force | Where-Object { $_.Name -ne 'manifest.json' } | Copy-Item -Destination $EST_NUOVA -Recurse -Force");
+  const marca = copia.indexOf("Copy-Item -LiteralPath (Join-Path $EST 'installata.json') -Destination $EST_NUOVA -Force");
+  const man = copia.indexOf("Copy-Item -LiteralPath (Join-Path $nuova 'manifest.json') -Destination $EST_NUOVA -Force");
+  const giro1 = copia.indexOf("Rename-Item -LiteralPath $EST -NewName 'estensione.prima'"), giro2 = copia.indexOf("Rename-Item -LiteralPath $EST_NUOVA -NewName 'estensione'");
+  check(tutto > 0 && marca > tutto && man > marca && giro1 > man && giro2 > giro1 && /try \{ Ripara \}/.test(ps) && ps.indexOf("try { Ripara }") < ps.indexOf("[Console]::OpenStandardInput()"),
+    "aggiorna: la nuova intera accanto (manifest.json per ultimo), poi lo scambio con due rinomine; Ripara a ogni avvio, prima di leggere la domanda");
   // L'etichetta più alta che larga (quella del paziente, 37×50 mm): SumatraPDF non la gira mai da sé.
   // La riga di oggi per le etichette larghe (o di misura ignota) resta quella, parola per parola.
   const st = ps.slice(ps.indexOf("function Stampa("), ps.indexOf("# ---- l'aggiornamento"));
@@ -95,7 +97,7 @@ const check = (c, m) => { console.log((c ? "  ✓ " : "  ✗ ") + m); if (!c) fa
   check(!/Startup|\.lnk|WScript\.Shell|CurrentVersion\\Run|"background"|Desktop/i.test(tutto), "niente all'avvio di Windows, nessun collegamento sul desktop");
   check(/LOCALAPPDATA%\\PSAssist\\stampa\\installa\.ps1/.test(dis) && /%~dp0stampa\\installa\.ps1/.test(dis) && /cd \/d "%TEMP%" & .*-File "%PSA_I%" -Togli/.test(dis),
     "la disinstallazione: installa.ps1 -Togli (quello installato, se no quello dello zip), da %TEMP%");
-  check(/'psassist-agg-\*'/.test(ips.slice(ips.indexOf("if ($Togli)"), ips.indexOf("function Versione"))) && /chrome:\/\/extensions/.test(ips.slice(ips.indexOf("if ($Togli)"), ips.indexOf("function Versione"))),
+  check(/'psassist-agg-\*'/.test(ips.slice(ips.indexOf("if ($Togli)"), ips.indexOf("# ---- ripristinare"))) && /chrome:\/\/extensions/.test(ips.slice(ips.indexOf("if ($Togli)"), ips.indexOf("# ---- ripristinare"))),
     "-Togli toglie anche i resti di un aggiornamento, e apre chrome://extensions per togliere l'estensione");
   check(["INSTALLARE", "COLLEGARE", "SCEGLIERE LE STAMPANTI", "TOGLIERE"].every((t) => leggi.includes(t)) && (leggi.match(/^\d\. /gm) || []).length === 16,
     "LEGGIMI: installare, collegare, scegliere le stampanti, togliere — quattro passi ciascuno");
@@ -196,7 +198,8 @@ function chiedi(input, { esce = 0, dorme = 0, coda = "", pagine = 0, pezzi = 0, 
 const pdf = (testo, kb = 0, box = "0 0 142 71") => Buffer.concat([Buffer.from(`%PDF-1.4\n% ${testo}\n1 0 obj << /Type /Page /MediaBox [${box}] >> endobj\n`, "latin1"), Buffer.alloc(kb * 1024, 0x41), Buffer.from("\n%%EOF\n")]);
 const argomenti = () => (existsSync(join(APP, "argomenti.txt")) ? readFileSync(join(APP, "argomenti.txt"), "utf8").trim().split("\n") : []);
 const togliArgomenti = () => rmSync(join(APP, "argomenti.txt"), { force: true });
-const temporanei = () => readdirSync(TMP).filter((f) => /^psassist-/.test(f));
+// (psassist-disinstalla.log no: è il registro di com'è andata una disinstallazione, 3.99.4 — resta apposta)
+const temporanei = () => readdirSync(TMP).filter((f) => /^psassist-/.test(f) && f !== "psassist-disinstalla.log");
 const traccia = () => (existsSync(TRACCIA) ? readFileSync(TRACCIA, "utf8").trim().split("\n").filter(Boolean) : []);
 const azzeraTraccia = () => rmSync(TRACCIA, { force: true });
 const foglio = (stampante, extra = {}) => ({ t: "stampa", tipo: "etichette", stampante, pdf: pdf("x").toString("base64"), ...extra });
@@ -577,6 +580,10 @@ for (const [cosa, env, re] of [
   check(Object.keys(registro()).length === 2, "(prima: installata)");
   const bloccato = installa({ PSA_REG_BLOCCATO: "1" }, true);
   check(bloccato.status === 1 && /Non riuscito: resta ancora: HKCU/.test(bloccato.out), `il registro che non si lascia toccare: non dice «Fatto», e dice che cosa resta (got ${bloccato.out.trim().split("\n").slice(-1)})`);
+  // (3.99.4) qualcosa non è andato via: i due segni restano, e disinstalla.cmd rilanciato la riconosce ancora
+  check(existsSync(join(DOVE, "installa.ps1")) && existsSync(join(DOVE, "host.ps1")) && !existsSync(join(DOVE, "SumatraPDF.exe")) && /errori: HKCU/.test(bloccato.out),
+    "…e i due segni (stampa\\installa.ps1, host.ps1) restano per ultimi: si può rilanciare; l'errore è detto");
+  rmSync(join(DOVE, "installa.ps1"), { force: true }); rmSync(join(DOVE, "host.ps1"), { force: true });
   mkdirSync(DOVE, { recursive: true });
   writeFileSync(join(DOVE, "SumatraPDF.exe"), "#!/bin/sh\n# SUMATRA-FINTO-GIUSTO\nexit 1\n");
   writeFileSync(join(CASA, "PSAssist", "stampa.log"), "riga\n");
@@ -600,6 +607,8 @@ for (const [cosa, env, re] of [
   const r = installa({}, true);
   check(r.status === 0 && /Fatto\..*tolta/.test(r.out) && Object.keys(registro()).length === 0 && !existsSync(join(CASA, "PSAssist")) && temporanei().length === 0,
     `disinstalla.cmd: via le due chiavi, %LOCALAPPDATA%\\PSAssist (copia, SumatraPDF, registro, estensione ed estensione.prima) e i fogli temporanei, controllato (got ${r.out.trim().split("\n").slice(-1)})`);
+  const logDis = existsSync(join(TMP, "psassist-disinstalla.log")) ? readFileSync(join(TMP, "psassist-disinstalla.log"), "utf8") : "";
+  check(/a mano  NON tolta: non cancello niente/.test(logDis) && /a mano  tolta: /.test(logDis), "com'è andata, ogni volta (anche i rifiuti), in %TEMP%\\psassist-disinstalla.log");
   const dis = readFileSync(join(root, "stampa/disinstalla.cmd"), "utf8");
   check(/installa\.ps1" -Togli/.test(dis) && !/reg delete/i.test(dis), "disinstalla.cmd lo fa fare a installa.ps1 -Togli (PowerShell, con la verifica), non a reg.exe");
   // (copiato nella cartella che toglie: cmd legge il file una riga alla volta, e
@@ -612,8 +621,9 @@ for (const [cosa, env, re] of [
     "installa.cmd: «Estrai prima lo zip» se manca installa.ps1, e Unblock-File sulla sua cartella (un comando, non uno script)");
   // Un criterio di gruppo AllSigned vince su -ExecutionPolicy Bypass: installa.ps1
   // non partirebbe nemmeno. installa.cmd lo chiede prima, con un comando.
-  const pre = ins.indexOf("Get-ExecutionPolicy -Scope MachinePolicy; Get-ExecutionPolicy -Scope UserPolicy"), lancio = ins.indexOf("-File \"%~dp0installa.ps1\"");
-  check(pre > 0 && pre < lancio && /-Command "Get-ExecutionPolicy/.test(ins) && /"AllSigned"/.test(ins) && /"Restricted"/.test(ins)
+  // (3.99.4: uno per volta — «;» dentro for /f separa come uno spazio: insieme davano solo un errore, provato su Windows)
+  const pre = ins.indexOf("for %%s in (MachinePolicy UserPolicy) do for /f"), lancio = ins.indexOf("-File \"%~dp0installa.ps1\"");
+  check(pre > 0 && pre < lancio && /-Command "Get-ExecutionPolicy -Scope %%s""`\)/.test(ins) && !/Get-ExecutionPolicy[^\r\n`]*;/.test(ins) && /"AllSigned"/.test(ins) && /"Restricted"/.test(ins)
     && /Da chiedere all'IT: firmare host\.ps1 e installa\.ps1/.test(ins) && /exit \/b 1/.test(ins.slice(pre, lancio)) && !/Get-ExecutionPolicy/.test(readFileSync(join(root, "stampa/installa.ps1"), "utf8")),
   "installa.cmd guarda il criterio sugli script (-Command \"Get-ExecutionPolicy\") prima di lanciare installa.ps1, e dice che cosa chiedere all'IT");
 }

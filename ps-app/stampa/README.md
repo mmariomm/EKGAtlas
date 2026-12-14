@@ -183,7 +183,7 @@ caricala di nuovo con **Carica estensione non pacchettizzata**, scegliendo la ca
   `stampa`, il registro delle stampe), in `%TEMP%` (`psassist-*`, tolti sempre, anche quando va
   storto) e le due chiavi HKCU qui sotto.
 - **Non** fa nient'altro: non usa la rete, non esegue altri programmi (fuori da SumatraPDF e, solo
-  per la Stampa Infermeria alla fine delle sue 12 ore, `installa.ps1 -Togli`), non legge altri file
+  per la Stampa Infermeria alle sue 20:30, o per «Disinstalla» dal telefono, `installa.ps1 -Togli`), non legge altri file
   (fuori dai suoi e dalla cartella dell'estensione).
   Annota soltanto, in `%LOCALAPPDATA%\PSAssist\stampa.log`, *che cosa* è uscito e *dove*
   («stampa etichette -> Zebra ZD421: stampato (12 KB, 1.4 s, 50x37 mm, noscale,disable-auto-rotation)»)
@@ -222,24 +222,35 @@ dentro ci sono i nostri file, `stampa\installa.ps1` e `stampa\host.ps1`; e da ne
 portano). Poi toglie solo quella cartella, le due chiavi HKCU scritte per intero, e i suoi `psassist-*` in `%TEMP%`
 (anche lì, niente attraverso un collegamento); e controlla che cosa resta.
 
-### La Stampa Infermeria si toglie da sola, 12 ore dopo l'installazione
+### La Stampa Infermeria si toglie da sola alle 20:30 (o resta, se all'installazione si è scelto così)
 
 Solo la build «Stampa Infermeria» (`ps-assist-lettura.zip`, l'ID `afheakecoidbgjomgfnjmnkblgfhehbl`);
-mai PS Assist sul PC del medico. `installa.ps1` scrive l'ora dell'installazione in
-`estensione\installata.json` (`"quando"`); 12 ore dopo l'estensione fa da sé, in quest'ordine (ogni
+mai PS Assist sul PC del medico. `installa.ps1` chiede il **nome della postazione** (Invio: «Infermeria»; al più 40
+caratteri, niente caratteri di controllo: diventa il nome della stazione, che il PC del medico mostra se lì non l'hanno
+rinominata) e se **resta installata** (Invio: no), e scrive in `estensione\installata.json` l'ora dell'installazione
+(`"quando"`), `"nome"`, `"tieni"` e, se non resta, `"scade"`: la prima **20:30** (ora di quel PC) almeno un'ora dopo
+l'installazione — installata alle 19:29, le 20:30 di oggi; alle 19:45 o alle 20:31, quelle di domani. È un istante
+fisso: cambiare dopo l'ora o il fuso di Windows non lo sposta, l'aggiornamento automatico copia `installata.json` com'è
+(l'ora non si sposta), e un orologio tornato indietro di più di un giorno la fa togliere subito (mai più tardi del
+dovuto). Con «resta installata» non si toglie mai da sola: solo con «Disinstalla» dal telefono o dal PC del medico, o
+con «3 - Disinstalla». All'ora fissata l'estensione fa da sé, in quest'ordine (ogni
 passo anche se quello prima non è riuscito): finisce il foglio che sta arrivando o stampando (al più
 3 minuti; intanto non ne prende di nuovi); si **scollega** dal PC del medico (che lo sa subito, se è
 collegato; se no, la prossima volta dice «Infermeria non risponde») ed esce dal registro dei PC;
 **cancella la sua memoria** (`chrome.storage` e le chiavi nell'IndexedDB); chiede all'aiutante di
-togliersi: l'aiutante risponde «ok» e, 10 secondi dopo, da `%TEMP%` e senza finestre, fa
-`installa.ps1 -Togli -Zitto` (lo stesso di `disinstalla.cmd`: le due chiavi HKCU, la cartella
+togliersi: l'aiutante fa prima i controlli (`installa.ps1 -Togli -Controlla -Solo infermeria`: la cartella è proprio
+quella, con i nostri file, senza collegamenti, e con dentro QUESTA build — mai quella del medico; un no torna indietro col
+suo motivo), poi risponde «ok» e, 10 secondi dopo, da `%TEMP%` e senza finestre, fa
+`installa.ps1 -Togli -Zitto -Solo infermeria` (lo stesso di `disinstalla.cmd`: le due chiavi HKCU, la cartella
 `%LOCALAPPDATA%\PSAssist`, i fogli temporanei; senza aprire `chrome://extensions`); per ultimo **si
 toglie da Chrome** (`chrome.management.uninstallSelf`, senza dialogo), anche se l'aiutante non c'è o
 dice di no. L'aiutante accetta quella domanda solo da quell'ID (e, dalla 3.97.0, da quello della build
 intera, per «Disinstalla» dal telefono): `host.cmd` gli passa l'origine che Chrome dà a ogni chiamata. Nient'altro: né la cronologia del browser, né i registri di Windows.
-Rilanciare l'installazione fa ripartire le 12 ore; senza `"quando"` (un'installazione di prima che si
-è aggiornata da sola, o l'estensione caricata senza `installa.cmd`) contano dalla prima volta che gira
-questa versione. **Il limite:** serve Chrome aperto. Se alla scadenza Chrome è chiuso (o il PC è
+Com'è andata la cancellazione si annota in `%TEMP%\psassist-disinstalla.log` (fuori dalla cartella che va via;
+nessun dato di pazienti). Rilanciare l'installazione cambia nome e scelta, e rifà l'ora (anche con uno zip più vecchio
+di quella installata: l'estensione resta, `installata.json` no). Senza `"scade"` (un'installazione di prima) le 20:30 si
+contano da `"quando"`; senza `installata.json` (l'estensione caricata senza `installa.cmd`) dalla prima volta che gira
+questa versione; una stazione della 3.99.3 che si aggiorna tiene l'ora che aveva (12 ore dall'installazione). **Il limite:** serve Chrome aperto. Se alla scadenza Chrome è chiuso (o il PC è
 spento), si toglie la prima volta che Chrome si riapre; fino ad allora i file restano lì. E una
 stazione installata prima di questa versione e aggiornata da sola ha ancora il `host.cmd` di prima,
 che l'origine non la passa: lì l'aiutante dice di no, l'estensione si toglie lo stesso, e la cartella
@@ -277,9 +288,10 @@ che l'origine non la passa: lì l'aiutante dice di no, l'estensione si toglie lo
   `%TEMP%\psassist-inf-<guid>` (controllata la chiave del manifest), `Unblock-File`, poi
   `installa.ps1` come sopra; la cartella temporanea si toglie. Alla fine `chrome://extensions`, per
   caricare l'estensione a mano. Niente all'avvio di Windows, nessun collegamento.
-- **Sul PC dell'infermeria, 12 ore dopo l'installazione** (una volta): l'aiutante, chiamato come sopra,
-  avvia nascosto `powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command
-  "Start-Sleep -Seconds 10; & '%LOCALAPPDATA%\PSAssist\stampa\installa.ps1' -Togli -Zitto"` (da
+- **Sul PC dell'infermeria, alle 20:30** (una volta; mai, se resta installata): l'aiutante, chiamato come sopra,
+  avvia `installa.ps1 -Togli -Zitto -Controlla -Solo infermeria` (i controlli, senza cancellare) e poi, nascosto,
+  `powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command
+  "Start-Sleep -Seconds 10; & '%LOCALAPPDATA%\PSAssist\stampa\installa.ps1' -Togli -Zitto -Solo infermeria"` (da
   `%TEMP%`), che toglie le due chiavi HKCU e la cartella `%LOCALAPPDATA%\PSAssist`.
 - **I file**, tutti in `%LOCALAPPDATA%\PSAssist\stampa`: `host.cmd`, `host.ps1` (lo script,
   leggibile in pochi minuti), `installa.ps1`, `disinstalla.cmd`, `it.psassist.stampa.json` e

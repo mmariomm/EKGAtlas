@@ -179,15 +179,24 @@ async function provaRispondi(stampante, risposta) {
 }
 for (const b of document.querySelectorAll("[data-prova]")) b.addEventListener("click", () => prova(b.dataset.prova));
 
-// La Stampa Infermeria vale 12 ore dall'installazione, poi si toglie da sola (infermeria-sw.js): una riga, l'ora, sotto il verdetto.
+// La Stampa Infermeria si toglie da sola alle 20:30 scelte all'installazione, o resta (infermeria-sw.js): una riga sotto il verdetto.
+const GIORNI = ["domenica", "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato"];
+function giorno(t, ora = Date.now()) {
+  const d = new Date(t), oggi = new Date(ora), dom = new Date(ora);
+  dom.setDate(dom.getDate() + 1);
+  if (d.toDateString() === oggi.toDateString()) return "oggi";
+  if (d.toDateString() === dom.toDateString()) return "domani";
+  return `${GIORNI[d.getDay()]} ${d.getDate()}/${d.getMonth() + 1}`;
+}
 async function tempo() {
   if (!SOLO) return;
   const o = ((await chrome.storage.local.get("infermeria.orologio").catch(() => ({})))["infermeria.orologio"]) || null;
-  const scade = o && Number.isFinite(o.scade) ? o.scade : 0;
-  const domani = scade && new Date(scade).toDateString() !== new Date().toDateString() ? " di domani" : "";
-  $("tempo").hidden = !scade;
-  $("tempo").textContent = !scade ? "" : scade <= Date.now() ? "Si sta togliendo da sola: dopo non serve fare niente."
-    : `Si toglie da sola alle ${hhmm(scade)}${domani}: dopo non serve fare niente.`;
+  const tieni = !!o && o.tieni === true;
+  const scade = !tieni && o && Number.isFinite(o.scade) ? o.scade : 0;
+  $("tempo").hidden = !scade && !tieni;
+  $("tempo").textContent = tieni ? "Resta installata: non si toglie da sola (si toglie dal telefono del medico, o con «3 - Disinstalla»)."
+    : !scade ? "" : scade <= Date.now() ? "Si sta togliendo da sola: dopo non serve fare niente."
+    : `Si toglie da sola alle ${hhmm(scade)} di ${giorno(scade)}: dopo non serve fare niente.`;
 }
 chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch["infermeria.orologio"]) tempo(); });
 
