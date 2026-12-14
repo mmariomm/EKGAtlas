@@ -95,6 +95,7 @@ function avviaSw(bandiera) {
   });
   return { sw, caricati, ascolti };
 }
+const REF_E = "https://smarthealth.multimedica.it/sa4/restrict2/Sa4ViewerExtRedirect.do?ASSISTITO_ID=ESEMPIO&REFERTO_ID=R1";
 const VIA = ["diario-icone.js", "registra.js", "ponte-sw.js", "immagine-sw.js", "segue-sw.js", "appunti-sw.js", "etichetta.js", "etichetta-sw.js", "ricetta-sw.js", "traccia.js", "traccia-sw.js"];
 const QUI = ["presa.js", "fuori-sw.js", "cassa.js", "ponte-host.js", "ponte-cripto.js", "archivio.js", "stazione-sw.js", "infermeria-sw.js", "registro-sw.js", "disinstalla-sw.js", "aggiorna.js"];
 {
@@ -119,11 +120,29 @@ const QUI = ["presa.js", "fuori-sw.js", "cassa.js", "ponte-host.js", "ponte-crip
     "stampaStato", "stazioneNome", "stazioneOfferta", "stazioneScollega", "stazioneSposta", "stazioneStato", "stazioneVisto"].sort()), `l'elenco esplicito: ${tipi.join(", ")}`);
   const r6 = await I.sw.manda({ t: "getRef", id: "R1", ep: "1" }, { id: "psassist", url: "https://smarthealth.multimedica.it/sa4pso/x", tab: { id: 3 }, frameId: 0 });
   check(r6 && r6.infermeria !== true, "un tipo dell'elenco passa (getRef)");
+  // (Fix 3.99.3) il registro degli errori: un referto non letto (refertoRotto) — su disco niente, e niente che dica il paziente
+  const gest = { id: "psassist", url: "https://smarthealth.multimedica.it/sa4pso/x", tab: { id: 3 }, frameId: 0 };
+  for (let i = 0; i < 3; i++) await I.sw.manda({ t: "errore", tipo: "referto", dati: { episodio: "700003", referto: "R" + i, sistema: "HL7RIS", motivo: "Il referto si apre dall'icona del gestionale", url: REF_E }, pagina: "PsoEpisodioClinicoAmbulatorio" }, gest);
+  await giri(20);
+  const errI = I.sw.ev("bgInfErrori");
+  check(!("errori.v1" in I.sw.disco.local) && Object.keys(I.sw.disco.local).every((k) => !/errori/.test(k)), "build Infermeria: tre «⭳ Carica i referti» falliti, e in storage.local nessun registro degli errori");
+  check(errI.length === 3 && errI.every((e) => e.tipo === "referto" && e.dati.sistema === "HL7RIS" && !("episodio" in e.dati) && !("referto" in e.dati) && !("url" in e.dati)) && !/700003|R0|R1|ESEMPIO/.test(json(errI)),
+    "…solo in memoria, senza episodio, numero del referto né indirizzo");
+  // (Fix 3.99.3, punto 9) le pagine della stazione e il documento fuori schermo: nessuno dei loro messaggi è fermato dall'elenco
+  const PAGINE = ["stazione.js", "stazione-mappa.js", "fuori.js", "qr.js"].map((f) => { try { return leggi("extension/" + f); } catch { return ""; } }).join("\n");
+  const loro = [...new Set([...PAGINE.matchAll(/(?:chiedi|sendMessage|alSw)\(\{ t: "(\w+)"/g)].map((x) => x[1]))];
+  const fermati = [];
+  for (const t of loro) { const r = await I.sw.manda({ t }, { id: "psassist", url: "chrome-extension://psassist/" + (/^fuori/.test(t) ? "fuori.html" : "stazione.html") }); if (r && r.infermeria === true && /non in questa build/.test(r.why || "")) fermati.push(t); }
+  check(loro.length >= 10 && !fermati.length, `i messaggi delle pagine della stazione (${loro.join(", ")}): nessuno fermato dall'elenco${fermati.length ? ` — fermati: ${fermati.join(", ")}` : ""}`);
 }
 {
   const F = avviaSw(false);
   await giri(20);
   check(VIA.every((f) => F.caricati.includes(f)), "la build del medico: si caricano tutti, come prima");
+  await F.sw.manda({ t: "errore", tipo: "referto", dati: { episodio: "700003", referto: "R1", sistema: "HL7RIS", motivo: "x" } }, { id: "psassist", url: "https://smarthealth.multimedica.it/sa4pso/x", tab: { id: 3 }, frameId: 0 });
+  await giri(20);
+  const eF = F.sw.disco.local["errori.v1"];
+  check(Array.isArray(eF) && eF.length === 1 && eF[0].dati.episodio === "700003", "la build del medico: il registro degli errori com'era (su disco, con l'episodio: «Dimentica i dati…» lo toglie)");
   const r = await F.sw.manda({ t: "ponteSveglia" }, { id: "psassist", url: "https://smarthealth.multimedica.it/sa4pso/x", tab: { id: 3 }, frameId: 0 });
   check(!(r && r.infermeria) && F.sw.ev("bgInfRifiuti.length") === 0, "la build del medico: nessun rifiuto «Infermeria»");
 }
@@ -156,6 +175,16 @@ const porta = (inf = true) => new Function("INFERMERIA", "StopError", "PANNELLO"
   check(["https://smarthealth.multimedica.it/sa4/viewer.jsp?x=1", "https://smarthealth.multimedica.it/sa4/report.do", "https://smarthealth.multimedica.it/sa4/stampaReferto.do", "https://smarthealth.multimedica.it/a/b.pdfx"]
     .every((u) => /non è un documento/.test(no({ url: u, tipo: "pdf", hop: 1 }))) && no({ url: "https://smarthealth.multimedica.it/a/b.pdf", tipo: "pdf", hop: 1 }) === "", "«viewer», «report», «stampa» non bastano; un percorso che finisce in .pdf sì");
   check(/non è un documento/.test(no({ url: "https://smarthealth.multimedica.it/sa4pso/restrict/menuPsoEpisodio.do?MVPG=X", tipo: "pdf", hop: 1 })) && /troppi passi/.test(no({ url: "https://smarthealth.multimedica.it/a.pdf", tipo: "pdf", hop: 3 })), "un passo che non è un documento, o il terzo: no");
+  // (Fix 3.99.3) il documento si guarda nel PERCORSO: la query non basta (solo `mimetype=application/pdf`), e mai con un MVPG
+  const G0 = "https://smarthealth.multimedica.it";
+  const passo = (u) => no({ url: G0 + u, tipo: "pdf", hop: 1 });
+  check(/non è un documento/.test(passo("/sa4pso/restrict/menuPsoEpisodio.do?MVPG=PsoRichiestaCreaRcs&EPISODIO_ID=1&r=get_pdf")), "«…menuPsoEpisodio.do?MVPG=PsoRichiestaCreaRcs&EPISODIO_ID=1&r=get_pdf»: no (get_pdf nella query, e un MVPG)");
+  check(["/x/pagina.do?u=uploaddownloadservlet", "/x/pagina.do?REPORT=jasperservlet", "/x/pagina.do?f=a.pdf", "/x/pagina.do?x=refertostream"].every((u) => /non è un documento/.test(passo(u))), "le parole dei documenti nella query di una pagina qualunque: no");
+  check(["/sa4/doc/uploaddownloadservlet.rra2?blobfield=1", "/jasperserverSAN/jasperservlet?PROJECT=sa4rcs&REPORT=RcsRichiesta", "/x/get_pdf?id=1", "/x/refertostream.do?id=1", "/x/b.pdf", "/x/vedi.do?mimetype=application/pdf&id=1"].every((u) => passo(u) === ""),
+    "nel percorso (uploaddownloadservlet, jasperservlet, get_pdf, refertostream, .pdf) o col parametro mimetype=application/pdf: sì");
+  check(/MVPG/.test(passo("/sa4/doc/uploaddownloadservlet.rra2?blobfield=1&MVPG=PsoRichiestaCreaRcs")) && /MVPG/.test(passo("/x/vedi.do?mimetype=application/pdf&mvpg=PsoEpisodioDiario")),
+    "un documento che porta un MVPG (una pagina del gestionale): no, in ogni caso");
+  check(/non è un documento/.test(passo("/x/vedi.do?mimetype=text/html")) && /non è un documento/.test(passo("/x/vedi.do?mimetype=application/pdf&mimetype=text/html")), "mimetype che non è application/pdf, o due: no");
   let tiro = null;
   try { P.infPorta({ url: RIS, method: "POST", tipo: "pagina" }); } catch (e) { tiro = e; }
   check(tiro instanceof StopError && P.INF_RIFIUTI.length === 1 && /metodo POST/.test(P.INF_RIFIUTI[0].dettaglio) && !/700003|20260010000001/.test(P.INF_RIFIUTI[0].dettaglio), "infPorta: un'eccezione, annotata (senza i numeri del paziente)");
@@ -323,7 +352,7 @@ try { paz1 = readEs("paziente-1.html"); } catch { paz1 = ""; }
 // tabellaPerche e tabellaSchede, nelle due build
 const PERCHE = taglia(T54, "  function tabellaPerche(panel) {", "  const tabellaPossibile = ");
 const schedeDi = ({ inf = false, sola = false, terapia = false } = {}) => new Function("hasExt", "SOLA_LETTURA", "INFERMERIA", "TABELLONE", "LAVORO", "PONTE_VALORI", "param", "location", "paginaPaziente", "document", "infRifiuta", "StopError",
-  `${PERCHE}\nreturn { tabellaPerche, tabellaSchede, tabellaSchedaQui };`)(() => true, sola || inf, inf, false, null, null, param,
+  `${PERCHE}\nreturn { tabellaPerche, tabellaSchede, tabellaSchedaQui, tabellaMontataNota };`)(() => true, sola || inf, inf, false, null, null, param,
   { href: "https://smarthealth.multimedica.it/sa4pso/restrict/menuPsoEpisodio.do?MVPG=PsoEpisodioClinicoAmbulatorio&EPISODIO_ID=700001" },
   () => ({ motivo: "pagina «X»: un motivo", tipo: "X" }), { querySelector: (s) => (s === 'a[title="Terapia"]' && terapia ? {} : null) },
   (cosa, d) => { rifiuti.push(`${cosa}: ${d}`); throw new StopError("Non in questa build", d); }, StopError);
@@ -337,7 +366,9 @@ const pan = (o = {}) => ({ pageType: "patient", entry: { labUrl: "u", radioUrl: 
   check(json(fullT.tabellaSchede(senza)) === json(["esami"]), "…e niente Farmaci, nemmeno se la pagina ha il suo «Terapia» (non farebbe niente)");
   const incerta = pan({ entry: { labUrl: null, radioUrl: null }, soloEsami: null, soloEsamiPerche: "pagina «X»: la pagina nomina più di un episodio" });
   const pi = full.tabellaPerche(incerta);
-  check(/pagina senza i pulsanti delle richieste/.test(pi) && /più di un episodio/.test(pi), `senza i pulsanti e non certa: non monta, e il Registro dice perché («${pi}»)`);
+  check(/pagina coi pulsanti delle richieste assenti/.test(pi) && /più di un episodio/.test(pi), `senza i pulsanti e non certa: non monta, e il Registro dice perché («${pi}»)`);
+  const spentiIncerta = full.tabellaPerche({ ...incerta, entry: { labUrl: null, radioUrl: null, spente: true } });
+  check(/pulsanti delle richieste spenti/.test(spentiIncerta), `coi pulsanti spenti e non certa: lo stesso, e dice «spenti» («${spentiIncerta}»)`);
   const pa = full.tabellaPerche(pan({ pageType: "vista" }));
   check(/pagina «vista», non del paziente/.test(pa) && /pagina «X»/.test(pa), `una pagina che il pannello non riconosce come del paziente: il perché con la pagina («${pa}»)`);
   check(/nessun episodio della pagina \(pagina «PsoEpisodioClinicoAmbulatorio»\)/.test(full.tabellaPerche(pan({ ep: "" }))), "senza episodio: lo dice, con la pagina");
@@ -355,18 +386,54 @@ const pan = (o = {}) => ({ pageType: "patient", entry: { labUrl: "u", radioUrl: 
     "async function farmaciLeggi(panel, auto = false, rileggi = false) {\n    tabellaSchedaQui(panel, \"farmaci\");", "function farmaciAzione(panel, el) {\n    tabellaSchedaQui(panel, \"farmaci\");",
     "async function farmaciConferma(panel) {\n    tabellaSchedaQui(panel, \"farmaci\");"]) check(T54.includes(fn), `${fn.split("(")[0].replace(/^async /, "")}: la scheda controllata per prima cosa`);
   check(/if \(!tabellaSchede\(panel\)\.includes\(TB\.scheda\)\) TB\.scheda = "esami";/.test(T54) && /if \(!tabellaSchede\(panel\)\.includes\(k\)\) \{ try \{ tabellaSchedaQui\(panel, k\); \}/.test(T54), "un clic su una scheda che non c'è: niente; il disegno torna a Esami");
-  check(/montata — \$\{INFERMERIA \? "build Infermeria, solo Esami \(sola lettura\) · "/.test(T54) && /pagina senza i pulsanti delle richieste: solo Esami/.test(T54) && /pagina «\$\{\s*param\(location\.href, "MVPG"\)/.test(T54),
-    "il Registro: «montata — pagina senza i pulsanti delle richieste: solo Esami · pagina «MVPG» · …»");
+  // (Fix 3.99.3) il Registro quando la Tabella si monta: le schede, chi legge, la pagina — la funzione vera, tabellaMontataNota
+  const chi = (chiQui, via = "") => ({ chiQui, chiQuiVia: via, medicoQui() { return !!this.soloEsami && this.chiQui === true; } });
+  const notaSp = (c) => full.tabellaMontataNota({ ...senza, soloEsami: { ...senza.soloEsami, spente: true }, entry: { labUrl: null, radioUrl: null, spente: true }, ...c });
+  check(full.tabellaMontataNota(pan({ medicoQui: () => false })) === "pagina «PsoEpisodioClinicoAmbulatorio»", "il Registro, pagina che ordina: «montata — pagina «MVPG» · …» (come prima)");
+  check(/^pagina coi pulsanti delle richieste spenti \(sola lettura\): solo Esami · il medico nel gestionale \(iPhone\): letture come sempre · pagina «PsoEpisodioClinicoAmbulatorio»$/.test(notaSp(chi(true, "iPhone"))),
+    `…pulsanti spenti, il medico: «${notaSp(chi(true, "iPhone"))}»`);
+  check(/spenti \(sola lettura\): solo Esami · nel gestionale non c'è il medico di questo PC: letto solo per questa scheda/.test(notaSp(chi(false))) && /non so se nel gestionale c'è il medico di questo PC: letto solo per questa scheda/.test(notaSp(chi(null))),
+    "…un altro, o chi non si sa: «letto solo per questa scheda (niente portale, archivio, telefono)»");
+  check(/^pagina coi pulsanti delle richieste assenti: solo Esami · /.test(full.tabellaMontataNota({ ...senza, ...chi(null) })) && /^build Infermeria, solo Esami \(sola lettura\) · pagina «/.test(inf.tabellaMontataNota({ ...senza, ...chi(null) })),
+    "…pulsanti assenti; la build Infermeria come prima");
   check(/panel\.pageType === "patient" \|\| \/\^PsoEpisodio\/\.test\(param\(location\.href, "MVPG"\)/.test(T54), "il Registro dice perché anche su una pagina PsoEpisodio… che il pannello non riconosce");
 }
 // la pausa (un altro utente nel gestionale) è del telefono: la Tabella non la guarda
 check(!/pausa|operatore/.test(PERCHE) && !/pausa/.test(taglia(T54, "  function tabellaEsami(panel) {", "  function tabellaTetto()")), "la pausa e l'operatore non fermano la Tabella (sono del telefono: ponteRisposta)");
-check(/epLettura\(\) \{ return this\.epDiQuesta\(\) \|\| \(this\.soloEsami/.test(C("47-panel-stanza.js")) && /epDiQuesta\(\) \{ return this\.episodeId && !this\.listaPs\(\)/.test(C("47-panel-stanza.js")),
-  "epLettura per leggere; epDiQuesta (ordini, Richieste, telefono) com'era");
+// (Fix 3.99.3) QUALI SCHEDE e CHI LEGGE, separati: i metodi veri del pannello (47-panel-stanza.js), sulle pagine d'esempio
+const P47 = C("47-panel-stanza.js");
+const Pannello = (inf = false) => new Function("INFERMERIA", `return class { ${taglia(P47, "    epDiQuesta() {", "    // Richieste | Esiti nella fila")} };`)(inf);
+{
+  const pp = { ep: "700003", tipo: "PsoEpisodioClinicoAmbulatorio" };
+  const fa = (o, inf = false) => Object.assign(new (Pannello(inf))(), { pageType: "patient", episodeId: "700003", ...o });
+  const ordina = fa({ entry: { labUrl: "u", radioUrl: null } });
+  check(ordina.epDiQuesta() === "700003" && ordina.epLettura() === "700003" && !ordina.soloQui() && !ordina.medicoQui(), "la pagina che ordina: com'era (epDiQuesta, epLettura; né soloQui né medicoQui)");
+  const lista = fa({ entry: { labUrl: null, radioUrl: null } });
+  check(lista.epDiQuesta() === "" && lista.epLettura() === "" && !lista.soloQui(), "la lista del PS (niente pulsanti, non certa): niente episodio, come prima");
+  for (const [chiQui, nome] of [[true, "il medico di questo PC"], [false, "un altro utente"], [null, "non si sa chi"]]) {
+    const x = fa({ entry: { labUrl: null, radioUrl: null, spente: true }, soloEsami: { ...pp, spente: true }, chiQui });
+    const medico = chiQui === true;
+    check(x.epLettura() === "700003" && x.soloQui() === !medico && x.medicoQui() === medico && x.epDiQuesta() === (medico ? "700003" : "") && x.listaPs() === !medico,
+      `pulsanti spenti, nel gestionale ${nome}: ${medico ? "legge come una pagina sua (epDiQuesta: telefono, portale, archivio)" : "legge solo per questa scheda (soloQui, epDiQuesta vuoto)"}`);
+  }
+  const infx = fa({ entry: { labUrl: null, radioUrl: null }, soloEsami: pp, chiQui: true }, true);
+  check(!infx.soloQui() && !infx.medicoQui() && infx.epDiQuesta() === "" && infx.epLettura() === "700003", "la build Infermeria: né soloQui né medicoQui (ha i suoi muri), epLettura sì");
+}
 
 // ------------------------------------------------------------------ 6. i referti: solo da «⭳ Carica i referti»
 console.log("\n6. i referti");
 const P50 = C("50-panel-referti.js");
+// (Fix 3.99.3) i segni delle letture da sé — del medico (autoCarica.v1, autoFalliti.v1) o, soloQui, della scheda: i metodi veri
+const QUI_SRC = taglia(P50, "    // (Fix 3.99.3) Il segno delle letture da sé", "    // (la Tabella esami, 54: la decisione all'apertura");
+const S16 = C("16-esiti-carrello.js");
+// le funzioni vere di 16 (serveLab, labLetto, segnaFallito…) sopra un `store` (il localStorage del gestionale, del medico)
+const regole = (store, ora = () => Date.now()) => new Function("store", "AUTO_CARICA", "Date", "hasExt", "ask", "location",
+  `${taglia(S16, "  const FALLITI = ", "  // Che cosa la pagina dice del laboratorio")}\nreturn { serveLab, riprovaDaSolo, segnaFallito, togliFallito, fallito, labLetto, RIPROVA_MS, PARZ_MS };`)(
+  store, "autoCarica.v1", class extends Date { static now() { return ora(); } }, () => false, () => {}, { href: "" });
+const metodiQui = (R, store, tabStore) => new Function("store", "AUTO_CARICA", "tabStore", "AUTO_QUI", "FALLITI_QUI", "PARZ_MS", "RIPROVA_MS",
+  "serveLab", "riprovaDaSolo", "labLetto", "segnaFallito", "fallito", "togliFallito", `return class { ${QUI_SRC} };`)(store, "autoCarica.v1", tabStore, "autoCarica.qui.v1", "autoFalliti.qui.v1",
+  R.PARZ_MS, R.RIPROVA_MS, R.serveLab, R.riprovaDaSolo, R.labLetto, R.segnaFallito, R.fallito, R.togliFallito).prototype;
+const mag = () => ({ m: {}, get(k, d) { return k in this.m ? JSON.parse(this.m[k]) : d; }, set(k, v) { this.m[k] = JSON.stringify(v); return true; } });
 {
   // autoCarica nella build Infermeria: i referti mai, anche se ce ne sono da salvare
   const AUTO = taglia(P50, "    async autoCarica(", "    fermaAuto()");
@@ -375,7 +442,8 @@ const P50 = C("50-panel-referti.js");
   const metodo = new Function("hasExt", "store", "AUTO_CARICA", "Date", "firmaLab", "document", "location", "refertoTipo", "serveLab", "riprovaDaSolo", "labLetto", "segnaFallito",
     "fallito", "togliFallito", "sleep", "now", "window", "INFERMERIA", `return ({ ${AUTO} });`)(() => true, store, "auto", Date, () => "F1", {}, { href: "" }, (e) => e.tipo, () => true, () => true,
     () => {}, () => {}, () => null, () => {}, async () => {}, () => "", { addEventListener() {}, removeEventListener() {} }, true);
-  const p = Object.assign(metodo, { esiti: [{ kind: "valori", id: "R1", tipo: "lab" }, { kind: "referto", id: "X1", tipo: "rx" }], refCache: {}, epLettura: () => "700003", finestreMancanti: () => [],
+  Object.setPrototypeOf(metodo, metodiQui(regole(mag()), store, mag()));
+  const p = Object.assign(metodo, { soloQui: () => false, esiti: [{ kind: "valori", id: "R1", tipo: "lab" }, { kind: "referto", id: "X1", tipo: "rx" }], refCache: {}, epLettura: () => "700003", finestreMancanti: () => [],
     ordineInCorso: () => false, refreshRefCache: async () => {}, caricaStorico: async () => {}, conPortale: () => false, log() {}, render() {},
     refertiMostrati() { return this.esiti.filter((e) => e.kind === "referto"); }, caricaValori: async () => { conta.valori++; return true; }, caricaReferti: async () => { conta.referti++; } });
   await p.autoCarica({ apertura: false });
@@ -388,7 +456,8 @@ const P50 = C("50-panel-referti.js");
   const tab = { m: {}, get(k, d) { return k in this.m ? this.m[k] : d; }, set(k, v) { this.m[k] = v; } };
   const f = new Function("hasExt", "riprovaDaSolo", "sleep", "PAUSA_REF", "tabStore", "testoAuto", "segnaFallito", "shortLabel", "now", `return ({ ${SAVE.replace(/\n    \}\s*$/, "\n    }")} });`)(
     () => true, () => true, async () => {}, [0, 0], tab, () => true, () => {}, (x) => x, () => "");
-  const p = Object.assign(f, { episodeId: "700003", refCache: { R1: 1 }, refBusy: {}, log() {}, render() {}, txtKey: (id) => "t." + id,
+  Object.setPrototypeOf(f, metodiQui(regole(mag()), mag(), tab));
+  const p = Object.assign(f, { soloQui: () => false, episodeId: "700003", refCache: { R1: 1 }, refBusy: {}, log() {}, render() {}, txtKey: (id) => "t." + id,
     refertiMostrati: () => [{ id: "R1", label: "RX TORACE" }, { id: "R2", label: "ECG" }], inFila: (e, fn) => fn(),
     scaricaReferto: async (e) => { presi.push(e.id); return { salvato: true, buf: new ArrayBuffer(1) }; }, leggiTesto: async () => ({}), refertoRotto() {} });
   await p.saveAllReferti({});
@@ -423,7 +492,7 @@ const P50 = C("50-panel-referti.js");
   const det = [];
   const p = Object.assign(new Function("testoPdf", "identitaReferto", "hasExt", "ask", "tabStore", "fallito", "togliFallito", "segnaFallito", "refertoMostrato", "shortLabel", "now",
     `return ({ ${LT.replace(/\n    \}\s*$/, "\n    }")} });`)(async () => ({ righe: ["COGNOME ALTRO", "RXX"], lettore: "x" }), () => ({ esito: "altro", via: "cf" }), () => true, async (m) => { det.push(m.t); return { ok: true }; },
-    tab, () => null, () => {}, () => {}, () => [], (x) => x, () => ""), { episodeId: "700003", refCache: { R7: 1 }, identitaPaz: () => ({}), togliRefertoDaScheda: async () => {}, erroreIdentita() { det.push("ERRORE"); },
+    tab, () => null, () => {}, () => {}, () => [], (x) => x, () => ""), { soloQui: () => false, fallitoQui() {}, togliFallitoQui() {}, fallitoDi: () => null, episodeId: "700003", refCache: { R7: 1 }, identitaPaz: () => ({}), togliRefertoDaScheda: async () => {}, erroreIdentita() { det.push("ERRORE"); },
     txtKey: (id) => "t." + id, archiviaReferto() { det.push("ARCHIVIO"); }, log() {} });
   const z = await p.leggiTesto({ id: "R7", label: "RX" }, new ArrayBuffer(3));
   check(z.altro && tab.m["t.R7"] && tab.m["t.R7"].altro && det.includes("delRef") && det.includes("ERRORE") && !("R7" in p.refCache) && !det.includes("ARCHIVIO"),
@@ -479,7 +548,113 @@ console.log("\n8. la build del medico, pagina «solo Esami»: quello che legge r
   check(scrivi.length === 1, "i valori letti: nell'archivio del PC solo dalla pagina che ordina, mai da una «solo Esami»");
   check(/async refreshRefCache\(\) \{\n      if \(this\.soloQui\(\)\) return;/.test(P50b) && /if \(INFERMERIA \|\| this\.soloQui\(\)\) return;   \/\/ \(né la build Infermeria/.test(P50b)
     && /if \(!this\.soloQui\(\)\) segRisLetto\(/.test(C("52-panel-eo-esami.js")), "né le copie salvate dal medico, né la scheda clinica, né il segno «letta» per Aggiorna da solo e il telefono");
-  check(/soloQui\(\) \{ return !INFERMERIA && !!this\.soloEsami && !this\.epDiQuesta\(\); \}/.test(C("47-panel-stanza.js")), "«solo Esami» = una pagina certa senza i pulsanti delle richieste (epDiQuesta vuoto)");
+}
+
+// ------------------------------------------------------------------ 8b. (Fix 3.99.3) la pagina in sola lettura: i pulsanti ci sono, spenti
+console.log("\n8b. (Fix 3.99.3) la pagina in sola lettura (paziente-sola-lettura.html): quali schede, e chi legge");
+{
+  // un elemento finto da un tag vero della pagina: attributi, classi
+  const elDi = (tag) => tag && { getAttribute: (k) => attr(tag, k), hasAttribute: (k) => new RegExp(`\\s${k}(=|\\s|>)`).test(tag), classList: { contains: (c) => (attr(tag, "class") || "").split(/\s+/).includes(c) } };
+  const docBarra = (html) => ({ querySelector: (sel) => { const t = /^a\[title="([^"]+)"\]$/.exec(sel); const m = t && new RegExp(`<a\\b[^>]*title="${t[1]}"[^>]*>`).exec(html); return m ? elDi(m[0]) : null; } });
+  const absUrl = (el, a, base) => { const raw = el.getAttribute(a); return raw ? new URL(raw, base).href : base; };
+  const { patientModel, pulsanteAcceso } = new Function("absUrl", `${taglia(P10, "  function pulsanteAcceso(a) {", "\n  }\n\n") + "\n  }"}\n${taglia(P10, "  function patientModel(doc, baseUrl) {", "\n  }\n") + "\n  }"}\nreturn { patientModel, pulsanteAcceso };`)(absUrl);
+  const SL = readEs("paziente-sola-lettura.html"), P2 = readEs("paziente-2.html");
+  const URL3 = "https://smarthealth.multimedica.it/sa4pso/restrict/menuPsoEpisodio.do?MVPG=PsoEpisodioClinicoAmbulatorio&EPISODIO_ID=700003";
+  const ms = patientModel(docBarra(SL), URL3), m2 = patientModel(docBarra(P2), URL3), m0 = patientModel(docBarra("<html></html>"), URL3);
+  check(ms.labUrl === null && ms.radioUrl === null && ms.spente === true, `la barra spenta (class="myButtonDisable" disabled href="#"): nessun link per ordinare, \`spente\` (${json(ms)})`);
+  check(/MVPG=PsoRichiestaCreaRcs/.test(m2.labUrl) && /MVPG=PsoRichiestaCreaRcs/.test(m2.radioUrl) && !m2.spente, "la barra accesa (paziente-2): i link, come sempre");
+  check(m0.labUrl === null && m0.radioUrl === null && !m0.spente, "senza barra: niente, e non «spente»");
+  check(!pulsanteAcceso(elDi('<a href="#" title="x" class="myButton">')) && !pulsanteAcceso(elDi('<a href="menu.do?MVPG=X" title="x" class="myButtonDisable">'))
+    && !pulsanteAcceso(elDi('<a href="menu.do?MVPG=X" title="x" class="myButton" disabled="">')) && !pulsanteAcceso(elDi('<a href="javascript:void(0)" class="myButton">'))
+    && pulsanteAcceso(elDi('<a href="menu.do?MVPG=X" title="x" class="myButton">')), "pulsanteAcceso: spento con myButtonDisable, o disabled, o un href che non va da nessuna parte; acceso solo così");
+  const pp = paginaPaziente(docDa(SL), URL3);
+  check(pp.ep === "700003", `la pagina in sola lettura è certa (${json(pp)})`);
+  // la pagina in sola lettura, nella build del medico: solo «Esami», chiunque ci sia; chi legge lo dice la testata
+  const fullS = schedeDi();
+  const Pn = Pannello(false);
+  const pannello = (chiQui) => Object.assign(new Pn(), { pageType: "patient", episodeId: "700003", entry: ms, soloEsami: { ...pp, spente: true }, soloEsamiPerche: "", chiQui, chiQuiVia: chiQui === true ? "iPhone" : "" });
+  for (const c of [true, false, null]) {
+    const x = pannello(c);
+    check(fullS.tabellaPerche(x) === "" && json(fullS.tabellaSchede(x)) === json(["esami"]), `chiQui ${c}: la Tabella c'è, solo «Esami» (Richieste e Farmaci non potrebbero funzionare)`);
+  }
+  const conPortaleSrc = taglia(P50, "    conPortale() {", "\n").trim();
+  const conP = (x) => Object.assign(Object.create(Object.assign(Object.create(Object.getPrototypeOf(x)), new Function("INFERMERIA", "hasExt", `return ({ ${conPortaleSrc} });`)(false, () => true))), x, { nomePaziente: () => (x.medicoQui() ? "ROSSI" : ""), linkStorico: () => "https://x/clin-port" });
+  check(conP(pannello(true)).conPortale() === true && conP(pannello(false)).conPortale() === false && conP(pannello(null)).conPortale() === false,
+    "il portale in sottofondo: col medico sì (come nella 3.99.2), con un altro o senza saperlo no");
+  // l'avvio della pagina (bootGestionale, 80-avvio.js): il pezzo vero che decide soloEsami e chiQui
+  const RAMO = taglia(A80, "      else if (!(panel.entry.labUrl || panel.entry.radioUrl)) {", "      panel.esiti = esitiModel(");
+  const avvio = (html, CHI_QUI) => {
+    const panel = Object.assign(new Pn(), { pageType: "patient", episodeId: "700003", entry: patientModel(docBarra(html), URL3) });
+    new Function("panel", "paginaPaziente", "document", "location", "CHI_QUI", `if (false) {}\n${RAMO}`)(panel, paginaPaziente, docDa(html), { href: URL3 }, CHI_QUI);
+    return panel;
+  };
+  const aM = avvio(SL, { ok: true, medico: true, via: "iPhone" }), aA = avvio(SL, { ok: true, medico: false, via: "iPhone" }), aN = avvio(SL, null), a2 = avvio(P2, { ok: true, medico: false });
+  check(aM.soloEsami && aM.soloEsami.spente && aM.medicoQui() && !aM.soloQui() && aM.epDiQuesta() === "700003", "all'avvio, pagina in sola lettura e il medico nel gestionale (chiQui dal service worker): solo Esami, letture come sempre");
+  check(aA.soloQui() && aA.epDiQuesta() === "" && aN.soloQui() && aN.chiQui === null, "…un altro nel gestionale, o nessuna risposta (null): solo per questa scheda");
+  check(!a2.soloEsami && !a2.soloQui() && a2.epDiQuesta() === "700003", "la pagina coi pulsanti accesi: com'era, chiunque sia nel gestionale (i pulsanti decidono le schede, non chi legge)");
+}
+
+// ------------------------------------------------------------------ 8c. (Fix 3.99.3) «solo Esami» di un altro: nessun segno nello stato del medico
+console.log("\n8c. (Fix 3.99.3) un'infermiera apre il paziente sul PC del medico: nello stato del medico non resta niente");
+{
+  const AUTO = taglia(P50, "    async autoCarica(", "    fermaAuto()");
+  const CV = taglia(P50, "    async caricaValori(", "    async leggiValori(");
+  const store = mag();   // il localStorage del gestionale: del medico, di tutte le sue schede
+  const R = regole(store);
+  const ep = "700003", F = "FIRMA-LAB-1";
+  const scheda = (soloQui, tabStore = mag(), { riesce = true } = {}) => {
+    const conta = { valori: 0 };
+    const metodo = new Function("hasExt", "store", "AUTO_CARICA", "Date", "firmaLab", "document", "location", "refertoTipo", "serveLab", "riprovaDaSolo", "labLetto", "segnaFallito",
+      "fallito", "togliFallito", "sleep", "now", "window", "INFERMERIA", `return ({ ${AUTO}, ${CV.trim().replace(/\n    \}\s*$/, "\n    }")} });`)(() => true, store, "autoCarica.v1", Date, () => F, {}, { href: "" }, (e) => e.tipo,
+      R.serveLab, R.riprovaDaSolo, R.labLetto, R.segnaFallito, R.fallito, R.togliFallito, async () => {}, () => "", { addEventListener() {}, removeEventListener() {} }, false);
+    Object.setPrototypeOf(metodo, metodiQui(R, store, tabStore));
+    return Object.assign(metodo, { soloQui: () => soloQui, pageType: "patient", episodeId: ep, esiti: [{ kind: "valori", id: "R1", tipo: "lab" }], refCache: {}, epLettura: () => ep, finestreMancanti: () => [],
+      ordineInCorso: () => false, refreshRefCache: async () => {}, caricaStorico: async () => {}, conPortale: () => false, log() {}, render() {}, refertiMostrati: () => [],
+      leggiValori: async () => { conta.valori++; return riesce; }, caricaReferti: async () => {}, conta, tabStore });
+  };
+  const inf = scheda(true);
+  await inf.autoCarica({ referti: false });
+  check(inf.conta.valori === 1, "l'infermiera apre il paziente: i valori si leggono (la regola di sempre)");
+  check(!("autoCarica.v1" in store.m) && !("autoFalliti.v1" in store.m), "…e nel localStorage del medico niente: né la firma del laboratorio letta, né «letti alle»");
+  check(inf.tabStore.get("autoCarica.qui.v1", {})[ep].lab === F && inf.autoTutti()[ep].letto > 0, "il segno sta nella scheda (sessionStorage), e la sua Tabella dice «letti alle» lì");
+  await inf.caricaValori();
+  check(!("autoCarica.v1" in store.m), "↻ Rileggi (caricaValori) dalla stessa scheda: lo stesso, niente nello stato del medico");
+  const inf2 = scheda(true, inf.tabStore);
+  await inf2.autoCarica({ referti: false });
+  check(inf2.conta.valori === 0, "riaperta nella stessa scheda, la stessa firma: non rilegge (la regola, con il segno della scheda)");
+  // il medico, poi, apre lo stesso paziente (un'altra scheda, o la stessa dopo l'accesso): legge da sé
+  check(R.serveLab(ep, F, true, false) === true, "il medico apre lo stesso paziente: serveLab dice di leggere (la firma non è segnata come letta)");
+  const med = scheda(false);
+  check(!med.autoTutti()[ep], "…e la sua Tabella non dice «letti alle» con l'ora dell'infermiera");
+  await med.autoCarica({ referti: false });
+  check(med.conta.valori === 1 && store.get("autoCarica.v1", {})[ep].lab === F, "il medico legge da sé, e il segno è suo");
+  // una lettura fallita dell'infermiera: nemmeno quella
+  const store2Prima = json(store.m);
+  const ko2 = scheda(true, mag(), { riesce: false });
+  await ko2.autoCarica({ referti: false });
+  check(json(store.m) === store2Prima && ko2.tabStore.get("autoFalliti.qui.v1", {})[ep + "|lab"].n === 1, "una lettura dell'infermiera non riuscita: il conto delle riprove nella scheda, mai in autoFalliti.v1 del medico");
+  // il referto non letto: nel registro degli errori niente del paziente (build Infermeria e «solo Esami» di un altro)
+  const ROTTO = taglia(P50, "    refertoRotto(e, err) {", "    // ↻ Rileggi e «⭳ Carica i valori»");
+  const rotto = (inf, soloQui) => {
+    const det = { errori: [], diagnosi: 0, falliti: [] };
+    const o = Object.assign(new Function("segnaErrore", "shortLabel", "now", "INFERMERIA", `return ({ ${ROTTO.trim().replace(/\n    \}\s*$/, "\n    }")} });`)(
+      (t, d) => det.errori.push({ t, d }), (x) => x, () => "", inf), { soloQui: () => soloQui, episodeId: ep, log() {}, segnaDiagnosi() { det.diagnosi++; }, fallitoQui: (e, id) => det.falliti.push(id) });
+    o.refertoRotto({ id: "REF-9", label: "RX", sistema: "HL7RIS", url: REF }, { head: "Il referto sta nel portale", body: "rimanda a http://10.11.0.151" });
+    return det;
+  };
+  const dI = rotto(true, false), dQ = rotto(false, true), dM = rotto(false, false);
+  check([dI, dQ].every((d) => d.errori.length === 1 && !("episodio" in d.errori[0].d) && !("referto" in d.errori[0].d) && !/700003|REF-9|ESEMPIO|10\.11/.test(json(d.errori)) && d.diagnosi === 0),
+    "un referto non letto (build Infermeria, o «solo Esami» di un altro): l'errore senza episodio, numero del referto, indirizzo; nessuna diagnosi con la pagina");
+  check(dM.errori[0].d.episodio === ep && dM.errori[0].d.referto === "REF-9" && dM.diagnosi === 1, "il medico: com'era (l'episodio e il referto, la diagnosi)");
+  // «visto»: aprire un referto da una pagina «solo Esami» di un altro non lo segna visto per il medico
+  const OPEN = taglia(C("52-panel-eo-esami.js"), "    async openReferto(id) {", "      if ((this.refCache || {})[id] && hasExt()) {");
+  const visti = [];
+  const apri = (soloQui) => Object.assign(new Function("segnaVisti", `return ({ ${OPEN}      throw new Error("FINE"); } });`)((e, ids) => visti.push(...ids)),
+    { soloQui: () => soloQui, episodeId: ep, esiti: [{ id: "REF-9" }] }).openReferto("REF-9").catch(() => {});
+  await apri(true);
+  check(visti.length === 0, "aprire un referto (openReferto) da «solo Esami» di un altro: nessun «visto» nello stato del medico");
+  await apri(false);
+  check(json(visti) === json(["REF-9"]), "…il medico sì, come prima");
 }
 
 // ------------------------------------------------------------------ 9. il service worker tiene per episodio E operatore

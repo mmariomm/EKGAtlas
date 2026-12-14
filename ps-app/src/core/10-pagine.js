@@ -468,15 +468,27 @@
     return { ep: epForm, tipo: tipo || mvpgForm };
   }
 
-  // Patient page: entry links to open a new richiesta.
+  // (Fix 3.99.3) Un pulsante della barra del gestionale («Richieste Laboratorio», «Apri Terapia»…) ACCESO: quando il
+  // gestionale mostra il paziente in sola lettura (un login che non può, o un paziente di un'altra area — anche al medico)
+  // i pulsanti NON mancano: ci sono, spenti — `class="myButtonDisable" disabled href="#"`, grigi —; acceso è
+  // `class="myButton"` con l'indirizzo della pagina dopo. Spento: la classe myButtonDisable, l'attributo disabled, o un
+  // href che non porta da nessuna parte («#», vuoto, javascript:). Lo stesso giudizio per tutti (patientModel: gli ordini,
+  // le Richieste, la Tabella esami).
+  function pulsanteAcceso(a) {
+    if (!a) return false;
+    const href = String(a.getAttribute("href") || "").trim();
+    return !(a.classList && a.classList.contains("myButtonDisable")) && !a.hasAttribute("disabled") && !!href && !/^#/.test(href) && !/^javascript:/i.test(href);
+  }
+  // Patient page: entry links to open a new richiesta — solo da un pulsante acceso. `spente`: i pulsanti ci sono, ma
+  // tutti spenti (la pagina in sola lettura): la pagina di un paziente che da qui non si può ordinare.
   function patientModel(doc, baseUrl) {
+    const trovati = [];
     const link = (title) => {
       const a = doc.querySelector(`a[title="${title}"]`);
-      return a ? absUrl(a, "href", baseUrl) : null;
+      if (a) trovati.push(a);
+      return pulsanteAcceso(a) ? absUrl(a, "href", baseUrl) : null;
     };
-    return {
-      labUrl: link("Richieste Laboratorio"),
-      radioUrl: link("Richieste Radiologia"),
-    };
+    const labUrl = link("Richieste Laboratorio"), radioUrl = link("Richieste Radiologia");
+    return { labUrl, radioUrl, ...(trovati.length && !labUrl && !radioUrl ? { spente: true } : {}) };
   }
 

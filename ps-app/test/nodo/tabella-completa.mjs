@@ -64,6 +64,8 @@ const METODI = [
   taglia(fr("48-panel-esiti.js"), "    tabellaStorico(st, nov = null, segni = {}) {", "    // La legenda dei segni"),
   taglia(fr("48b-esiti-compatta.js"), "    tabellaCompatta(st, nov = null, segni = {}) {", "    barraCompatta("),
   taglia(fr("50-panel-referti.js"), "    async caricaValori(opts = {}) {", "    async caricaStorico() {"),
+  // (Fix 3.99.3) i segni delle letture (labLettoQui…): del medico, o — soloQui — della scheda
+  taglia(fr("50-panel-referti.js"), "    // (Fix 3.99.3) Il segno delle letture da sé", "    // (la Tabella esami, 54: la decisione all'apertura"),
   taglia(fr("52-panel-eo-esami.js"), "    // (`soli`: solo queste finestre", "    // Aprire un paziente NON legge niente."),
 ].join("\n");
 const ICONE = taglia(fr("55-icone-anteprima.js"), "  function icoDaCopia(", "  // le righe da mostrare:");

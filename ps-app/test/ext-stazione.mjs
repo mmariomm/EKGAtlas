@@ -973,12 +973,21 @@ sezione("(3.99.3) la mappa condivisa: spenta di default, accesa dal medico; tras
     await shot(pSta, "stazione-mappa-3-rifiutata");
   } else check(false, "la mappa del gestionale finto ha un paziente e un letto libero");
   // la mappa vecchia (il PC del medico lontano): «non aggiornata dalle…», niente trascinamento
-  await staSw.evaluate(() => { stzMappa.ts = Date.now() - 5 * 60e3; return stzMappaScrivi(); });
+  await staSw.evaluate(() => { stzMappa.ts = Date.now() - 90e3; return stzMappaScrivi(); });
   await sospendi(800);
   check(/non aggiornata dalle/.test(await pSta.locator("#mstato").innerText()) && await pSta.locator("#mappe.ferma").count() === 1, "la mappa vecchia: «non aggiornata dalle HH:MM», niente trascinamento");
   const no = await staSw.evaluate(() => stzMappaSposta({ ep: "x", dove: "tray" }));
   check(!no.ok && /non è aggiornata/.test(no.why), "…e la stazione non mette niente in coda");
   await shot(pSta, "stazione-mappa-4-vecchia");
+  // (Fix 3.99.3) senza una mappa nuova da più di 2 minuti: i nomi via, dallo schermo e da storage.session
+  const nomi = (M && M.m ? M.m.pazienti.map((p) => p.nome).filter(Boolean) : []);
+  await staSw.evaluate(() => { stzMappa.ts = Date.now() - 5 * 60e3; return stzMappaScrivi().then(() => stzMappaControlla()); });
+  await sospendi(800);
+  const testoPag = await pSta.locator("#mapbox").innerText().catch(() => "");
+  const sess = JSON.stringify(await staSw.evaluate(() => chrome.storage.session.get(null)));
+  check(/Mappa non aggiornata/.test(await pSta.locator("#mstato").innerText()) && nomi.length > 0 && !nomi.some((n) => testoPag.includes(n)) && !nomi.some((n) => sess.includes(n)),
+    "vecchia di 5 minuti: «Mappa non aggiornata», nessun nome sullo schermo né in storage.session");
+  await shot(pSta, "stazione-mappa-5-scaduta");
   // spenta dal medico: la stazione la toglie
   await sw.evaluate((id) => stazioneMappa(id, false), staId);
   await giro();

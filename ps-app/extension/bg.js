@@ -173,9 +173,25 @@ const pulito = (v, d = 0) => {
   if (typeof v === "object") return Object.fromEntries(Object.entries(v).slice(0, 30).map(([k, x]) => [String(k).slice(0, 40), pulito(x, d + 1)]));
   return null;
 };
+// (Fix 3.99.3) La build «Stampa Infermeria»: il registro degli errori MAI su disco (sul PC dell'infermeria ogni «⭳ Carica i
+// referti» del sistema vero ne fa uno per referto) e senza niente che dica il paziente — né l'episodio, né il numero di
+// un referto o di una richiesta, né un indirizzo: solo in memoria (bgInfErrori, al più BG_INF_ERRORI_MAX), e muore col
+// service worker.
+const BG_INF_ERRORI_MAX = 50, bgInfErrori = [];
+const BG_INF_ERRORE_VIA = /^(?:episodio|ep|episodeId|richiesta|rid|referto|id|paziente|nome|cf|url|indirizzo|html|pk)$/i;
+const senzaPaziente = (v, d = 0) => {
+  if (!v || typeof v !== "object" || d > 5) return v;
+  if (Array.isArray(v)) return v.map((x) => senzaPaziente(x, d + 1));
+  return Object.fromEntries(Object.entries(v).filter(([k]) => !BG_INF_ERRORE_VIA.test(k)).map(([k, x]) => [k, senzaPaziente(x, d + 1)]));
+};
 function segnaErrore(tipo, dati = {}, pagina = "") {
   const voce = { ts: Date.now(), tipo: String(tipo || "?").slice(0, 40), versione: chrome.runtime.getManifest().version,
     pagina: String(pagina || "").replace(/[^\w-]/g, "").slice(0, 60), dati: pulito(dati) };
+  if (typeof BG_INFERMERIA !== "undefined" && BG_INFERMERIA) {
+    bgInfErrori.push({ ...voce, dati: senzaPaziente(voce.dati) });
+    if (bgInfErrori.length > BG_INF_ERRORI_MAX) bgInfErrori.splice(0, bgInfErrori.length - BG_INF_ERRORI_MAX);
+    return Promise.resolve();
+  }
   if (typeof regDopoErrore === "function") regDopoErrore(voce);   // un ordine fallito: la registrazione automatica (registra.js)
   codaErrori = codaErrori.then(async () => {
     const l = (await chrome.storage.local.get(ERRORI))[ERRORI] || [];
