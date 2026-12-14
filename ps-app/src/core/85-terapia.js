@@ -39,18 +39,18 @@
     && confTer(r.um) === confTer(v.um ? v.um.t : "") && confTer(r.via) === confTer(v.via ? v.via.t : "");
   const eTerapie = (url = location.href) => param(url, "MVPG") === "PsoEpisodioTerapieImposta";
   // il pulsante «Terapia» (la prescrizione) di QUESTO episodio, uno solo — o i suoi uguali
-  // (un pulsante spento — il paziente in sola lettura: class="myButtonDisable", disabled, href="#" — non si preme mai)
-  const spentoTer = (a) => a.hasAttribute("disabled") || a.getAttribute("aria-disabled") === "true" || /\bmyButtonDisable\b/.test(a.getAttribute("class") || "");
+  // (un pulsante spento — il paziente in sola lettura: class="myButtonDisable", disabled, href="#" — non si preme mai;
+  // acceso o spento lo dice pulsanteAcceso, 10-pagine.js: lo stesso giudizio degli ordini e della Tabella)
   function linkTerapia(ep) {
     const l = ep ? [...document.querySelectorAll('a[href*="PsoEpisodioTerapieImposta"]')].filter((a) =>
       param(a.href, "MVPG") === "PsoEpisodioTerapieImposta" && param(a.href, "MODALITA") === "PRESCRIZIONE" && param(a.href, "EPISODIO_ID") === ep) : [];
-    return l.length && l.every((a) => a.href === l[0].href && !spentoTer(a)) ? l[0] : null;
+    return l.length && l.every((a) => a.href === l[0].href && pulsanteAcceso(a)) ? l[0] : null;
   }
   // Senza un pulsante «Terapia» da premere: c'è, ma spento? Quando il gestionale mostra il paziente in sola lettura
   // la barra ha ancora i suoi pulsanti, grigi: <a title="Apri Terapia" class="myButtonDisable" disabled href="#">.
   // Solo «Apri Terapia» (o un link di prescrizione di questo episodio) spento: un altro pulsante grigio non dice niente.
   function terapiaSpenta(ep) {
-    return [...document.querySelectorAll("a")].some((a) => spentoTer(a) && (normTer(a.getAttribute("title")) === "Apri Terapia"
+    return [...document.querySelectorAll("a")].some((a) => !pulsanteAcceso(a) && (normTer(a.getAttribute("title")) === "Apri Terapia"
       || (param(a.href || "", "MVPG") === "PsoEpisodioTerapieImposta" && param(a.href || "", "EPISODIO_ID") === ep)));
   }
   // la frase al medico (la scheda dietro, il telefono, «Farmaci»): il vero, in breve
