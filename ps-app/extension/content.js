@@ -26869,11 +26869,14 @@
     try {
       const td = el.closest("td"), tr = td && td.parentElement, tab = td && td.closest('table[id^="TerapiaTable"]');
       if (!tr || !tab) return "";
-      const col = (cella) => [...cella.parentElement.children].slice(0, [...cella.parentElement.children].indexOf(cella)).reduce((s, c) => s + (Number(c.getAttribute("colspan")) || 1), 0);
+      // (solo le celle: la pagina vera ha un <input type="hidden"> fra due <td> della riga — PRINCIPIO_ATTIVO_n —, e il
+      // browser lo lascia figlio della riga; contato come una colonna, ogni scritta dopo la Descrizione slittava di una)
+      const celle = (riga) => [...riga.children].filter((c) => c.tagName === "TD" || c.tagName === "TH");
+      const col = (cella) => celle(cella.parentElement).slice(0, celle(cella.parentElement).indexOf(cella)).reduce((s, c) => s + (Number(c.getAttribute("colspan")) || 1), 0);
       const i = col(td), testa = tab.rows && tab.rows[0];
       if (!testa || testa === tr) return "";
       let k = 0;
-      for (const c of testa.children) { if (k === i) return normTer(c.textContent).slice(0, 40); k += Number(c.getAttribute("colspan")) || 1; if (k > i) return ""; }
+      for (const c of celle(testa)) { if (k === i) return normTer(c.textContent).slice(0, 40); k += Number(c.getAttribute("colspan")) || 1; if (k > i) return ""; }
       return "";
     } catch { return ""; }
   }
