@@ -2968,6 +2968,13 @@ catch (e) { console.error("PS Assist: l'aggiornamento non parte", e); try { segn
 if (BG_INFERMERIA) {
   try { importScripts("cassa.js", "ponte-host.js", "ponte-cripto.js", "archivio.js"); }
   catch (e) { console.error("PS Assist: la cassa della stazione non parte", e); try { segnaErrore("avvio", { modulo: "cassa.js, ponte-host.js, ponte-cripto.js, archivio.js", perche: String(e && e.message || e).slice(0, 200) }); } catch { /* niente */ } }
+  // L'indirizzo del ripetitore (la stazione e il registro lo chiedono a ponteIndirizzo, che sta in ponte-sw.js): lo
+  // stesso, qui — quello della build (ponte-host.js), o per le prove, e solo verso questo PC, «ponte.host».
+  self.ponteIndirizzo = async function ponteIndirizzo() {
+    const prova = String((await chrome.storage.local.get("ponte.host"))["ponte.host"] || "");
+    if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/.test(prova)) return prova;
+    return typeof PONTE_HOST_FISSO === "string" ? PONTE_HOST_FISSO : "";
+  };
 } else {
   try { importScripts("cassa.js", "ponte-host.js", "ponte-cripto.js", "archivio.js", "ponte-sw.js"); }
   catch (e) { console.error("PS Assist: il ponte verso l'iPhone non parte", e); try { segnaErrore("avvio", { modulo: "cassa.js, ponte-host.js, ponte-cripto.js, archivio.js, ponte-sw.js", perche: String(e && e.message || e).slice(0, 200) }); } catch { /* niente */ } }

@@ -144,7 +144,10 @@
         disegna();
         const r = await chiedi({ t: "stazioneSposta", ep: x.p.ep, dove: t.dataset.dove });
         if (!r || !r.ok) {
+          // (non è partito: torna dov'era, e il perché — qui, senza rileggere: la stazione non ha scritto niente)
           dati = { ...dati, coda: (dati.coda || []).filter((a) => a.aid !== "locale"), rifiuti: [...(dati.rifiuti || []), { aid: "locale" + Date.now(), ep: x.p.ep, motivo: (r && r.why) || "la stazione non risponde", ts: Date.now() }] };
+          disegna();
+          return;
         }
         leggi();
         return;
