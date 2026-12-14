@@ -29,6 +29,9 @@ $STAZIONE = 'chrome-extension://afheakecoidbgjomgfnjmnkblgfhehbl/'
 $PS = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 
 $script:ko = 0; $script:si = 0
+# (lo stdin dei processi figli: .NET lo apre con la codifica della console, e se è UTF-8 «con BOM» ci scrive EF BB BF prima
+# di tutto — l'aiutante leggerebbe una lunghezza sbagliata. Chrome manda solo i byte: così anche qui)
+try { [Console]::InputEncoding = New-Object Text.UTF8Encoding $false } catch { }
 function Check([bool]$c, [string]$m) { if ($c) { $script:si++; Write-Host "  OK  $m" } else { $script:ko++; Write-Host "  NO  $m" -ForegroundColor Red } }
 function Titolo([string]$t) { Write-Host ''; Write-Host "== $t" -ForegroundColor Cyan }
 function Breve([string]$t) { $r = @($t -split "`r?`n" | Where-Object { $_.Trim() }); ($r | Select-Object -Last 4) -join ' / ' }
@@ -93,7 +96,7 @@ function Script([string]$file, [string[]]$argomenti, [hashtable]$amb = @{}, [swi
 }
 # Una domanda all'aiutante come la fa Chrome: cmd.exe /d /s /c ""host.cmd" <origine> --parent-window=0", 4 byte di
 # lunghezza + JSON su stdin (che resta aperto fino alla risposta). -Uccidi: dopo tanti ms, giù tutto l'albero dei processi.
-function Chiedi([string]$json, [string]$origine = $COMPLETA, [int]$secondi = 180, [string]$ferma = '', [int]$Uccidi = 0) {
+function Chiedi([string]$json, [string]$origine = $COMPLETA, [int]$secondi = 90, [string]$ferma = '', [int]$Uccidi = 0) {
   $hostCmd = Join-Path $STAMPA 'host.cmd'
   $si = New-Object Diagnostics.ProcessStartInfo
   $si.FileName = $env:ComSpec
@@ -109,8 +112,8 @@ function Chiedi([string]$json, [string]$origine = $COMPLETA, [int]$secondi = 180
   $tutto = New-Object byte[] ($b.Length + 4)
   [Array]::Copy([BitConverter]::GetBytes([int32]$b.Length), 0, $tutto, 0, 4)
   [Array]::Copy($b, 0, $tutto, 4, $b.Length)
-  # (scritto senza aspettare: l'aiutante legge mentre arriva, e uno ucciso a metà non blocca la prova)
-  $null = $p.StandardInput.BaseStream.WriteAsync($tutto, 0, $tutto.Length)
+  # (i byte e basta, come Chrome; un aiutante ucciso mentre legge: la scrittura si ferma, la prova no)
+  try { $p.StandardInput.BaseStream.Write($tutto, 0, $tutto.Length); $p.StandardInput.BaseStream.Flush() } catch { }
   $out = $p.StandardOutput.BaseStream
   $testa = New-Object byte[] 4
   $leggi = $out.ReadAsync($testa, 0, 4)
@@ -166,6 +169,7 @@ $INF_ENV = @{ PSA_NOME = 'Infermeria'; PSA_TIENI = 'n' }
 try {
   Ambiente @{ LOCALAPPDATA = $LAD; TEMP = $TMPD; TMP = $TMPD; PSA_PROVA_SENZA_CHROME = '1' }
   Titolo "Windows PowerShell $($PSVersionTable.PSVersion), $([Environment]::OSVersion.VersionString); recinto: $S"
+  Write-Host "  (console: input $([Console]::InputEncoding.WebName), output $([Console]::OutputEncoding.WebName); politica: $(Get-ExecutionPolicy))"
   Expand-Archive -LiteralPath $Pacchetto -DestinationPath $ZIPDIR
   $AGG = Join-Path $S 'agg'
   Expand-Archive -LiteralPath $Aggiornamento -DestinationPath $AGG
@@ -190,6 +194,7 @@ try {
   Titolo 'Installa: «1 - Installa PC completo del medico.cmd»'
   $r = Lancia $L1
   Check ($r.testo -match 'Fatto\.' -and $r.codice -eq 0) "finisce con «Fatto», codice 0 (got $($r.codice): $(Breve $r.testo))"
+  Check ($r.testo -notmatch 'Exception|CategoryInfo|FullyQualifiedErrorId') "nessun errore di PowerShell lungo la strada (il controllo dei criteri in installa.cmd compreso) (got $(Breve (($r.testo -split "`r?`n" | Where-Object { $_ -match 'Exception|ErrorId' }) -join ' / ')))"
   Check (@(@('host.cmd', 'host.ps1', 'installa.ps1', 'disinstalla.cmd', 'ripristina.cmd', 'SumatraPDF.exe', 'it.psassist.stampa.json') | Where-Object { -not (Test-Path -LiteralPath (Join-Path $STAMPA $_)) }).Count -eq 0) "in PSAssist\stampa: l'aiutante, gli script, SumatraPDF, il manifest dell'aiutante"
   $man = Json (Join-Path $STAMPA 'it.psassist.stampa.json')
   Check ($man -and $man.path -eq 'host.cmd' -and $man.type -eq 'stdio' -and (@($man.allowed_origins) -join ',') -eq "$COMPLETA,$STAZIONE") "il manifest dell'aiutante: host.cmd, i due ID ($(@($man.allowed_origins) -join ','))"
@@ -349,7 +354,8 @@ try {
   $sc = DaMs $ins.scade
   Check ($r.testo -match "Lascio l'estensione 99\.0\.0" -and (Versione $EST) -eq '99.0.0' -and $sc -eq (Attesa2030 (DaMs $ins.quando)) -and $r.testo -match ("Si toglie da sola alle 20:30 di [^ ]* ?" + $sc.ToString('dd\/MM'))) "uno zip più vecchio: «Lascio l'estensione 99.0.0», e l'ora detta è quella scritta in installata.json ($sc) (got $(Breve $r.testo))"
   # la regola delle 20:30, provata a più ore (la funzione di installa.ps1, presa dal file)
-  $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $STAMPA 'installa.ps1'), [ref]$null, [ref]$null)
+  $tk = $null; $er = $null
+  $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $STAMPA 'installa.ps1'), [ref]$tk, [ref]$er)
   $fn = $ast.FindAll({ param($x) $x -is [Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq 'Alle2030' }, $true) | Select-Object -First 1
   . ([scriptblock]::Create($fn.Extent.Text))
   $g = [datetime]'2026-12-14'
