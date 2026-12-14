@@ -25,6 +25,7 @@
   let TAB_SCHEDE = null;
   // (Fix 3.99.3) chi è nel gestionale, per il service worker: { medico: true|false|null, via } (chiQuiSw, stazione-sw.js)
   let CHI_QUI = null;
+  const CHI_QUI_MS = 1500;   // (quanto l'avvio aspetta al più la risposta a chiQui: poi «non si sa», null)
   // (Fix 3.99.3) i segni delle letture da sé di una pagina «solo Esami» letta da un altro (soloQui): nella scheda, mai nello
   // stato del medico (autoCarica.v1, autoFalliti.v1) — Panel.autoTutti, 50-panel-referti.js
   const AUTO_QUI = "autoCarica.qui.v1", FALLITI_QUI = "autoFalliti.qui.v1";   // quante schede del gestionale rispondono (null: non si sa ancora)
@@ -315,9 +316,18 @@
       const via = (r) => { if (fatto) return; fatto = true; bootGestionale(r && r.ok ? r : null); };
       // (Fix 3.99.3) chi è nel gestionale (la testata) è il medico di questo PC? Chiesto insieme a ordineChi, così
       // bootGestionale lo sa subito (una pagina in sola lettura: soloQui). Senza risposta: non si sa (null).
+      // (3.99.4) Solo dove serve — la pagina di un paziente che da qui non ordina (pulsanti delle richieste assenti o
+      // spenti) —, e mai a costo dell'avvio: la scheda di un ordine parte subito (la sua risposta, ordineChi, non aspetta
+      // mai chiQui), le altre aspettano al più CHI_QUI_MS. Il service worker risponde a chiQui dopo essersi caricato
+      // (le stazioni, il telefono): aspettato sempre, l'avvio di ogni pagina passava i 3 secondi e partiva senza sapere
+      // di essere la scheda di un ordine — l'ordine si fermava al carrello.
       const nomeQui = operatoreInPagina();
-      const quiP = nomeQui ? ask({ t: "chiQui", nome: nomeQui }).then((r) => (r && r.ok ? r : null)).catch(() => null) : Promise.resolve(null);
-      const viaChi = (r) => quiP.then((q) => { if (!fatto) CHI_QUI = q; via(r); });
+      const ordina = (() => { try { const m = patientModel(document, location.href); return !!(m.labUrl || m.radioUrl); } catch { return false; } })();
+      const quiP = nomeQui && !ordina ? ask({ t: "chiQui", nome: nomeQui }).then((r) => (r && r.ok ? r : null)).catch(() => null) : Promise.resolve(null);
+      const viaChi = (r) => {
+        if (r && r.ok && r.lavoro) return via(r);
+        Promise.race([quiP, sleep(CHI_QUI_MS).then(() => null)]).then((q) => { if (!fatto) CHI_QUI = q; via(r); });
+      };
       ascoltaPdf();
       // la lista smart aperta dietro per «segue il gestionale»: si legge e basta
       if (eSmart(document, location.href)) {

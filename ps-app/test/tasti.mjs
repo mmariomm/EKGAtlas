@@ -190,8 +190,10 @@ async function scrivi(page, { campo, testo = FURO, elenco = null, prima = "" }) 
   }, [campo.toString(), testo, prima, subito, a300]);
 }
 const detto = (r) => `(stesso ${r.stesso}, «${r.valore.slice(-40)}», tocchi ${JSON.stringify(r.tocchi)}, mediana ${r.mediana.toFixed(2)} ms, peggio ${r.peggio.toFixed(2)} ms)`;
-function campoIntatto(nome, r) {
-  check(r.stesso && r.giusto && r.cursore && !r.tocchi.length,
+// (`altri`: i tocchi su ALTRI campi che sono il comportamento voluto — «Farmaci»: la Dose segue la descrizione, 3.99.4 —;
+// sul campo in cui si scrive, mai niente)
+function campoIntatto(nome, r, { altri = null } = {}) {
+  check(r.stesso && r.giusto && r.cursore && !r.tocchi.filter((t) => !(altri && altri.test(t))).length,
     `${nome}: scritto «${FURO}» tasto per tasto — lo stesso campo, il testo esatto (maiuscole comprese), il cursore in fondo, niente toccato da noi ${detto(r)}`);
 }
 function unaRicerca(nome, r) {
@@ -332,7 +334,7 @@ await blocco("La Tabella esami nella pagina: Richieste e Farmaci", async () => {
   await T(page, "#tf_DESCRIZIONE").click();
   const tfd = new Function(`return ${TB("tf_DESCRIZIONE")}`)();
   const r2 = await scrivi(page, { campo: tfd });
-  campoIntatto("Farmaci · la scatola Descrizione", r2);
+  campoIntatto("Farmaci · la scatola Descrizione", r2, { altri: /^value=:tf_QUANTITA$/ });   // (la Dose che segue la descrizione: voluto)
   await page.waitForTimeout(300);
   check((await T(page, "#tf_QUANTITA").inputValue()) === "20" && (await T(page, "#tf_UM").inputValue()) === "0" && /FUROSEMIDE 20MG/.test(await T(page, ".tfriep").innerText())
     && !(await page.evaluate(() => window.__cerche.length)),

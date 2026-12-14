@@ -455,5 +455,17 @@ console.log("\n4. il telefono: il bottone sotto la frase, areaApri e nient'altro
   check(!/tarea|Passa il PC all/.test(FARMACI), "…e nessun bottone: il medico è al PC, cambia l'area lui");
 }
 
+// (3.99.4) ⋯ → Terapia del pannello (51-panel-schede.js) usa funzioni di altri frammenti: ognuna deve esserci ancora. La
+// 3.99.4 aveva tolto il pezzo «farmaco scritto a mano» (farmacoTesto) e il pannello si rompeva a ogni lettera scritta.
+{
+  const { readdirSync } = await import("node:fs");
+  const fr = readdirSync(new URL("../../src/core/", import.meta.url)).filter((f) => f.endsWith(".js")).map((f) => leggi("src/core/" + f)).join("\n");
+  const S51 = leggi("src/core/51-panel-schede.js"), a = S51.indexOf("    terapiaPossibile()"), b = S51.indexOf("\n    view", S51.indexOf("    viewTerapia()") + 10);
+  const pezzo = S51.slice(a, b > a ? b : a + 20000).replace(/\/\/[^\n]*/g, "");
+  const chiamate = [...new Set([...pezzo.matchAll(/(?<![\w$.])([a-z][\w$]*)\(/g)].map((m) => m[1]))].filter((n) => !/^(if|for|while|switch|catch|function|return|typeof|await|esc|now)$/.test(n));
+  const manca = chiamate.filter((n) => !new RegExp(`\\n\\s*(?:async\\s+)?(?:function\\s+${n}\\s*\\(|(?:const|let)\\s+${n}\\s*=)`).test(fr) && !new RegExp(`\\n\\s{4}(?:async\\s+)?${n}\\s*\\(`).test(fr));
+  check(chiamate.includes("farmacoTesto") && !manca.length, `⋯ → Terapia del pannello: ogni funzione che chiama c'è in un frammento (${chiamate.length} nomi${manca.length ? `; mancano: ${manca.join(", ")}` : ""})`);
+}
+
 console.log(`\nterapia-area: ${ok} ✓, ${ko} ✗`);
 process.exit(ko ? 1 : 0);

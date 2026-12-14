@@ -1383,8 +1383,11 @@ const stmPausaTel = () => typeof pt !== "undefined" && !!pt && !!pt.coppia && !!
 //  2. senza un iPhone che lo sappia: chi ha acceso la mappa condivisa per una stazione (`mappaOp`);
 //  3. nessuno dei due (mai un iPhone associato, né una mappa accesa): non si sa — `medico: null`.
 async function chiQuiSw(nome) {
-  await staCaricato;
-  if (typeof ponteCaricato !== "undefined") await Promise.resolve(ponteCaricato).catch(() => {});
+  // (3.99.4) al più un secondo per i caricamenti (le stazioni, la presa: con la rete che non arriva possono durare a
+  // lungo): una pagina che aspetta questa risposta non deve aspettare la rete — senza, «non si sa» (null)
+  const entro = (p) => Promise.race([Promise.resolve(p).catch(() => {}), staAttendi(1000)]);
+  await entro(staCaricato);
+  if (typeof ponteCaricato !== "undefined") await entro(ponteCaricato);
   const n = stmChi(nome);
   if (!n) return { medico: null, via: "" };
   const tel = typeof pt !== "undefined" && pt && pt.coppia && typeof pt.coppia.operatore === "string" ? stmChi(pt.coppia.operatore) : "";
