@@ -56,12 +56,16 @@ button { cursor: pointer; touch-action: manipulation; }
 .top .tit small { font-size: 13px; line-height: 1.3; color: var(--grigio); margin-top: 1px; }
 .top .tit b:not(:only-child), .top .tit b ~ small { -webkit-line-clamp: 1; }
 /* (3.99.4) il titolo del paziente: il nome si accorcia coi puntini, l'età e il letto restano sempre in vista — sono
-   quelli che distinguono due omonimi (320 px, un nome lungo, «Episodio precedente»). Il nome in una riga, e «· età ·
-   letto» accanto, o sotto se non ci stanno; con la riga piccola sotto, tutto in una riga. */
-.top .tit b.chi { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .3em; -webkit-line-clamp: unset; overflow: hidden; }
-.top .tit b.chi .nm { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.top .tit b.chi .ag { flex: none; white-space: nowrap; }
-.top .tit b.chi:not(:only-child) { flex-wrap: nowrap; }
+   quelli che distinguono due omonimi, e il letto è dove si va. (dopo la 3.99.4) Il nome in una riga, coi puntini; l'età
+   e il letto (.ag) nella riga sotto, a sé, larga quanto la testata dal bordo del nome in poi: a 320 px il titolo fra «‹»
+   e le icone è largo 130 px, e «· 101 anni · Codici minori 14» accanto al nome finiva tagliato. La riga c'è su ogni
+   paziente, in ogni stato: la testata è più alta di una riga (≈ 20 px), sempre la stessa, e non salta. Se un letto
+   lunghissimo non ci sta, si va a capo fra età e letto (mai dentro una parola, se non serve): tagliati mai. */
+.top .tit b.chi { display: block; -webkit-line-clamp: unset; }
+.top .tit b.chi .nm { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.top .ag { order: 8; flex: 1 0 100%; box-sizing: border-box; min-width: 0; padding: 0 0 7px 52px; font-size: 15px; font-weight: 600;
+           line-height: 1.25; color: var(--testo2); overflow-wrap: anywhere; }
+.top .ag span { display: inline-block; max-width: 100%; }
 .ico { display: inline-grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 10px; background: transparent; color: var(--testo); padding: 0; flex: none; }
 .ico:active { background: var(--fondo); }
 .om { color: var(--ambra); font-weight: 700; }
@@ -766,7 +770,7 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .top2 .statopc:not(:only-child) small { display: block; }
 .top2 .stpc.ok, .top2 .stpc.gira, .top2 .stpc.no { border-radius: 15px; }
 /* (si tocca su 44 pt, come la coda accanto; la pillola che si vede è alta come la sua) */
-@media (max-width: 360px) { .top { column-gap: 4px; } .top .tit b { font-size: 15.5px; } }
+@media (max-width: 360px) { .top { column-gap: 4px; } .top .tit b { font-size: 15.5px; } .top .ag { padding-left: 48px; font-size: 14px; } }
 .top2 button.stpc { box-sizing: border-box; min-height: 44px; border-top: 7px solid transparent; border-bottom: 7px solid transparent; background-clip: padding-box; }
 .top2 .azchip { position: static; max-width: none; flex: 0 1 auto; min-width: 0; }
 .top.conaz .menu { top: calc(100% - 4px); }

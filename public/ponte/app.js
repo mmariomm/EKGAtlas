@@ -4959,9 +4959,11 @@
     // (da «Da fare» «‹» torna dov'eri: il paziente, la lista, la pagina del ⋯)
     const sx = S.vista.nome === "dafare" ? `<button class="ico" data-a="dfindietro" aria-label="Indietro">${ICO.indietro}</button>`
       : suPaz || suZip ? `<button class="ico" data-a="indietro" aria-label="Tutti i pazienti">${ICO.indietro}</button>` : "";
-    // (3.99.4) il nome si accorcia, l'età e il letto mai (.chi .nm / .ag: chi() li mette dopo il nome)
-    const ag = p ? chi({ ...p, nome: "" }) : "";
-    const tit = p ? `<b class="chi"><span class="nm">${p.omonimo ? '<span class="om">⚠ </span>' : ""}${esc(p.nome)}</span>${ag ? `<span class="ag">· ${esc(ag)}</span>` : ""}</b>${p.prec ? "<small>Episodio precedente</small>" : ""}`
+    // (3.99.4) il nome si accorcia, l'età e il letto mai. (dopo la 3.99.4) L'età e il letto hanno la loro riga, sotto il
+    // nome, larga quanto la testata (.ag, fuori dal titolo: a 320 px il titolo è largo 130 px, «101 anni · Codici minori
+    // 14» non ci stava e il letto finiva tagliato). Sempre, su ogni paziente: la testata non salta da uno stato all'altro
+    const ag = p ? [Number.isInteger(p.eta) ? (p.eta === 1 ? "1 anno" : `${p.eta} anni`) : "", p.posto].filter(Boolean) : [];
+    const tit = p ? `<b class="chi"><span class="nm">${p.omonimo ? '<span class="om">⚠ </span>' : ""}${esc(p.nome)}</span></b>${p.prec ? "<small>Episodio precedente</small>" : ""}`
       : suZip ? `<b>${suZip}</b>${S.vista.nome === "dispositivi" && S.coppia && S.pcs.length ? `<small>in uso: ${esc(nomePc(S.coppia))}</small>` : ""}`
       : suPaz ? "" : S.aggiornato && !S.daCopia ? `<small>${nomePc(S.coppia) !== "PC" ? `${esc(nomePc(S.coppia))} · aggiornato` : "Aggiornato"} alle ${hhmm(S.aggiornato)}</small>` : "";
     // (3.99.2: il titolo sta in due righe al più, coi puntini: le parole intere nel title)
@@ -4985,7 +4987,8 @@
     // a una lettera per riga (Dispositivi, dall'iPhone del medico)
     const st = statoPc(), sotto = !!st && (!/\bstpc ok\b/.test(st) || st.includes("<small>"));
     const riga2 = sotto || chip ? `<div class="top2">${sotto ? st : ""}${chip}</div>` : "";
-    return `<header class="top${chip || sotto ? " conaz" : ""}">${sx}${nome}${sotto ? "" : st}${dfBtn}<button class="ico" data-a="menu" aria-label="Altro" aria-expanded="${S.menu}">${ICO.altro}</button>${riga2}
+    const riga1b = ag.length ? `<div class="ag">${ag.map((x) => `<span>${esc(x)}</span>`).join(" · ")}</div>` : "";
+    return `<header class="top${chip || sotto ? " conaz" : ""}">${sx}${nome}${riga1b}${sotto ? "" : st}${dfBtn}<button class="ico" data-a="menu" aria-label="Altro" aria-expanded="${S.menu}">${ICO.altro}</button>${riga2}
       ${S.menu ? `<div class="menu" role="menu">
         <button data-a="stampaPdf" ${stampaNo() ? "disabled" : ""}>${em("📄")}Stampa PDF${staDi() ? ` · ${esc(doveTel() === "stazione" ? staDi() : "PC · locale")}` : ""}${stampaNo() ? ` <small>${esc(stampaNo())}</small>` : ""}</button>
         <button data-a="etichetta">${em("🏷️")}Etichetta</button>

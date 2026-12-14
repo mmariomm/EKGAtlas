@@ -296,9 +296,17 @@ await telCtx.routeWebSocket(/\/ponte\/ws/, (ws) => {
   server.onClose((code, reason) => ws.close(chiusura(code, reason)));
 });
 const testoTel = (t) => t.locator("#app").innerText().catch(() => "");
-// il titolo in testa, riga per riga: il nome e «· età · letto» (3.99.4: due pezzi del titolo, .nm e .ag, che innerText
-// separerebbe con un a capo) in una riga, la riga piccola («Episodio precedente») sotto
-const testaTel = (t) => t.locator(".top .tit").evaluate((el) => (el.children.length ? [...el.children].map((c) => c.innerText.replace(/\s*\n\s*/g, " ").trim()).filter(Boolean).join("\n") : el.innerText)).catch(() => "");
+// il titolo in testa, riga per riga: il nome e «· età · letto» in una riga, la riga piccola («Episodio precedente») sotto.
+// (3.99.4: il nome .nm; dopo la 3.99.4 l'età e il letto stanno nella loro riga della testata, .top > .ag, fuori dal
+// titolo: qui si rimettono accanto al nome, come li dice chi())
+const testaTel = (t) => t.locator("header.top").evaluate((top) => {
+  const el = top.querySelector(".tit");
+  if (!el) return "";
+  const righe = el.children.length ? [...el.children].map((c) => c.innerText.replace(/\s*\n\s*/g, " ").trim()).filter(Boolean) : [el.innerText];
+  const ag = top.querySelector(":scope > .ag");
+  if (ag && righe.length) righe[0] += " · " + ag.innerText.replace(/\s+/g, " ").trim();
+  return righe.join("\n");
+}).catch(() => "");
 async function aspettaTel(t, re, timeout = 20000) {
   const ok = await finche(async () => re.test(await testoTel(t)), timeout);
   return ok ? testoTel(t) : "";
