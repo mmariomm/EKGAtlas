@@ -40,6 +40,10 @@
   const SEG_PRESA_MS = 10 * 60e3;
   const SEG_PARZ_PRIMA = 6 * 60e3, SEG_PARZ_OGNI = 8 * 60e3, SEG_PARZ_MAX = 45 * 60e3, SEG_PARZ_UGUALI = 2;
   const SEG_R_MAX = 60, SEG_F_MAX = 60;
+  // (3.99.4) Un esame «in attesa» guida la rilettura della lista solo fino al suo tempo atteso più un'ora: dopo
+  // (una lastra in ritardo, una richiesta annullata) non si rilegge più niente per lui — la riga sotto il paziente
+  // dice «non più seguito», e ↻ Rileggi resta.
+  const SEG_ATT_OLTRE = 60 * 60e3;
   let SEG_OP = "";                        // il codice dell'operatore della testata di questa pagina
 
   // ---- la parte pura (test/nodo/segue-*.mjs)
@@ -192,11 +196,13 @@
     const o = [...l].sort((a, b) => a - b), m = o.length >> 1;
     return o.length % 2 ? o[m] : (o[m - 1] + o[m]) / 2;
   }
-  // quando un esame in attesa dovrebbe essere pronto (il primo): 0 se niente aspetta
-  function segDovuto(seg, tempi) {
+  // un esame in attesa da troppo (il suo tempo atteso più un'ora): non guida più nessuna lettura
+  const segAttesaFinita = (r, tempi, ora) => r.st === "att" && ora - (r.rp || r.p || 0) > segTempoAtteso(tempi, r.t) * 60e3 + SEG_ATT_OLTRE;
+  // quando un esame in attesa dovrebbe essere pronto (il primo): 0 se niente aspetta (o aspetta da troppo)
+  function segDovuto(seg, tempi, ora = Date.now()) {
     let d = 0;
     for (const r of Object.values((seg && seg.r) || {})) {
-      if (r.st !== "att") continue;
+      if (r.st !== "att" || segAttesaFinita(r, tempi, ora)) continue;
       const t = (r.rp || r.p || 0) + segTempoAtteso(tempi, r.t) * 60e3;
       if (!d || t < d) d = t;
     }
@@ -254,26 +260,29 @@
     if (r.t === "ecg") return nomi.some((x) => /ELETTROCARDIOGRAMM|\bECG\b/i.test(x)) || !nomi.length ? "ECG" : "Consulenza";
     return SEG_NOME[r.t] || "Lab";
   }
-  function segLinea(s, ora = Date.now()) {
+  function segLinea(s, ora = Date.now(), tempi = null) {
     const seg = s && s.seg;
+    // (i tempi veri di questo PC: quando un'attesa è «troppa» — la parte pura li riceve, la pagina li legge)
+    if (!tempi) { try { tempi = typeof store !== "undefined" ? store.get(SEG_TEMPI, {}) : {}; } catch { tempi = {}; } }
     if (!seg || !seg.r) return null;
     const visto = Math.max(seg.visto || 0, 0);
     const att = [], pronti = [];
     for (const r of Object.values(seg.r)) {
       const nome = segEtichetta(r);
-      if (r.st === "att") att.push({ nome, t: r.t, da: r.rp || r.p || 0 });
+      if (r.st === "att") att.push({ nome, t: r.t, da: r.rp || r.p || 0, finita: segAttesaFinita(r, tempi, ora) });
       else if (segPronto(r.st)) pronti.push({ nome, t: r.t, st: r.st, x: r.x || 0, nuovo: (r.x || 0) > visto && (seg.prima || 0) < (r.x || 0) });
     }
     if (!att.length && !pronti.length) return null;
     att.sort((a, b) => a.da - b.da);
     pronti.sort((a, b) => b.x - a.x);
     const parola = (p) => (p.st === "ref" ? (p.t === "img" ? "refertata" : "refertato") : p.t === "img" ? "immagini" : "pronto");
-    const a = att.slice(0, 3).map((x) => `${x.nome}${x.da ? ` (da ${minDa(x.da, ora)} min)` : ""}`);
+    const fine = (x) => (x.finita ? ", non più seguito" : "");
+    const a = att.slice(0, 3).map((x) => `${x.nome}${x.da ? ` (da ${minDa(x.da, ora)} min${fine(x)})` : x.finita ? " (non più seguito)" : ""}`);
     const pr = pronti.slice(0, 3).map((p) => `✓ ${p.nome} ${parola(p)}${p.x ? ` ${hhmm(p.x)}` : ""}`);
     const testo = [att.length ? `in attesa: ${a.join(" · ")}${att.length > 3 ? ` +${att.length - 3}` : ""}` : "", pr.join(" · ")].filter(Boolean).join(" · ");
     const nuovo = pronti.some((p) => p.nuovo);
     const html = `<span class="esl${nuovo ? " nuovo" : ""}" title="${esc(testo)}">${
-      att.length ? `<span class="eslw">in attesa:</span> ${att.slice(0, 3).map((x) => `<span class="eslx es-${SEG_CLASSE[x.t] || "lab"} att">${esc(x.nome)}${x.da ? ` <i>${attesaTesto(minDa(x.da, ora))}</i>` : ""}</span>`).join(" ")}${att.length > 3 ? ` +${att.length - 3}` : ""}` : ""}${
+      att.length ? `<span class="eslw">in attesa:</span> ${att.slice(0, 3).map((x) => `<span class="eslx es-${SEG_CLASSE[x.t] || "lab"} att"${x.finita ? ` title="in attesa da troppo: non più seguito da sé (↻ Rileggi legge sempre)"` : ""}>${esc(x.nome)}${x.da ? ` <i>${attesaTesto(minDa(x.da, ora))}${x.finita ? " · non più seguito" : ""}</i>` : ""}</span>`).join(" ")}${att.length > 3 ? ` +${att.length - 3}` : ""}` : ""}${
       att.length && pronti.length ? `<span class="eslsep">·</span>` : ""}${
       pronti.slice(0, 3).map((p) => `<span class="eslx es-${SEG_CLASSE[p.t] || "lab"} ok${p.nuovo ? " nuovo" : ""}">✓ ${esc(p.nome)} ${parola(p)}${p.x ? ` <i>${hhmm(p.x)}</i>` : ""}</span>`).join(" ")}</span>`;
     return { testo, html, nuovo };
@@ -384,7 +393,7 @@
       const s = statoDi(p.ep), seg = s && s.seg;
       if (!segMio(seg, h)) continue;
       const pend = Object.values(seg.r || {}).filter((r) => r.st === "att").length;
-      miei.push({ ep: p.ep, url: p.url, pend, parz: segParziali(seg, ora), dovuto: segDovuto(seg, tempi),
+      miei.push({ ep: p.ep, url: p.url, pend, parz: segParziali(seg, ora), dovuto: segDovuto(seg, tempi, ora),
         arr: (seg.arr || 0) > (s.letto || 0) ? seg.arr : 0, letto: s.letto || 0 });
     }
     const L = store.get(SEG_LISTA, null);
@@ -400,7 +409,12 @@
   function segueQui(doc, url, pageType) {
     try {
       if (pageType === "login") { segueDi({ pagina: "login" }); return; }
-      SEG_OP = segOperatore(doc);
+      // Una pagina senza la testata («Sei connesso come…»: la finestra Risultati aperta a parte, la pagina della
+      // dimissione, un «Denied») non dice niente di chi è connesso: niente cambia — né chi sei, né il riassunto,
+      // né il «riparto» dopo una pagina inattesa (quello lo dà solo una pagina normale, con la testata).
+      const op = segOperatore(doc);
+      if (!op) return;
+      SEG_OP = op;
       const ep = pageType === "patient" ? findEpisodeId(doc, url) : "";
       // la «Presa in carico» di prima, in questa scheda: la pagina dopo dice chi sei
       const segno = tabStore.get(SEG_PRESA, null);
@@ -459,7 +473,7 @@
     document.addEventListener("keydown", dici, { capture: true, passive: true });
   }
 
-  // ---- le letture che chiede il service worker: una GET, da questa scheda
+  // ---- le letture che chiede il service worker: da questa scheda, contate GET per GET
   const segSA = (u, path) => { try { const x = new URL(u, location.href); return x.origin === location.origin && path.test(x.pathname) && !/[?&](ccsForm|Insert|Delete|Update)=/i.test(x.search) ? x : null; } catch { return null; } };
   function segueUrlBuono(j) {
     if (!j || typeof j.url !== "string") return false;
@@ -469,47 +483,78 @@
     if (j.k === "ref") { const x = segSA(j.url, /Sa4ViewerExtRedirect\.do$/i); return !!x && !!j.id && x.searchParams.get("REFERTO_ID") === j.id; }
     return false;
   }
+  // (3.99.4) UNA lettura alla volta fra TUTTE le schede del gestionale (il segno nella memoria del PC: un segno di
+  // più di 3 minuti è di una scheda chiusa a metà, e non vale), e ogni lettura ha 75 secondi in tutto: allo
+  // scadere la GET in volo si interrompe e nessun'altra parte (il service worker aspetta 90 secondi: quando lui
+  // dice «non ha risposto in tempo», di qui non parte più niente). Così due letture non si sovrappongono mai.
+  const SEG_CORRE = "segue.corre.v1", SEG_CORRE_MS = 3 * 60e3, SEG_SCADENZA = 75e3;
+  // un referto letto da sé: al più 2 passi dopo il rinvio (3 GET), e solo documenti (fetchPdf `stretto`)
+  const SEG_REF_PASSI = 2;
+  // Una risposta che non è la pagina attesa — l'accesso, «Denied», un rinvio fuori dall'ospedale (o la rete che
+  // non arriva), HTTP 401/403/407 — ferma TUTTO «Aggiorna da solo» finché il medico non carica lui una pagina
+  // normale del gestionale (segueQui, con la testata). Mai riprovare contro una sessione scaduta.
+  const segFermati = (perche, req = 1) => ({ ok: false, req, login: true, fermo: true, esito: `${perche}: fermo finché non apri tu una pagina del gestionale` });
+  // (TypeError: solo quello di fetch — la rete, o un rinvio verso un'altra origine che il browser non lascia leggere)
+  const segErroreFerma = (e) => !!e && (((e instanceof TypeError || e.name === "TypeError") && /fetch|network|load failed/i.test(String(e.message || "")))
+    || /fuori dall'ospedale|su un altro server|Sessione scaduta|Non raggiungibile|HTTP 40[137]\b/i.test(String(e.head || e.message || "")));
+  const segGet = (url, conta) => { conta.get++; return fetchDoc(url, { signal: conta.signal }); };
   async function segueEsegui(j) {
     if (LAVORO || PONTE_VALORI || PONTE_CARTELLA || PONTE_TERAPIA || PONTE_ACCETTA || PONTE_LISTA) return { no: "lavoro" };
+    // (una scheda senza la testata — la finestra Risultati aperta a parte — non sa chi è connesso: un'altra scheda)
+    if (!SEG_OP) return { no: "testata" };
     if (classify(document) === "login") return { no: "login", login: true };
     if (staScrivendo(true)) return { no: "scrive" };
     if (motoreOvunque()) return { no: "motore" };
     if (!segueUrlBuono(j)) return { ok: false, req: 0, scarta: true, esito: "indirizzo inatteso: niente letto" };
+    const c = store.get(SEG_CORRE, null), ora = Date.now();
+    if (c && ora - (c.ts || 0) < SEG_CORRE_MS && ora >= (c.ts || 0)) return { no: "corre" };
+    const io = ora.toString(36) + Math.random().toString(36).slice(2, 8);
+    store.set(SEG_CORRE, { ts: ora, io });
+    const ctl = new AbortController();
+    const tid = setTimeout(() => ctl.abort(new DOMException("Timeout", "TimeoutError")), SEG_SCADENZA);
+    const conta = { get: 0, n: 0, max: SEG_REF_PASSI, signal: ctl.signal };
     try {
-      if (j.k === "lista") return await segueLeggiLista(j);
-      if (j.k === "paziente") return await segueLeggiPaziente(j);
-      if (j.k === "ris") return await segueLeggiRis(j);
-      if (j.k === "ref") return await segueLeggiRef(j);
-    } catch (e) { return { ok: false, req: 1, esito: `non riuscita (${String(e?.head || e?.message || e).slice(0, 80)})` }; }
-    return { ok: false, req: 0, scarta: true, esito: "lettura sconosciuta" };
+      if (j.k === "lista") return await segueLeggiLista(j, conta);
+      if (j.k === "paziente") return await segueLeggiPaziente(j, conta);
+      if (j.k === "ris") return await segueLeggiRis(j, conta);
+      if (j.k === "ref") return await segueLeggiRef(j, conta);
+      return { ok: false, req: 0, scarta: true, esito: "lettura sconosciuta" };
+    } catch (e) {
+      const req = Math.max(1, conta.get);
+      if (segErroreFerma(e)) return segFermati(`risposta inattesa (${String(e?.head || e?.message || e).slice(0, 60)})`, req);
+      return { ok: false, req, esito: `non riuscita (${String(e?.head || e?.message || e).slice(0, 80)})` };
+    } finally {
+      clearTimeout(tid);
+      if ((store.get(SEG_CORRE, null) || {}).io === io) store.del(SEG_CORRE);
+    }
   }
-  async function segueLeggiLista(j) {
+  async function segueLeggiLista(j, conta) {
     const prima = store.get(SEG_LISTA, null);
-    const { doc, url } = await fetchDoc(j.url, {});
-    if (classify(doc) === "login") return { ok: false, req: 1, login: true, esito: "il gestionale chiede l'accesso" };
-    if (!eListaArea(doc, url)) return { ok: false, req: 1, esito: "non è arrivata la lista dell'area" };
+    const { doc, url } = await segGet(j.url, conta);
+    if (classify(doc) === "login") return segFermati("il gestionale chiede l'accesso", conta.get);
+    if (!eListaArea(doc, url)) return segFermati("non è arrivata la lista dell'area", conta.get);
     const testa = areaInTesta(doc);
     // (rileggerla non cambia l'area: se la testata dice un'altra area, qualcuno l'ha cambiata — niente si scrive)
-    if (!testa || !prima || !prima.k || testa.k !== prima.k) return { ok: false, req: 1, area: true, esito: "la lista dice un'altra area: niente letto" };
+    if (!testa || !prima || !prima.k || testa.k !== prima.k) return { ok: false, req: conta.get, area: true, esito: "la lista dice un'altra area: niente letto" };
     const r = segRaccogliLista(doc, url, "lettura");
-    if (!r) return { ok: false, req: 1, esito: "la lista non si legge (manca il diario delle icone)" };
-    return { ok: true, req: 1, esito: `lista letta: ${r.n} pazienti${r.arrivi ? `, ${r.arrivi} arrivi` : ", niente di nuovo"}${r.saltate ? `, ${r.saltate} righe saltate` : ""}` };
+    if (!r) return { ok: false, req: conta.get, esito: "la lista non si legge (manca il diario delle icone)" };
+    return { ok: true, req: conta.get, esito: `lista letta: ${r.n} pazienti${r.arrivi ? `, ${r.arrivi} arrivi` : ", niente di nuovo"}${r.saltate ? `, ${r.saltate} righe saltate` : ""}` };
   }
-  async function segueLeggiPaziente(j) {
+  async function segueLeggiPaziente(j, conta) {
     const s0 = statoDi(j.ep);
     // (letta dopo l'arrivo — da lui, dal telefono, da un'altra lettura: non si rilegge)
     if (s0 && (s0.letto || 0) >= (j.dal || 0) && j.dal) return { ok: true, req: 0, saltato: true, esito: "già letta dopo l'arrivo", poi: await segueCosaManca(j.ep, null, "").catch(() => []) };
-    const { doc, url } = await fetchDoc(j.url, {});
-    if (classify(doc) === "login") return { ok: false, req: 1, login: true, esito: "il gestionale chiede l'accesso" };
+    const { doc, url } = await segGet(j.url, conta);
+    if (classify(doc) === "login") return segFermati("il gestionale chiede l'accesso", conta.get);
     const ep = findEpisodeId(doc, url);
     if (classify(doc) === "patient" && ep && ep !== j.ep) {
       segnaErrore("aggiorna da solo", { motivo: "la pagina letta è di un altro episodio", chiesto: j.ep, avuto: ep });
-      return { ok: false, req: 1, altro: true, esito: "ERRORE: la pagina è di un altro episodio — paziente tolto dalle letture da sé per il turno" };
+      return { ok: false, req: conta.get, altro: true, esito: "ERRORE: la pagina è di un altro episodio — paziente tolto dalle letture da sé per il turno" };
     }
-    if (classify(doc) !== "patient" || ep !== j.ep) return { ok: false, req: 1, esito: "il gestionale non ha dato la pagina del paziente" };
+    if (classify(doc) !== "patient" || ep !== j.ep) return segFermati("il gestionale non ha dato la pagina del paziente", conta.get);
     leggiStatoPagina(j.ep, doc, url);
     const poi = await segueCosaManca(j.ep, doc, url);
-    return { ok: true, req: 1, poi, esito: `pagina letta; da leggere: ${poi.filter((x) => x.k === "ris").length} finestre Risultati, ${poi.filter((x) => x.k === "ref").length} referti` };
+    return { ok: true, req: conta.get, poi, esito: `pagina letta; da leggere: ${poi.filter((x) => x.k === "ris").length} finestre Risultati, ${poi.filter((x) => x.k === "ref").length} referti` };
   }
   // Che cosa la copia di questo PC non ha ancora, della pagina appena letta: le finestre Risultati non lette
   // (né da noi, né da una lettura riuscita con questa firma del laboratorio; una letta a metà la rilegge il
@@ -539,25 +584,74 @@
     if (!ris.length && lab.ok && prima.lab !== firma && es.some((e) => e.kind === "valori")) labLetto(ep, firma);
     return poi;
   }
-  async function segueLeggiRis(j) {
+  // ---- CHI È, in una lettura da sé (3.99.4). Una lettura da sé gira in una scheda che può mostrare un ALTRO
+  // paziente: niente della sua identità viene dalla pagina di quella scheda (nomeInPagina, la sua chiave). Viene
+  // dal LAVORO: l'episodio per cui è stata chiesta, e il nome che l'elenco dei pazienti (la lista dell'area, la
+  // sua pagina) ha dato a quell'episodio. La scheda clinica in cui va: quella già legata all'episodio (p.pk,
+  // segnaChiave); se no quella che viene dall'episodio — il codice fiscale della finestra, se no il suo nome.
+  // Mai «nome:» della pagina aperta. Un dubbio: niente si scrive, e il perché.
+  function segChiaveLettura(p, cf) {
+    const nome = normNome(p && p.name);
+    if (!p || !nome) return { no: "l'episodio non ha un nome nell'elenco dei pazienti" };
+    const pk = String(p.pk || "");
+    if (cf) {
+      if (pk.startsWith("cf:") && pk !== "cf:" + cf) return { no: "il codice fiscale della finestra non è quello della scheda dell'episodio" };
+      return { chiave: "cf:" + cf, nome: String(p.name).trim() };
+    }
+    if (pk.startsWith("cf:")) return { chiave: pk, nome: String(p.name).trim() };
+    if (pk && pk !== "nome:" + nome) return { no: "la scheda dell'episodio porta un altro nome" };
+    return { chiave: "nome:" + nome, nome: String(p.name).trim() };
+  }
+  // Una lettura da sé si AGGIUNGE a una scheda salvata, mai la sostituisce: solo se la scheda è di questo paziente
+  // con certezza — letta per lo stesso episodio (ep o epRis), o con lo stesso codice fiscale e un nome in comune —
+  // e niente la contraddice (un altro codice fiscale, un nome che non c'entra). Se no: false, e niente si scrive.
+  function segStessaScheda(vecchio, ep, cf, nome) {
+    if (!vecchio) return true;
+    if (vecchio.cf && cf && vecchio.cf !== cf) return false;
+    const suo = chiavePaziente(vecchio.paziente);
+    if (!nomiCompatibili(suo, { nome })) return false;
+    if (String(vecchio.ep || "") === String(ep) || String(vecchio.epRis || "") === String(ep)) return true;
+    return !!(vecchio.cf && cf && vecchio.cf === cf && suo && normNome(nome));
+  }
+  // il dubbio sull'identità: nel registro degli errori (solo numeri, mai il nome), e il paziente esce dalle letture da sé
+  function segDubbio(j, perche, req) {
+    segnaErrore("identita", { ts: Date.now(), ep: String(j.ep), accesso: String(j.a || j.id || ""), da: "aggiorna da solo", motivo: perche });
+    return { ok: false, req, altro: true, esito: `ERRORE: ${perche} — niente salvato, paziente tolto dalle letture da sé per il turno` };
+  }
+  async function segueLeggiRis(j, conta) {
     const s = statoDi(j.ep), m = s?.seg?.ris?.[j.a];
     // (letta da poco da qualcun altro, e completa: niente)
     if (m && !m.parz && !j.parz) return { ok: true, req: 0, saltato: true, esito: "finestra Risultati già letta", ...segRisDopo(j) };
     if (j.parz && m && Date.now() - (m.ts || 0) < SEG_PARZ_PRIMA - 30e3) return { ok: true, req: 0, saltato: true, esito: "finestra Risultati appena letta da un'altra parte", ...segRisDopo(j) };
-    const { doc } = await fetchDoc(j.url, {});
-    if (classify(doc) === "login") return { ok: false, req: 1, login: true, esito: "il gestionale chiede l'accesso" };
+    // chi è: dal lavoro, prima di chiedere niente
+    const p = tuttiPazienti().find((x) => x && x.ep === j.ep);
+    if (!p || !normNome(p.name)) return { ok: false, req: 0, scarta: true, esito: "non so di chi è l'episodio: niente letto" };
+    const { doc } = await segGet(j.url, conta);
+    if (classify(doc) === "login") return segFermati("il gestionale chiede l'accesso", conta.get);
+    // (una finestra Risultati è una tabella del gestionale, anche senza valori: senza nemmeno quella è un'altra pagina)
+    if (!doc.querySelector("td.AFCDataTD")) return segFermati("non è arrivata una finestra Risultati", conta.get);
     const { rows, scartate } = parseRisultati(doc);
-    if (!rows.length) return { ok: false, req: 1, esito: "la finestra Risultati non ha valori" };
+    if (!rows.length) return { ok: false, req: conta.get, esito: "la finestra Risultati non ha valori" };
     const cf = cfImpronta(doc);
+    const id = segChiaveLettura(p, cf);
+    if (id.no) return segDubbio(j, id.no, conta.get);
     // (la data e il nome del prelievo come li dava la pagina: il passo dell'arrivo li porta, una rilettura li ritrova)
     const meta = { id: j.a, url: j.url, label: "", exams: [], when: "", ts: 0, rid: "", ...(j.meta && typeof j.meta === "object" ? j.meta : m?.meta || {}), id: j.a, url: j.url };
-    // (l'episodio: le letture dello stesso episodio si sommano nella scheda — unisciStorico, 3.98.7)
-    const t = prelievoComeTabella({ ...meta, ep: j.ep }, rows, cf, scartate);
-    const chiave = t ? chiaveArchivio(t) : "";
-    if (chiave && chiave !== "nome:") { segnaChiave(j.ep, chiave); await mettiInScheda(chiave, t).catch(() => {}); }
+    // (l'episodio: le letture dello stesso episodio si sommano nella scheda — unisciStorico, 3.98.7; il nome: dal lavoro)
+    const t = prelievoComeTabella({ ...meta, ep: j.ep, nome: id.nome }, rows, cf, scartate);
+    if (!t) return { ok: false, req: conta.get, esito: "la finestra Risultati non ha valori" };
+    let rifiutata = false;
+    const r = await mettiInScheda(id.chiave, t, (vecchio, nuovo) => {
+      if (segStessaScheda(vecchio, j.ep, cf, id.nome)) return vecchio ? fondiStorico(vecchio, nuovo) : nuovo;
+      rifiutata = true;
+      return null;   // (niente si scrive: putStorico senza dati non tocca la scheda)
+    }).catch(() => null);
+    if (rifiutata) return segDubbio(j, "la scheda salvata sotto quella chiave è di un altro episodio o di un altro paziente", conta.get);
+    if (!r || !r.ok) return { ok: false, req: conta.get, esito: "finestra Risultati letta ma non salvata" };
+    segnaChiave(j.ep, id.chiave);
     segRisLetto(j.ep, j.a, rows, j.url, meta);
     const parz = statoDi(j.ep)?.seg?.ris?.[j.a]?.parz;
-    return { ok: true, req: 1, esito: `finestra Risultati letta: ${rows.length} valori${parz ? ", a metà" : ", completa"}`, ...segRisDopo(j) };
+    return { ok: true, req: conta.get, esito: `finestra Risultati letta: ${rows.length} valori${parz ? ", a metà" : ", completa"}`, ...segRisDopo(j) };
   }
   // dopo l'ultima finestra del giro: il laboratorio è letto (la firma della pagina), nessuno lo rilegge
   function segRisDopo(j) {
@@ -570,41 +664,50 @@
     }
     return {};
   }
-  async function segueLeggiRef(j) {
+  async function segueLeggiRef(j, conta) {
     if (!riprovaDaSolo(j.ep, j.id)) return { ok: true, req: 0, saltato: true, esito: "referto già provato: solo a mano" };
     const lr = (await ask({ t: "listRef", ep: j.ep, ids: [j.id] }).catch(() => null)) || {};
     if ((lr.cached || {})[j.id]) return { ok: true, req: 0, saltato: true, esito: "referto già salvato" };
+    // chi è: dal lavoro (l'episodio, e il nome e la chiave che l'elenco dei pazienti gli dà), mai dalla pagina aperta
+    const p = tuttiPazienti().find((x) => x && x.ep === j.ep);
+    if (!p || !normNome(p.name)) return { ok: false, req: 0, scarta: true, esito: "non so di chi è l'episodio: niente letto" };
     const e = { id: j.id, url: j.url, sistema: j.sistema || "", label: j.label || "", when: j.when || "" };
     let buf;
-    try { buf = await (await fetchPdf(j.url, {})).blob.arrayBuffer(); } catch (err) {
-      if (err && err.portale) { segnaPortale(e); return { ok: true, req: 1, finito: true, esito: "il referto sta nel portale: si legge aprendo il paziente" }; }
+    // (`stretto`: solo il rinvio della pagina e poi documenti — mai un link, un modulo, uno script; ogni GET contata in `conta`)
+    try { buf = await (await fetchPdf(j.url, { signal: conta.signal, stretto: true, budget: conta })).blob.arrayBuffer(); } catch (err) {
+      if (err && err.portale) { segnaPortale(e); return { ok: true, req: Math.max(1, conta.get), finito: true, esito: "il referto sta nel portale: si legge aprendo il paziente" }; }
       segnaFallito(j.ep, j.id);
       throw err;
     }
-    const p = tuttiPazienti().find((x) => x.ep === j.ep) || {};
     const cfImp = String(p.pk || "").startsWith("cf:") ? p.pk.slice(3) : "";
     const righe = ((await testoPdf(buf).catch(() => null)) || {}).righe || [];
     const id = righe.length ? identitaReferto(righe, { cf: "", cfImp, nome: p.name || "", nascita: "" }) : { esito: "vuoto" };
     if (id.esito === "altro") {
       segnaFallito(j.ep, j.id, { altro: true });
       segnaErrore("identita", { ts: Date.now(), ep: String(j.ep), referto: j.id, via: id.via || "", da: "aggiorna da solo" });
-      return { ok: true, req: 1, finito: true, esito: "ERRORE GRAVE: il PDF è di un altro paziente — non tenuto" };
+      return { ok: true, req: conta.get, finito: true, esito: "ERRORE GRAVE: il PDF è di un altro paziente — non tenuto" };
     }
     const res = await ask({ t: "cacheRef", id: j.id, ep: j.ep, pk: p.pk || "", data: bufB64(buf), size: buf.byteLength });
-    if (!(res && res.ok)) return { ok: false, req: 1, esito: `referto non salvato (${(res && res.why) || "memoria"})` };
+    if (!(res && res.ok)) return { ok: false, req: conta.get, esito: `referto non salvato (${(res && res.why) || "memoria"})` };
     if (buf.byteLength) ask({ t: "chiRef", id: j.id, ep: j.ep, chi: id.esito === "ok" ? "ok" : id.esito === "vuoto" ? "vuoto" : "nv", size: buf.byteLength }).catch(() => {});
     togliFallito(j.ep, j.id);
-    // il testo di un ECG o di una radiografia nella scheda del paziente: aprendolo è già lì
+    // il testo di un ECG o di una radiografia nella scheda del paziente: aprendolo è già lì — solo nella scheda di
+    // questo episodio (segStessaScheda), mai in quella di un omonimo
     if (righe.length && testoAuto(e)) {
       const mostra = refertoMostrato(e, righe, { nome: p.name || "" });
-      const chiave = p.pk || (normNome(p.name) ? "nome:" + normNome(p.name) : "");
-      if (mostra.length && chiave && chiave !== "nome:") {
-        const vuota = { paziente: { idMPI: "", cognome: "", nome: p.name || "" }, cf: cfImp, periodo: "", date: [], righe: [], scartate: [], letto: Date.now() };
-        await mettiInScheda(chiave, null, (vecchio) => refertoInScheda(vecchio, vuota, { id: j.id, quando: j.when || "", titolo: shortLabel(j.label || ""),
-          sistema: j.sistema || "", testo: mostra.slice(0, 200).join("\n").slice(0, 20000), mostrato: true, letto: Date.now(), verificato: id.esito === "ok", ep: String(j.ep) })).catch(() => {});
+      const chiave = p.pk || "nome:" + normNome(p.name);
+      if (mostra.length && chiave !== "nome:") {
+        const vuota = { paziente: { idMPI: "", cognome: "", nome: p.name || "" }, cf: cfImp, epRis: String(j.ep), periodo: "", date: [], righe: [], scartate: [], letto: Date.now() };
+        let rifiutata = false;
+        await mettiInScheda(chiave, null, (vecchio) => {
+          if (!segStessaScheda(vecchio, j.ep, cfImp, p.name)) { rifiutata = true; return null; }
+          return refertoInScheda(vecchio, vuota, { id: j.id, quando: j.when || "", titolo: shortLabel(j.label || ""),
+            sistema: j.sistema || "", testo: mostra.slice(0, 200).join("\n").slice(0, 20000), mostrato: true, letto: Date.now(), verificato: id.esito === "ok", ep: String(j.ep) });
+        }).catch(() => {});
+        if (rifiutata) segnaErrore("identita", { ts: Date.now(), ep: String(j.ep), referto: j.id, da: "aggiorna da solo", motivo: "testo del referto non messo in una scheda di un altro episodio" });
       }
     }
-    return { ok: true, req: 1, esito: `referto salvato${id.esito === "ok" ? " (intestazione verificata)" : ""}` };
+    return { ok: true, req: conta.get, esito: `referto salvato${id.esito === "ok" ? " (intestazione verificata)" : ""}` };
   }
   function segueAscolta() {
     try {

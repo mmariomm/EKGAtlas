@@ -40,7 +40,9 @@
     // se nello stesso prelievo dice un altro numero di quella del laboratorio, le righe restano due)
     [/^(?:poct\s+)?creatinin/i, "Cr"], [/^azotemia|^urea/i, "Az"], [/^sodio|^na\b/i, "Na"], [/^potassio|^k\b/i, "K"],
     [/^cloro|^cl\b/i, "Cl"], [/calcio ioniz/i, "Ca++"], [/^calcio/i, "Ca"], [/^magnesio/i, "Mg"],
-    [/^glucosio|glicemia/i, "Glu"], [/proteina c reattiva|^pcr\b/i, "PCR"], [/procalcitonin/i, "PCT"],
+    // (la PCR — proteina C reattiva — non è la «PCR» di un test molecolare: «PCR SARS-CoV-2», «PCR HSV DNA»… restano
+    // per esteso, mai nella riga della proteina C reattiva)
+    [/^glucosio|glicemia/i, "Glu"], [/proteina c reattiva|^pcr\b(?![\s\S]*(?:sars|covid|\bcov\b|virus|viral|\bdna\b|\brna\b|molecol|real[\s-]?time|influenz|\brsv\b|\bhsv\b|\bcmv\b|\bebv\b|\bhiv\b|\bhbv\b|\bhcv\b|tampone|genom|multiplex|batter))/i, "PCR"], [/procalcitonin/i, "PCT"],
     [/troponina/i, "Trop"], [/d.?dimero/i, "DD"], [/^inr/i, "INR"], [/^pt\b|protrombin/i, "PT"],
     // il rapporto del PTT è un'altra grandezza dei secondi: con la stessa
     // sigla le due righe finivano scritte per esteso, e sembravano un doppione
@@ -118,7 +120,31 @@
   const eEga = (esame) => /EMOGAS|\bEGA\b/i.test(String(esame || ""));
   const ORDINE_EGA = ["pH", "pCO2", "pO2", "HCO3", "BE", "Lac", "SatO2", "Hb", "Ht", "Na", "K", "Cl", "Ca++", "Glu",
     "AG", "ctCO2", "ctO2", "COHb", "MetHb", "FCOHb", "FO2Hb", "HHb", "Shunt", "EGA"];
+  // (3.99.4) IL MATERIALE di una riga, dall'esame che l'ha prodotta: le urine («ESAME URINE», «urine»), il liquor,
+  // un liquido di versamento, le feci. «Leucociti», «Emoglobina», «Glucosio», «pH» dell'esame urine scritti SENZA
+  // il prefisso «U-» non sono quelli del sangue: un pH delle urine letto come pH del sangue è un errore clinico.
+  // Prendono il campione come se l'avessero scritto (U·GB, U·pH… come «U-pH» del portale). Un pacchetto di esami
+  // di materiali diversi non dice di quale è la riga: «?», una riga a sé (due righe, mai una fusa).
+  const MATERIALI = [[/URIN/i, "U"], [/LIQUOR|\bLCR\b/i, "LCR"], [/LIQUID|VERSAMENT|PLEUR|ASCIT|SINOVI|PERITON/i, "LIQ"], [/\bFECI\b|FECAL/i, "FEC"]];
+  function materialeDi(esame) {
+    const parti = String(esame || "").split(/[;,\n+]|\s[-–]\s/).map((x) => x.trim()).filter(Boolean);
+    if (!parti.length) return "";
+    const m = parti.map((p) => (MATERIALI.find(([re]) => re.test(p)) || [null, ""])[1]);
+    if (m.every((x) => x === m[0])) return m[0];
+    return m.some(Boolean) ? "?" : "";
+  }
+  // la sigla nel suo materiale: «pH» dell'esame urine → «U·pH»; una sigla che porta già il campione resta com'è
+  function siglaIn(nome, esame) {
+    const sg = sigla(nome), mat = materialeDi(esame);
+    return mat && mat !== "?" && !String(sg).includes("·") && siglaCurata(nome) ? mat + "·" + sg : sg;
+  }
+  // un test molecolare (PCR di un virus, di un batterio): mai la proteina C reattiva
+  const MOLECOLARE = /SARS|COVID|\bCOV\b|CORONAVIRUS|VIRUS|VIRAL|\bDNA\b|\bRNA\b|MOLECOL|REAL[\s-]?TIME|INFLUENZ|\bRSV\b|\bHSV\b|\bCMV\b|\bEBV\b|\bHIV\b|\bHBV\b|\bHCV\b|TAMPONE|GENOM|MULTIPLEX|BATTER/i;
+  const eMolecolare = (nome, esame) => sigla(nome) === "PCR" && (MOLECOLARE.test(String(nome || "")) || MOLECOLARE.test(String(esame || "")));
   function sezioneRiga(r, sg = sigla(r.nome)) {
+    if (eMolecolare(r.nome, r.esame)) return [ALTRI, 900];
+    const sgm = siglaIn(r.nome, r.esame);
+    if (sgm !== sg && String(sgm).includes("·")) return sezioneDi(sgm);
     const [sez, ord] = eEga(r.esame) && !String(sg).includes("·") ? ["Emogas", 0] : sezioneDi(sg);
     if (sez !== "Emogas") return [sez, ord];
     const i = ORDINE_EGA.indexOf(sg);
@@ -343,14 +369,18 @@
   // presentazione (presentaLab, etichettaRiga): lo stesso analita ha lo stesso nome, lo stesso gruppo e la
   // stessa unità prima e dopo ogni lettura.
   const umRiga = (r) => String(((r && r.valori) || []).find((v) => v && v.um)?.um || "").trim();
+  // (3.99.4) …e il MATERIALE: l'esame urine (U·pH, U·GB), il liquor, un versamento (materialeDi); un pacchetto di
+  // materiali diversi «|?», a sé. Un test molecolare («PCR» di un virus) non è la proteina C reattiva: per esteso.
+  // La troponina I e la T restano una riga (un ospedale, un dosaggio), col nome che il laboratorio le dà (etichettaRiga).
   function chiaveAnalita(nome, esame, um = "") {
     const n = String(nome || "").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
     if (!n) return "";
     const ega = eEga(esame) ? "|ega" : "";
-    if (!siglaCurata(n)) return "n:" + valKey(n) + ega;
-    const sg = sigla(n);
-    const pct = FORMULA.has(sg) && (/%/.test(n) || String(um || "").trim() === "%");
-    return "s:" + sg + (pct ? "|%" : "") + ega;
+    const mat = materialeDi(esame);
+    if (!siglaCurata(n) || eMolecolare(n, esame)) return "n:" + valKey(n) + ega + (mat ? "|" + mat : "");
+    const sg = siglaIn(n, esame);
+    const pct = FORMULA.has(sigla(n)) && (/%/.test(n) || String(um || "").trim() === "%");
+    return "s:" + sg + (pct ? "|%" : "") + ega + (mat === "?" ? "|?" : "");
   }
   // (3.98.7) Il secondo valore, quando le due fonti non coincidono: «portale 12.2↑» — sempre in vista, mai solo
   // in un tooltip, finché una registrazione vera non dice quale delle due vale (la finestra è «parziale»).
@@ -364,7 +394,13 @@
   function etichettaRiga(r, ambS) {
     if (r.etichetta) return r.etichetta;
     const nome = String(r.nome || "").replace(/\s+/g, " ").trim();
-    if (!rigaGrezza(r, ambS)) return sigla(nome);
+    // (la troponina: il nome che il laboratorio le dà — «Troponina I hs», «Troponina T hs» — mai solo «Trop»)
+    if (!rigaGrezza(r, ambS) && sigla(nome) === "Trop") return nome;
+    // (un test molecolare: per esteso, con il suo esame se il nome da solo dice «PCR»)
+    if (eMolecolare(nome, r.esame)) return MOLECOLARE.test(nome) ? nome : `${nome} · ${String(r.esame || "").replace(/\s+/g, " ").trim().slice(0, 40)}`;
+    // (un pacchetto di materiali diversi — emocromo ed esame urine — non dice di quale è la riga: il nome e il pacchetto)
+    if (materialeDi(r.esame) === "?") return `${nome} (${String(r.esame || "").replace(/\s+/g, " ").trim().slice(0, 50)})`;
+    if (!rigaGrezza(r, ambS)) return siglaIn(nome, r.esame);
     return nome + (eEga(r.esame) && ambS && ambS.has(chiaveAmbigua(r)) ? " (EGA)" : "");
   }
 
