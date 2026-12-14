@@ -58,6 +58,11 @@ $processi = New-Object System.Collections.ArrayList
 
 $envPrima = @{}
 foreach ($k in 'LOCALAPPDATA', 'TEMP', 'TMP', 'PSA_PROVA_SENZA_CHROME', 'PSA_NOME', 'PSA_TIENI', 'PSA_PROVA_FERMA', 'PSExecutionPolicyPreference') { $envPrima[$k] = [Environment]::GetEnvironmentVariable($k) }
+# (dopo la 3.99.4) Giù un processo e tutto il suo albero. taskkill /T può dire «could not be terminated» per un figlio che
+# sta già uscendo da solo: con $ErrorActionPreference = 'Stop' quella riga su stderr diventava un errore che fermava la
+# prova intera (successo una volta, in CI, a metà degli aggiornamenti uccisi). Qui non si ferma niente: chi deve sapere
+# se il processo è finito lo guarda dopo (WaitForExit).
+function GiuAlbero([int]$id) { try { $ErrorActionPreference = 'Continue'; & taskkill.exe /T /F /PID $id 2>&1 | Out-Null } catch { } }
 function Ambiente([hashtable]$a) { foreach ($k in $a.Keys) { [Environment]::SetEnvironmentVariable($k, $a[$k]) } }
 
 # ---- gli attrezzi ----------------------------------------------------------------------------------------------
@@ -73,7 +78,7 @@ function Lancia([string]$cmd, [int]$secondi = 240, [hashtable]$amb = @{}) {
   $p = [Diagnostics.Process]::Start($si)
   $p.StandardInput.Close()
   $o = $p.StandardOutput.ReadToEndAsync(); $e = $p.StandardError.ReadToEndAsync()
-  if (-not $p.WaitForExit($secondi * 1000)) { & taskkill.exe /T /F /PID $p.Id 2>&1 | Out-Null; return [pscustomobject]@{ codice = -1; testo = "(fermato dopo $secondi s) " } }
+  if (-not $p.WaitForExit($secondi * 1000)) { GiuAlbero $p.Id; return [pscustomobject]@{ codice = -1; testo = "(fermato dopo $secondi s) " } }
   $null = $o.Wait(30000); $null = $e.Wait(30000)
   [pscustomobject]@{ codice = $p.ExitCode; testo = [string]$o.Result + [string]$e.Result }
 }
@@ -90,7 +95,7 @@ function Script([string]$file, [string[]]$argomenti, [hashtable]$amb = @{}, [swi
   $p = [Diagnostics.Process]::Start($si)
   $p.StandardInput.Close()
   $o = $p.StandardOutput.ReadToEndAsync(); $e = $p.StandardError.ReadToEndAsync()
-  if (-not $p.WaitForExit(120000)) { & taskkill.exe /T /F /PID $p.Id 2>&1 | Out-Null }
+  if (-not $p.WaitForExit(120000)) { GiuAlbero $p.Id }
   $null = $o.Wait(30000); $null = $e.Wait(30000)
   [pscustomobject]@{ codice = $p.ExitCode; testo = [string]$o.Result + [string]$e.Result }
 }
@@ -126,9 +131,9 @@ function Chiedi([string]$json, [string]$origine = $COMPLETA, [int]$secondi = 90,
     try { $risposta = [Text.Encoding]::UTF8.GetString($buf, 0, $letti) | ConvertFrom-Json } catch { }
   }
   $ucciso = $false
-  if ($Uccidi -and -not $p.HasExited -and -not $risposta) { & taskkill.exe /T /F /PID $p.Id 2>&1 | Out-Null; $ucciso = $true }
+  if ($Uccidi -and -not $p.HasExited -and -not $risposta) { GiuAlbero $p.Id; $ucciso = $true }
   try { $p.StandardInput.Close() } catch { }
-  if (-not $p.WaitForExit(60000)) { & taskkill.exe /T /F /PID $p.Id 2>&1 | Out-Null }
+  if (-not $p.WaitForExit(60000)) { GiuAlbero $p.Id }
   [pscustomobject]@{ r = $risposta; s = ((Get-Date) - $t0).TotalSeconds; ucciso = $ucciso; err = $(if ($err.Wait(5000)) { $err.Result } else { '' }) }
 }
 function ZipMessaggio([string]$zip, [string]$versione) { '{"t":"aggiorna","versione":"' + $versione + '","zip":"' + [Convert]::ToBase64String([IO.File]::ReadAllBytes($zip)) + '"}' }
@@ -257,7 +262,7 @@ try {
   Start-Sleep -Seconds 1
   $a = Chiedi $msg
   Check ($a.r -and $a.r.ok -and (Albero $EST) -eq $alberoN -and (Albero $PRIMA) -eq $alberoV -and -not (Test-Path -LiteralPath (Join-Path $CASA 'aggiornamento.a-meta'))) "cartella in uso: aggiornata copiandoci sopra, identica alla nuova (qr.js via), la vecchia in estensione.prima (got $($a.r | ConvertTo-Json -Compress))"
-  & taskkill.exe /T /F /PID $blocco.Id 2>&1 | Out-Null; Start-Sleep -Seconds 1
+  GiuAlbero $blocco.Id; Start-Sleep -Seconds 1
   Rimetti
   $blocco = Start-Process -FilePath $env:ComSpec -ArgumentList '/c', 'ping -n 300 127.0.0.1 >nul' -WorkingDirectory (Join-Path $EST 'pdfjs') -WindowStyle Hidden -PassThru
   $null = $processi.Add($blocco)
@@ -265,7 +270,7 @@ try {
   $a = Chiedi $msg -ferma 'sopra'
   $c = Chiedi '{"t":"chi"}'
   Check (-not $a.r -and $c.r -and $c.r.estensione -eq $vNuova -and (Albero $EST) -eq $alberoN -and -not (Test-Path -LiteralPath (Join-Path $CASA 'aggiornamento.a-meta'))) "cartella in uso e ucciso prima di copiarci sopra: al prossimo avvio la copia si rifà, intera (got $($c.r | ConvertTo-Json -Compress))"
-  & taskkill.exe /T /F /PID $blocco.Id 2>&1 | Out-Null; Start-Sleep -Seconds 1
+  GiuAlbero $blocco.Id; Start-Sleep -Seconds 1
   # uccisi a caso, dall'avvio a quasi la fine: dopo, al prossimo avvio, una versione intera, la vecchia o la nuova
   $esiti = @()
   foreach ($frazione in 0.1, 0.25, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95) {
@@ -403,7 +408,7 @@ try {
   Write-Host "ERRORE della prova: $($_.Exception.Message) ($($_.InvocationInfo.PositionMessage))" -ForegroundColor Red
 } finally {
   Ambiente $envPrima
-  foreach ($p in $processi) { try { & taskkill.exe /T /F /PID $p.Id 2>&1 | Out-Null } catch { } }
+  foreach ($p in $processi) { GiuAlbero $p.Id }
   foreach ($l in $collegamenti) { try { Scollega $l } catch { } }
   foreach ($k in $CHIAVI) { if (Test-Path -Path $k) { Remove-Item -Path $k -Recurse -Force } }
   Check (-not (Chiavi)) 'alla fine: le due chiavi HKCU non ci sono'
