@@ -247,7 +247,7 @@ toglie da Chrome** (`chrome.management.uninstallSelf`, senza dialogo), anche se 
 dice di no. L'aiutante accetta quella domanda solo da quell'ID (e, dalla 3.97.0, da quello della build
 intera, per «Disinstalla» dal telefono): `host.cmd` gli passa l'origine che Chrome dà a ogni chiamata. Nient'altro: né la cronologia del browser, né i registri di Windows.
 Com'è andata la cancellazione si annota in `%TEMP%\psassist-disinstalla.log` (fuori dalla cartella che va via;
-nessun dato di pazienti). Rilanciare l'installazione cambia nome e scelta, e rifà l'ora (anche con uno zip più vecchio
+nessun dato di pazienti): una riga «inizio» prima di cancellare, e l'esito («tolta» o «NON tolta») alla fine. Rilanciare l'installazione cambia nome e scelta, e rifà l'ora (anche con uno zip più vecchio
 di quella installata: l'estensione resta, `installata.json` no). Senza `"scade"` (un'installazione di prima) le 20:30 si
 contano da `"quando"`; senza `installata.json` (l'estensione caricata senza `installa.cmd`) dalla prima volta che gira
 questa versione; una stazione della 3.99.3 che si aggiorna tiene l'ora che aveva (12 ore dall'installazione). **Il limite:** serve Chrome aperto. Se alla scadenza Chrome è chiuso (o il PC è

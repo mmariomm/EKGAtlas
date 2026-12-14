@@ -162,6 +162,9 @@ if ($Togli) {
   } catch { $no = "non riesco a guardare dentro $tolgo ($($_.Exception.Message))" }
   if ($no) { Fine $false "non cancello niente: $no. Guarda che cosa c'è e toglila a mano." }
   if ($Controlla) { Write-Host 'Controlli passati: si può togliere.'; exit 0 }
+  # (dopo la 3.99.4) Una riga prima di cancellare, l'esito («tolta» o «NON tolta», da Fine) dopo: fra le due passa il giro
+  # dei file temporanei, e il registro non deve tacere su una disinstallazione in corso.
+  AnnotaTogli "inizio: controlli passati, tolgo $tolgo e le due chiavi"
   # (ogni pezzo per conto suo, e ogni errore detto: quello che non va via lo dice anche il controllo, sotto)
   $errori = @()
   foreach ($k in $CHIAVI) { try { if (Test-Path -Path $k) { Remove-Item -Path $k -Recurse -Force } } catch { $errori += "$k ($($_.Exception.Message))" } }
