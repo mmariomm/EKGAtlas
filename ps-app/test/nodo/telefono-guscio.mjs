@@ -169,6 +169,11 @@ console.log("\nla barra «Nuova versione pronta»: mai da sé, mai sopra il test
   campi.push({ value: "dolore toracico da" });
   check(f.barraNuova() === "", "…o scritto in un campo (la cartella, il quesito)");
   campi.length = 0;
+  S.tf = { ep: "E1", val: {}, toccati: new Set(["SOMMINISTRAZIONE_VIA"]), stato: "" };
+  check(f.barraNuova() === "", "…o una scatola della Terapia toccata (anche solo la tendina della via: nessun campo di testo pieno)");
+  S.tf = { ep: "E1", val: {}, toccati: new Set(), stato: "" };
+  check(/Nuova versione pronta/.test(f.barraNuova()), "…il foglio della Terapia aperto ma non toccato: la barra c'è");
+  S.tf = null;
   S.attese.set(1, { msg: { cmd: "ordina", rq: "x" } });
   check(f.barraNuova() === "", "con un invio in corso: niente barra");
   S.attese.clear();
