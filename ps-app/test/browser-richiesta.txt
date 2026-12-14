@@ -47,3 +47,4 @@ richiesta 2026-12-14 (3.99.3, secondo giro: la stazione col suo ripetitore, ext-
 richiesta 2026-12-14 (3.99.3, terzo giro: ext-mini con la stazione riaperta, ext-stazione col trascinamento nello schermo)
 richiesta 2026-12-14 (3.99.3, quarto giro: ext-mini senza ponteAvvia nella Stampa Infermeria, il foglio di stile della pagina d'esempio fuori dal conto)
 richiesta 2026-12-14 (3.99.4: le quattro revisioni e Windows uniti — terapia a scatole e coda del telefono, Tabella, Stampa Infermeria, le 20:30)
+richiesta 2026-12-14 (3.99.4, secondo giro: l'avvio non aspetta chiQui — gli ordini oltre il carrello —, ⋯ → Terapia con farmacoTesto, tasti con la Dose che segue)
