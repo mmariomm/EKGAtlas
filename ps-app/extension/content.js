@@ -69,7 +69,7 @@
 
   // ================================================================ CONFIG
   const APP = "PS Assist";
-  const VERSION = "3.99.3";
+  const VERSION = "3.99.4";
   const NS = "psassist:"; // storage namespace
   // La build «mini» (PS Assist · Lettura e stampa): sola lettura. La bandiera
   // la mette sola-lettura.js, caricato prima di content.js (vedi manifest). Qui
@@ -620,8 +620,9 @@
   //   2. «pdf», il primo passo: il rinvio di un referto che QUESTA pagina indica (il link «REFERTO» di una sua riga:
   //      …/Sa4ViewerExtRedirect.do?…, identico al link della pagina);
   //   3. «pdf», i passi dopo (al più due, dal visualizzatore che quel rinvio ha dato): un indirizzo dello stesso sito
-  //      che è un documento — uploaddownloadservlet, jasperservlet, get_pdf, refertostream, mimetype=application/pdf, o
-  //      un percorso che finisce in .pdf (INF_PDF) —, mai un modulo che scrive (ccsForm, Insert, Delete, Update) né
+  //      che è un documento — nel PERCORSO uploaddownloadservlet, jasperservlet, get_pdf, refertostream, o che finisce
+  //      in .pdf (INF_PDF); della query solo `mimetype=application/pdf`; mai con un MVPG (infDocumento) —, mai un modulo
+  //      che scrive (ccsForm, Insert, Delete, Update) né
   //      un'uscita. I passi si prendono solo dal meta refresh e dai src di frame/iframe/embed/object (fetchPdf), mai da
   //      un link, un modulo, un window.open o il testo di uno script; e un rinvio HTTP non si segue mai da sé
   //      (redirect: "manual": il rinvio è un'eccezione, annotata — infRinvio).
@@ -632,7 +633,16 @@
   // quello che il service worker tiene per questa build (infCache, i referti). Vuoti: niente si tiene.
   let INF_OP = "", INF_EP = "";
   // (i soli punti d'arrivo di un documento: niente «viewer», «report», «stampa» — nomi che anche una pagina qualunque ha)
-  const INF_PDF = /uploaddownloadservlet|jasperservlet|get_pdf|refertostream|mimetype=application\/pdf/i;
+  // (Fix 3.99.3) nel PERCORSO, mai nell'indirizzo intero: `…/menuPsoEpisodio.do?MVPG=PsoRichiestaCreaRcs&r=get_pdf`
+  // passava. Della query vale solo il parametro `mimetype=application/pdf` (infDocumento); e un passo con un MVPG — una
+  // pagina del gestionale, non un documento — è rifiutato comunque.
+  const INF_PDF = /uploaddownloadservlet|jasperservlet|get_pdf|refertostream/i;
+  function infDocumento(u) {
+    if ([...u.searchParams.keys()].some((k) => /^mvpg$/i.test(k))) return "un passo che non è un documento (una pagina del gestionale: MVPG)";
+    const mime = u.searchParams.getAll("mimetype");
+    if (INF_PDF.test(u.pathname) || /\.pdf$/i.test(u.pathname) || (mime.length === 1 && /^application\/pdf$/i.test(mime[0]))) return "";
+    return "un passo che non è un documento";
+  }
   const INF_SCRIVE = /[?&](ccsForm|Insert|Delete|Update|Save|Salva|Conferma)=|logout|logoff|signout|esci\b/i;
   function infRifiuta(cosa, dettaglio) {
     const d = String(dettaglio || "").slice(0, 160);
@@ -668,8 +678,7 @@
         return "";
       }
       if (hop > 2) return "troppi passi";
-      if (!INF_PDF.test(u.href) && !/\.pdf$/i.test(u.pathname)) return "un passo che non è un documento";
-      return "";
+      return infDocumento(u);
     }
     return `richiesta di tipo ${tipo}`;
   }
@@ -816,7 +825,9 @@
     // se nello stesso prelievo dice un altro numero di quella del laboratorio, le righe restano due)
     [/^(?:poct\s+)?creatinin/i, "Cr"], [/^azotemia|^urea/i, "Az"], [/^sodio|^na\b/i, "Na"], [/^potassio|^k\b/i, "K"],
     [/^cloro|^cl\b/i, "Cl"], [/calcio ioniz/i, "Ca++"], [/^calcio/i, "Ca"], [/^magnesio/i, "Mg"],
-    [/^glucosio|glicemia/i, "Glu"], [/proteina c reattiva|^pcr\b/i, "PCR"], [/procalcitonin/i, "PCT"],
+    // (la PCR — proteina C reattiva — non è la «PCR» di un test molecolare: «PCR SARS-CoV-2», «PCR HSV DNA»… restano
+    // per esteso, mai nella riga della proteina C reattiva)
+    [/^glucosio|glicemia/i, "Glu"], [/proteina c reattiva|^pcr\b(?![\s\S]*(?:sars|covid|\bcov\b|virus|viral|\bdna\b|\brna\b|molecol|real[\s-]?time|influenz|\brsv\b|\bhsv\b|\bcmv\b|\bebv\b|\bhiv\b|\bhbv\b|\bhcv\b|tampone|genom|multiplex|batter))/i, "PCR"], [/procalcitonin/i, "PCT"],
     [/troponina/i, "Trop"], [/d.?dimero/i, "DD"], [/^inr/i, "INR"], [/^pt\b|protrombin/i, "PT"],
     // il rapporto del PTT è un'altra grandezza dei secondi: con la stessa
     // sigla le due righe finivano scritte per esteso, e sembravano un doppione
@@ -894,7 +905,31 @@
   const eEga = (esame) => /EMOGAS|\bEGA\b/i.test(String(esame || ""));
   const ORDINE_EGA = ["pH", "pCO2", "pO2", "HCO3", "BE", "Lac", "SatO2", "Hb", "Ht", "Na", "K", "Cl", "Ca++", "Glu",
     "AG", "ctCO2", "ctO2", "COHb", "MetHb", "FCOHb", "FO2Hb", "HHb", "Shunt", "EGA"];
+  // (3.99.4) IL MATERIALE di una riga, dall'esame che l'ha prodotta: le urine («ESAME URINE», «urine»), il liquor,
+  // un liquido di versamento, le feci. «Leucociti», «Emoglobina», «Glucosio», «pH» dell'esame urine scritti SENZA
+  // il prefisso «U-» non sono quelli del sangue: un pH delle urine letto come pH del sangue è un errore clinico.
+  // Prendono il campione come se l'avessero scritto (U·GB, U·pH… come «U-pH» del portale). Un pacchetto di esami
+  // di materiali diversi non dice di quale è la riga: «?», una riga a sé (due righe, mai una fusa).
+  const MATERIALI = [[/URIN/i, "U"], [/LIQUOR|\bLCR\b/i, "LCR"], [/LIQUID|VERSAMENT|PLEUR|ASCIT|SINOVI|PERITON/i, "LIQ"], [/\bFECI\b|FECAL/i, "FEC"]];
+  function materialeDi(esame) {
+    const parti = String(esame || "").split(/[;,\n+]|\s[-–]\s/).map((x) => x.trim()).filter(Boolean);
+    if (!parti.length) return "";
+    const m = parti.map((p) => (MATERIALI.find(([re]) => re.test(p)) || [null, ""])[1]);
+    if (m.every((x) => x === m[0])) return m[0];
+    return m.some(Boolean) ? "?" : "";
+  }
+  // la sigla nel suo materiale: «pH» dell'esame urine → «U·pH»; una sigla che porta già il campione resta com'è
+  function siglaIn(nome, esame) {
+    const sg = sigla(nome), mat = materialeDi(esame);
+    return mat && mat !== "?" && !String(sg).includes("·") && siglaCurata(nome) ? mat + "·" + sg : sg;
+  }
+  // un test molecolare (PCR di un virus, di un batterio): mai la proteina C reattiva
+  const MOLECOLARE = /SARS|COVID|\bCOV\b|CORONAVIRUS|VIRUS|VIRAL|\bDNA\b|\bRNA\b|MOLECOL|REAL[\s-]?TIME|INFLUENZ|\bRSV\b|\bHSV\b|\bCMV\b|\bEBV\b|\bHIV\b|\bHBV\b|\bHCV\b|TAMPONE|GENOM|MULTIPLEX|BATTER/i;
+  const eMolecolare = (nome, esame) => sigla(nome) === "PCR" && (MOLECOLARE.test(String(nome || "")) || MOLECOLARE.test(String(esame || "")));
   function sezioneRiga(r, sg = sigla(r.nome)) {
+    if (eMolecolare(r.nome, r.esame)) return [ALTRI, 900];
+    const sgm = siglaIn(r.nome, r.esame);
+    if (sgm !== sg && String(sgm).includes("·")) return sezioneDi(sgm);
     const [sez, ord] = eEga(r.esame) && !String(sg).includes("·") ? ["Emogas", 0] : sezioneDi(sg);
     if (sez !== "Emogas") return [sez, ord];
     const i = ORDINE_EGA.indexOf(sg);
@@ -1119,14 +1154,18 @@
   // presentazione (presentaLab, etichettaRiga): lo stesso analita ha lo stesso nome, lo stesso gruppo e la
   // stessa unità prima e dopo ogni lettura.
   const umRiga = (r) => String(((r && r.valori) || []).find((v) => v && v.um)?.um || "").trim();
+  // (3.99.4) …e il MATERIALE: l'esame urine (U·pH, U·GB), il liquor, un versamento (materialeDi); un pacchetto di
+  // materiali diversi «|?», a sé. Un test molecolare («PCR» di un virus) non è la proteina C reattiva: per esteso.
+  // La troponina I e la T restano una riga (un ospedale, un dosaggio), col nome che il laboratorio le dà (etichettaRiga).
   function chiaveAnalita(nome, esame, um = "") {
     const n = String(nome || "").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
     if (!n) return "";
     const ega = eEga(esame) ? "|ega" : "";
-    if (!siglaCurata(n)) return "n:" + valKey(n) + ega;
-    const sg = sigla(n);
-    const pct = FORMULA.has(sg) && (/%/.test(n) || String(um || "").trim() === "%");
-    return "s:" + sg + (pct ? "|%" : "") + ega;
+    const mat = materialeDi(esame);
+    if (!siglaCurata(n) || eMolecolare(n, esame)) return "n:" + valKey(n) + ega + (mat ? "|" + mat : "");
+    const sg = siglaIn(n, esame);
+    const pct = FORMULA.has(sigla(n)) && (/%/.test(n) || String(um || "").trim() === "%");
+    return "s:" + sg + (pct ? "|%" : "") + ega + (mat === "?" ? "|?" : "");
   }
   // (3.98.7) Il secondo valore, quando le due fonti non coincidono: «portale 12.2↑» — sempre in vista, mai solo
   // in un tooltip, finché una registrazione vera non dice quale delle due vale (la finestra è «parziale»).
@@ -1140,7 +1179,13 @@
   function etichettaRiga(r, ambS) {
     if (r.etichetta) return r.etichetta;
     const nome = String(r.nome || "").replace(/\s+/g, " ").trim();
-    if (!rigaGrezza(r, ambS)) return sigla(nome);
+    // (la troponina: il nome che il laboratorio le dà — «Troponina I hs», «Troponina T hs» — mai solo «Trop»)
+    if (!rigaGrezza(r, ambS) && sigla(nome) === "Trop") return nome;
+    // (un test molecolare: per esteso, con il suo esame se il nome da solo dice «PCR»)
+    if (eMolecolare(nome, r.esame)) return MOLECOLARE.test(nome) ? nome : `${nome} · ${String(r.esame || "").replace(/\s+/g, " ").trim().slice(0, 40)}`;
+    // (un pacchetto di materiali diversi — emocromo ed esame urine — non dice di quale è la riga: il nome e il pacchetto)
+    if (materialeDi(r.esame) === "?") return `${nome} (${String(r.esame || "").replace(/\s+/g, " ").trim().slice(0, 50)})`;
+    if (!rigaGrezza(r, ambS)) return siglaIn(nome, r.esame);
     return nome + (eEga(r.esame) && ambS && ambS.has(chiaveAmbigua(r)) ? " (EGA)" : "");
   }
 
@@ -1208,16 +1253,29 @@
     return { ep: epForm, tipo: tipo || mvpgForm };
   }
 
-  // Patient page: entry links to open a new richiesta.
+  // (Fix 3.99.3) Un pulsante della barra del gestionale («Richieste Laboratorio», «Apri Terapia»…) ACCESO: quando il
+  // gestionale mostra il paziente in sola lettura (un login che non può, o un paziente di un'altra area — anche al medico)
+  // i pulsanti NON mancano: ci sono, spenti — `class="myButtonDisable" disabled href="#"`, grigi —; acceso è
+  // `class="myButton"` con l'indirizzo della pagina dopo. Spento: la classe myButtonDisable, l'attributo disabled, o un
+  // href che non porta da nessuna parte («#», vuoto, javascript:), o aria-disabled="true". Lo stesso giudizio per tutti
+  // (patientModel: gli ordini, le Richieste, la Tabella esami; linkTerapia e terapiaSpenta, 85-terapia.js: la terapia).
+  function pulsanteAcceso(a) {
+    if (!a) return false;
+    const href = String(a.getAttribute("href") || "").trim();
+    return !(a.classList && a.classList.contains("myButtonDisable")) && !a.hasAttribute("disabled") && a.getAttribute("aria-disabled") !== "true"
+      && !!href && !/^#/.test(href) && !/^javascript:/i.test(href);
+  }
+  // Patient page: entry links to open a new richiesta — solo da un pulsante acceso. `spente`: i pulsanti ci sono, ma
+  // tutti spenti (la pagina in sola lettura): la pagina di un paziente che da qui non si può ordinare.
   function patientModel(doc, baseUrl) {
+    const trovati = [];
     const link = (title) => {
       const a = doc.querySelector(`a[title="${title}"]`);
-      return a ? absUrl(a, "href", baseUrl) : null;
+      if (a) trovati.push(a);
+      return pulsanteAcceso(a) ? absUrl(a, "href", baseUrl) : null;
     };
-    return {
-      labUrl: link("Richieste Laboratorio"),
-      radioUrl: link("Richieste Radiologia"),
-    };
+    const labUrl = link("Richieste Laboratorio"), radioUrl = link("Richieste Radiologia");
+    return { labUrl, radioUrl, ...(trovati.length && !labUrl && !radioUrl ? { spente: true } : {}) };
   }
 
   // ------------------------------------------------------------- PRINT MODEL
@@ -1758,6 +1816,11 @@
       .filter((x) => x && !/TAMPONE|MOLECOL|SARS|COV|VIRUS|ANTIGEN/i.test(x));
     const pacchetto = String(label || "").replace(/\s+/g, " ").trim();
     if ((Array.isArray(exams) ? exams.length : 0) < 2) return pacchetto;
+    // (3.99.4) Un pacchetto con l'esame urine E un esame del sangue: «Leucociti», «Emoglobina», «Glucosio», «pH»,
+    // «Proteine»… ci sono in tutt'e due, e dal nome non si sa di quale sono. Non si indovina il sangue: la riga
+    // porta tutto il pacchetto (materialeDi: «?», una riga a sé — mai nella riga del sangue)
+    const urine = tutti.filter((x) => /URIN/i.test(x));
+    if (urine.length && urine.length < tutti.length && /^(?:leucocit|emoglobin|glucosio|glicosur|ph\b|protein|eritroc|emazie|bilirubin|urobilin|chetoni|corpi chetonici|nitriti|peso specifico|sodio|potassio|cloro|creatinin|azot|urea|amilasi|calcio|fosfat|magnesio|osmolal|albumin)/i.test(String(nome || "").replace(/^\s*(?:S|P|B)\s*-\s*/i, "").trim())) return tutti.join("; ");
     // cK+, cNa+, ctHb, cGlu, cLac, Hctc… sono i nomi dell'emogasanalizzatore:
     // in un pacchetto con l'emocromo e l'EGA, quei valori sono dell'EGA
     // (anche «tHb», l'emoglobina totale dell'emogasanalizzatore: «t» come in ctHb — mai l'«Emoglobina» dell'emocromo)
@@ -1821,7 +1884,10 @@
       }],
     }));
     if (!righe.length) return null;
-    return { paziente: { idMPI: "", cognome: "", nome: nomeInPagina() },
+    // (il nome: quello della pagina aperta — la finestra letta da qui è del paziente di questa pagina. Una lettura
+    // fatta per un ALTRO episodio, «Aggiorna da solo», porta il suo: `meta.nome`, il nome che la lista ha dato a
+    // quell'episodio — mai quello della pagina che la scheda mostra in quel momento)
+    return { paziente: { idMPI: "", cognome: "", nome: typeof meta?.nome === "string" ? meta.nome : nomeInPagina() },
              // l'episodio per cui la finestra è stata letta (`epRis`: non `ep`, che è l'episodio da cui il medico
              // ha aperto il portale — scegliScheda e «identità confermata dal paziente da cui l'hai aperta»): due
              // letture dello stesso episodio sono dello stesso paziente, e si sommano (unisciStorico)
@@ -2172,7 +2238,10 @@
   // Risultati); qui diventano UNA tabella, la stessa per la Tabella esami, gli Esiti, il telefono e il tabellone.
   //  · una colonna del portale allo stesso minuto di una (o più) finestre Risultati è lo stesso prelievo visto
   //    dal portale: i suoi valori entrano nella colonna della finestra — ognuno in quella che ha lo stesso
-  //    analita; se non ce l'ha nessuna, in quella che ne ha di più in comune —, e la colonna del portale sparisce;
+  //    analita. (3.99.4) Un analita che NESSUNA finestra di quel minuto ha resta nella colonna del portale: prima
+  //    andava alla finestra «con più analiti in comune», e una troponina finiva attribuita alla richiesta del POC.
+  //    Un valore è di una richiesta solo se la finestra di QUELLA richiesta ha quell'analita. La colonna del portale
+  //    sparisce solo quando tutti i suoi valori sono andati in una finestra;
   //    dove la finestra ha un valore, vale la finestra (scegliCella: se diverso, il portale resta sotto, in vista), dove
   //    non ce l'ha resta quello del portale: niente si perde.
   //  · le colonne del portale senza una finestra (i giorni prima, i prelievi già refertati) restano: la storia.
@@ -2188,15 +2257,17 @@
       if (cand.length) assorbite.set(i, cand);
     });
     let righe = st.righe.map((r) => ({ ...r, valori: [...r.valori] }));
-    for (const [p, cand] of assorbite) {
-      // quanti analiti la colonna del portale ha in comune con ciascuna finestra
-      const comuni = cand.map((c) => righe.reduce((n, r) => n + (conValore(r, p) && conValore(r, c.i) ? 1 : 0), 0));
-      const meglio = cand[comuni.indexOf(Math.max(...comuni))];
+    for (const [p, cand] of [...assorbite]) {
+      let resta = 0;
       for (const r of righe) {
         if (!conValore(r, p)) continue;
-        const dove = cand.find((c) => conValore(r, c.i) && stessoValore(r.valori[c.i].v, r.valori[p].v)) || cand.find((c) => conValore(r, c.i)) || meglio;
+        const dove = cand.find((c) => conValore(r, c.i) && stessoValore(r.valori[c.i].v, r.valori[p].v)) || cand.find((c) => conValore(r, c.i));
+        // (nessuna finestra di quel minuto ha questo analita: resta del portale, nella sua colonna)
+        if (!dove) { resta++; continue; }
         r.valori[dove.i] = scegliCella(r.valori[dove.i], r.valori[p]);
+        r.valori[p] = { v: "", stato: 0 };
       }
+      if (resta) assorbite.delete(p);
     }
     const resta = st.date.map((d, i) => i).filter((i) => !assorbite.has(i));
     const date = resta.map((i) => {
@@ -2733,9 +2804,15 @@
   // lì. Il contatore va passato ai livelli sotto — quando stava dentro la
   // funzione ogni ricorsione ripartiva da zero e il tetto vero era 6+6×6 = 43.
   const MAX_TENTATIVI = 6;
-  async function fetchPdf(url, { signal, hop = 0, budget } = {}) {
+  // `stretto` (3.99.4): una lettura che il medico non ha cliccato — «Aggiorna da solo» — segue la stessa regola della
+  // build Infermeria: dopo il rinvio solo i passi dal meta refresh e dai src di frame/iframe/embed/object, e solo se
+  // sono un documento (infDocumento: INF_PDF o .pdf nel percorso, mai un MVPG) e non un indirizzo che scrive o esce (INF_SCRIVE); mai un link,
+  // un modulo, un window.open, il testo di uno script, la replica del visualizzatore. `budget`: { n (i tentativi),
+  // get (le GET fatte davvero: chi chiama le conta tutte), max (il tetto dei tentativi, se più basso di 6) }.
+  async function fetchPdf(url, { signal, hop = 0, budget, stretto = false } = {}) {
     infPorta({ url, method: "GET", tipo: "pdf", hop });   // (la build Infermeria: il rinvio del referto della pagina, e i suoi passi)
     budget = budget || { n: 0 };
+    const severo = INFERMERIA || stretto;
     const target = new URL(url, location.href);
     if (target.origin !== location.origin) {
       throw new StopError("Richiesta fuori dall'ospedale bloccata", `destinazione inattesa: ${target.origin}`);
@@ -2754,6 +2831,7 @@
     let res, buf;
     try {
       try {
+        budget.get = (budget.get || 0) + 1;   // (ogni GET, anche quella che non riesce)
         res = await fetch(target.href, { signal: ctl.signal, credentials: "same-origin", cache: "no-store", redirect: INFERMERIA ? "manual" : "follow" });
       } catch (e) {
         // Solo l'errore di rete (TypeError) si traduce: timeout e stop
@@ -2797,14 +2875,21 @@
       const fuoriQui = new Set();   // dove rimanda, quando rimanda a un altro server
       const attempt = async (raw, via) => {
         if (!raw || /^(javascript:|#|about:)/i.test(raw)) return null;
-        if (++budget.n > MAX_TENTATIVI) return null;
+        if (!stretto && ++budget.n > MAX_TENTATIVI) return null;
         let u; try { u = new URL(String(raw).replace(/&amp;/gi, "&").trim(), base); } catch { return null; }
         if (u.origin !== location.origin && /^https?:$/.test(u.protocol)) fuoriQui.add(u.origin);
         if (u.origin !== location.origin || u.href === base) return null;
         if (tried.includes(u.href)) return null;
+        if (stretto) {
+          // (un passo che non è un documento, o che scrive o esce, non si chiede nemmeno; il tetto è quello di chi chiama)
+          // (la stessa prova della build Infermeria, infDocumento — 05-utili.js —: il PERCORSO, della query solo
+          // `mimetype=application/pdf`, mai un passo con un MVPG — `menuPsoEpisodio.do?MVPG=…&r=get_pdf` non è un documento)
+          if (infDocumento(u) || INF_SCRIVE.test(u.href)) return null;
+          if (++budget.n > Math.min(MAX_TENTATIVI, budget.max || MAX_TENTATIVI)) return null;
+        }
         tried.push(u.href);
         try {
-          const r = await fetchPdf(u.href, { signal, hop: hop + 1, budget });
+          const r = await fetchPdf(u.href, { signal, hop: hop + 1, budget, stretto });
           return r ? { ...r, via: r.via || via } : r;
         } catch (e) { if (e?.name === "AbortError" || e?.infermeria) throw e; return null; }   // (un passo che la porta rifiuta ferma la lettura)
       };
@@ -2812,7 +2897,7 @@
       // 1. explicit references in the markup (old apps still use <frameset>)
       // (la build Infermeria: solo i src di frame, iframe, embed e object — mai un link, un modulo, un window.open, uno script)
       const domCands = [];
-      for (const el of doc.querySelectorAll(INFERMERIA ? "frame[src], iframe[src], embed[src], object[data]" : 'frame[src], iframe[src], embed[src], object[data], a[href], form[action]')) {
+      for (const el of doc.querySelectorAll(severo ? "frame[src], iframe[src], embed[src], object[data]" : 'frame[src], iframe[src], embed[src], object[data], a[href], form[action]')) {
         const v = el.getAttribute("src") || el.getAttribute("data") || el.getAttribute("href") || el.getAttribute("action");
         const loose = el.tagName === "FRAME" || el.tagName === "IFRAME" || el.tagName === "EMBED" || el.tagName === "OBJECT";
         if (v && (loose || /jasperservlet|uploaddownload|\.pdf|report|stampa/i.test(v))) domCands.push(v);
@@ -2839,12 +2924,12 @@
         }
       }
       domCands.push(rinvio ? rinvio[1].trim().replace(/^(["'])([\s\S]*)\1$/, "$2").trim() : undefined);
-      if (!INFERMERIA) for (const m of text.matchAll(/window\.open\(\s*["']([^"']+)["']/gi)) domCands.push(m[1]);
+      if (!severo) for (const m of text.matchAll(/window\.open\(\s*["']([^"']+)["']/gi)) domCands.push(m[1]);
       for (const c of domCands) { const r = await attempt(c, "link nella pagina"); if (r) return r; }
 
       // 2. a whole direct-pdf URL sitting in the viewer's own script
       // (la build Infermeria no: il testo di uno script non è una pagina che il gestionale indica)
-      if (!INFERMERIA) for (const c of pdfCandidates(text)) { const r = await attempt(c, "URL nello script"); if (r) return r; }
+      if (!severo) for (const c of pdfCandidates(text)) { const r = await attempt(c, "URL nello script"); if (r) return r; }
 
       // Qui prima c'era una terza strada: prendere l'id del documento dalla
       // pagina e COSTRUIRE l'indirizzo del PDF. È stata tolta. Un indirizzo
@@ -2855,6 +2940,7 @@
       // 3. replay the viewer (sandboxed) and take the URL/Blob it produces
       // (la build Infermeria no: la replica fa girare gli script del visualizzatore, e quelli chiedono quello che vogliono)
       if (INFERMERIA) throw new ViewerError(target.href);
+      if (stretto) throw new ViewerError(target.href);   // (né per una lettura da sé: «Aggiorna da solo»)
       try { return { ...(await harvestInlinePdf(target.href, { html: text, baseUrl: base, signal })), via: "replay del visualizzatore" }; }
       catch (e) {
         if (e?.name === "AbortError") throw e;
@@ -4913,6 +4999,10 @@
   const SEG_PRESA_MS = 10 * 60e3;
   const SEG_PARZ_PRIMA = 6 * 60e3, SEG_PARZ_OGNI = 8 * 60e3, SEG_PARZ_MAX = 45 * 60e3, SEG_PARZ_UGUALI = 2;
   const SEG_R_MAX = 60, SEG_F_MAX = 60;
+  // (3.99.4) Un esame «in attesa» guida la rilettura della lista solo fino al suo tempo atteso più un'ora: dopo
+  // (una lastra in ritardo, una richiesta annullata) non si rilegge più niente per lui — la riga sotto il paziente
+  // dice «non più seguito», e ↻ Rileggi resta.
+  const SEG_ATT_OLTRE = 60 * 60e3;
   let SEG_OP = "";                        // il codice dell'operatore della testata di questa pagina
 
   // ---- la parte pura (test/nodo/segue-*.mjs)
@@ -5065,11 +5155,13 @@
     const o = [...l].sort((a, b) => a - b), m = o.length >> 1;
     return o.length % 2 ? o[m] : (o[m - 1] + o[m]) / 2;
   }
-  // quando un esame in attesa dovrebbe essere pronto (il primo): 0 se niente aspetta
-  function segDovuto(seg, tempi) {
+  // un esame in attesa da troppo (il suo tempo atteso più un'ora): non guida più nessuna lettura
+  const segAttesaFinita = (r, tempi, ora) => r.st === "att" && ora - (r.rp || r.p || 0) > segTempoAtteso(tempi, r.t) * 60e3 + SEG_ATT_OLTRE;
+  // quando un esame in attesa dovrebbe essere pronto (il primo): 0 se niente aspetta (o aspetta da troppo)
+  function segDovuto(seg, tempi, ora = Date.now()) {
     let d = 0;
     for (const r of Object.values((seg && seg.r) || {})) {
-      if (r.st !== "att") continue;
+      if (r.st !== "att" || segAttesaFinita(r, tempi, ora)) continue;
       const t = (r.rp || r.p || 0) + segTempoAtteso(tempi, r.t) * 60e3;
       if (!d || t < d) d = t;
     }
@@ -5127,26 +5219,29 @@
     if (r.t === "ecg") return nomi.some((x) => /ELETTROCARDIOGRAMM|\bECG\b/i.test(x)) || !nomi.length ? "ECG" : "Consulenza";
     return SEG_NOME[r.t] || "Lab";
   }
-  function segLinea(s, ora = Date.now()) {
+  function segLinea(s, ora = Date.now(), tempi = null) {
     const seg = s && s.seg;
+    // (i tempi veri di questo PC: quando un'attesa è «troppa» — la parte pura li riceve, la pagina li legge)
+    if (!tempi) { try { tempi = typeof store !== "undefined" ? store.get(SEG_TEMPI, {}) : {}; } catch { tempi = {}; } }
     if (!seg || !seg.r) return null;
     const visto = Math.max(seg.visto || 0, 0);
     const att = [], pronti = [];
     for (const r of Object.values(seg.r)) {
       const nome = segEtichetta(r);
-      if (r.st === "att") att.push({ nome, t: r.t, da: r.rp || r.p || 0 });
+      if (r.st === "att") att.push({ nome, t: r.t, da: r.rp || r.p || 0, finita: segAttesaFinita(r, tempi, ora) });
       else if (segPronto(r.st)) pronti.push({ nome, t: r.t, st: r.st, x: r.x || 0, nuovo: (r.x || 0) > visto && (seg.prima || 0) < (r.x || 0) });
     }
     if (!att.length && !pronti.length) return null;
     att.sort((a, b) => a.da - b.da);
     pronti.sort((a, b) => b.x - a.x);
     const parola = (p) => (p.st === "ref" ? (p.t === "img" ? "refertata" : "refertato") : p.t === "img" ? "immagini" : "pronto");
-    const a = att.slice(0, 3).map((x) => `${x.nome}${x.da ? ` (da ${minDa(x.da, ora)} min)` : ""}`);
+    const fine = (x) => (x.finita ? ", non più seguito" : "");
+    const a = att.slice(0, 3).map((x) => `${x.nome}${x.da ? ` (da ${minDa(x.da, ora)} min${fine(x)})` : x.finita ? " (non più seguito)" : ""}`);
     const pr = pronti.slice(0, 3).map((p) => `✓ ${p.nome} ${parola(p)}${p.x ? ` ${hhmm(p.x)}` : ""}`);
     const testo = [att.length ? `in attesa: ${a.join(" · ")}${att.length > 3 ? ` +${att.length - 3}` : ""}` : "", pr.join(" · ")].filter(Boolean).join(" · ");
     const nuovo = pronti.some((p) => p.nuovo);
     const html = `<span class="esl${nuovo ? " nuovo" : ""}" title="${esc(testo)}">${
-      att.length ? `<span class="eslw">in attesa:</span> ${att.slice(0, 3).map((x) => `<span class="eslx es-${SEG_CLASSE[x.t] || "lab"} att">${esc(x.nome)}${x.da ? ` <i>${attesaTesto(minDa(x.da, ora))}</i>` : ""}</span>`).join(" ")}${att.length > 3 ? ` +${att.length - 3}` : ""}` : ""}${
+      att.length ? `<span class="eslw">in attesa:</span> ${att.slice(0, 3).map((x) => `<span class="eslx es-${SEG_CLASSE[x.t] || "lab"} att"${x.finita ? ` title="in attesa da troppo: non più seguito da sé (↻ Rileggi legge sempre)"` : ""}>${esc(x.nome)}${x.da ? ` <i>${attesaTesto(minDa(x.da, ora))}${x.finita ? " · non più seguito" : ""}</i>` : ""}</span>`).join(" ")}${att.length > 3 ? ` +${att.length - 3}` : ""}` : ""}${
       att.length && pronti.length ? `<span class="eslsep">·</span>` : ""}${
       pronti.slice(0, 3).map((p) => `<span class="eslx es-${SEG_CLASSE[p.t] || "lab"} ok${p.nuovo ? " nuovo" : ""}">✓ ${esc(p.nome)} ${parola(p)}${p.x ? ` <i>${hhmm(p.x)}</i>` : ""}</span>`).join(" ")}</span>`;
     return { testo, html, nuovo };
@@ -5257,7 +5352,7 @@
       const s = statoDi(p.ep), seg = s && s.seg;
       if (!segMio(seg, h)) continue;
       const pend = Object.values(seg.r || {}).filter((r) => r.st === "att").length;
-      miei.push({ ep: p.ep, url: p.url, pend, parz: segParziali(seg, ora), dovuto: segDovuto(seg, tempi),
+      miei.push({ ep: p.ep, url: p.url, pend, parz: segParziali(seg, ora), dovuto: segDovuto(seg, tempi, ora),
         arr: (seg.arr || 0) > (s.letto || 0) ? seg.arr : 0, letto: s.letto || 0 });
     }
     const L = store.get(SEG_LISTA, null);
@@ -5273,7 +5368,12 @@
   function segueQui(doc, url, pageType) {
     try {
       if (pageType === "login") { segueDi({ pagina: "login" }); return; }
-      SEG_OP = segOperatore(doc);
+      // Una pagina senza la testata («Sei connesso come…»: la finestra Risultati aperta a parte, la pagina della
+      // dimissione, un «Denied») non dice niente di chi è connesso: niente cambia — né chi sei, né il riassunto,
+      // né il «riparto» dopo una pagina inattesa (quello lo dà solo una pagina normale, con la testata).
+      const op = segOperatore(doc);
+      if (!op) return;
+      SEG_OP = op;
       const ep = pageType === "patient" ? findEpisodeId(doc, url) : "";
       // la «Presa in carico» di prima, in questa scheda: la pagina dopo dice chi sei
       const segno = tabStore.get(SEG_PRESA, null);
@@ -5332,7 +5432,7 @@
     document.addEventListener("keydown", dici, { capture: true, passive: true });
   }
 
-  // ---- le letture che chiede il service worker: una GET, da questa scheda
+  // ---- le letture che chiede il service worker: da questa scheda, contate GET per GET
   const segSA = (u, path) => { try { const x = new URL(u, location.href); return x.origin === location.origin && path.test(x.pathname) && !/[?&](ccsForm|Insert|Delete|Update)=/i.test(x.search) ? x : null; } catch { return null; } };
   function segueUrlBuono(j) {
     if (!j || typeof j.url !== "string") return false;
@@ -5342,47 +5442,78 @@
     if (j.k === "ref") { const x = segSA(j.url, /Sa4ViewerExtRedirect\.do$/i); return !!x && !!j.id && x.searchParams.get("REFERTO_ID") === j.id; }
     return false;
   }
+  // (3.99.4) UNA lettura alla volta fra TUTTE le schede del gestionale (il segno nella memoria del PC: un segno di
+  // più di 3 minuti è di una scheda chiusa a metà, e non vale), e ogni lettura ha 75 secondi in tutto: allo
+  // scadere la GET in volo si interrompe e nessun'altra parte (il service worker aspetta 90 secondi: quando lui
+  // dice «non ha risposto in tempo», di qui non parte più niente). Così due letture non si sovrappongono mai.
+  const SEG_CORRE = "segue.corre.v1", SEG_CORRE_MS = 3 * 60e3, SEG_SCADENZA = 75e3;
+  // un referto letto da sé: al più 2 passi dopo il rinvio (3 GET), e solo documenti (fetchPdf `stretto`)
+  const SEG_REF_PASSI = 2;
+  // Una risposta che non è la pagina attesa — l'accesso, «Denied», un rinvio fuori dall'ospedale (o la rete che
+  // non arriva), HTTP 401/403/407 — ferma TUTTO «Aggiorna da solo» finché il medico non carica lui una pagina
+  // normale del gestionale (segueQui, con la testata). Mai riprovare contro una sessione scaduta.
+  const segFermati = (perche, req = 1) => ({ ok: false, req, login: true, fermo: true, esito: `${perche}: fermo finché non apri tu una pagina del gestionale` });
+  // (TypeError: solo quello di fetch — la rete, o un rinvio verso un'altra origine che il browser non lascia leggere)
+  const segErroreFerma = (e) => !!e && (((e instanceof TypeError || e.name === "TypeError") && /fetch|network|load failed/i.test(String(e.message || "")))
+    || /fuori dall'ospedale|su un altro server|Sessione scaduta|Non raggiungibile|HTTP 40[137]\b/i.test(String(e.head || e.message || "")));
+  const segGet = (url, conta) => { conta.get++; return fetchDoc(url, { signal: conta.signal }); };
   async function segueEsegui(j) {
     if (LAVORO || PONTE_VALORI || PONTE_CARTELLA || PONTE_TERAPIA || PONTE_ACCETTA || PONTE_LISTA) return { no: "lavoro" };
+    // (una scheda senza la testata — la finestra Risultati aperta a parte — non sa chi è connesso: un'altra scheda)
+    if (!SEG_OP) return { no: "testata" };
     if (classify(document) === "login") return { no: "login", login: true };
     if (staScrivendo(true)) return { no: "scrive" };
     if (motoreOvunque()) return { no: "motore" };
     if (!segueUrlBuono(j)) return { ok: false, req: 0, scarta: true, esito: "indirizzo inatteso: niente letto" };
+    const c = store.get(SEG_CORRE, null), ora = Date.now();
+    if (c && ora - (c.ts || 0) < SEG_CORRE_MS && ora >= (c.ts || 0)) return { no: "corre" };
+    const io = ora.toString(36) + Math.random().toString(36).slice(2, 8);
+    store.set(SEG_CORRE, { ts: ora, io });
+    const ctl = new AbortController();
+    const tid = setTimeout(() => ctl.abort(new DOMException("Timeout", "TimeoutError")), SEG_SCADENZA);
+    const conta = { get: 0, n: 0, max: SEG_REF_PASSI, signal: ctl.signal };
     try {
-      if (j.k === "lista") return await segueLeggiLista(j);
-      if (j.k === "paziente") return await segueLeggiPaziente(j);
-      if (j.k === "ris") return await segueLeggiRis(j);
-      if (j.k === "ref") return await segueLeggiRef(j);
-    } catch (e) { return { ok: false, req: 1, esito: `non riuscita (${String(e?.head || e?.message || e).slice(0, 80)})` }; }
-    return { ok: false, req: 0, scarta: true, esito: "lettura sconosciuta" };
+      if (j.k === "lista") return await segueLeggiLista(j, conta);
+      if (j.k === "paziente") return await segueLeggiPaziente(j, conta);
+      if (j.k === "ris") return await segueLeggiRis(j, conta);
+      if (j.k === "ref") return await segueLeggiRef(j, conta);
+      return { ok: false, req: 0, scarta: true, esito: "lettura sconosciuta" };
+    } catch (e) {
+      const req = Math.max(1, conta.get);
+      if (segErroreFerma(e)) return segFermati(`risposta inattesa (${String(e?.head || e?.message || e).slice(0, 60)})`, req);
+      return { ok: false, req, esito: `non riuscita (${String(e?.head || e?.message || e).slice(0, 80)})` };
+    } finally {
+      clearTimeout(tid);
+      if ((store.get(SEG_CORRE, null) || {}).io === io) store.del(SEG_CORRE);
+    }
   }
-  async function segueLeggiLista(j) {
+  async function segueLeggiLista(j, conta) {
     const prima = store.get(SEG_LISTA, null);
-    const { doc, url } = await fetchDoc(j.url, {});
-    if (classify(doc) === "login") return { ok: false, req: 1, login: true, esito: "il gestionale chiede l'accesso" };
-    if (!eListaArea(doc, url)) return { ok: false, req: 1, esito: "non è arrivata la lista dell'area" };
+    const { doc, url } = await segGet(j.url, conta);
+    if (classify(doc) === "login") return segFermati("il gestionale chiede l'accesso", conta.get);
+    if (!eListaArea(doc, url)) return segFermati("non è arrivata la lista dell'area", conta.get);
     const testa = areaInTesta(doc);
     // (rileggerla non cambia l'area: se la testata dice un'altra area, qualcuno l'ha cambiata — niente si scrive)
-    if (!testa || !prima || !prima.k || testa.k !== prima.k) return { ok: false, req: 1, area: true, esito: "la lista dice un'altra area: niente letto" };
+    if (!testa || !prima || !prima.k || testa.k !== prima.k) return { ok: false, req: conta.get, area: true, esito: "la lista dice un'altra area: niente letto" };
     const r = segRaccogliLista(doc, url, "lettura");
-    if (!r) return { ok: false, req: 1, esito: "la lista non si legge (manca il diario delle icone)" };
-    return { ok: true, req: 1, esito: `lista letta: ${r.n} pazienti${r.arrivi ? `, ${r.arrivi} arrivi` : ", niente di nuovo"}${r.saltate ? `, ${r.saltate} righe saltate` : ""}` };
+    if (!r) return { ok: false, req: conta.get, esito: "la lista non si legge (manca il diario delle icone)" };
+    return { ok: true, req: conta.get, esito: `lista letta: ${r.n} pazienti${r.arrivi ? `, ${r.arrivi} arrivi` : ", niente di nuovo"}${r.saltate ? `, ${r.saltate} righe saltate` : ""}` };
   }
-  async function segueLeggiPaziente(j) {
+  async function segueLeggiPaziente(j, conta) {
     const s0 = statoDi(j.ep);
     // (letta dopo l'arrivo — da lui, dal telefono, da un'altra lettura: non si rilegge)
     if (s0 && (s0.letto || 0) >= (j.dal || 0) && j.dal) return { ok: true, req: 0, saltato: true, esito: "già letta dopo l'arrivo", poi: await segueCosaManca(j.ep, null, "").catch(() => []) };
-    const { doc, url } = await fetchDoc(j.url, {});
-    if (classify(doc) === "login") return { ok: false, req: 1, login: true, esito: "il gestionale chiede l'accesso" };
+    const { doc, url } = await segGet(j.url, conta);
+    if (classify(doc) === "login") return segFermati("il gestionale chiede l'accesso", conta.get);
     const ep = findEpisodeId(doc, url);
     if (classify(doc) === "patient" && ep && ep !== j.ep) {
       segnaErrore("aggiorna da solo", { motivo: "la pagina letta è di un altro episodio", chiesto: j.ep, avuto: ep });
-      return { ok: false, req: 1, altro: true, esito: "ERRORE: la pagina è di un altro episodio — paziente tolto dalle letture da sé per il turno" };
+      return { ok: false, req: conta.get, altro: true, esito: "ERRORE: la pagina è di un altro episodio — paziente tolto dalle letture da sé per il turno" };
     }
-    if (classify(doc) !== "patient" || ep !== j.ep) return { ok: false, req: 1, esito: "il gestionale non ha dato la pagina del paziente" };
+    if (classify(doc) !== "patient" || ep !== j.ep) return segFermati("il gestionale non ha dato la pagina del paziente", conta.get);
     leggiStatoPagina(j.ep, doc, url);
     const poi = await segueCosaManca(j.ep, doc, url);
-    return { ok: true, req: 1, poi, esito: `pagina letta; da leggere: ${poi.filter((x) => x.k === "ris").length} finestre Risultati, ${poi.filter((x) => x.k === "ref").length} referti` };
+    return { ok: true, req: conta.get, poi, esito: `pagina letta; da leggere: ${poi.filter((x) => x.k === "ris").length} finestre Risultati, ${poi.filter((x) => x.k === "ref").length} referti` };
   }
   // Che cosa la copia di questo PC non ha ancora, della pagina appena letta: le finestre Risultati non lette
   // (né da noi, né da una lettura riuscita con questa firma del laboratorio; una letta a metà la rilegge il
@@ -5412,25 +5543,74 @@
     if (!ris.length && lab.ok && prima.lab !== firma && es.some((e) => e.kind === "valori")) labLetto(ep, firma);
     return poi;
   }
-  async function segueLeggiRis(j) {
+  // ---- CHI È, in una lettura da sé (3.99.4). Una lettura da sé gira in una scheda che può mostrare un ALTRO
+  // paziente: niente della sua identità viene dalla pagina di quella scheda (nomeInPagina, la sua chiave). Viene
+  // dal LAVORO: l'episodio per cui è stata chiesta, e il nome che l'elenco dei pazienti (la lista dell'area, la
+  // sua pagina) ha dato a quell'episodio. La scheda clinica in cui va: quella già legata all'episodio (p.pk,
+  // segnaChiave); se no quella che viene dall'episodio — il codice fiscale della finestra, se no il suo nome.
+  // Mai «nome:» della pagina aperta. Un dubbio: niente si scrive, e il perché.
+  function segChiaveLettura(p, cf) {
+    const nome = normNome(p && p.name);
+    if (!p || !nome) return { no: "l'episodio non ha un nome nell'elenco dei pazienti" };
+    const pk = String(p.pk || "");
+    if (cf) {
+      if (pk.startsWith("cf:") && pk !== "cf:" + cf) return { no: "il codice fiscale della finestra non è quello della scheda dell'episodio" };
+      return { chiave: "cf:" + cf, nome: String(p.name).trim() };
+    }
+    if (pk.startsWith("cf:")) return { chiave: pk, nome: String(p.name).trim() };
+    if (pk && pk !== "nome:" + nome) return { no: "la scheda dell'episodio porta un altro nome" };
+    return { chiave: "nome:" + nome, nome: String(p.name).trim() };
+  }
+  // Una lettura da sé si AGGIUNGE a una scheda salvata, mai la sostituisce: solo se la scheda è di questo paziente
+  // con certezza — letta per lo stesso episodio (ep o epRis), o con lo stesso codice fiscale e un nome in comune —
+  // e niente la contraddice (un altro codice fiscale, un nome che non c'entra). Se no: false, e niente si scrive.
+  function segStessaScheda(vecchio, ep, cf, nome) {
+    if (!vecchio) return true;
+    if (vecchio.cf && cf && vecchio.cf !== cf) return false;
+    const suo = chiavePaziente(vecchio.paziente);
+    if (!nomiCompatibili(suo, { nome })) return false;
+    if (String(vecchio.ep || "") === String(ep) || String(vecchio.epRis || "") === String(ep)) return true;
+    return !!(vecchio.cf && cf && vecchio.cf === cf && suo && normNome(nome));
+  }
+  // il dubbio sull'identità: nel registro degli errori (solo numeri, mai il nome), e il paziente esce dalle letture da sé
+  function segDubbio(j, perche, req) {
+    segnaErrore("identita", { ts: Date.now(), ep: String(j.ep), accesso: String(j.a || j.id || ""), da: "aggiorna da solo", motivo: perche });
+    return { ok: false, req, altro: true, esito: `ERRORE: ${perche} — niente salvato, paziente tolto dalle letture da sé per il turno` };
+  }
+  async function segueLeggiRis(j, conta) {
     const s = statoDi(j.ep), m = s?.seg?.ris?.[j.a];
     // (letta da poco da qualcun altro, e completa: niente)
     if (m && !m.parz && !j.parz) return { ok: true, req: 0, saltato: true, esito: "finestra Risultati già letta", ...segRisDopo(j) };
     if (j.parz && m && Date.now() - (m.ts || 0) < SEG_PARZ_PRIMA - 30e3) return { ok: true, req: 0, saltato: true, esito: "finestra Risultati appena letta da un'altra parte", ...segRisDopo(j) };
-    const { doc } = await fetchDoc(j.url, {});
-    if (classify(doc) === "login") return { ok: false, req: 1, login: true, esito: "il gestionale chiede l'accesso" };
+    // chi è: dal lavoro, prima di chiedere niente
+    const p = tuttiPazienti().find((x) => x && x.ep === j.ep);
+    if (!p || !normNome(p.name)) return { ok: false, req: 0, scarta: true, esito: "non so di chi è l'episodio: niente letto" };
+    const { doc } = await segGet(j.url, conta);
+    if (classify(doc) === "login") return segFermati("il gestionale chiede l'accesso", conta.get);
+    // (una finestra Risultati è una tabella del gestionale, anche senza valori: senza nemmeno quella è un'altra pagina)
+    if (!doc.querySelector("td.AFCDataTD")) return segFermati("non è arrivata una finestra Risultati", conta.get);
     const { rows, scartate } = parseRisultati(doc);
-    if (!rows.length) return { ok: false, req: 1, esito: "la finestra Risultati non ha valori" };
+    if (!rows.length) return { ok: false, req: conta.get, esito: "la finestra Risultati non ha valori" };
     const cf = cfImpronta(doc);
+    const id = segChiaveLettura(p, cf);
+    if (id.no) return segDubbio(j, id.no, conta.get);
     // (la data e il nome del prelievo come li dava la pagina: il passo dell'arrivo li porta, una rilettura li ritrova)
     const meta = { id: j.a, url: j.url, label: "", exams: [], when: "", ts: 0, rid: "", ...(j.meta && typeof j.meta === "object" ? j.meta : m?.meta || {}), id: j.a, url: j.url };
-    // (l'episodio: le letture dello stesso episodio si sommano nella scheda — unisciStorico, 3.98.7)
-    const t = prelievoComeTabella({ ...meta, ep: j.ep }, rows, cf, scartate);
-    const chiave = t ? chiaveArchivio(t) : "";
-    if (chiave && chiave !== "nome:") { segnaChiave(j.ep, chiave); await mettiInScheda(chiave, t).catch(() => {}); }
+    // (l'episodio: le letture dello stesso episodio si sommano nella scheda — unisciStorico, 3.98.7; il nome: dal lavoro)
+    const t = prelievoComeTabella({ ...meta, ep: j.ep, nome: id.nome }, rows, cf, scartate);
+    if (!t) return { ok: false, req: conta.get, esito: "la finestra Risultati non ha valori" };
+    let rifiutata = false;
+    const r = await mettiInScheda(id.chiave, t, (vecchio, nuovo) => {
+      if (segStessaScheda(vecchio, j.ep, cf, id.nome)) return vecchio ? fondiStorico(vecchio, nuovo) : nuovo;
+      rifiutata = true;
+      return null;   // (niente si scrive: putStorico senza dati non tocca la scheda)
+    }).catch(() => null);
+    if (rifiutata) return segDubbio(j, "la scheda salvata sotto quella chiave è di un altro episodio o di un altro paziente", conta.get);
+    if (!r || !r.ok) return { ok: false, req: conta.get, esito: "finestra Risultati letta ma non salvata" };
+    segnaChiave(j.ep, id.chiave);
     segRisLetto(j.ep, j.a, rows, j.url, meta);
     const parz = statoDi(j.ep)?.seg?.ris?.[j.a]?.parz;
-    return { ok: true, req: 1, esito: `finestra Risultati letta: ${rows.length} valori${parz ? ", a metà" : ", completa"}`, ...segRisDopo(j) };
+    return { ok: true, req: conta.get, esito: `finestra Risultati letta: ${rows.length} valori${parz ? ", a metà" : ", completa"}`, ...segRisDopo(j) };
   }
   // dopo l'ultima finestra del giro: il laboratorio è letto (la firma della pagina), nessuno lo rilegge
   function segRisDopo(j) {
@@ -5443,41 +5623,50 @@
     }
     return {};
   }
-  async function segueLeggiRef(j) {
+  async function segueLeggiRef(j, conta) {
     if (!riprovaDaSolo(j.ep, j.id)) return { ok: true, req: 0, saltato: true, esito: "referto già provato: solo a mano" };
     const lr = (await ask({ t: "listRef", ep: j.ep, ids: [j.id] }).catch(() => null)) || {};
     if ((lr.cached || {})[j.id]) return { ok: true, req: 0, saltato: true, esito: "referto già salvato" };
+    // chi è: dal lavoro (l'episodio, e il nome e la chiave che l'elenco dei pazienti gli dà), mai dalla pagina aperta
+    const p = tuttiPazienti().find((x) => x && x.ep === j.ep);
+    if (!p || !normNome(p.name)) return { ok: false, req: 0, scarta: true, esito: "non so di chi è l'episodio: niente letto" };
     const e = { id: j.id, url: j.url, sistema: j.sistema || "", label: j.label || "", when: j.when || "" };
     let buf;
-    try { buf = await (await fetchPdf(j.url, {})).blob.arrayBuffer(); } catch (err) {
-      if (err && err.portale) { segnaPortale(e); return { ok: true, req: 1, finito: true, esito: "il referto sta nel portale: si legge aprendo il paziente" }; }
+    // (`stretto`: solo il rinvio della pagina e poi documenti — mai un link, un modulo, uno script; ogni GET contata in `conta`)
+    try { buf = await (await fetchPdf(j.url, { signal: conta.signal, stretto: true, budget: conta })).blob.arrayBuffer(); } catch (err) {
+      if (err && err.portale) { segnaPortale(e); return { ok: true, req: Math.max(1, conta.get), finito: true, esito: "il referto sta nel portale: si legge aprendo il paziente" }; }
       segnaFallito(j.ep, j.id);
       throw err;
     }
-    const p = tuttiPazienti().find((x) => x.ep === j.ep) || {};
     const cfImp = String(p.pk || "").startsWith("cf:") ? p.pk.slice(3) : "";
     const righe = ((await testoPdf(buf).catch(() => null)) || {}).righe || [];
     const id = righe.length ? identitaReferto(righe, { cf: "", cfImp, nome: p.name || "", nascita: "" }) : { esito: "vuoto" };
     if (id.esito === "altro") {
       segnaFallito(j.ep, j.id, { altro: true });
       segnaErrore("identita", { ts: Date.now(), ep: String(j.ep), referto: j.id, via: id.via || "", da: "aggiorna da solo" });
-      return { ok: true, req: 1, finito: true, esito: "ERRORE GRAVE: il PDF è di un altro paziente — non tenuto" };
+      return { ok: true, req: conta.get, finito: true, esito: "ERRORE GRAVE: il PDF è di un altro paziente — non tenuto" };
     }
     const res = await ask({ t: "cacheRef", id: j.id, ep: j.ep, pk: p.pk || "", data: bufB64(buf), size: buf.byteLength });
-    if (!(res && res.ok)) return { ok: false, req: 1, esito: `referto non salvato (${(res && res.why) || "memoria"})` };
+    if (!(res && res.ok)) return { ok: false, req: conta.get, esito: `referto non salvato (${(res && res.why) || "memoria"})` };
     if (buf.byteLength) ask({ t: "chiRef", id: j.id, ep: j.ep, chi: id.esito === "ok" ? "ok" : id.esito === "vuoto" ? "vuoto" : "nv", size: buf.byteLength }).catch(() => {});
     togliFallito(j.ep, j.id);
-    // il testo di un ECG o di una radiografia nella scheda del paziente: aprendolo è già lì
+    // il testo di un ECG o di una radiografia nella scheda del paziente: aprendolo è già lì — solo nella scheda di
+    // questo episodio (segStessaScheda), mai in quella di un omonimo
     if (righe.length && testoAuto(e)) {
       const mostra = refertoMostrato(e, righe, { nome: p.name || "" });
-      const chiave = p.pk || (normNome(p.name) ? "nome:" + normNome(p.name) : "");
-      if (mostra.length && chiave && chiave !== "nome:") {
-        const vuota = { paziente: { idMPI: "", cognome: "", nome: p.name || "" }, cf: cfImp, periodo: "", date: [], righe: [], scartate: [], letto: Date.now() };
-        await mettiInScheda(chiave, null, (vecchio) => refertoInScheda(vecchio, vuota, { id: j.id, quando: j.when || "", titolo: shortLabel(j.label || ""),
-          sistema: j.sistema || "", testo: mostra.slice(0, 200).join("\n").slice(0, 20000), mostrato: true, letto: Date.now(), verificato: id.esito === "ok", ep: String(j.ep) })).catch(() => {});
+      const chiave = p.pk || "nome:" + normNome(p.name);
+      if (mostra.length && chiave !== "nome:") {
+        const vuota = { paziente: { idMPI: "", cognome: "", nome: p.name || "" }, cf: cfImp, epRis: String(j.ep), periodo: "", date: [], righe: [], scartate: [], letto: Date.now() };
+        let rifiutata = false;
+        await mettiInScheda(chiave, null, (vecchio) => {
+          if (!segStessaScheda(vecchio, j.ep, cfImp, p.name)) { rifiutata = true; return null; }
+          return refertoInScheda(vecchio, vuota, { id: j.id, quando: j.when || "", titolo: shortLabel(j.label || ""),
+            sistema: j.sistema || "", testo: mostra.slice(0, 200).join("\n").slice(0, 20000), mostrato: true, letto: Date.now(), verificato: id.esito === "ok", ep: String(j.ep) });
+        }).catch(() => {});
+        if (rifiutata) segnaErrore("identita", { ts: Date.now(), ep: String(j.ep), referto: j.id, da: "aggiorna da solo", motivo: "testo del referto non messo in una scheda di un altro episodio" });
       }
     }
-    return { ok: true, req: 1, esito: `referto salvato${id.esito === "ok" ? " (intestazione verificata)" : ""}` };
+    return { ok: true, req: conta.get, esito: `referto salvato${id.esito === "ok" ? " (intestazione verificata)" : ""}` };
   }
   function segueAscolta() {
     try {
@@ -10022,7 +10211,9 @@
       if (this.pageType !== "patient") return "richieste";
       // senza i link per ordinare non è la scheda di un paziente ma la lista
       // del pronto soccorso: lì si mostra l'elenco dei pazienti
-      if (!(this.entry && (this.entry.labUrl || this.entry.radioUrl))) return "home";
+      if (this.listaPs()) return "home";
+      // (Fix 3.99.3) la pagina in sola lettura col medico nel gestionale (medicoQui): gli Esiti — da qui non si ordina
+      if (!(this.entry && (this.entry.labUrl || this.entry.radioUrl))) return "esiti";
       return this.haRisultati() ? "esiti" : "richieste";
     }
     haRisultati() { return this.esiti.length > 0 || !!this.datiEsiti(); }
@@ -10923,7 +11114,9 @@
           }
         }
         if (area) return no(`Sulla pagina del paziente il gestionale non mostra le Richieste: è sull'area ${AREE_TITOLO[area.k] || area.label}, è quella del paziente? Niente inviato`);
-        if (!entry) return no("Sulla pagina del paziente manca il link della richiesta: niente inviato");
+        // (Fix 3.99.3: i pulsanti ci sono ma spenti — patientModel, pulsanteAcceso —: il gestionale mostra il paziente in sola lettura)
+        if (!entry) return no(this.entry?.spente ? "Sulla pagina del paziente le Richieste sono spente (il gestionale la mostra in sola lettura): niente inviato"
+          : "Sulla pagina del paziente manca il link della richiesta: niente inviato");
         if (passato) this.log(`${now()}  gestionale sull'area ${passato.area}: le Richieste ci sono, l'ordine parte`);
         base = { ...p, entryUrl: entry };
       } else {
@@ -12704,13 +12897,20 @@
     // suoi link portano quello del primo in elenco, che non è «qui».
     epDiQuesta() { return this.episodeId && !this.listaPs() ? this.episodeId : ""; }
     // (3.99.3) L'episodio da LEGGERE (la Tabella esami, la lettura del laboratorio all'apertura): quello di epDiQuesta,
-    // o — sulla pagina di un paziente certa ma senza i pulsanti delle richieste (paginaPaziente: un login che non
-    // ordina, o la build Infermeria) — il suo. Mai per ordinare: ordini, Richieste e telefono guardano epDiQuesta.
-    // (3.99.3) Una pagina «solo Esami» della build del medico (un login che non ordina): quello che si legge resta in
-    // questa scheda — niente portale, niente archivio del PC, niente copie dei referti salvate, niente per il telefono.
-    soloQui() { return !INFERMERIA && !!this.soloEsami && !this.epDiQuesta(); }
+    // o — sulla pagina di un paziente certa ma coi pulsanti delle richieste assenti o spenti (paginaPaziente, `soloEsami`:
+    // la pagina in sola lettura, o la build Infermeria) — il suo. Mai per ordinare: gli ordini guardano entry.labUrl.
+    // (Fix 3.99.3) Due cose separate:
+    //  - QUALI SCHEDE: i pulsanti assenti o spenti → la Tabella ha solo «Esami» (`soloEsami`; Richieste e Farmaci non
+    //    potrebbero funzionare) — per chiunque, anche il medico su un paziente di un'altra area;
+    //  - CHI LEGGE (soloQui): niente portale, niente archivio del PC, niente copie dei referti, niente per il telefono,
+    //    nessun segno nello stato del medico — quando chi è nel gestionale (la testata) NON è il medico di questo PC, o
+    //    non si sa (`chiQui`: true il medico, false un altro, null non si sa — chiQuiSw, stazione-sw.js: l'operatore
+    //    dell'iPhone associato, se no quello che ha acceso la mappa condivisa). Col medico, la pagina in sola lettura legge
+    //    come una pagina sua (epDiQuesta: il telefono, il portale, l'archivio), solo senza le schede che non vanno.
+    medicoQui() { return !INFERMERIA && !!this.soloEsami && this.chiQui === true; }
+    soloQui() { return !INFERMERIA && !!this.soloEsami && this.chiQui !== true; }
     epLettura() { return this.epDiQuesta() || (this.soloEsami && this.soloEsami.ep && this.soloEsami.ep === this.episodeId ? this.episodeId : ""); }
-    listaPs() { return this.pageType === "patient" && !(this.entry && (this.entry.labUrl || this.entry.radioUrl)); }
+    listaPs() { return this.pageType === "patient" && !(this.entry && (this.entry.labUrl || this.entry.radioUrl)) && !this.medicoQui(); }
     // Richieste | Esiti nella fila delle schede: dove c'è un paziente — la sua
     // pagina, una sua pagina «altra», il carrello di una sua richiesta (lì
     // dopo un errore c'è il resoconto, e dagli Esiti ci si torna). Sulla
@@ -15249,8 +15449,9 @@
         const ep = this.epDiQuesta();
         return ep ? nomeInPagina() || tuttiPazienti().find((p) => p.ep === ep)?.name || "" : "";
       }
-      const puoOrdinare = !!(this.entry && (this.entry.labUrl || this.entry.radioUrl));
-      return this.pageType === "patient" && puoOrdinare ? nomeInPagina() : "";
+      // (la pagina che ordina, o — Fix 3.99.3 — quella in sola lettura col medico nel gestionale, medicoQui: come una sua)
+      const suo = !!(this.entry && (this.entry.labUrl || this.entry.radioUrl)) || this.medicoQui();
+      return this.pageType === "patient" && suo ? nomeInPagina() : "";
     }
 
     // La chiave del paziente di questa pagina: una sola, usata dalla nota,
@@ -15951,7 +16152,7 @@
       if (letto) {
         this._labLetto = Date.now();
         this._autoEsito = null;   // (riuscita: l'errore della lettura da sé, nella barra della Tabella, non vale più)
-        if (firma != null && this.epLettura() === ep) labLetto(ep, firma);
+        if (firma != null && this.epLettura() === ep) this.labLettoQui(ep, firma);
       }
       return letto;
     }
@@ -16064,12 +16265,12 @@
       // Guardato di chi è, e non è di un altro: lo sa la copia salvata (chiRef: senza, al telefono non
       // va), e un «di un altro paziente» di prima — una copia vecchia — non vale più per questa.
       if (id.esito !== "altro") {
-        if (fallito(this.episodeId, e.id)?.altro) togliFallito(this.episodeId, e.id);
+        if (this.fallitoDi(this.episodeId, e.id)?.altro) this.togliFallitoQui(this.episodeId, e.id);
         if (hasExt() && size) ask({ t: "chiRef", id: e.id, ep: this.episodeId, chi: id.esito === "ok" ? "ok" : "nv", size }).catch(() => {});
       }
       if (id.esito === "altro") {
         tabStore.set(this.txtKey(e.id), { ts: Date.now(), altro: true });
-        segnaFallito(this.episodeId, e.id, { altro: true });   // (da solo non si riprende più)
+        this.fallitoQui(this.episodeId, e.id, { altro: true });   // (da solo non si riprende più)
         if (hasExt()) {
           await ask({ t: "delRef", id: e.id, ep: this.episodeId }).catch(() => {});
           const c = { ...(this.refCache || {}) };
@@ -16135,7 +16336,7 @@
         const r = await fn();
         // preso: niente più da riprovare — tranne «di un altro paziente», che lo toglie solo la
         // lettura di questa copia (leggiTesto), mai il fatto di averla presa
-        if (r && r.salvato && !fallito(this.episodeId, e.id)?.altro) togliFallito(this.episodeId, e.id);
+        if (r && r.salvato && !this.fallitoDi(this.episodeId, e.id)?.altro) this.togliFallitoQui(this.episodeId, e.id);
         return r;
       }).finally(() => this.refCoda.delete(e.id));
     }
@@ -16193,9 +16394,16 @@
     refertoRotto(e, err) {
       const why = `${(err && (err.head || err.message)) || "non letto"}${err && err.body ? ` — ${err.body}` : ""}${err && err.diag ? ` [${err.diag}]` : ""}`;
       this.refBusy = { ...(this.refBusy || {}), [e.id]: why };
-      segnaFallito(this.episodeId, e.id);
-      this.segnaDiagnosi({ cosa: `referto ${shortLabel(e.label)} (${e.sistema || "?"})`, url: e.url, html: (err && err.html) || "", diag: why, quando: now() });
+      this.fallitoQui(this.episodeId, e.id);
       this.log(`${now()}  ${shortLabel(e.label)}: referto non letto (${why})`);
+      // (Fix 3.99.3) la build Infermeria e una pagina «solo Esami» letta da un altro: nel registro degli errori niente che
+      // dica il paziente — né l'episodio, né il numero del referto, né l'indirizzo o la pagina della diagnosi (e nella
+      // build Infermeria il service worker non lo scrive nemmeno su disco: bg.js segnaErrore)
+      if (INFERMERIA || this.soloQui()) {
+        segnaErrore("referto", { sistema: String(e.sistema || "").slice(0, 20), motivo: String((err && (err.head || err.message)) || "non letto").slice(0, 120) });
+        return;
+      }
+      this.segnaDiagnosi({ cosa: `referto ${shortLabel(e.label)} (${e.sistema || "?"})`, url: e.url, html: (err && err.html) || "", diag: why, quando: now() });
       segnaErrore("referto", { episodio: this.episodeId || "", referto: e.id, sistema: e.sistema || "", motivo: why.slice(0, 200) });
     }
 
@@ -16208,7 +16416,7 @@
     async saveAllReferti({ ferma, aspetta, auto = false } = {}) {
       if (!hasExt() || this._salva) return;   // due clic non sono due salvataggi
       const todo = this.refertiMostrati().filter((e) => !(this.refCache || {})[e.id]
-        && this.refBusy?.[e.id] !== true && !(this.refCoda && this.refCoda.has(e.id)) && (!auto || riprovaDaSolo(this.episodeId, e.id)));
+        && this.refBusy?.[e.id] !== true && !(this.refCoda && this.refCoda.has(e.id)) && (!auto || this.riprovaQui(this.episodeId, e.id)));
       if (!todo.length) return;
       this._salva = { fatti: 0, totale: todo.length };
       this.refBusy = this.refBusy || {};
@@ -16223,7 +16431,7 @@
         })).then(async (r) => {
           if (!r.salvato) {
             this.refBusy[e.id] = r.perche || "non salvato";
-            segnaFallito(this.episodeId, e.id);
+            this.fallitoQui(this.episodeId, e.id);
             this.log(`${now()}  referto non salvato (${shortLabel(e.label)}): ${this.refBusy[e.id]}`);
             return;
           }
@@ -16271,7 +16479,7 @@
       if (this.ordineInCorso()) return this.autoDopoOrdine({ referti, apertura });
       await Promise.all([this.refreshRefCache().catch(() => {}), this.caricaStorico().catch(() => {})]);
       if (this.epLettura() !== ep || this._auto || this._salva || this._refreshAll || this._sotto) return;
-      const tutti = store.get(AUTO_CARICA, {}) || {};
+      const tutti = this.autoTutti();
       const prima = tutti[ep] || {};
       const ora = Date.now();
       const firma = firmaLab(document, location.href);
@@ -16279,19 +16487,19 @@
       const aMeta = this.esiti.some((e) => e.kind === "valori" && !e.storico);   // la finestra Risultati: il laboratorio non ha finito
       const cambiato = labInPagina && firma !== prima.lab;
       // (la regola sola — serveLab: mai letto, la firma cambiata, a metà da più di 30 minuti; una riprova sola)
-      const leggiLab = serveLab(ep, firma, labInPagina, aMeta, ora);
+      const leggiLab = this.serveLabQui(ep, firma, labInPagina, aMeta, ora);
       const perServe = !prima.lab ? "mai letti" : cambiato ? "la pagina è cambiata" : "a metà, letti più di 30 minuti fa";
       // …e con la Tabella esami accesa, all'apertura: anche quando la copia che la Tabella mostra non ha quello che la
       // pagina mostra (letturaApertura, 54) — una volta per pagina, detto nel Registro, mai ripetuta dalle ricariche
       const tab = apertura ? this.aperturaTabella({ ep, firma, labInPagina, serve: leggiLab, perServe, prima }) : null;
       const leggiVal = tab ? tab.leggi : leggiLab;
-      const daSalvare = !referti ? [] : this.refertiMostrati().filter((e) => !(this.refCache || {})[e.id] && riprovaDaSolo(ep, e.id));
+      const daSalvare = !referti ? [] : this.refertiMostrati().filter((e) => !(this.refCache || {})[e.id] && this.riprovaQui(ep, e.id));
       if (!leggiVal && !daSalvare.length) return;
       for (const k of Object.keys(tutti)) if (ora - (tutti[k]?.ts || 0) > 24 * 3600e3) delete tutti[k];
       // la firma del laboratorio si scrive solo a lettura riuscita (qui sotto):
       // una lettura fallita non deve sembrare fatta
       tutti[ep] = { ...prima, ts: ora, ...(leggiVal ? { parz: ora } : {}) };
-      store.set(AUTO_CARICA, tutti);
+      this.autoScrivi(tutti);
       const au = this._auto = { ep, nLab: leggiVal ? (this.conPortale() ? 1 : 0) + this.finestreMancanti({ incomplete: true }).length : 0,
         nRef: daSalvare.length, labFatto: !leggiVal, stop: false };
       const ferma = () => au.stop || this.epLettura() !== ep;
@@ -16308,10 +16516,10 @@
           await aspetta();
           if (!ferma()) letto = await this.caricaValori({ ferma, aspetta }).catch(() => false);
           if (letto) {
-            labLetto(ep, firma);
-            togliFallito(ep, "lab");
+            this.labLettoQui(ep, firma);
+            this.togliFallitoQui(ep, "lab");
           } else if (!ferma()) {
-            segnaFallito(ep, "lab", { firma });   // (una pagina cambiata: si riconta da uno — segnaFallito)
+            this.fallitoQui(ep, "lab", { firma });   // (una pagina cambiata: si riconta da uno — segnaFallito)
             // (la Tabella lo dice nella barra, col perché e «↻ Riprova»)
             this._autoEsito = this.notaPortale ? `Valori non letti: ${this.notaPortale}` : "Valori non letti";
           }
@@ -16327,6 +16535,48 @@
       return { lab: leggiVal, letto };
     }
     fermaAuto() { if (this._auto) this._auto.stop = true; }
+    // (Fix 3.99.3) Il segno delle letture da sé (autoCarica.v1: la firma del laboratorio letta, «letti alle») e quelle non
+    // riuscite (autoFalliti.v1) sono del MEDICO: nel localStorage del gestionale, per tutte le sue schede. Una pagina
+    // «solo Esami» letta da un altro (soloQui) non lascia lì niente: un'infermiera che apre il paziente sul PC del medico
+    // segnava la firma come letta, e poi il medico, aprendolo, non leggeva da sé (serveLab: la stessa firma) e la Tabella
+    // diceva «letti alle» con l'ora di lei. Lì i segni stanno nella scheda (tabStore, sessionStorage: come i valori letti;
+    // la pagina d'accesso li toglie), con la stessa regola (serveLab, riprovaDaSolo).
+    autoTutti() { return this.soloQui() ? (tabStore.get(AUTO_QUI, null) || {}) : (store.get(AUTO_CARICA, {}) || {}); }
+    autoScrivi(t) { if (this.soloQui()) tabStore.set(AUTO_QUI, t); else store.set(AUTO_CARICA, t); }
+    labLettoQui(ep, firma, ora = Date.now()) {
+      if (!this.soloQui()) return labLetto(ep, firma, ora);
+      if (!ep || typeof firma !== "string") return;
+      const t = this.autoTutti();
+      t[ep] = { ...(t[ep] || {}), ts: ora, lab: firma, parz: ora, letto: ora };
+      this.autoScrivi(t);
+    }
+    fallitoQui(ep, id, extra = {}) {
+      if (!this.soloQui()) return segnaFallito(ep, id, extra);
+      if (!ep || !id) return;
+      const f = tabStore.get(FALLITI_QUI, null) || {}, k = ep + "|" + id;
+      const r0 = f[k], r = r0 && extra.firma !== undefined && r0.firma !== extra.firma ? null : r0;
+      f[k] = { ...(r || {}), ts: Date.now(), n: ((r && r.n) || 0) + 1, ...extra };
+      tabStore.set(FALLITI_QUI, f);
+    }
+    togliFallitoQui(ep, id) {
+      if (!this.soloQui()) return togliFallito(ep, id);
+      const f = tabStore.get(FALLITI_QUI, null) || {};
+      if (f[ep + "|" + id]) { delete f[ep + "|" + id]; tabStore.set(FALLITI_QUI, f); }
+    }
+    fallitoDi(ep, id) { return this.soloQui() ? (tabStore.get(FALLITI_QUI, null) || {})[ep + "|" + id] || null : fallito(ep, id); }
+    riprovaQui(ep, id, firma, ora = Date.now()) {
+      if (!this.soloQui()) return riprovaDaSolo(ep, id, firma, ora);
+      const r = this.fallitoDi(ep, id);
+      if (!r) return true;
+      if (r.altro) return false;
+      if (firma !== undefined && r.firma !== firma) return true;
+      return r.n === 1 && ora - (r.ts || 0) >= RIPROVA_MS;
+    }
+    serveLabQui(ep, firma, labInPagina, aMeta, ora = Date.now()) {
+      if (!this.soloQui()) return serveLab(ep, firma, labInPagina, aMeta, ora);
+      const prima = this.autoTutti()[ep] || {};
+      return !!labInPagina && (firma !== prima.lab || (!!aMeta && ora - (prima.parz || 0) >= PARZ_MS)) && this.riprovaQui(ep, "lab", firma, ora);
+    }
     // (la Tabella esami, 54: la decisione all'apertura e il suo segno — qui solo il ponte verso le sue funzioni)
     aperturaTabella(x) { return tabellaApertura(this, x); }
     aperturaFine(ep, firma, letto) { tabellaAperturaFine(ep, firma, letto); }
@@ -16415,7 +16665,7 @@
     async espandi(id) {
       const e = this.esiti.find((x) => x.id === id);
       if (!e) return;
-      segnaVisti(this.episodeId, [id]);
+      if (!this.soloQui()) segnaVisti(this.episodeId, [id]);   // (Fix 3.99.3: «visto» è del medico — mai da una pagina «solo Esami» di un altro)
       // TC, ecografie, RM, visite: niente testo, il PDF nel visore (preso prima, se manca)
       if (hasExt() && !testoAuto(e)) return this.apriNelVisore(e);
       if (this.espanso === undefined) this.espanso = this._autoAperto || null;   // da qui decide il medico
@@ -17419,7 +17669,7 @@
     async openReferto(id) {
       const r = this.esiti.find((x) => x.id === id);
       if (!r) return;
-      segnaVisti(this.episodeId, [id]);
+      if (!this.soloQui()) segnaVisti(this.episodeId, [id]);   // (Fix 3.99.3: «visto» è del medico)
       if ((this.refCache || {})[id] && hasExt()) {          // saved copy → instant, no server
         const got = await ask({ t: "getRef", id, ep: this.episodeId });
         if (got && got.ok && got.data) {
@@ -18225,7 +18475,7 @@
       // «Letto»: da qui in poi le novità si contano da adesso, per tutti i prelievi
       $("#letto")?.addEventListener("click", () => {
         for (const e of this.esiti) if (e.kind === "valori") this.marcaLetto(e.id);
-        segnaVisti(this.episodeId, this.refertiMostrati().map((e) => e.id));   // e i referti nuovi: visti
+        if (!this.soloQui()) segnaVisti(this.episodeId, this.refertiMostrati().map((e) => e.id));   // e i referti nuovi: visti (Fix 3.99.3: mai da un altro)
         this.render();
       });
       $("#apripdf")?.addEventListener("click", () => { const id = this.espanso ?? this._autoAperto; if (id) this.openReferto(id); });
@@ -19077,35 +19327,33 @@
 
   // ---- la scheda «Farmaci»: le parti pure (test/nodo/tabella-farmaci.mjs) ----
   // La Terapia del telefono, dal PC: le stesse parole e gli stessi oggetti di public/ponte/app.js.
-  // Il farmaco scelto, come scegliFarmaco del telefono: un preferito com'è stato confermato, o una voce della
-  // tendina (solo la scritta), o il farmaco scritto a mano (`nuovo`: farmacoDaLibero).
-  function farmacoScelto(v) {
-    return { descr: v.descr, codice: v.codice || "", qta: v.qta || "", um: v.um || null, via: v.via || null, dil: v.dil || null,
-      continua: !!v.continua, bisogno: !!v.bisogno, freq: v.freq || "", durata: v.durata || "", ...(v.nuovo ? { nuovo: true } : {}), ...(v.nuovo && v.viaSerie ? { viaSerie: true } : {}) };
-  }
-  // ---- il farmaco scritto a mano: QUESTO pezzo, fino a «fine del farmaco scritto a mano», è uguale in
+  // ---- la riga della terapia: QUESTO pezzo, fino a «fine della riga della terapia», è uguale in
   // public/ponte/app.js e in ps-app/src/core/54-tabella-esami.js (test/nodo/farmaco-libero.mjs lo controlla) ----
-  // Deciso dal medico: il farmaco si inserisce come l'ha scritto («furosemide 20mg»), senza la tendina del
-  // gestionale (il suo autocomplete è solo un suggerimento). La descrizione è il suo testo, in maiuscolo come le
-  // scritte del gestionale. Dose e unità restano nella descrizione e vanno ANCHE nei loro campi; via, diluizione e
-  // «al bisogno» (solo se la spunta della pagina si chiama proprio così) vanno nel loro campo ed escono dalla
-  // descrizione. Solo quello che è UNA voce delle tendine della pagina (le scritte che il PC ha letto): il resto resta
-  // nella descrizione, e il campo lo sceglie lui. La frequenza («ogni 8 ore», «x3», «bid»…) NON si legge: resta nella
-  // descrizione, e il campo FREQUENZA com'è nella pagina — finché non si sa che cosa vuol dire (LIB_FREQ).
-  // Mai un numero cambiato o arrotondato, mai un'unità convertita, mai una parola persa o aggiunta. La via,
-  // se non l'ha scritta, è EV di serie (se la pagina ha UNA voce «EV»: segnata «di serie»); la diluizione mai.
-  // Che cosa vuol dire FREQUENZA nella pagina: non si sa ancora (ore fra una dose e l'altra, o volte al giorno?), e
-  // sbagliare è un errore clinico. "" = spenta: la frequenza scritta resta nella descrizione. Accesa solo con UN
-  // significato deciso dal medico: "ore" («ogni 8 ore», «ogni 8h» → 8) o "volte" («x3», «3 volte al giorno» → 3).
-  const LIB_FREQ = "";
+  // Deciso dal medico (dicembre 2026): «dammi tutte le scatole da riempire quando inserisco terapia, e quella del
+  // testo diventa descrizione. Ma non devi cercare o abbinare la descrizione ad un farmaco in prontuario.» — «la via:
+  // niente riconoscimento, una tendina» — «le migliaia sono 25000, senza punto».
+  // Le scatole sono i campi della riga nuova della pagina Terapia come il PC li ha letti dal modulo vero
+  // (`campi`, terapieLette in 85-terapia.js): per ognuno il nome (QUANTITA…), la scritta della pagina, il tipo
+  // (testo, tendina, spunta), le voci di una tendina, il valore che la pagina mette da sé, se è obbligatorio. Nessuna
+  // lista scritta qui: un campo che la pagina vera ha e quella d'esempio no c'è lo stesso. I campi tecnici (nascosti,
+  // in sola lettura, TERAPIA_PROG, CODICE…) non li manda il PC, e qui si tolgono di nuovo (TER_TECNICI).
+  // Si scrive SOLO quello che il medico vede in una scatola: la descrizione com'è scritta (in maiuscolo come le
+  // scritte del gestionale), e i campi il cui valore non è quello che la pagina mette da sé; il resto la pagina lo
+  // tiene com'è. Mai la tendina dei farmaci. La via parte da EV (se la tendina ha UNA voce «EV»), se no vuota e
+  // «Conferma» spento finché non la sceglie; la diluizione parte vuota; la frequenza è il campo della pagina, com'è.
+  // Dose e unità: se la descrizione ha UNA dose con un'unità che è UNA voce della tendina («furosemide 20mg»), le
+  // scatole Dose e Unità partono piene — finché il medico non le tocca lui. Mai un numero cambiato o un'unità convertita.
+  const TER_DESCR = "DESCRIZIONE", TER_QTA = "QUANTITA", TER_UM = "UM", TER_VIA = "SOMMINISTRAZIONE_VIA", TER_DIL = "TERAPIA_DILUIZIONE_ID";
+  // i campi che non sono del medico: li tiene la pagina (chi è la riga, il codice del farmaco della tendina, il modulo)
+  const TER_TECNICI = new Set(["TERAPIA_PROG", "EPISODIO_ID", "ORIGINE", "CODICE", "PRINCIPIO_ATTIVO", "TERAPIA_SERIALIZED"]);
+  // Le migliaia si scrivono senza punto (il medico: «25000»). Un numero con un punto o una virgola e poi proprio tre
+  // cifre («25.000», «1,000», «1.000.000») può voler dire 25 o 25000: non si legge, e nella scatola Dose non passa.
+  // (La regola è qui, sola: se un giorno il punto delle migliaia va letto, si cambia questa riga e la sua prova.)
+  const TER_MIGLIAIA = /^[1-9]\d{0,2}(?:[.,]\d{3})+$/;
+  // una dose: un numero intero, coi decimali (virgola o punto, come la scrive lui: il campo della pagina lo prende così), o 1/2
+  const TER_NUMERO = /^(?:\d+(?:[.,]\d+)?|\d+\/\d+)$/;
   // (i sinonimi di un'unità: la stessa unità scritta in un altro modo, mai una conversione — cc e cm3 SONO ml)
   const LIB_UM = [["mcg", "µg", "ug"], ["cp", "cpr"], ["ml", "cc", "cm3"]];
-  const LIB_VIA = [["ev", "e.v.", "endovena"], ["im", "i.m.", "intramuscolo"], ["sc", "s.c.", "sottocute"], ["os", "per os"], ["sl", "sublinguale"],
-    ["inal", "aerosol"], ["rett", "rettale"]];
-  // (parole che sono una via anche se la pagina non ha la sua voce: scritte, niente EV di serie)
-  const LIB_VIE_ALTRE = ["endovenosa", "intramuscolare", "sottocutanea", "orale", "inalatoria", "intratecale", "intradermica", "intraossea", "epidurale",
-    "transdermica", "cutanea", "topica", "nasale", "oftalmica", "auricolare", "vaginale", "id", "io"];
-  const LIB_SOLV = [["sf", "fisiologica", "nacl"], ["sg", "glucosata", "glucosio"]];
   const libBasso = (s) => String(s == null ? "" : s).toLowerCase();
   const libAlto = (s) => [...String(s == null ? "" : s)].map((c) => (c === "µ" ? c : c.toUpperCase())).join("");
   // la voce di una tendina che è proprio questa parola: una sola uguale (scritta o valore), se no un suo sinonimo — una sola
@@ -19117,103 +19365,150 @@
     const s = c ? (lista || []).filter((o) => c.some((w) => uguale(o, w))) : [];
     return s.length === 1 ? s[0] : null;
   }
-  // Il testo del medico, letto con le voci delle tendine (`opz`: um, via, dil, come le legge il PC). `pezzi`: ogni
-  // parola scritta e dove va (descr; dose: nella descrizione E nei campi; via, dil, freq, bisogno: solo nel campo).
-  function farmacoLibero(testo, opz) {
-    const o = opz || {}, p = String(testo == null ? "" : testo).split(/\s+/).filter(Boolean), dove = p.map(() => "descr");
-    const x = { descr: "", nome: "", qta: "", um: null, via: null, viaSerie: false, dil: null, freq: "", bisogno: false, pezzi: [] };
-    const libera = (i, n) => i + n <= p.length && dove.slice(i, i + n).every((d) => d === "descr");
-    const viaIn = (i) => { for (const n of [2, 1]) if (i + n <= p.length) { const v = libVoce(p.slice(i, i + n).join(" "), o.via, LIB_VIA); if (v) return { n, v }; } return null; };
-    // la diluizione: «in» e le parole dopo (fino a una via, «ogni», «al» o la fine), se sono UNA voce della tendina
-    const sciolte = (w) => { const m = /^(\d+(?:[.,]\d+)?)([a-zµ]+)$/i.exec(w); return m ? [m[1], m[2]] : [w]; };
-    const nella = (d, w) => { const ow = libBasso(d && d.t).split(/\s+/), c = LIB_SOLV.find((k) => k.includes(w)); return ow.includes(w) || !!(c && c.some((y) => ow.includes(y))); };
-    const dentro = new Set(), dils = [];
-    p.forEach((w, i) => {
-      if (i === 0 || libBasso(w) !== "in") return;
-      let j = i + 1;
-      while (j < p.length && !viaIn(j) && !/^(ogni|al)$/i.test(p[j])) j++;
-      for (let k = i + 1; k < j; k++) dentro.add(k);
-      const parole = p.slice(i + 1, j).flatMap(sciolte).map(libBasso);
-      const l = parole.length ? (o.dil || []).filter((d) => d && parole.every((y) => nella(d, y))) : [];
-      if (l.length === 1) dils.push({ i, n: j - i, v: l[0] });
-    });
-    if (dils.length === 1) { x.dil = dils[0].v; dove.fill("dil", dils[0].i, dils[0].i + dils[0].n); }
-    // la via: UNA parola (o due: «per os», «ev lenta») che è una voce; due vie scritte: nessuna
-    const vie = [];
-    for (let i = 0; i < p.length; i++) { const m = libera(i, 1) && viaIn(i); if (m && libera(i, m.n)) { vie.push({ i, ...m }); i += m.n - 1; } }
-    if (vie.length === 1) { x.via = vie[0].v; dove.fill("via", vie[0].i, vie[0].i + vie[0].n); }
-    // la frequenza (solo con LIB_FREQ acceso, col suo significato; 4 cifre al più) e «al bisogno» (solo se la spunta
-    // della pagina si chiama proprio «Al bisogno»: `opz.bisogno`, letta dal PC): una volta sola
-    const freq = [], bis = [], abSi = libBasso(o.bisogno).replace(/\s+/g, " ").trim() === "al bisogno";
+  // che cosa dire sotto la scatola Dose: "" se va (vuota, o un numero), se no il perché — e «Conferma» resta spento
+  function terDoseDice(q) {
+    const s = String(q == null ? "" : q).trim();
+    if (!s) return "";
+    if (TER_MIGLIAIA.test(s)) return `Le migliaia si scrivono senza punto: ${s.replace(/[.,]/g, "")}`;
+    return TER_NUMERO.test(s) && s.length <= 10 ? "" : "La dose è un numero: 20, 2,5 o 1/2";
+  }
+  // La dose nella descrizione: UN numero (1 · 2,5 · 0.5 · 1/2) con un'unità che è UNA voce della tendina (`um`),
+  // attaccati o no; non dopo «in» (la diluizione: «in 100 ml sf»). Due dosi, un numero dalle migliaia incerte, un'unità
+  // che non c'è o ce n'è più d'una: null. { q, u, pezzi: le parole della dose }.
+  function terDoseInTesto(testo, um) {
+    const p = String(testo == null ? "" : testo).split(/\s+/).filter(Boolean), dosi = [];
+    let dopoIn = false;
     for (let i = 0; i < p.length; i++) {
-      const a = libBasso(p[i]), b = libBasso(p[i + 1]), c = libBasso(p[i + 2]), d = libBasso(p[i + 3]);
-      if (LIB_FREQ === "ore" && a === "ogni" && /^\d{1,4}h$/.test(b) && libera(i, 2)) freq.push({ i, n: 2, f: p[i + 1].slice(0, -1) });
-      else if (LIB_FREQ === "ore" && a === "ogni" && /^\d{1,4}$/.test(b) && (c === "ore" || c === "h") && libera(i, 3)) freq.push({ i, n: 3, f: p[i + 1] });
-      else if (LIB_FREQ === "volte" && /^x\d{1,4}$/.test(a) && libera(i, 1)) freq.push({ i, n: 1, f: p[i].slice(1) });
-      else if (LIB_FREQ === "volte" && /^\d{1,4}$/.test(a) && b === "volte" && c === "al" && d === "giorno" && libera(i, 4)) freq.push({ i, n: 4, f: p[i] });
-      if (abSi && a === "al" && b === "bisogno" && libera(i, 2)) bis.push(i);
-    }
-    if (freq.length === 1) { x.freq = freq[0].f; dove.fill("freq", freq[0].i, freq[0].i + freq[0].n); }
-    if (bis.length === 1) { x.bisogno = true; dove.fill("bisogno", bis[0], bis[0] + 2); }
-    // la dose: UN numero (1 · 2,5 · 0.5 · 1/2) con un'unità che è una voce, attaccati o no; fuori da «in …»
-    const dosi = [];
-    for (let i = 0; i < p.length; i++) {
-      if (dove[i] !== "descr" || dentro.has(i)) continue;
+      if (i > 0 && libBasso(p[i]) === "in") dopoIn = true;
+      if (dopoIn) continue;
       const g = /^(\d+(?:[.,]\d+)?|\d+\/\d+)([^\d\s.,/].*)$/.exec(p[i]);
-      if (g) { const u = g[1].length <= 10 && libVoce(g[2], o.um, LIB_UM); if (u) dosi.push({ i, n: 1, q: g[1], u }); continue; }
-      if (/^(\d+(?:[.,]\d+)?|\d+\/\d+)$/.test(p[i]) && p[i].length <= 10 && i + 1 < p.length && dove[i + 1] === "descr" && !dentro.has(i + 1)) {
-        const u = libVoce(p[i + 1], o.um, LIB_UM);
-        if (u) dosi.push({ i, n: 2, q: p[i], u });
+      if (g) { const u = g[1].length <= 10 && libVoce(g[2], um, LIB_UM); if (u) dosi.push({ q: g[1], u, pezzi: [p[i]] }); continue; }
+      if (/^(\d+(?:[.,]\d+)?|\d+\/\d+)$/.test(p[i]) && p[i].length <= 10 && i + 1 < p.length && libBasso(p[i + 1]) !== "in") {
+        const u = libVoce(p[i + 1], um, LIB_UM);
+        if (u) dosi.push({ q: p[i], u, pezzi: [p[i], p[i + 1]] });
       }
     }
-    if (dosi.length === 1) { x.qta = dosi[0].q; x.um = dosi[0].u; dove.fill("dose", dosi[0].i, dosi[0].i + dosi[0].n); }
-    // la via di serie: EV, se non ha scritto nessuna via (nemmeno una che la pagina non ha) e la pagina ha UNA voce «EV» (proprio quella)
-    const unaVia = p.some((w, i) => { const b = libBasso(w); return LIB_VIA.some((k) => k.includes(b)) || LIB_VIE_ALTRE.includes(b) || (o.via || []).some((v) => v && libBasso(v.t).split(/\s+/).includes(b)) || (b === "per" && libBasso(p[i + 1]) === "os"); });
-    if (!x.via && !vie.length && !unaVia) {
-      const ev = (o.via || []).filter((v) => v && (libBasso(v.t) === "ev" || libBasso(v.v) === "ev"));
-      if (ev.length === 1) { x.via = ev[0]; x.viaSerie = true; }
+    return dosi.length === 1 && !TER_MIGLIAIA.test(dosi[0].q) ? dosi[0] : null;
+  }
+  // le scatole: i campi della pagina, meno i tecnici (anche se un PC li mandasse)
+  const terVisibili = (campi) => (Array.isArray(campi) ? campi : []).filter((c) => c && typeof c.k === "string" && !TER_TECNICI.has(c.k));
+  const terCampo = (campi, k) => terVisibili(campi).find((c) => c.k === k) || null;
+  // la voce «EV» della tendina della via, se è UNA (proprio «EV», non «ev lenta»)
+  function terEv(c) {
+    const l = c && Array.isArray(c.opz) ? c.opz.filter((o) => o && (libBasso(o.t).trim() === "ev" || libBasso(o.v).trim() === "ev")) : [];
+    return l.length === 1 ? l[0] : null;
+  }
+  // due valori di una scatola sono lo stesso? (una tendina: la stessa voce; vuota = null)
+  function terUguale(c, a, b) {
+    if (c.tipo === "spunta") return !!a === !!b;
+    if (c.tipo === "tendina") return (a ? a.v : "") === (b ? b.v : "") && (a ? libBasso(a.t).trim() : "") === (b ? libBasso(b.t).trim() : "");
+    return String(a == null ? "" : a).trim() === String(b == null ? "" : b).trim();
+  }
+  // i valori di partenza: quelli che la pagina mette da sé, la descrizione vuota, la via EV (se c'è UNA voce «EV»,
+  // se no vuota), la diluizione vuota
+  function terIniziali(campi) {
+    const val = {};
+    for (const c of terVisibili(campi)) val[c.k] = c.k === TER_DESCR ? "" : c.k === TER_VIA ? terEv(c) : c.k === TER_DIL ? null : c.val == null ? (c.tipo === "spunta" ? false : c.tipo === "tendina" ? null : "") : c.val;
+    return val;
+  }
+  // il valore di una scatola dal suo elemento (la tendina: il numero della voce nelle sue opzioni)
+  function terDaElemento(c, el) {
+    if (c.tipo === "spunta") return !!el.checked;
+    if (c.tipo === "tendina") return (el.value !== "" && c.opz[Number(el.value)]) || null;
+    return String(el.value);
+  }
+  // Scritta la descrizione: Dose e Unità, se il medico non le ha toccate, dalla dose che la descrizione ha (o come la
+  // pagina le mette, se non ne ha una sola certa). true se sono cambiate.
+  function terRiempiDose(campi, val, toccati) {
+    const q = terCampo(campi, TER_QTA), u = terCampo(campi, TER_UM);
+    if (!q || !u || q.sola || u.sola || toccati.has(TER_QTA) || toccati.has(TER_UM)) return false;
+    const d = terDoseInTesto(val[TER_DESCR], u.opz);
+    const nq = d ? d.q : q.val == null ? "" : q.val, nu = d ? d.u : u.val || null;
+    const cambia = !terUguale(q, val[TER_QTA], nq) || !terUguale(u, val[TER_UM], nu);
+    val[TER_QTA] = nq; val[TER_UM] = nu;
+    return cambia;
+  }
+  // perché «Conferma» è spento: la descrizione, la via, la dose, i campi che la pagina vuole pieni. [] = si può
+  function terMancano(campi, val) {
+    const no = [];
+    for (const c of terVisibili(campi)) {
+      if (c.sola) continue;
+      const x = val[c.k];
+      if (c.k === TER_DESCR) { if (String(x || "").replace(/\s+/g, " ").trim().length < 3) no.push(`${c.l || "Descrizione"} (almeno 3 caratteri)`); }
+      else if (c.k === TER_VIA && !x) no.push(`${c.l || "Via"}: da scegliere`);
+      else if (c.k === TER_QTA && terDoseDice(x)) no.push(`${c.l || "Dose"}: ${terDoseDice(x)}`);
+      else if (c.obbl && (c.tipo === "spunta" ? false : c.tipo === "tendina" ? !x : !String(x == null ? "" : x).trim())) no.push(`${c.l || c.k}: la pagina lo vuole pieno`);
     }
-    x.pezzi = p.map((t, i) => ({ t, dove: dove[i] }));
-    x.descr = libAlto(p.filter((_, i) => dove[i] === "descr" || dove[i] === "dose").join(" "));
-    x.nome = p.filter((_, i) => dove[i] === "descr").join(" ");
-    return x;
+    return no;
   }
-  // la descrizione come va nella riga: quella di un farmaco scritto a mano in maiuscolo, gli spazi in fila
-  const farmacoTesto = (v) => (v && v.nuovo ? libAlto(String(v.descr == null ? "" : v.descr).replace(/\s+/g, " ").trim()) : (v && v.descr) || "");
-  // il farmaco scritto a mano, pronto per la dose (come un preferito: poi si corregge tutto)
-  // (la frequenza: con LIB_FREQ spento x.freq è sempre "", e il campo resta com'è nella pagina)
-  const farmacoDaLibero = (x) => ({ descr: x.descr, codice: "", qta: x.qta, um: x.um, via: x.via, dil: x.dil, continua: false, bisogno: x.bisogno, freq: x.freq, durata: "",
-    nuovo: true, ...(x.viaSerie ? { viaSerie: true } : {}) });
-  // le etichette della riga «Inserisci» (Dose 20 · Unità mg · Via ev · di serie)
-  function farmacoChips(x) {
-    const t = (o) => (o && o.t) || "—";
-    return [["Dose", x.qta || "—"], ["Unità", t(x.um)], ["Via", x.via ? `${x.via.t}${x.viaSerie ? " · di serie" : ""}` : "—"],
-      ...(x.dil ? [["Diluizione", x.dil.t]] : []), ...(x.freq ? [["Ogni", `${x.freq} ore`]] : []), ...(x.bisogno ? [["Al bisogno", "sì"]] : [])];
+  // il valore di una scatola come va scritto (e come si mostra nel riepilogo)
+  const terScritto = (c, x) => (c.tipo === "tendina" ? (x ? { v: x.v, t: x.t } : { v: "", t: "" }) : c.tipo === "spunta" ? !!x : c.k === TER_DESCR
+    ? libAlto(String(x == null ? "" : x).replace(/\s+/g, " ").trim()) : String(x == null ? "" : x).trim());
+  const terTesto = (c, x) => { const y = terScritto(c, x); return c.tipo === "tendina" ? y.t || "—" : c.tipo === "spunta" ? (y ? "sì" : "no") : y || "—"; };
+  // Il farmaco da mandare: la descrizione, e `campi` — SOLO quelli il cui valore non è quello che la pagina mette da sé
+  // (la via EV di partenza e la diluizione vuota contano: si scrivono se la pagina ne avesse un'altra). Con le parole
+  // di sempre (qta, um, via, dil, spunte, frequenza, durata: quello che c'è nelle scatole) per il controllo dopo
+  // «Conferma», i preferiti e il Registro. Scritto a mano (`nuovo`): senza codice, mai la tendina.
+  function terVoce(campi, val) {
+    const vis = terVisibili(campi), scritti = {};
+    const d = terCampo(campi, TER_DESCR);
+    for (const c of vis) if (c.k !== TER_DESCR && !c.sola && !terUguale(c, val[c.k], c.val)) scritti[c.k] = terScritto(c, val[c.k]);
+    const o = (k) => { const x = val[k]; return x && typeof x === "object" && x.v ? { v: x.v, t: x.t } : null; };
+    const s = (k) => (typeof val[k] === "string" ? val[k].trim() : "");
+    // (le chiavi nell'ordine in cui il service worker le rifà, ponteTerapiaVoce: lo stesso oggetto, byte per byte)
+    return { descr: terScritto(d || { k: TER_DESCR }, val[TER_DESCR]), codice: "", qta: s(TER_QTA), um: o(TER_UM), via: o(TER_VIA), dil: o(TER_DIL),
+      continua: val.CONTINUA === true, bisogno: val.AL_BISOGNO === true, nuovo: true, campi: scritti, ...(s("FREQUENZA") ? { freq: s("FREQUENZA") } : {}), ...(s("DURATA") ? { durata: s("DURATA") } : {}) };
   }
-  // il riepilogo, campo per campo: quello che si scrive nella riga
-  function farmacoCampi(v) {
-    const t = (o) => (o && typeof o === "object" ? o.t : o) || "", s = (y) => String(y == null ? "" : y).trim();
-    return [["Descrizione", farmacoTesto(v)], ["Dose", s(v.qta) || "—"], ["Unità", t(v.um) || "—"], ["Via", t(v.via) || "—"], ["Diluizione", t(v.dil) || "—"],
-      ...(s(v.freq) ? [["Frequenza", s(v.freq)]] : []), ...(s(v.durata) ? [["Durata", s(v.durata)]] : []),
-      ...(v.continua ? [["Continua", "sì"]] : []), ...(v.bisogno ? [["Al bisogno", "sì"]] : [])];
+  // il riepilogo, scatola per scatola, nell'ordine della pagina: proprio quello che va nella riga
+  const terRiepilogo = (campi, val) => terVisibili(campi).map((c) => [c.l || c.k, c.sola ? `${c.val == null || c.val === "" ? "—" : String(c.val.t || c.val)} (resta com'è nella pagina)` : terTesto(c, val[c.k])]);
+  // un preferito (com'è stato confermato): riempie le scatole che hanno il suo campo; una voce che la tendina non ha resta com'era
+  function terDaPreferito(campi, pref) {
+    const val = terIniziali(campi), toccati = new Set([TER_DESCR]);
+    const da = { [TER_QTA]: pref.qta, [TER_UM]: pref.um, [TER_VIA]: pref.via, [TER_DIL]: pref.dil, CONTINUA: pref.continua, AL_BISOGNO: pref.bisogno, FREQUENZA: pref.freq, DURATA: pref.durata };
+    val[TER_DESCR] = String(pref.descr || "");
+    for (const c of terVisibili(campi)) {
+      if (!(c.k in da) || c.sola) continue;
+      const x = da[c.k];
+      if (c.tipo === "tendina") { const o = x && (c.opz || []).find((y) => y.v === x.v && libBasso(y.t).trim() === libBasso(x.t).trim()); if (o || !x) { val[c.k] = o || null; toccati.add(c.k); } }
+      else if (c.tipo === "spunta") { val[c.k] = !!x; toccati.add(c.k); }
+      else if (typeof x === "string" && (x || c.k === TER_QTA)) { val[c.k] = x; toccati.add(c.k); }
+    }
+    return { val, toccati };
   }
-  // La descrizione è il testo del medico: se poi cambia dose o unità nei campi, non si riscrive. Lo si dice, piano.
-  function farmacoDivario(v, opz) {
-    if (!v || !v.nuovo) return "";
-    const d = farmacoLibero(farmacoTesto(v), { um: (opz && opz.um) || [] });
-    if (!d.qta) return "";
-    const q = String(v.qta == null ? "" : v.qta).trim();
-    if (d.qta === q && v.um && d.um.v === v.um.v) return "";
-    return `Nella descrizione c'è ${d.pezzi.filter((y) => y.dove === "dose").map((y) => y.t).join(" ")}, nei campi ${[q, v.um && v.um.t].filter(Boolean).join(" ") || "niente"}`;
+  // La descrizione è il testo del medico: se poi dose o unità nelle scatole non sono quelle della descrizione, non si
+  // riscrive niente. Lo si dice, piano.
+  function farmacoDivario(campi, val) {
+    const u = terCampo(campi, TER_UM), d = terDoseInTesto(val[TER_DESCR], u ? u.opz : []);
+    if (!d) return "";
+    const q = String(val[TER_QTA] == null ? "" : val[TER_QTA]).trim(), m = val[TER_UM];
+    if (d.q === q && m && d.u.v === m.v) return "";
+    return `Nella descrizione c'è ${libAlto(d.pezzi.join(" "))}, nei campi ${[q, m && m.t].filter(Boolean).join(" ") || "niente"}`;
   }
-  // ---- fine del farmaco scritto a mano ----
-  // Il comando di «Conferma per …», lo stesso che il telefono manda (confermaFarmaco): farmaco e dose (mai note,
-  // mai l'ora), le terapie che il medico ha visto (`visti`: i TERAPIA_PROG della lettura mostrata) e il numero
-  // della richiesta (`rq`: il PC la fa una volta sola, anche se arriva due volte).
-  function farmacoComando(ep, v, l, rq) {
-    const voce = { descr: farmacoTesto(v), codice: v.codice, qta: v.qta.trim(), um: v.um, via: v.via, dil: v.dil, continua: v.continua, bisogno: v.bisogno,
-      ...(v.freq.trim() ? { freq: v.freq.trim() } : {}), ...(v.durata.trim() ? { durata: v.durata.trim() } : {}), ...(v.nuovo ? { nuovo: true } : {}) };
-    return { cmd: "terapiaAggiungi", ep, voce, visti: l.righe.map((r) => r.prog).filter(Boolean), rq };
+  // Una scatola (`o`: id, il prefisso degli id; cl, la classe dell'etichetta; dis, chiusa). Ogni scatola porta il nome
+  // del suo campo (data-tk); la tendina ha le voci della pagina, col loro numero.
+  function terScatolaHtml(c, x, o) {
+    const id = `${o.id}_${c.k}`, dis = o.dis ? " disabled" : "", sola = o.dis ? ' readonly aria-disabled="true"' : "";
+    const nota = (t) => `<small class="${o.cl}nota">${esc(t)}</small>`;
+    const coda = (c.taglio ? nota(`Sul PC la lista ha più voci: qui ne arrivano ${c.opz.length}. Se manca quella giusta, scegli sul PC.`) : "")
+      + (c.k === TER_QTA ? `<small class="${o.cl}dice" id="${o.id}_dice" role="status">${esc(terDoseDice(x))}</small>` : "")
+      + (c.k === TER_VIA && !x ? nota("Via: da scegliere") : "");
+    const tit = `<span>${esc(c.l || c.k)}</span>`;
+    if (c.sola) return `<div class="${o.cl}">${tit}<span>${esc(terRiepilogo([c], {})[0][1])}</span>${nota("Questo campo si compila sul PC")}</div>`;
+    if (c.tipo === "spunta") return `<label class="${o.cl} sp">${tit}<input id="${id}" data-tk="${esc(c.k)}" type="checkbox"${x ? " checked" : ""}${dis}></label>${coda}`;
+    if (c.tipo === "tendina") {
+      const vuota = c.vuota !== false || !x ? `<option value="">—</option>` : "";
+      return `<label class="${o.cl}">${tit}<select id="${id}" data-tk="${esc(c.k)}"${dis}>${vuota}${(c.opz || []).map((y, i) => `<option value="${i}"${x && x.v === y.v && x.t === y.t ? " selected" : ""}>${esc(y.t)}</option>`).join("")}</select></label>${coda}`;
+    }
+    const modo = c.k === TER_QTA ? ' inputmode="decimal"' : c.k === TER_DESCR ? ' autocapitalize="characters"' : "";
+    return `<label class="${o.cl}${c.k === TER_DESCR ? ` ${o.cl}descr` : ""}">${tit}<input id="${id}" data-tk="${esc(c.k)}"${c.max > 0 ? ` maxlength="${c.max}"` : ""}${modo} autocomplete="off" spellcheck="false" value="${esc(x == null ? "" : x)}"${sola}></label>${coda}`;
+  }
+  // ---- fine della riga della terapia ----
+  // Il comando di «Conferma per …», lo stesso che il telefono manda (confermaFarmaco): la descrizione e le scatole
+  // (terVoce: solo quello che è nelle scatole, i campi lasciati come la pagina li mette non si scrivono), le terapie
+  // che il medico ha visto (`visti`: i TERAPIA_PROG della lettura mostrata) e il numero della richiesta (`rq`: il PC
+  // la fa una volta sola, anche se arriva due volte).
+  function farmacoComando(ep, val, l, rq) {
+    return { cmd: "terapiaAggiungi", ep, voce: terVoce(l.campi, val), visti: l.righe.map((r) => r.prog).filter(Boolean), rq };
   }
   // la dose in una riga, come sul telefono (doseTer): «1 cpr · os · al bisogno»
   const testoOpzTer = (x) => (x && typeof x === "object" ? x.t : x) || "";
@@ -19269,7 +19564,7 @@
     }
     if (!panel.entry) return "modello della pagina non letto";
     if (!(panel.entry.labUrl || panel.entry.radioUrl) && !panel.soloEsami) {
-      return `pagina senza i pulsanti delle richieste (a[title="Richieste Laboratorio"], a[title="Richieste Radiologia"]) e non certa come pagina di un paziente: ${
+      return `pagina coi pulsanti delle richieste ${panel.entry.spente ? "spenti" : "assenti"} (a[title="Richieste Laboratorio"], a[title="Richieste Radiologia"]) e non certa come pagina di un paziente: ${
         panel.soloEsamiPerche || `pagina «${tipo || "senza MVPG"}»`}`;
     }
     if (!panel.epLettura()) return `nessun episodio della pagina (pagina «${tipo || "senza MVPG"}»)`;
@@ -19288,6 +19583,16 @@
     if (tabellaSchede(panel).includes(k)) return true;
     if (INFERMERIA) infRifiuta("scheda della Tabella", `«${k}» non c'è in questa build`);
     throw new StopError("Non da questa pagina", `«${k}»: la pagina non ha i pulsanti per farlo`);
+  }
+  // Il Registro, quando la Tabella si monta: quali schede e perché, (Fix 3.99.3) chi legge — il medico di questo PC (come
+  // una pagina sua), o solo per questa scheda (soloQui) e perché —, e la pagina (l'MVPG).
+  function tabellaMontataNota(panel) {
+    const solo = tabellaSchede(panel);
+    const chi = INFERMERIA || !panel.soloEsami ? "" : panel.medicoQui() ? `il medico nel gestionale (${panel.chiQuiVia || "?"}): letture come sempre · `
+      : `${panel.chiQui === false ? "nel gestionale non c'è il medico di questo PC" : "non so se nel gestionale c'è il medico di questo PC"}: letto solo per questa scheda (niente portale, archivio, telefono) · `;
+    return `${INFERMERIA ? "build Infermeria, solo Esami (sola lettura) · " : solo.length === 1 || !solo.includes("richieste")
+      ? `pagina coi pulsanti delle richieste ${panel.soloEsami && panel.soloEsami.spente ? "spenti (sola lettura)" : "assenti"}: solo Esami · ${chi}` : ""}pagina «${
+      param(location.href, "MVPG") || (panel.soloEsami && panel.soloEsami.tipo) || "senza MVPG"}»`;
   }
   const tabellaPossibile = (panel) => !tabellaPerche(panel);
   // (la build Infermeria: l'interruttore sta nella pagina della stazione, «Tabella esami nel gestionale» — in
@@ -19354,7 +19659,7 @@
     // (le finestre MAI lette: una letta a metà la rilegge la regola di sempre, serveLab, dopo 30 minuti — non ogni apertura)
     const mancanti = panel.finestreMancanti().filter((e) => !panel.rottiTab.has(e.id)).length;
     const d = letturaApertura({ serve: !!x.serve, labInPagina: !!x.labInPagina, conPortale: panel.conPortale(), lettoMai: !prima.letto && !prima.lab,
-      copiaValori, nuoviDopo, mancanti, riprova: riprovaDaSolo(x.ep, "lab", x.firma, ora), segno, firma: x.firma, ora, riprovaMs: RIPROVA_MS });
+      copiaValori, nuoviDopo, mancanti, riprova: panel.riprovaQui(x.ep, "lab", x.firma, ora), segno, firma: x.firma, ora, riprovaMs: RIPROVA_MS });
     const motivo = d.codice === "serve" ? `sì: ${x.perServe || "la regola di sempre"}` : APERTURA_PAROLE[d.codice] || d.codice;
     tabellaAperturaDice(panel, `${motivo} · ${tabellaAperturaStato(panel, { copiaValori, letto: Number(prima.letto) || 0, labInPagina: x.labInPagina, nuoviDopo, mancanti, conPortale: panel.conPortale() })}`);
     if (d.leggi) {
@@ -19431,7 +19736,7 @@
     // scheda clinica solo se è una lettura del laboratorio — valori, o il portale —: una scheda nata da un referto
     // archiviato (archiviaReferto) porta l'ora di quel referto, e non diceva «letti alle» di un laboratorio mai letto)
     const lettiAlle = Math.max(oraCopiaLab(panel), Number(panel._labLetto) || 0,
-      Number(((store.get(AUTO_CARICA, {}) || {})[panel.epLettura()] || {}).letto) || 0);
+      Number((panel.autoTutti()[panel.epLettura()] || {}).letto) || 0);   // (Fix 3.99.3: soloQui, solo quelle di questa scheda)
     const legge = !!(panel._refreshAll || panel._sotto || (panel._auto && !panel._auto.labFatto));
     const occupato = !!(panel._refreshAll || panel._sotto || panel._auto || panel._salva);
     // in arrivo: il pannello sta leggendo da sé (o sta per farlo, all'apertura) — la riserva d'altezza
@@ -19637,18 +19942,18 @@
   // ---- «Farmaci»: la Terapia del telefono, dal PC ----
   // Deciso dal medico: provare dal PC, nel riquadro, quello che fa la Terapia del telefono, ESATTAMENTE come se
   // venisse dal telefono. Lo stesso schermo — le terapie confermate («Letto sul PC alle …», ↻ Rileggi), «＋
-  // Farmaco» coi preferiti e la tendina del gestionale, poi dose, unità e via e «Altro», il riepilogo col nome e
-  // le allergie, «Conferma per …» — e gli stessi comandi del telefono (terapie, terapiaCerca, terapiaAggiungi col
+  // Farmaco» con le scatole della riga della pagina (3.99.4: la descrizione, i preferiti, ogni campo), il riepilogo
+  // col nome e le allergie, «Conferma per …» — e gli stessi comandi del telefono (terapie, terapiaAggiungi col
   // suo numero, terapiaFine), che il service worker riceve per la sua strada di sempre (ponteTerapiaDalPc →
   // ponteRisposta): il paziente controllato, la scheda dietro sulla pagina del paziente, il SUO pulsante
   // «Terapia», riempiTerapia, ogni campo riletto, «inviato» annotato prima del «Conferma» della pagina, e il
   // controllo dopo. Niente iPhone: non serve associato né collegato. Questa scheda non si muove, non si ricarica,
   // non prende il fuoco (la casella lo prende solo se ci clicca il medico; dopo l'invio resta dov'è).
   // Lo stato vive con la pagina (`FARM`, per episodio): il corpo che si chiude e si riapre lo ritrova.
-  const FARM_LEGGI_MS = 110e3, FARM_AGGIUNGI_MS = 130e3, FARM_CERCA_MS = 700;   // come il telefono: ATTESA_TERAPIE, ATTESA_TERAPIA, cercaPresto
-  let FARM = null;   // { ep, l (l'ultima lettura), legge, errore, tf (il foglio «＋ Farmaco»), tCerca }
+  const FARM_LEGGI_MS = 110e3, FARM_AGGIUNGI_MS = 130e3;   // come il telefono: ATTESA_TERAPIE, ATTESA_TERAPIA
+  let FARM = null;   // { ep, l (l'ultima lettura), legge, errore, tf (il foglio «＋ Farmaco») }
   function farmaciStato(ep = TB && TB.ep) {
-    if (!FARM || (ep && FARM.ep !== ep)) FARM = { ep, l: null, legge: false, errore: "", tf: null, tCerca: 0 };
+    if (!FARM || (ep && FARM.ep !== ep)) FARM = { ep, l: null, legge: false, errore: "", tf: null };
     return FARM;
   }
   // un invio in corso (o il suo esito non ancora visto: arrivato col puntatore fuori) tiene aperto il corpo
@@ -19684,19 +19989,8 @@
   function farmaciLettura(f, l) {
     if (!l || !Array.isArray(l.righe) || !l.opz || l.ep !== f.ep) return false;
     f.l = { ...l, pref: Array.isArray(l.pref) ? l.pref : (f.l && f.l.pref) || [] };
-    try { if (Array.isArray(l.opz.um) && l.opz.um.length && typeof store === "object") store.set(FARM_OPZ, { um: l.opz.um, via: l.opz.via || [], dil: l.opz.dil || [], bisogno: typeof l.opz.bisogno === "string" ? l.opz.bisogno : "" }); } catch { /* niente */ }
     return true;
   }
-  // Le voci delle tendine della pagina Terapia (unità, vie, diluizioni: non sono del paziente), per leggere il farmaco
-  // scritto senza chiedere niente: quelle della lettura, o le ultime che si conoscono.
-  const FARM_OPZ = "terapia.opzioni.v1";
-  function farmaciOpz(f) {
-    if (f && f.l && f.l.opz && Array.isArray(f.l.opz.um) && f.l.opz.um.length) return f.l.opz;
-    try { const o = typeof store === "object" ? store.get(FARM_OPZ, null) : null; if (o && Array.isArray(o.um)) return o; } catch { /* niente */ }
-    return (f && f.l && f.l.opz) || { um: [], via: [], dil: [] };
-  }
-  // il nome da cercare nella tendina: solo il nome (via dose, unità, via e diluizione), e solo col tocco su «Cerca anche…»
-  const farmaciNome = (f) => farmacoLibero(f.tf.q, farmaciOpz(f)).nome.replace(/\s+/g, " ").trim();
   // Leggere (caricaTerapie): come il telefono, quando il medico apre «Farmaci» o tocca ↻ Rileggi. Senza un iPhone
   // associato il PC non tiene l'ultima lettura: la scheda dietro apre la pagina Terapia, legge, e si chiude.
   async function farmaciLeggi(panel, auto = false, rileggi = false) {
@@ -19714,21 +20008,20 @@
     }
     farmaciRidisegna();
   }
-  // «＋ Farmaco»: il foglio (apriFarmaco)
+  // «＋ Farmaco»: il foglio (apriFarmaco) — le scatole della riga nuova, come le mette la pagina (la via EV, la diluizione vuota)
   function farmaciNuovo(panel) {
     const f = farmaciStato(), chi = farmaciChi(panel);
     if (chi.perche || !chi.p || chi.p.prec || !f.l) return;
-    f.tf = { ep: chi.ep, passo: "scegli", q: "", voci: null, qVoci: "", cerca: "", errVoci: "", v: null, altro: false, rq: "", stato: "", esito: null, copia: "", nuovo: false };
+    f.tf = { ep: chi.ep, val: terIniziali(f.l.campi), toccati: new Set(), rq: "", stato: "", esito: null, copia: "", nuovo: false };
     f.inCima = true;
     farmaciRidisegna();
   }
-  // un preferito, o una voce della tendina: poi la dose (scegliFarmaco)
+  // un preferito: le scatole piene, com'era confermato (scegliPreferito)
   function farmaciScegli(v) {
     const s = FARM && FARM.tf;
-    if (!s || !v || s.stato) return;
-    s.v = farmacoScelto(v);
-    s.altro = !!(s.v.dil || s.v.freq || s.v.durata || s.v.continua || s.v.bisogno);
-    s.passo = "dose"; s.rq = ""; s.esito = null; s.copia = "";
+    if (!s || !v || s.stato || !FARM.l) return;
+    const x = terDaPreferito(FARM.l.campi, v);
+    s.val = x.val; s.toccati = x.toccati; s.rq = ""; s.esito = null; s.copia = "";
     FARM.inCima = true;
     farmaciRidisegna();
   }
@@ -19738,46 +20031,24 @@
     if (!f || !f.tf || f.tf.stato) return;
     f.tf = null;
     f.inCima = true;
-    clearTimeout(f.tCerca);
     farmaciChiedi({ cmd: "terapiaFine" }, 10e3);
     farmaciRidisegna();
-  }
-  // Cercare nella tendina della pagina Terapia (cercaFarmaco): la cerca la scheda dietro, come una persona. Dalla
-  // 3.98.3 solo a richiesta (il tocco su «Cerca anche nella tendina del gestionale»), mai mentre scrive, e col nome
-  // soltanto (dose, unità, via e diluizione tolte); una alla volta, e alla fine l'ultima chiesta.
-  async function farmaciCerca() {
-    const f = FARM, s = f && f.tf;
-    if (!s) return;
-    clearTimeout(f.tCerca);
-    const q = farmaciNome(f);
-    if (s.passo !== "scegli" || q.length < 3 || q.length > 60 || q.toLowerCase() === s.qVoci.toLowerCase()) return;
-    if (s.cerca) { s.ancora = true; return; }
-    s.cerca = q; s.errVoci = "";
-    farmaciRidisegna();
-    const r = await farmaciChiedi({ cmd: "terapiaCerca", ep: s.ep, q }, FARM_LEGGI_MS);
-    s.cerca = "";
-    // (3.98.6) intanto ha cambiato il nome scritto: la risposta di prima non si mostra (né si scrive nella casella)
-    if (FARM === f && f.tf === s && farmaciNome(f).toLowerCase() !== q.toLowerCase()) s.errVoci = "";
-    else if (r && r.ok) { s.voci = Array.isArray(r.dati && r.dati.voci) ? r.dati.voci : []; s.qVoci = q; }
-    else s.errVoci = r && r.perso ? "Il PC non ha risposto" : (r && r.errore) || "Tendina non letta";
-    if (FARM !== f || f.tf !== s) return;
-    farmaciRidisegna();
-    if (s.ancora) { s.ancora = false; farmaciCerca(); }
   }
   // «Conferma per ROSSI M.» (confermaFarmaco): una terapia, una volta. Il numero (rq) resta finché non si sa
   // com'è andata: rimandato, il PC risponde com'è andata e non la rifà. Il paziente si ricontrolla qui, adesso.
   async function farmaciConferma(panel) {
     tabellaSchedaQui(panel, "farmaci");
     const f = farmaciStato(), s = f.tf, l = f.l;
-    if (!s || s.ep !== f.ep || !s.v || !l || s.stato || (s.esito && s.esito.tono !== "err")) return;
-    if (farmacoTesto(s.v).length < 3) { s.esito = { tono: "err", testo: "Scrivi la descrizione del farmaco (almeno 3 caratteri)" }; return farmaciRidisegna(); }
+    if (!s || s.ep !== f.ep || !s.val || !l || !Array.isArray(l.campi) || s.stato || (s.esito && s.esito.tono !== "err")) return;
+    const manca = terMancano(l.campi, s.val);
+    if (manca.length) { s.esito = { tono: "err", testo: `Prima: ${manca.join(" · ")}` }; return farmaciRidisegna(); }
     const chi = farmaciChi(panel);
     if (chi.perche || !chi.p || chi.p.prec || chi.ep !== s.ep || l.ep !== s.ep) {
       s.esito = { tono: "err", testo: chi.perche || "Episodio precedente: per prescrivere apri quello di oggi." };
       return farmaciRidisegna();
     }
     if (!s.rq) s.rq = farmacoRq();
-    const d = farmacoComando(s.ep, s.v, l, s.rq);
+    const d = farmacoComando(s.ep, s.val, l, s.rq);
     s.stato = "invio"; s.esito = null; s.copia = ""; s.nuovo = false;
     farmaciRidisegna();
     const nomi = await farmaciTracciaInizia(d, chi.p);
@@ -19802,7 +20073,7 @@
       if (!P) return [];
       const nomi = [...P.nomiDa(p.nome || ""), ...P.nomiDa(nomeInPagina() || "")];
       const passo = P.passo("tocco", "il medico preme «Conferma per …» in «Farmaci» (Tabella esami, sulla pagina del paziente): il comando del telefono (terapiaAggiungi), dal PC — la scheda dietro fa il giro",
-        { farmaco: d.voce.descr, scritto: d.voce.nuovo ? "a mano: così com'è, senza la tendina" : "dalla tendina o un preferito", dose: farmacoDose(d.voce) || "senza dose", codice: d.voce.codice || "—", visti: d.visti.length }, nomi);
+        { farmaco: d.voce.descr, scritto: "a mano: così com'è, senza la tendina", dose: farmacoDose(d.voce) || "senza dose", scatole: Object.keys(d.voce.campi || {}).join(" · ") || "nessuna cambiata", visti: d.visti.length }, nomi);
       await Promise.race([ask({ t: "tracciaInizia", tipo: "terapia", id: d.rq, passi: [passo] }), sleep(2000)]);
       return nomi;
     } catch { return []; }
@@ -19850,79 +20121,41 @@
         ${righe || `<div class="tfvuoto">Nessuna terapia confermata.</div>`}</div>
       ${p.prec ? `<p class="tfpiede">Episodio precedente: per prescrivere apri quello di oggi.</p>` : `<div class="tfcta"><button type="button" class="tfgrande" data-tf="nuovo">＋ Farmaco</button></div>`}`;
   }
-  // «＋ Farmaco»: prima il farmaco (i preferiti, poi la tendina del gestionale), poi la dose e il riepilogo
+  // «＋ Farmaco» (3.99.4): tutte le scatole della riga nuova della pagina Terapia, nell'ordine della pagina (moduloHtml del
+  // telefono, con terScatolaHtml): la Descrizione — scritta così, mai la tendina dei farmaci —, i preferiti col suo testo, il resto
   function farmaciFoglio(p, f) {
-    return `<div class="tffoglio" role="group" aria-label="Aggiungi un farmaco">${f.tf.passo === "dose" && f.tf.v ? farmaciDoseHtml(p, f) : farmaciSceltaHtml(f)}</div>`;
+    const s = f.tf, l = f.l, chiuso = !!s.stato || !!(s.esito && s.esito.tono !== "err");
+    const capo = `<div class="tfcapo"><b>Farmaco</b><button type="button" class="tfchiudi" data-tf="chiudi"${s.stato ? " disabled" : ""}>Chiudi</button></div>`;
+    if (!Array.isArray(l.campi) || !terVisibili(l.campi).length) return `<div class="tffoglio" role="group" aria-label="Aggiungi un farmaco">${capo}<div class="tfvuoto">Non ho letto i campi della pagina Terapia: ↻ Rileggi e riprova.</div></div>`;
+    const o = { id: "tf", cl: "tfc", dis: chiuso }, vis = terVisibili(l.campi);
+    return `<div class="tffoglio" role="group" aria-label="Aggiungi un farmaco">${capo}
+      <div class="tfcarta">${vis.filter((c) => c.k === TER_DESCR).map((c) => terScatolaHtml(c, s.val[c.k], o)).join("")}</div>
+      <div id="tfpref">${chiuso ? "" : farmaciPrefHtml(f)}</div>
+      <div class="tfcarta tfdose">${vis.filter((c) => c.k !== TER_DESCR).map((c) => terScatolaHtml(c, s.val[c.k], o)).join("")}</div>
+      ${farmaciRiepilogo(p, f)}</div>`;
   }
-  // Il farmaco come lo scrive il medico (3.98.3): la prima riga è il farmaco com'è scritto, subito, senza chiedere
-  // niente («Inserisci: FUROSEMIDE 20MG · Dose 20 · Unità mg · Via ev · di serie»); poi i preferiti col suo nome; la
-  // tendina del gestionale solo a richiesta, col nome soltanto.
-  function farmaciSceltaHtml(f) {
-    const s = f.tf;
-    return `<div class="tfcapo"><b>Farmaco</b><button type="button" class="tfchiudi" data-tf="chiudi">Chiudi</button></div>
-      <input id="tfq" class="tfq" type="search" autocomplete="off" spellcheck="false" placeholder="es. furosemide 20 mg ev" aria-label="Scrivi il farmaco" value="${esc(s.q)}">
-      <div id="tfsotto">${farmaciSottoHtml(f)}</div>`;
-  }
-  // (3.98.6) quello che sta sotto la casella: rifatto da solo mentre si scrive (farmaciAnteprima, una volta per
-  // fotogramma), la casella resta quella. Il testo scritto non si tocca: si normalizza la copia per leggerlo.
-  function farmaciSottoHtml(f) {
-    const s = f.tf, qq = s.q.replace(/\s+/g, " ").trim(), q = qq.toLowerCase(), x = farmacoLibero(qq, farmaciOpz(f)), nome = x.nome.replace(/\s+/g, " ").trim(), nb = nome.toLowerCase();
-    const pref = (f.l.pref || []).map((v, i) => ({ v, i })).filter(({ v }) => !q || v.descr.toLowerCase().includes(q) || (nb.length >= 3 && v.descr.toLowerCase().includes(nb))).slice(0, 30);
-    const voce = (dati, b, sotto) => `<button type="button" class="tfvoce" ${dati}><b>${esc(b)}</b>${sotto ? `<span>${esc(sotto)}</span>` : ""}</button>`;
-    // due voci con la stessa scritta: da qui non si scelgono, come dal telefono (le sceglie il medico nella pagina)
-    const conta = new Map();
-    for (const t of s.voci || []) conta.set(t.toLowerCase(), (conta.get(t.toLowerCase()) || 0) + 1);
-    const voci = [...new Set(s.voci || [])].map((t) => conta.get(t.toLowerCase()) > 1
-      ? `<div class="tfvoce no"><b>${esc(t)}</b><span>Più voci uguali nella tendina: si sceglie sul PC</span></div>`
-      : voce(`data-tf="voce" data-t="${esc(t)}"`, t, "")).join("");
-    const tendina = s.cerca ? `<div class="tfcarica" role="status"><i></i>Cerco nella tendina…</div>`
-      : s.errVoci ? `<div class="tfvuoto">${esc(s.errVoci)}</div>`
-      : s.voci && s.qVoci ? (voci ? `<div class="tfcarta">${voci}</div>` : `<div class="tfvuoto">Niente nella tendina per «${esc(s.qVoci)}».</div>`) : "";
-    const ins = x.descr.length >= 3 ? `<div class="tfcarta"><button type="button" class="tfvoce tfins" data-tf="libero"><b>Inserisci: ${esc(x.descr)}</b>
-      <span class="tfchips">${farmacoChips(x).map(([k, val]) => `<i>${esc(k)} <b>${esc(val)}</b></i>`).join("")}</span></button></div>` : "";
-    const cerca = nome.length >= 3 && nome.length <= 60 && !s.cerca && nb !== s.qVoci.toLowerCase()
-      ? `<button type="button" class="tflink" data-tf="cerca">Cerca anche nella tendina del gestionale: «${esc(nome)}»</button>` : "";
-    return `${ins || (pref.length ? "" : `<div class="tfvuoto">Scrivi il farmaco come va nella terapia: lo inserisco così, senza la tendina.</div>`)}
-      ${pref.length ? `<div class="tflbl">Preferiti</div><div class="tfcarta">${pref.map(({ v, i }) => voce(`data-tf="pref" data-i="${i}"`, v.descr, farmacoDose(v) || "senza dose")).join("")}</div>` : ""}
-      ${tendina ? `<div class="tflbl">Tendina del gestionale</div>${tendina}` : ""}${cerca}`;
-  }
-  const farmaciOpzioni = (lista, x, vuota) => `<option value="">${vuota}</option>` + (lista || []).map((o, i) => `<option value="${i}"${x && x.v === o.v ? " selected" : ""}>${esc(o.t)}</option>`).join("");
-  function farmaciDoseHtml(p, f) {
-    const s = f.tf, v = s.v, l = f.l, chiuso = !!s.stato || !!(s.esito && s.esito.tono !== "err"), dis = chiuso ? " disabled" : "";
-    // (i testi chiusi restano campi in sola lettura, non spenti: il fuoco che il medico ci aveva lasciato non se ne va)
-    const sola = chiuso ? ' readonly aria-disabled="true"' : "";
-    const altro = s.altro ? `<label class="tfc"><span>Diluizione</span><select id="tfdil"${dis}>${farmaciOpzioni(l.opz.dil, v.dil, "—")}</select></label>
-      <label class="tfc"><span>Frequenza</span><input id="tffreq" inputmode="numeric" maxlength="4" autocomplete="off" value="${esc(v.freq)}"${sola}></label>
-      <label class="tfc"><span>Durata</span><input id="tfdur" inputmode="numeric" maxlength="1" autocomplete="off" value="${esc(v.durata)}"${sola}></label>
-      <label class="tfc sp"><span>Continua</span><input id="tfcont" type="checkbox"${v.continua ? " checked" : ""}${dis}></label>
-      <label class="tfc sp"><span>Al bisogno</span><input id="tfbis" type="checkbox"${v.bisogno ? " checked" : ""}${dis}></label>`
-      : chiuso ? "" : `<button type="button" class="tfpiu" data-tf="altro">Altro: diluizione, frequenza, durata…</button>`;
-    // (mentre il PC lavora, e dopo, niente da cambiare: né «‹ Farmaco» né «Altro»; e il foglio non si chiude a metà)
-    return `<div class="tfcapo">${chiuso ? "<span></span>" : `<button type="button" class="tfchiudi" data-tf="scegli">‹ Farmaco</button>`}<button type="button" class="tfchiudi" data-tf="chiudi"${s.stato ? " disabled" : ""}>Chiudi</button></div>
-      ${v.nuovo ? `<div class="tfcarta"><label class="tfc tfdescr"><span>Descrizione</span><input id="tfdescr" maxlength="200" autocomplete="off" spellcheck="false" value="${esc(v.descr)}"${sola}></label></div>`
-        : `<div class="tfnome">${esc(v.descr)}</div>`}
-      <div class="tfcarta tfdose"><label class="tfc"><span>Dose</span><input id="tfqta" inputmode="decimal" maxlength="10" autocomplete="off" value="${esc(v.qta)}"${sola}></label>
-        <label class="tfc"><span>Unità</span><select id="tfum"${dis}>${farmaciOpzioni(l.opz.um, v.um, "—")}</select></label>
-        <label class="tfc"><span>Via</span><select id="tfvia"${dis}>${farmaciOpzioni(l.opz.via, v.via, "—")}</select></label>${v.viaSerie ? `<div class="tfserie">Via di serie: EV (non l'hai scritta). Cambiala qui se serve.</div>` : ""}${altro}</div>
-      ${farmaciRiepilogo(p, f)}`;
+  function farmaciPrefHtml(f) {
+    const q = String(f.tf.val[TER_DESCR] || "").replace(/\s+/g, " ").trim().toLowerCase();
+    const pref = ((f.l && f.l.pref) || []).map((v, i) => ({ v, i })).filter(({ v }) => !q || v.descr.toLowerCase().includes(q)).slice(0, q ? 8 : 5);
+    return pref.length ? `<div class="tflbl">Preferiti</div><div class="tfcarta">${pref.map(({ v, i }) => `<button type="button" class="tfvoce" data-tf="pref" data-i="${i}"><b>${esc(v.descr)}</b><span>${esc(farmacoDose(v) || "senza dose")}</span></button>`).join("")}</div>` : "";
   }
   // il riepilogo, l'esito (in corso · fatto · fermo col perché · tocca al medico) e il bottone (riepilogoHtml)
   function farmaciRiepilogo(p, f) {
-    const s = f.tf, v = s.v, e = s.esito;
+    const s = f.tf, e = s.esito, campi = (f.l && f.l.campi) || [], manca = terMancano(campi, s.val);
     const stato = s.stato ? `<div class="tfesito run" role="status"><i></i><span>In corso: il PC apre la pagina Terapia in una scheda dietro e preme «Conferma»</span></div>`
       : e ? `<div class="tfesito ${e.tono}" role="${e.tono === "ok" ? "status" : "alert"}">${e.tono === "ok" ? "✓ " : ""}${esc(e.testo)}</div>` : "";
     // (lo stesso id in ogni stato, e mentre parte aria-disabled, non disabled: chi ci era col fuoco, da tastiera, ci resta)
     const bottoni = s.stato ? `<button type="button" id="tfvai" class="tfgrande" aria-disabled="true">Confermo sul PC…</button>`
       : e && e.tono === "ok" ? `<button type="button" id="tfvai" class="tfgrande" data-tf="fatto">Fatto</button>`
       : e && e.tono === "warn" ? `<button type="button" id="tfvai" class="tfgrande quiet" data-tf="rileggiT">↻ Rileggi la Terapia</button>`
-      : `<button type="button" id="tfvai" class="tfgrande" data-tf="conferma">Conferma per ${p.omonimo ? "⚠ " : ""}${esc(p.breve || p.nome)}</button>`;
+      : `${manca.length ? `<p class="tfnota">Prima: ${esc(manca.join(" · "))}</p>` : ""}<button type="button" id="tfvai" class="tfgrande" data-tf="conferma"${manca.length ? ' aria-disabled="true"' : ""}>Conferma per ${p.omonimo ? "⚠ " : ""}${esc(p.breve || p.nome)}</button>`;
     // «⧉ Copia il resoconto» solo quando non è andata liscia: fermo, errore, o tocca al medico — come la striscia della Terapia
     const copia = e && e.tono !== "ok" && !s.stato && trTer() ? `<button type="button" class="tfcopia" data-tf="copia">${esc(s.copia || "⧉ Copia il resoconto")}</button>` : "";
     // (campo per campo, quello che va nella riga: la descrizione com'è scritta, e il divario con dose e unità, detto e basta)
-    const div = farmacoDivario(v, farmaciOpz(f));
+    const div = farmacoDivario(campi, s.val);
     return `<div class="tfriep"><div class="tflbl">Riepilogo</div><div class="tfcarta">${farmaciChiHtml(p)}
-      <dl class="tfcampi">${farmacoCampi(v).map(([k, x]) => `<dt>${esc(k)}</dt><dd>${esc(x)}${k === "Via" && v.viaSerie ? " <i>· di serie</i>" : ""}</dd>`).join("")}</dl>
-      ${v.nuovo ? `<p class="tfnota">Scritto a mano: la descrizione va nella riga così, senza la tendina.</p>` : ""}${div ? `<p class="tfnota">${esc(div)}</p>` : ""}${farmaciAllergie(p, "tfall")}</div>
+      <dl class="tfcampi">${terRiepilogo(campi, s.val).map(([k, x]) => `<dt>${esc(k)}</dt><dd>${esc(x)}</dd>`).join("")}</dl>
+      <p class="tfnota">La descrizione va nella riga così, senza la tendina dei farmaci.</p>${div ? `<p class="tfnota">${esc(div)}</p>` : ""}${farmaciAllergie(p, "tfall")}</div>
       ${stato}${bottoni}${copia}${e && e.tono !== "err" ? "" : `<p class="tfpiede">Il PC preme «Conferma» nella pagina Terapia del gestionale.</p>`}</div>`;
   }
   // i gesti del medico nella scheda «Farmaci» (dal clic della Tabella)
@@ -19934,50 +20167,42 @@
     if (a === "nuovo") return farmaciNuovo(panel);
     if (a === "chiudi" || a === "fatto") return farmaciChiudi();
     if (a === "pref") return farmaciScegli(((f.l && f.l.pref) || [])[Number(el.getAttribute("data-i"))]);
-    if (a === "voce") return farmaciScegli({ descr: el.getAttribute("data-t") || "" });
-    if (a === "libero") { const x = f.tf && farmacoLibero(f.tf.q, farmaciOpz(f)); return x && x.descr.length >= 3 ? farmaciScegli(farmacoDaLibero(x)) : undefined; }
-    if (a === "cerca") return farmaciCerca();
-    if (a === "scegli") { if (f.tf && !f.tf.stato) { f.tf.passo = "scegli"; f.tf.esito = null; f.inCima = true; farmaciRidisegna(); } return; }
-    if (a === "altro") { if (f.tf) { f.tf.altro = true; farmaciRidisegna(); } return; }
-    if (a === "conferma") return farmaciConferma(panel);
+    if (a === "conferma") return el.getAttribute("aria-disabled") === "true" ? undefined : farmaciConferma(panel);
     // (non si sa com'è andata: via il foglio, e la Terapia riletta)
     if (a === "rileggiT") { if (f.tf && !f.tf.stato) f.tf = null; return farmaciLeggi(panel, false, true); }
     if (a === "copia") return farmaciCopia();
   }
-  // quello che il medico scrive: la casella (la ricerca, da 3 lettere) e la dose (le spunte e le tendine al loro «change»)
-  const FARM_CAMPI = { tfqta: "qta", tffreq: "freq", tfdur: "durata", tfum: "um", tfvia: "via", tfdil: "dil", tfcont: "continua", tfbis: "bisogno", tfdescr: "descr" };
+  // quello che il medico scrive in una scatola (data-tk): il suo valore; la descrizione porta Dose e Unità con sé, finché
+  // non le tocca lui (terRiempiDose). Le scatole restano quelle: si rifanno le cambiate, i preferiti e il riepilogo.
   function farmaciScrive(e) {
     const t = e.target, f = FARM, s = f && f.tf;
-    if (!s || !TB || TB.scheda !== "farmaci" || !t || !t.id) return;
-    if (t.id === "tfq") {
-      if (e.type !== "input") return;
-      // (3.98.6) un tasto: il testo, e basta; la riga «Inserisci: …» e i preferiti al prossimo fotogramma (farmaciAnteprima)
-      s.q = t.value;
-      farmaciAnteprima();
-      return;
-    }
-    const k = FARM_CAMPI[t.id];
-    if (!k || !s.v || s.stato || (s.esito && s.esito.tono !== "err") || (t.type === "checkbox" || t.tagName === "SELECT") !== (e.type === "change")) return;
-    if (t.type === "checkbox") s.v[k] = t.checked;
-    else if (t.tagName === "SELECT") s.v[k] = (t.value !== "" && f.l && f.l.opz[k][Number(t.value)]) || null;
-    else s.v[k] = t.value;
-    if (k === "via") delete s.v.viaSerie;   // (scelta da lui: non è più di serie)
+    if (!s || !f.l || !TB || TB.scheda !== "farmaci" || !t || !t.id || !t.dataset || !t.dataset.tk || !t.id.startsWith("tf_")) return;
+    const k = t.dataset.tk, c = terVisibili(f.l.campi).find((y) => y.k === k);
+    if (!c || s.stato || (s.esito && s.esito.tono !== "err") || (t.type === "checkbox" || t.tagName === "SELECT") !== (e.type === "change")) return;
+    s.val[k] = terDaElemento(c, t);
+    s.toccati.add(k);
     if (s.esito && s.esito.tono === "err") s.esito = null;
-    // (3.98.6) scrivendo la dose (una casella di testo): solo il riepilogo, al prossimo fotogramma; una tendina o una spunta: tutto
+    if (k === TER_DESCR && terRiempiDose(f.l.campi, s.val, s.toccati)) {
+      const q = TB.root.getElementById(`tf_${TER_QTA}`), u = TB.root.getElementById(`tf_${TER_UM}`), cu = terCampo(f.l.campi, TER_UM);
+      if (q) q.value = s.val[TER_QTA];
+      if (u && cu) u.value = s.val[TER_UM] ? String(cu.opz.indexOf(s.val[TER_UM])) : "";
+    }
+    const d = TB.root.getElementById("tf_dice");
+    if (d) d.textContent = terDoseDice(s.val[TER_QTA]);
+    if (k === TER_DESCR) farmaciAnteprima();
     if (e.type === "input") farmaciRiepPresto(); else farmaciRidisegna();
   }
-  // la riga «Inserisci», i preferiti e la tendina sotto la casella del farmaco (le voci cercate valgono per il loro nome)
+  // i preferiti sotto la descrizione, col suo testo (una volta per fotogramma; la casella resta quella)
   const farmaciAnteprima = perFotogramma(() => {
     const f = FARM, s = f && f.tf;
-    if (!s || !TB || TB.scheda !== "farmaci" || s.passo !== "scegli") return;
-    if (farmaciNome(f).toLowerCase() !== s.qVoci.toLowerCase()) Object.assign(s, { voci: null, qVoci: "", errVoci: "" });
-    const el = TB.root.getElementById("tfsotto");
-    if (el) el.innerHTML = farmaciSottoHtml(f);
+    if (!s || !TB || TB.scheda !== "farmaci" || s.stato) return;
+    const el = TB.root.getElementById("tfpref");
+    if (el) el.innerHTML = farmaciPrefHtml(f);
   });
   // il riepilogo della dose, rifatto da solo mentre si scrive (le caselle restano quelle)
   const farmaciRiepPresto = perFotogramma(() => {
     const f = FARM, s = f && f.tf, el = TB && TB.root.querySelector(".tfriep");
-    if (!s || !s.v || !el || TB.scheda !== "farmaci") return;
+    if (!s || !s.val || !el || TB.scheda !== "farmaci") return;
     const p = farmaciChi(TB.panel).p;
     if (!p) return farmaciRidisegna();
     const t = document.createElement("template");
@@ -20021,10 +20246,7 @@
           sovra: false, verso: null, suggerisci: false, tAp: 0, tCh: 0, blocco: false, fuoriDa: null };   // (si parte sempre dagli Esiti: le Richieste sono un'azione, non uno stato da ricordare)
         tabellaLega(panel);
         p.dopo.parentNode.insertBefore(host, p.dopo);
-        const solo = tabellaSchede(panel);
-        tabellaDice(panel, `montata — ${INFERMERIA ? "build Infermeria, solo Esami (sola lettura) · " : solo.length === 1 || !solo.includes("richieste")
-          ? "pagina senza i pulsanti delle richieste: solo Esami · " : ""}pagina «${
-          param(location.href, "MVPG") || (panel.soloEsami && panel.soloEsami.tipo) || "senza MVPG"}» · ${p.via}`);
+        tabellaDice(panel, `montata — ${tabellaMontataNota(panel)} · ${p.via}`);
         if (typeof ResizeObserver === "function") { try { new ResizeObserver(() => tabellaAdatta()).observe(TB.bar); } catch { /* niente */ } }
       }
       tabellaDisegna(panel);
@@ -20181,11 +20403,11 @@
       if (!TB || !TB.sovra || (e.relatedTarget && TB.root.contains(e.relatedTarget))) return;
       setTimeout(() => { if (TB && TB.sovra && !TB.root.activeElement && !tabellaPuntoDentro() && !tabellaTrattiene()) tabellaChiudiSovra(); }, 0);
     });
-    // «Farmaci»: la casella e la dose; Invio nella casella non cerca e non invia niente (la tendina: solo col suo tocco)
+    // «Farmaci»: le scatole; Invio nella descrizione non cerca e non invia niente (la tendina dei farmaci non c'è più)
     r.addEventListener("input", farmaciScrive);
     r.addEventListener("change", farmaciScrive);
     r.addEventListener("keydown", (e) => {
-      if (e.key !== "Enter" || !e.target || e.target.id !== "tfq") return;
+      if (e.key !== "Enter" || !e.target || e.target.id !== `tf_${TER_DESCR}`) return;
       e.preventDefault();
     });
     // Ctrl+Invio nelle Richieste: la Conferma, come nel pannello (spenta, niente)
@@ -20467,7 +20689,7 @@
       panel.render();
       return;
     }
-    segnaVisti(panel.episodeId, [id]);
+    if (!panel.soloQui()) segnaVisti(panel.episodeId, [id]);   // (Fix 3.99.3: «visto» è del medico — mai da una pagina «solo Esami» di un altro)
     const buf = bufDaB64(g.data);
     if (!(await panel.vediReferto(e, buf).catch(() => false))) {
       // (la build Infermeria: niente scheda — il visore, o niente)
@@ -20671,7 +20893,9 @@
     .tflink { align-self: flex-start; border: 0; background: none; padding: 2px 0; color: var(--azione); font-size: 12px; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
     .tflink:focus-visible { outline: 2px solid var(--azione); outline-offset: 2px; }
     .tfdescr input { flex: 1 1 auto; }
-    .tfserie { padding: 0 10px 5px; font-size: 11.5px; color: var(--neutro); }
+    .tfserie, .tfcnota, .tfcdice { display: block; padding: 0 10px 5px 104px; font-size: 11.5px; color: var(--neutro); }
+    .tfcdice { color: #B3261E; font-weight: 600; }
+    .tfcdice:empty { display: none; }
     .tfcampi { display: grid; grid-template-columns: auto 1fr; gap: 1px 10px; margin: 4px 0 0; }
     .tfcampi dt { font-size: 12px; color: var(--neutro); font-weight: 600; }
     .tfcampi dd { margin: 0; font-weight: 650; overflow-wrap: anywhere; }
@@ -24208,8 +24432,16 @@
     // scheda, solo le letture e la ristampa. Una scrittura che per qualunque
     // ragione arrivasse fin qui non tocca il gestionale.
     if (SOLA_LETTURA && !PONTE_LETTURA_SCHEDA.has(cmd)) return { ok: false, errore: "Questo PC è in sola lettura", solaLettura: true };
+    // (Fix 3.99.3) chi l'ha chiesto: il telefono, o — uno spostamento sulla mappa condivisa — una stazione dell'infermeria
+    // (`stazione`: il suo nome, che il service worker aggiunge, stmMappaFai; mai dal telefono)
+    const daStazione = cmd === "azione" && a.tipo === "posto" && /^st/.test(String(a.aid || "")) && typeof a.stazione === "string" && a.stazione.trim()
+      ? (/^infermeria\b/i.test(a.stazione.trim()) ? a.stazione.trim() : `Infermeria ${a.stazione.trim()}`).slice(0, 60) : "";
     const fatto = (r) => {
-      if (r && r.registro) PN.log(`${now()}  iPhone · ${r.registro}`);
+      if (r && r.registro) PN.log(`${now()}  ${daStazione || "iPhone"} · ${r.registro}`);
+      // (uno spostamento fatto da una stazione si vede anche senza aprire il Registro: la striscia, per un po', se è libera)
+      if (daStazione && r && r.ok && r.dati && r.dati.esito === "fatta" && !PN.striscia && !PN.runState && typeof PN.segnala === "function") {
+        PN.segnala({ tag: "Mappa", testo: `${daStazione}: ${String(r.registro || "un posto").replace(/^posto di /, "ha spostato ")}`, tono: "ok" }, { ms: 20e3 });
+      }
       if (r && r.ok && ["nota", "promemoria", "fatto", "dfAggiungi", "dfSpunta", "dfTogli", "azione"].includes(cmd) && !PN.root.activeElement) PN.render();
       return r;
     };
@@ -24723,6 +24955,21 @@
     if (!da || !a) return null;
     return { k: kp, da, a, testo: `Sul PC è aperta l'area «${da}»: questo paziente è in «${a}». La terapia si può scrivere solo dall'area giusta.` };
   }
+  // Nessun pulsante da premere (prima di ogni clic): tre casi, e per ognuno la frase vera — (1) il gestionale su un'altra
+  // area, se è certo (terapiaAltraArea); (2) il pulsante c'è ma è spento: il paziente in sola lettura (terapiaSpenta,
+  // 85-terapia.js) — mai premuto; (3) il pulsante non c'è. Il caso (mai il paziente) va nel Registro degli errori e
+  // nella traccia, così la prossima registrazione dice quale è stato. `quale`: «Terapia» (la pagina del paziente) o
+  // «Prescrizione» (la pagina Terapia tenuta).
+  function senzaPulsanteTer(ep, quale) {
+    const ar = terapiaAltraArea(ep), spento = !ar && terapiaSpenta(ep), caso = ar ? "altra area" : spento ? "pulsante spento" : "pulsante assente";
+    segnaErrore("terapia pulsante", { caso, pulsante: quale });
+    terT("pagina", ar ? `nella pagina non c'è il pulsante «${quale}»: il gestionale è su un'altra area`
+      : spento ? `il pulsante «${quale}» c'è ma è spento (class myButtonDisable, disabled): il paziente è in sola lettura — non lo premo`
+      : `nella pagina non c'è il pulsante «${quale}»`, ar ? { caso, testa: ar.da, paziente: ar.a } : { caso });
+    if (ar) return { ok: false, testo: ar.testo, area: { k: ar.k, da: ar.da, a: ar.a }, perche: caso };
+    if (spento) return { ok: false, testo: TERAPIA_SPENTA, perche: caso };
+    return { ok: false, testo: quale === "Terapia" ? "nella pagina del paziente sul PC non c'è il pulsante «Terapia»" : "nella pagina Terapia non c'è il pulsante «Prescrizione»", perche: caso };
+  }
   async function ponteTerapiaQui() {
     const c = PONTE_TERAPIA;
     // Partita da «Farmaci» nella Tabella esami del PC (non dal telefono): i passi di questa scheda — questi, e quelli
@@ -24753,12 +25000,7 @@
       const nome = nomeInPagina();
       if (!nome || !ugualeTer(nome, c.nome)) return fine({ ok: false, grave: "nome diverso" });
       const a = linkTerapia(c.ep);
-      if (!a) {
-        const ar = terapiaAltraArea(c.ep);
-        terT("pagina", ar ? "nella pagina del paziente non c'è il pulsante «Terapia»: il gestionale è su un'altra area" : "nella pagina del paziente non c'è il pulsante «Terapia»",
-          ar ? { testa: ar.da, paziente: ar.a } : null);
-        return fine(ar ? { ok: false, testo: ar.testo, area: { k: ar.k, da: ar.da, a: ar.a } } : { ok: false, testo: "nella pagina del paziente sul PC non c'è il pulsante «Terapia»" });
-      }
+      if (!a) return fine(senzaPulsanteTer(c.ep, "Terapia"));
       if (!(await terapiaAspetta())) return fine({ ok: false, testo: ordine });
       const via = await ask({ t: "ponteTerapiaPagina" });
       terT("pagina", via && via.ok ? "la scheda dietro, sulla pagina del paziente (episodio e nome uguali): premo il suo pulsante «Terapia»" : "il service worker non dà il via alla pagina Terapia");
@@ -24775,10 +25017,7 @@
     // GET) — e il lavoro si fa sulla pagina che torna, coi controlli di sempre
     if (c.fase === "rileggo") {
       const a = linkTerapia(c.ep);
-      if (!a) {
-        const ar = terapiaAltraArea(c.ep);
-        return fine(ar ? { ok: false, testo: ar.testo, area: { k: ar.k, da: ar.da, a: ar.a } } : { ok: false, testo: "nella pagina Terapia non c'è il pulsante «Prescrizione»" });
-      }
+      if (!a) return fine(senzaPulsanteTer(c.ep, "Prescrizione"));
       if (!(await terapiaAspetta())) return fine({ ok: false, testo: ordine });
       const via = await ask({ t: "ponteTerapiaPagina" });
       terT("pagina", via && via.ok ? "la scheda tenuta dalla ricerca: rileggo la pagina col suo pulsante «Prescrizione»" : "il service worker non dà il via alla rilettura");
@@ -24792,8 +25031,8 @@
     // stessa: per un farmaco scritto a mano, il suo testo con la forza — «FUROSEMIDE 20MG» —, maiuscole a parte)
     if (dopo) {
       const prima = new Set(c.prima || []);
-      const riga = lettura.righe.find((r) => r.prog && !prima.has(r.prog) && ugualeTer(r.descr, v.descr) && r.qta === normTer(v.qta)
-        && ugualeTer(r.um, v.um ? v.um.t : "") && ugualeTer(r.via, v.via ? v.via.t : ""));
+      // (3.99.4: confrontate come le scrive la pagina — «0,5» e «0.5», maiuscole, µg/mcg —, mai più largo: stessaTerapiaConf)
+      const riga = lettura.righe.find((r) => r.prog && !prima.has(r.prog) && stessaTerapiaConf(r, v));
       terT("controllo", riga ? "dopo «Conferma»: la terapia è fra le confermate, con un TERAPIA_PROG nuovo — farmaco, dose, unità e via uguali"
         : "dopo «Conferma»: fra le confermate non c'è una riga nuova con farmaco, dose, unità e via uguali", { prima: prima.size, ora: lettura.righe.length });
       return fine(riga ? { ok: true, riga, lettura } : { ok: false, incerto: true, testo: "dopo «Conferma» la terapia non si vede fra le confermate", lettura });
@@ -25724,7 +25963,12 @@
   // Dal tabellone non si ordina: si apre un paziente (lo apre una scheda del
   // gestionale, col SUO indirizzo, che il gestionale stesso ha dato) e si
   // sposta un letto (lo scrive una scheda del gestionale).
-  let TAB_SCHEDE = null;   // quante schede del gestionale rispondono (null: non si sa ancora)
+  let TAB_SCHEDE = null;
+  // (Fix 3.99.3) chi è nel gestionale, per il service worker: { medico: true|false|null, via } (chiQuiSw, stazione-sw.js)
+  let CHI_QUI = null;
+  // (Fix 3.99.3) i segni delle letture da sé di una pagina «solo Esami» letta da un altro (soloQui): nella scheda, mai nello
+  // stato del medico (autoCarica.v1, autoFalliti.v1) — Panel.autoTutti, 50-panel-referti.js
+  const AUTO_QUI = "autoCarica.qui.v1", FALLITI_QUI = "autoFalliti.qui.v1";   // quante schede del gestionale rispondono (null: non si sa ancora)
   async function tabelloneChiede(m) {
     const r = await ask({ t: "tabellone", ...m });
     if (!(r && r.ok) && PANNELLO && m.cosa !== "sync") {
@@ -26010,17 +26254,22 @@
     if (hasExt()) {
       let fatto = false;
       const via = (r) => { if (fatto) return; fatto = true; bootGestionale(r && r.ok ? r : null); };
+      // (Fix 3.99.3) chi è nel gestionale (la testata) è il medico di questo PC? Chiesto insieme a ordineChi, così
+      // bootGestionale lo sa subito (una pagina in sola lettura: soloQui). Senza risposta: non si sa (null).
+      const nomeQui = operatoreInPagina();
+      const quiP = nomeQui ? ask({ t: "chiQui", nome: nomeQui }).then((r) => (r && r.ok ? r : null)).catch(() => null) : Promise.resolve(null);
+      const viaChi = (r) => quiP.then((q) => { if (!fatto) CHI_QUI = q; via(r); });
       ascoltaPdf();
       // la lista smart aperta dietro per «segue il gestionale»: si legge e basta
       if (eSmart(document, location.href)) {
         ask({ t: "smartChi" }).then((r) => {
           if (r && r.ok) { fatto = true; (r.solo === "triage" ? triageSottoQui() : smartSottoQui()).catch(() => ask({ t: "smartFine", esito: "errore" })); }
-          else ask({ t: "ordineChi" }).then(via);
+          else ask({ t: "ordineChi" }).then(viaChi);
         });
         setTimeout(() => via(null), 3000);
         return;
       }
-      ask({ t: "ordineChi" }).then(via);
+      ask({ t: "ordineChi" }).then(viaChi);
       setTimeout(() => via(null), 3000);
       return;
     }
@@ -26253,18 +26502,23 @@
       // la lista di un'area ha, riga per riga, i link per ordinare di ognuno:
       // non è la pagina di un paziente (quello del primo in elenco)
       if (eListaArea(document, location.href)) panel.entry = { labUrl: null, radioUrl: null };
-      // (3.99.3) senza i pulsanti delle richieste (un login che non ordina): la pagina di UN paziente certa? Allora la
-      // Tabella esami c'è lo stesso, solo «Esami» (epLettura). Niente ordini: il pannello la tratta come prima.
+      // (3.99.3) coi pulsanti delle richieste assenti o spenti (la pagina in sola lettura: patientModel, pulsanteAcceso):
+      // la pagina di UN paziente certa? Allora la Tabella esami c'è lo stesso, solo «Esami» (epLettura). Niente ordini.
+      // (Fix 3.99.3) E chi legge lo dice la testata, non i pulsanti: il medico di questo PC (CHI_QUI.medico === true)
+      // legge come sempre (medicoQui); un altro, o chi non si sa, legge solo per questa scheda (soloQui).
       else if (!(panel.entry.labUrl || panel.entry.radioUrl)) {
         const pp = paginaPaziente(document, location.href);
-        if (pp.ep && pp.ep === panel.episodeId) panel.soloEsami = pp;
-        else panel.soloEsamiPerche = pp.motivo || "l'episodio della pagina non è certo";
+        if (pp.ep && pp.ep === panel.episodeId) {
+          panel.soloEsami = { ...pp, ...(panel.entry.spente ? { spente: true } : {}) };
+          panel.chiQui = CHI_QUI && typeof CHI_QUI.medico === "boolean" ? CHI_QUI.medico : null;
+          panel.chiQuiVia = (CHI_QUI && CHI_QUI.via) || "";
+        } else panel.soloEsamiPerche = pp.motivo || "l'episodio della pagina non è certo";
       }
       panel.esiti = esitiModel(document, location.href);
       // le richieste che la pagina elenca, con il loro stato: per la riga dei
       // Pazienti, le Dimissioni e le Richieste (solo la pagina del paziente,
       // non la lista del PS, che porta l'episodio del primo in elenco)
-      if (panel.episodeId && (panel.entry.labUrl || panel.entry.radioUrl)) leggiStatoPagina(panel.episodeId, document);
+      if (panel.episodeId && (panel.entry.labUrl || panel.entry.radioUrl || panel.medicoQui())) leggiStatoPagina(panel.episodeId, document);
       // Se una riga di prelievo non si lascia leggere, il Registro lo dice
       // subito e con le sue parole: senza questo, un prelievo che non diventa
       // una colonna è indistinguibile da un prelievo che non esiste. Quando
@@ -26328,7 +26582,9 @@
       // only a page that can actually order is a patient: the ER worklist
       // classifies the same way but its episode belongs to someone in the list
       // (la scheda di un ordine non è il medico che apre il paziente: niente «visto adesso»)
-      if (panel.entry && (panel.entry.labUrl || panel.entry.radioUrl) && !LAVORO && !PONTE_VALORI) {
+      // (Fix 3.99.3: anche la pagina in sola lettura col medico nel gestionale — medicoQui —, come una sua: mai quella
+      // di un altro utente, soloQui)
+      if (panel.entry && (panel.entry.labUrl || panel.entry.radioUrl || panel.medicoQui()) && !LAVORO && !PONTE_VALORI) {
         const an = anagraficaPagina(document);
         rememberPatient(panel.episodeId, nomeInPagina(), location.href, triageDi(document), an.eta, an.sesso, improntaNascita(nascitaInPagina(document)));
         cartellaLettaQui(panel.episodeId);   // per il telefono: la cartella come la pagina l'ha caricata
@@ -26514,13 +26770,36 @@
   const TERAPIA_TTL = 10 * 60e3, TERAPIA_APRO_MS = 60e3, TERAPIA_PREF_MAX = 60;
   const normTer = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
   const ugualeTer = (a, b) => normTer(a).toUpperCase() === normTer(b).toUpperCase();
+  // Dopo «Conferma»: la riga confermata è quella mandata? La pagina che torna può scrivere «0,5» come «0.5», cambiare le
+  // maiuscole, gli spazi, «µg» in «mcg»: si confronta così, mai più largo — lo stesso numero, la stessa unità, la
+  // stessa via, la stessa descrizione (con le stesse regole).
+  const confTer = (s) => normTer(s).toUpperCase().replace(/(\d),(?=\d)/g, "$1.").replace(/[µΜ]G\b/g, "MCG").replace(/\bUG\b/g, "MCG").replace(/\s*\/\s*/g, "/");
+  function stessoNumeroTer(a, b) {
+    const x = confTer(a).replace(/\s+/g, ""), y = confTer(b).replace(/\s+/g, "");
+    if (x === y) return true;
+    const num = /^\d+(?:\.\d+)?$/;
+    return num.test(x) && num.test(y) && Number(x) === Number(y);
+  }
+  const stessaTerapiaConf = (r, v) => confTer(r.descr) === confTer(v.descr) && stessoNumeroTer(r.qta, v.qta)
+    && confTer(r.um) === confTer(v.um ? v.um.t : "") && confTer(r.via) === confTer(v.via ? v.via.t : "");
   const eTerapie = (url = location.href) => param(url, "MVPG") === "PsoEpisodioTerapieImposta";
   // il pulsante «Terapia» (la prescrizione) di QUESTO episodio, uno solo — o i suoi uguali
+  // (un pulsante spento — il paziente in sola lettura: class="myButtonDisable", disabled, href="#" — non si preme mai;
+  // acceso o spento lo dice pulsanteAcceso, 10-pagine.js: lo stesso giudizio degli ordini e della Tabella)
   function linkTerapia(ep) {
     const l = ep ? [...document.querySelectorAll('a[href*="PsoEpisodioTerapieImposta"]')].filter((a) =>
       param(a.href, "MVPG") === "PsoEpisodioTerapieImposta" && param(a.href, "MODALITA") === "PRESCRIZIONE" && param(a.href, "EPISODIO_ID") === ep) : [];
-    return l.length && l.every((a) => a.href === l[0].href) ? l[0] : null;
+    return l.length && l.every((a) => a.href === l[0].href && pulsanteAcceso(a)) ? l[0] : null;
   }
+  // Senza un pulsante «Terapia» da premere: c'è, ma spento? Quando il gestionale mostra il paziente in sola lettura
+  // la barra ha ancora i suoi pulsanti, grigi: <a title="Apri Terapia" class="myButtonDisable" disabled href="#">.
+  // Solo «Apri Terapia» (o un link di prescrizione di questo episodio) spento: un altro pulsante grigio non dice niente.
+  function terapiaSpenta(ep) {
+    return [...document.querySelectorAll("a")].some((a) => !pulsanteAcceso(a) && (normTer(a.getAttribute("title")) === "Apri Terapia"
+      || (param(a.href || "", "MVPG") === "PsoEpisodioTerapieImposta" && param(a.href || "", "EPISODIO_ID") === ep)));
+  }
+  // la frase al medico (la scheda dietro, il telefono, «Farmaci»): il vero, in breve
+  const TERAPIA_SPENTA = "il gestionale mostra questo paziente in sola lettura: il pulsante «Terapia» è spento. Aprilo sul PC: se è grigio anche lì, non dipende da PS Assist.";
   function formTerapia(doc = document) {
     const f = doc.querySelector('form[name="EpisodioTerapia"]');
     return f && param(new URL(f.getAttribute("action") || "", location.href).href, "MODALITA") === "PRESCRIZIONE" ? f : null;
@@ -26553,9 +26832,71 @@
   // Le terapie confermate e le voci delle tendine, per il telefono: solo
   // quello che la pagina mostra di ogni riga (mai le note, mai i nascosti), e
   // il TERAPIA_PROG che la distingue.
+  // Le voci di una tendina, per il telefono: tutte, fino a OPZ_TER_MAX (una lista vera è di qualche decina); una voce
+  // dal valore o dalla scritta troppo lunghi non si manda (tagliata, il gestionale non la riconoscerebbe più): in
+  // `taglio` si dice che la lista non è intera, e il telefono lo dice al medico invece di tacere un'unità che manca.
+  const OPZ_TER_MAX = 400, OPZ_TER_V = 80, OPZ_TER_T = 160;
+  function vociTer(el) {
+    const tutte = [...((el && el.options) || [])].filter((o) => o.value);
+    const buone = tutte.filter((o) => o.value.length <= OPZ_TER_V && normTer(o.text).length <= OPZ_TER_T).slice(0, OPZ_TER_MAX);
+    return { opz: buone.map((o) => ({ v: o.value, t: normTer(o.text) })), taglio: buone.length < tutte.length };
+  }
+  // I campi della riga nuova, come la pagina li mostra (3.99.4, deciso dal medico: «dammi tutte le scatole»): ogni
+  // `<NOME>_<n>` del modulo, nell'ordine della pagina, col suo nome, la scritta (la <label>, l'intestazione della sua
+  // colonna, o il title della cella quando l'intestazione è una sigla: «C» → «Continua»), il tipo, le voci di una
+  // tendina, il valore che la pagina mette da sé, se è obbligatorio. Non si mandano — la pagina li tiene com'è — i
+  // nascosti, quelli in sola lettura o spenti, i bottoni e i tecnici (TECNICI_TER: chi è la riga, il codice del farmaco
+  // della tendina). Un tipo che non si sa scrivere (né testo, né tendina, né spunta, né scelta) si mostra lo stesso, `sola`.
+  const TECNICI_TER = new Set(["TERAPIA_PROG", "EPISODIO_ID", "ORIGINE", "CODICE", "PRINCIPIO_ATTIVO", "TERAPIA_SERIALIZED"]);
+  const TESTO_TER = /^(text|search|number|tel|textarea|date|time|datetime-local)$/;
+  function titoloColonnaTer(el) {
+    try {
+      const td = el.closest("td"), tr = td && td.parentElement, tab = td && td.closest('table[id^="TerapiaTable"]');
+      if (!tr || !tab) return "";
+      const col = (cella) => [...cella.parentElement.children].slice(0, [...cella.parentElement.children].indexOf(cella)).reduce((s, c) => s + (Number(c.getAttribute("colspan")) || 1), 0);
+      const i = col(td), testa = tab.rows && tab.rows[0];
+      if (!testa || testa === tr) return "";
+      let k = 0;
+      for (const c of testa.children) { if (k === i) return normTer(c.textContent).slice(0, 40); k += Number(c.getAttribute("colspan")) || 1; if (k > i) return ""; }
+      return "";
+    } catch { return ""; }
+  }
+  function scrittaCampoTer(el, k) {
+    const lab = el.labels && el.labels[0] ? normTer(el.labels[0].textContent).slice(0, 40) : "";
+    if (lab) return lab;
+    const testa = titoloColonnaTer(el), td = el.closest && el.closest("td"), tt = normTer(el.title || (td && td.getAttribute("title")) || "");
+    const titolo = tt && !/[()]/.test(tt) ? tt.slice(0, 40) : "";
+    return (testa && (testa.length > 3 || !titolo) ? testa : titolo || testa) || k;
+  }
+  function campiRigaTer(form, n) {
+    const out = [], visti = new Set();
+    for (const el of form.elements) {
+      const m = new RegExp(`^([A-Z][A-Z0-9_]*)_${n}$`).exec(el.name || "");
+      if (!m || visti.has(m[1])) continue;
+      const k = m[1], tipo = el.tagName === "SELECT" ? "tendina" : el.type === "checkbox" ? "spunta" : el.type === "radio" ? "scelta" : TESTO_TER.test(el.type || el.tagName.toLowerCase()) ? "testo" : el.type || "";
+      if (TECNICI_TER.has(k) || el.type === "hidden" || /^(submit|button|reset|image)$/.test(el.type) || el.tagName === "BUTTON" || el.readOnly || el.disabled) continue;
+      visti.add(k);
+      const c = { k, l: scrittaCampoTer(el, k), tipo, obbl: !!el.required || el.getAttribute("aria-required") === "true" };
+      if (tipo === "testo") { c.max = el.maxLength > 0 ? el.maxLength : 0; c.val = normTer(el.value).slice(0, 200); }
+      else if (tipo === "spunta") c.val = !!el.checked;
+      else if (tipo === "tendina") {
+        const v = vociTer(el), o = el.selectedOptions && el.selectedOptions[0];
+        Object.assign(c, v, { vuota: [...el.options].some((x) => x.value === ""), val: o && o.value ? { v: o.value, t: normTer(o.text) } : null });
+        if (c.val && !c.opz.some((y) => y.v === c.val.v)) c.taglio = true;
+      } else if (tipo === "scelta") {
+        // (una scelta fra pulsanti tondi: come una tendina, una voce per pulsante)
+        const tondi = [...form.elements].filter((x) => x.name === el.name && x.type === "radio" && !x.disabled);
+        const voce = (x) => ({ v: String(x.value).slice(0, OPZ_TER_V), t: normTer((x.labels && x.labels[0] && x.labels[0].textContent) || x.title || x.value).slice(0, OPZ_TER_T) });
+        const s = tondi.find((x) => x.checked);
+        Object.assign(c, { tipo: "tendina", scelta: true, opz: tondi.map(voce), vuota: false, val: s ? voce(s) : null });
+      } else { c.sola = true; c.val = normTer(el.value).slice(0, 200); }
+      out.push(c);
+    }
+    return out.slice(0, 40);
+  }
   function terapieLette(form, ep) {
     const righe = righeTerapia(form), nuova = righe.find((r) => !r.salvata);
-    const opz = (k) => (nuova ? [...(campoTer(form, k, nuova.n)?.options || [])] : []).filter((o) => o.value).slice(0, 60).map((o) => ({ v: o.value.slice(0, 40), t: normTer(o.text).slice(0, 60) }));
+    const opz = (k) => vociTer(nuova ? campoTer(form, k, nuova.n) : null).opz;
     return {
       ep, letto: Date.now(),
       righe: righe.filter((r) => r.salvata).slice(-200).map((r) => {
@@ -26566,6 +26907,8 @@
       // (\`bisogno\`: come la pagina chiama la spunta AL_BISOGNO della riga nuova — la sua <label>, il title, o quello
       // della sua cella: «Al bisogno»; il farmaco scritto a mano la spunta solo se si chiama proprio così)
       opz: { um: opz("UM"), via: opz("SOMMINISTRAZIONE_VIA"), dil: opz("TERAPIA_DILUIZIONE_ID"), bisogno: etichettaSpuntaTer(form, nuova) },
+      // (3.99.4) le scatole della riga nuova: il telefono e «Farmaci» le disegnano da qui (campiRigaTer)
+      campi: nuova ? campiRigaTer(form, nuova.n) : [],
     };
   }
   function etichettaSpuntaTer(form, nuova) {
@@ -26895,11 +27238,73 @@
     : el.type === "checkbox" || el.type === "radio" ? el.checked !== el.defaultChecked : el.value !== el.defaultValue;
   const NOMI_TER = { QUANTITA: "la quantità", UM: "l'unità", SOMMINISTRAZIONE_VIA: "la via", TERAPIA_DILUIZIONE_ID: "la diluizione",
     CONTINUA: "«continua»", AL_BISOGNO: "«al bisogno»", FREQUENZA: "la frequenza", DURATA: "la durata" };
+  // (3.99.4) Le scatole del telefono e di «Farmaci» (`v.campi`: { NOME: valore }, solo quelle che il medico ha
+  // lasciato diverse da come la pagina le mette): ognuna nel suo campo `<NOME>_n`, nell'ordine della pagina. Un nome
+  // tecnico, o un campo che la riga non ha (o nascosto, in sola lettura, spento): stop, niente scritto. Il resto
+  // della riga resta com'è (rilettaTer lo controlla).
+  const valoreScatolaTer = (x) => (x && typeof x === "object" && x.v === "" ? VUOTA_TER : x);
+  function elementiScatolaTer(form, n, k) {
+    return [...form.elements].filter((el) => el.name === `${k}_${n}` && el.type !== "hidden" && !el.readOnly && !el.disabled && !/^(submit|button|reset|image)$/.test(el.type));
+  }
+  function scriviScatolaTer(form, n, k, val) {
+    const l = elementiScatolaTer(form, n, k);
+    if (l.length && l.every((el) => el.type === "radio")) {
+      const r = l.find((el) => el.value === (val && val.v));
+      if (!r) return false;
+      if (!r.checked) r.click();
+      return r.checked;
+    }
+    return l.length === 1 && scriviTer(l[0], valoreScatolaTer(val));
+  }
+  function scatolaUgualeTer(form, n, k, val) {
+    const l = elementiScatolaTer(form, n, k);
+    if (l.length && l.every((el) => el.type === "radio")) { const r = l.find((el) => el.checked); return (r ? r.value : "") === ((val && val.v) || ""); }
+    const el = l[0], x = valoreScatolaTer(val);
+    if (l.length !== 1) return false;
+    return el.type === "checkbox" ? el.checked === !!x : el.tagName === "SELECT" ? (x === VUOTA_TER ? el.value === "" : !!x && el.value === x.v && ugualeTer(el.selectedOptions[0]?.text, x.t)) : el.value === String(x ?? "");
+  }
+  async function scatoleTer(form, n, v, scrive) {
+    for (const k of Object.keys(v.campi)) {
+      if (TECNICI_TER.has(k) || k === "DESCRIZIONE" || !elementiScatolaTer(form, n, k).length) {
+        terT("scrivo", `${k}_${n}: nella riga non c'è un campo da scrivere con questo nome`, { ok: false });
+        return { stop: `il campo ${k} non c'è nella riga della pagina: niente scritto` };
+      }
+    }
+    const fatti = new Set();
+    for (const el of form.elements) {
+      const m = new RegExp(`^([A-Z][A-Z0-9_]*)_${n}$`).exec(el.name || "");
+      if (!m || !(m[1] in v.campi) || fatti.has(m[1]) || el.type === "hidden") continue;
+      const k = m[1], val = v.campi[k];
+      fatti.add(k);
+      if (scrive()) return { stop: "stai scrivendo nella pagina: mi fermo" };
+      const fatto = scriviScatolaTer(form, n, k, val);
+      // (nella traccia il valore solo dei campi del farmaco e della dose: le note, l'ora e un campo che non conosciamo, la lunghezza)
+      const chiaro = /^(QUANTITA|UM|SOMMINISTRAZIONE_VIA|TERAPIA_DILUIZIONE_ID|FREQUENZA|DURATA|CONTINUA|AL_BISOGNO)$/.test(k) || typeof val !== "string";
+      terT("scrivo", `${k}_${n} (${el.tagName.toLowerCase()}${el.type ? "[" + el.type + "]" : ""})`, { voluto: !chiaro ? `(${val.length} caratteri)` : val && typeof val === "object" ? `${val.v}|${val.t}` : val,
+        riletto: !chiaro ? `(${String(el.value || "").length} caratteri)` : el.type === "checkbox" ? el.checked : el.tagName === "SELECT" ? `${el.value}|${normTer(el.selectedOptions[0]?.text)}` : el.type === "radio" ? "scelta" : el.value, ok: fatto });
+      if (!fatto) {
+        const nome = NOMI_TER[k] || `il campo «${scrittaCampoTer(el, k)}»`, s = `${nome}${chiaro ? ` «${val && typeof val === "object" ? val.t || "vuota" : val === true ? "sì" : val === false ? "no" : val}»` : ""} non si lascia scrivere`;
+        return { tocca: `${s}: completa tu e premi Conferma`, breve: s, perche: "campo non scritto" };
+      }
+    }
+    return null;
+  }
+  // la riga riletta, scatola per scatola: quelle scritte col loro valore, ogni altro campo visibile com'era
+  function rilettaScatoleTer(form, n, v) {
+    for (const k of Object.keys(v.campi)) if (!scatolaUgualeTer(form, n, k, v.campi[k])) return NOMI_TER[k] || `il campo ${k}`;
+    for (const el of form.elements) {
+      const m = new RegExp(`^([A-Z][A-Z0-9_]*)_${n}$`).exec(el.name || "");
+      if (!m || m[1] === "DESCRIZIONE" || m[1] in v.campi || el.type === "hidden" || /^(submit|button|reset|image)$/.test(el.type)) continue;
+      if (cambiatoTer(el)) return NOMI_TER[m[1]] || (m[1] === "NOTE" ? "le note" : m[1] === "PRESC_DATA" ? "l'ora" : `il campo ${m[1]}`);
+    }
+    return "";
+  }
   // La dose, nei campi della riga (niente note, niente ora): null se scritti, se no { tocca } o { stop }.
   // Un farmaco scritto a mano (`nuovo`) scrive anche la diluizione vuota, esplicita: quella che la pagina avesse
   // messo da sé torna vuota (la diluizione non si mette mai di serie).
   async function campiTer(form, n, v, scrive) {
-    const passi = [["QUANTITA", v.qta], ["UM", v.um], ["SOMMINISTRAZIONE_VIA", v.via], ["TERAPIA_DILUIZIONE_ID", v.nuovo && !v.dil ? VUOTA_TER : v.dil],
+    if (v.campi) return scatoleTer(form, n, v, scrive);
+    const passi =[["QUANTITA", v.qta], ["UM", v.um], ["SOMMINISTRAZIONE_VIA", v.via], ["TERAPIA_DILUIZIONE_ID", v.nuovo && !v.dil ? VUOTA_TER : v.dil],
       ["CONTINUA", v.continua], ["AL_BISOGNO", v.bisogno], ["FREQUENZA", v.freq], ["DURATA", v.durata]];
     for (const [k, val] of passi) {
       if (val == null || val === false || (k !== "QUANTITA" && k !== "FREQUENZA" && k !== "DURATA" && !val)) continue;
@@ -27038,6 +27443,7 @@
     // (scritto a mano: la descrizione proprio quella, forza compresa; nessun codice; nessuna tendina aperta)
     if (v.nuovo ? x.descr !== normTer(v.descr) || codiciTer(form, n).length > 0 || tendineAperteTer().length > 0
       : !ugualeTer(x.descr, v.descr) || (v.codice && x.codice !== v.codice)) return "il farmaco";
+    if (v.campi) return rilettaScatoleTer(form, n, v);
     const passi = [["QUANTITA", v.qta], ["UM", v.um], ["SOMMINISTRAZIONE_VIA", v.via], ["TERAPIA_DILUIZIONE_ID", v.nuovo && !v.dil ? VUOTA_TER : v.dil],
       ["CONTINUA", v.continua], ["AL_BISOGNO", v.bisogno], ["FREQUENZA", v.freq], ["DURATA", v.durata], ["NOTE", null], ["PRESC_DATA", null]];
     for (const [k, val] of passi) {
