@@ -377,5 +377,64 @@ console.log("\n3. la generazione: fra due chiavi diverse vince la più nuova, e 
   sw.ev("globalThis").fetch = vero;
 }
 
+// ================================================================== 4. «Dimentica» sul telefono (3.99.4)
+console.log("\n4. «Dimentica» sul telefono: via dal PC la chiave dei pin e la copia in chiaro — solo se non si perde niente");
+const dimentica = (sw) => sw.ev(`ponteVia("scollegata dall'iPhone", "L'iPhone si è scollegato")`);
+{
+  // il telefono del medico ha A (e il PC l'ha avuta da lui): dopo «Dimentica» il PC non ha più né la chiave né la copia;
+  // i pin restano lassù sotto A, e il telefono li legge come prima — niente spostato (una revoca gli toglierebbe i suoi pin)
+  const rel = ripetitore();
+  const sw = pcPonte(rel);
+  await sw.ev("ponteCaricato");
+  await sw.pagina("ponteAssocia");
+  await sw.usata();
+  const A = P.casuale(32);
+  await scrivi(rel, await rel.c(A), { a1: pinFinto("ROSSI", 1e12), a2: pinFinto("VERDI", 1e12 + 1) });
+  const tel = telefono(rel);
+  await tel.tieni(A);
+  await tel.con(sw);
+  check((await sw.chiave()) === b64(A) && (await sw.copia()) === "ROSSI,VERDI", "(il PC ha la chiave del telefono e la copia in chiaro dei due pin)");
+  await dimentica(sw);
+  const lassu = await leggiLassu(rel, await rel.c(A));
+  check(!(await sw.chiave()) && (await sw.copia()) === "" && !(await sw.coppia()), "dopo «Dimentica»: sul PC niente chiave dei pin, niente copia in chiaro, niente associazione");
+  check(Object.keys(lassu.doc.pin).sort().join() === "a1,a2" && (await sw.gen()) === 0 && !(await sw.inRuota()), "lassù i due pin restano sotto A: niente spostato, nessuna chiave nuova");
+  const tel2 = telefono(rel);
+  await tel2.tieni(A);
+  tel2.S.pins = (await leggiLassu(rel, (await tel2.appuntiTenuta()).c)).doc.pin;
+  check(tel2.nomi() === "ROSSI,VERDI" && (await tel.chiave()) === b64(A), "il telefono del medico li legge ancora (la sua chiave è la stessa)");
+  check(sw.note.includes("pin: chiave e copia tolte da questo PC (restano sul telefono)") && nessunNome(sw), "nel Registro una riga, senza nomi");
+}
+{
+  // il PC ha una chiave che il telefono di questa associazione non ha mai mostrato (un altro telefono, un'altra chiave
+  // non ancora riunita): toglierla potrebbe perderli — restano, e il Registro lo dice
+  const rel = ripetitore();
+  const sw = pcPonte(rel);
+  await sw.ev("ponteCaricato");
+  const B = P.casuale(32);
+  await sw.dalTel(b64(B));   // (prima dell'associazione: nessun telefono di questa associazione l'ha mostrata)
+  await scrivi(rel, await rel.c(B), { b1: pinFinto("NERI", 1e12) });
+  await sw.ev("appLeggi(true)");
+  await sw.pagina("ponteAssocia");
+  await sw.usata();
+  await dimentica(sw);
+  check((await sw.chiave()) === b64(B) && (await sw.copia()) === "NERI" && sw.note.some((n) => /pin: restano su questo PC/.test(n)),
+    "una chiave che il telefono non ha mostrato: restano la chiave e la copia (l'unico che di sicuro li apre è il PC), e il Registro lo dice");
+}
+{
+  // la stessa chiave, ma uno spostamento di una revoca a metà: niente tolto
+  const rel = ripetitore();
+  const sw = pcPonte(rel);
+  await sw.ev("ponteCaricato");
+  await sw.pagina("ponteAssocia");
+  await sw.usata();
+  const A = P.casuale(32);
+  const tel = telefono(rel);
+  await tel.tieni(A);
+  await tel.con(sw);
+  await sw.ev(`cassaScrivi("appunti.ruota", { hk: 1, gen: 1 })`);
+  await dimentica(sw);
+  check((await sw.chiave()) === b64(A) && sw.note.some((n) => /pin: restano su questo PC/.test(n)), "uno spostamento di una revoca a metà: la chiave resta");
+}
+
 console.log(ko ? `\nappunti-chiavi: ${ko} FALLITI (${ok} ok)` : `\nappunti-chiavi: tutto ok (${ok})`);
 process.exit(ko ? 1 : 0);

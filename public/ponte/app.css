@@ -851,3 +851,7 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .azbtn:active { background: var(--fondo); } .azbtn.pri:active { background: var(--azione2); }
 .foglio .pannello[data-k="coda"] .lbl { margin: 12px 4px 6px; }
 .foglio .pannello[data-k="coda"] .gpiede { margin-top: 8px; }
+/* (3.99.4) la versione nuova dell'app: una barra discreta in fondo, sopra la tacca — mai un ricaricamento da sé */
+.nuovav { position: fixed; left: var(--sx); right: var(--dx); bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 25; min-height: 44px; padding: 10px 14px;
+  border: 1px solid var(--azione); border-radius: 12px; background: var(--carta, #fff); color: var(--azione); font: inherit; font-size: 15px; text-align: center; }
+.nuovav:active { background: var(--fondo); }

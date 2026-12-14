@@ -22,6 +22,8 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { webcrypto } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import vm from "node:vm";
 import { discoNuovo, swNuovo } from "./chrome-finto.mjs";
 
 let ko = 0, ok = 0;
@@ -64,6 +66,7 @@ function schede(M) {
       return { ok: false, errore: "Comando sconosciuto" };
     },
     terapiaSotto: async (url, ep, paz, x) => {
+      M.schedeTerapia = (M.schedeTerapia || 0) + 1;   // (ogni giro: una scheda dietro sulla Terapia)
       if (M.area) return { ok: false, area: M.area, testo: "il gestionale è su un'altra area" };
       if (M.incerto.has("terapia")) { M.fatte.push("terapia? " + ep); return { ok: false, incerto: true, testo: "dopo «Conferma» non vista" }; }
       if (JSON.stringify(x.visti) !== JSON.stringify(M.righe[ep] || [])) return { ok: false, testo: "le terapie sul PC non sono più quelle viste sul telefono: rileggi" };
@@ -84,7 +87,7 @@ function schede(M) {
   };
 }
 // il service worker VERO di quel PC, sul suo disco; il suo orologio: sw.ora (Date.now, nella vm)
-async function swDi(M, disco, ora = T.ora) {
+async function swDi(M, disco, ora = T.ora, vecchio = null) {
   const ev = { addListener() {} };
   class PresaFinta { constructor() { this.readyState = 3; } send() {} close() {} addEventListener() {} }
   const sch = schede(M);
@@ -106,7 +109,9 @@ async function swDi(M, disco, ora = T.ora) {
       segnaErrore: (...x) => { if (process.env.DBG) console.log("    [segnaErrore]", JSON.stringify(x)); },
     }),
   });
-  for (const f of ["ponte-cripto.js", "presa.js", "fuori-sw.js", "cassa.js", "archivio.js", "ponte-sw.js", "etichetta-sw.js"]) sw.carica("extension/" + f);
+  for (const f of ["ponte-cripto.js", "presa.js", "fuori-sw.js", "cassa.js", "archivio.js"]) sw.carica("extension/" + f);
+  if (vecchio) vm.runInContext(vecchio, sw.ctx, { filename: "ponte-sw.js@3.99.3" }); else sw.carica("extension/ponte-sw.js");
+  sw.carica("extension/etichetta-sw.js");
   sw.ctx.__sch = sch; sw.ctx.__M = M;
   sw.ev(`Date.now = () => __ora;
     globalThis.ponteSuScheda = (cmd, a) => __sch.suScheda(cmd, a);
@@ -142,9 +147,9 @@ const R = { su: false, id: 0, consegne: [], pcs: {}, telOra: 0 };
 const T = { ora: Date.now() };   // l'ora vera, per tutti e due (il PC: sw.ora; il telefono: T.ora + R.telOra)   // telOra: quanto l'orologio del telefono è avanti (o indietro)
 const ERRDA = pezzo("  const errDa = ", "  // Un comando al PC.");
 const errDa = new Function(ERRDA + "\nreturn errDa;")();
-async function accendi(id) {
+async function accendi(id, vecchio = null) {
   const pc = { id, M: mondo(), K: PC.casuale(32), disco: discoNuovo() };
-  pc.sw = await swDi(pc.M, pc.disco);
+  pc.sw = await swDi(pc.M, pc.disco, T.ora, vecchio);
   R.pcs[id] = pc;
   await nuovaSessione(pc);
   return pc;
@@ -154,13 +159,15 @@ async function nuovaSessione(pc) {
   pc.tel = await sessione(pc.sw, pc.K);
   await consegna(pc.id, { id: ++R.id, cmd: "ciao", auto: true, ora: T.ora + R.telOra });
 }
+// (R.perso: il messaggio partito si perde per strada — il PC non lo vede; R.perdi: il PC lo fa, la risposta si perde)
 async function consegna(pcId, msg) {
   const pc = R.pcs[pcId];
+  if (R.perso && msg.cmd !== "ciao") throw Object.assign(new Error("Il PC non ha risposto in tempo"), { tempo: true, inviata: true });
   const f = await pc.tel.cifra(msg);
   await pc.sw.ev("ponteDati")(f);
   let d = null;
   await finche(() => (d = (pc.sw.ev("globalThis.__fuori") || []).find((o) => o.re === msg.id)), 4000);
-  if (!d) throw Object.assign(new Error("Il PC non ha risposto in tempo"), { tempo: true, inviata: true });
+  if (!d || (R.perdi && msg.cmd !== "ciao")) throw Object.assign(new Error("Il PC non ha risposto in tempo"), { tempo: true, inviata: true });
   return d;
 }
 // il PC riavviato: il service worker (la memoria va, il disco resta) — e Chrome (anche storage.session va)
@@ -175,10 +182,10 @@ const avanti = (ms) => { for (const pc of Object.values(R.pcs)) pc.sw.ora += ms;
 // ------------------------------------------------------------------ il telefono: la coda VERA
 const SORG = pezzo("  const DISCO_K = ", "  async function discoScrivi") + pezzo("  function scritturaInVolo() {", "  // Le domande che aspettano")
   + pezzo("  // --------------------------------- la coda delle modifiche proprie", "  // ---- fine coda");
-const ESPORTA = ["azCarica", "azApplica", "azChip", "foglioCoda", "azTogliPc", "gMetti", "gInvia", "gOra", "gElimina", "gStato", "gCarteDi", "gDi", "gOffline", "scritturaInVolo"];
+const ESPORTA = ["azCarica", "azApplica", "azChip", "foglioCoda", "azTogliPc", "gMetti", "gInvia", "gOra", "gChiedi", "gElimina", "gStato", "gCarteDi", "gDi", "gOffline", "scritturaInVolo", "azScadute", "oraMisurata"];
 function telefono(cassaM) {
   const X = { avvisi: [], liste: 0, ordini: 0, terapie: [], cartelle: [], visti: [] };
-  const S = { pcs: [{ id: "pcA", nome: "Box 3" }, { id: "pcB", nome: "Box 7" }], coppia: null, canale: null, fase: "pronta", pari: true, scarto: 0, azioni: [],
+  const S = { pcs: [{ id: "pcA", nome: "Box 3", ver: "3.99.4" }, { id: "pcB", nome: "Box 7", ver: "3.99.4" }], coppia: null, canale: null, fase: "pronta", pari: true, scarto: 0, azioni: [],
     mappa: null, mappaPc: null, mappaVista: null, azMemo: "", pazienti: [{ ep: "E1", nome: "ROSSI MARIO", breve: "ROSSI M." }, { ep: "E2", nome: "BIANCHI ANNA", breve: "BIANCHI A." }],
     triage: null, codaFoglio: false, attese: new Map(), coda: new Map(), ordini: new Map(), cbozze: new Map(), cstato: new Map(), acc: new Map(), terArea: new Map() };
   const W = {
@@ -214,7 +221,8 @@ function telefono(cassaM) {
   return { S, X, W, f };
 }
 const via = (t) => { t.S.azioni = t.S.azioni.filter((a) => a.stato !== "salvata"); };
-const usa = (tel, id) => { const S = tel.S; S.coppia = S.pcs.find((p) => p.id === id); S.canale = {}; S.fase = "pronta"; };
+// (una sessione aperta, col suo «ciao» che ha portato al PC l'ora del telefono: oraMisurata)
+const usa = (tel, id) => { const S = tel.S; S.coppia = S.pcs.find((p) => p.id === id); S.canale = {}; S.fase = "pronta"; S.nSessione = "s" + (++R.id); S.oraDi = S.nSessione; };
 const fine = (tel) => finche(() => !tel.S.azioni.some((a) => a.tipo === "g" && a.stato === "invio") && !tel.S.attese.size, 6000);
 const mandati = (pcId, cmd) => R.consegne.filter((c) => c.pc === pcId && c.msg.cmd === cmd);
 const testo = (h) => String(h || "").replace(/<[^>]+>/g, " ").replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
@@ -378,12 +386,14 @@ console.log("\nun dubbio ferma la fila di quel paziente, non le altre; mai scava
   const lista = testo(tel.f.foglioCoda());
   tel.S.codaFoglio = false;
   check(/Chiedi al PC/.test(lista) && /Da controllare/.test(testo(tel.f.gCarteDi("E1"))) && /da controllare/.test(tel.f.azChip()), "in dubbio: «Da controllare», con «Chiedi al PC» ed «Elimina»; in testata «1 da controllare»");
-  // «Chiedi al PC»: lo STESSO numero — il PC dice com'era andata (qui: non si sa, «inviato»), e non la rifà
+  // «Chiedi al PC» (3.99.4): una DOMANDA — il PC guarda nel registro della terapia (qui: «non so», la conferma non vista),
+  // e non manda niente: nessuna scheda dietro, nessun comando di scrittura
   A.M.incerto.delete("terapia");
-  const nT = A.M.fatte.filter((f) => /^terapia/.test(f)).length;
-  tel.f.gOra(t1.id);
-  await finche(() => t1.stato !== "invio" && t1.stato !== "attesa", 6000);
-  check(A.M.fatte.filter((f) => /^terapia/.test(f)).length === nT && t1.stato === "dubbio", "«Chiedi al PC» col numero di prima: il PC non la rifà (resta da controllare)");
+  const nT = A.M.fatte.filter((f) => /^terapia/.test(f)).length, sch0 = A.M.schedeTerapia, scr0 = mandati("pcA", "terapiaAggiungi").length;
+  tel.f.gOra(t1.id);   // («Invia ora» su una in dubbio: niente — non c'è il bottone, e il tocco non fa niente)
+  await tel.f.gChiedi(t1.id);
+  check(A.M.fatte.filter((f) => /^terapia/.test(f)).length === nT && A.M.schedeTerapia === sch0 && mandati("pcA", "terapiaAggiungi").length === scr0 && mandati("pcA", "esitoScrittura").length >= 1
+    && t1.stato === "dubbio" && /Il PC non sa se è andata/.test(tel.f.gStato(t1)), `«Chiedi al PC»: una domanda (esitoScrittura), niente rimandato; «${tel.f.gStato(t1)}»`);
   tel.f.gElimina(t1.id);
   await finche(() => o1.stato === "salvata", 6000);
   check(o1.stato === "salvata" && !tel.S.azioni.includes(t1), "eliminata la terapia in dubbio: l'ordine di ROSSI parte");
@@ -442,6 +452,12 @@ console.log("\nil PC misura i 10 minuti col suo orologio, anche contro un telefo
   // dal vivo (senza coda): i 30 secondi dell'ordine restano
   r = await consegna("pcA", { id: ++R.id, ...P2, oid: rnd(12), rq: rnd(12), nato: Date.now() - 5 * MIN });
   check(!r.ok && r.scaduto === true && r.errore === "Scaduta: non inviata", "un ordine dal vivo arrivato dopo 30 secondi: «Scaduta: non inviata», come sempre");
+  // (3.99.4) `__coda` lo mette solo la porta del PC: arrivato col messaggio, non salta il controllo dei 30 secondi
+  const nF = A.M.fatte.length;
+  r = await consegna("pcA", { id: ++R.id, ...P2, oid: rnd(12), rq: rnd(12), nato: Date.now() - 5 * MIN, __coda: { eta: 0, aMano: true } });
+  check(!r.ok && r.scaduto === true && A.M.fatte.length === nF, `un ordine vecchio con «__coda» messo dal mittente: «${r.errore}», niente fatto`);
+  r = await consegna("pcA", { id: ++R.id, cmd: "etichetta", rq: rnd(12), testo: "PROVETTA", copie: 1, dest: "qui", rid: rnd(9), misura: [50, 25], nato: Date.now() - 5 * MIN, __coda: { eta: 0 } });
+  check(!r.ok && A.M.fatte.length === nF, `…e una stampa d'etichetta: «${r.errore}», niente stampato`);
   R.telOra = 0;
   await nuovaSessione(A);
 }
@@ -471,12 +487,19 @@ console.log("\nil gestionale alla pagina d'accesso (o chiuso, in pausa, l'area s
   const n0 = A.M.fatte.length;
   await tel.f.gInvia(); await fine(tel);
   const carta = testo(tel.f.gCarteDi("E1"));
-  check(a.stato === "attesa" && a.area && /Passa il PC all'area Bassa/.test(carta) && /Parte da sola entro/.test(carta) && A.M.fatte.length === n0 && tel.S.terArea.has("E1"),
-    `l'area sbagliata: niente premuto, aspetta dentro i suoi minuti, e la carta ha «Passa il PC all'area Bassa» (${carta.slice(0, 140)})`);
+  // (3.99.4) il PC ha guardato il gestionale e non l'ha fatta adesso: mai da sé — «Ferma: <perché>», col tocco
+  check(a.stato === "attesa" && a.area && /Passa il PC all'area Bassa/.test(carta) && /Ferma: Sul PC è aperta l'area «Alta intensità»/.test(carta) && /Invia ora/.test(carta)
+    && !/Parte da sola/.test(carta) && A.M.fatte.length === n0 && tel.S.terArea.has("E1"),
+    `l'area sbagliata: niente premuto, «Ferma: …» con «Passa il PC all'area Bassa» e «Invia ora» (${carta.slice(0, 160)})`);
+  const sch = A.M.schedeTerapia;
+  for (let i = 0; i < 3; i++) { a.dopo = 0; avanti(30e3); await tel.f.gInvia(); await fine(tel); }
+  check(A.M.schedeTerapia === sch && a.stato === "attesa" && A.M.fatte.length === n0, "e non si rimanda da sola: nessun'altra scheda dietro sulla Terapia (fino alla 3.99.3, una ogni 3/10/30/60 s per 10 minuti)");
   delete A.M.area;
-  a.dopo = 0;
   await tel.f.gInvia(); await fine(tel);
-  check(a.stato === "salvata" && A.M.fatte.length === n0 + 1, "passato all'area giusta: parte, col numero di prima, una volta");
+  check(a.stato === "attesa" && A.M.fatte.length === n0, "l'area cambiata sul PC: ancora niente da sé (fino alla 3.99.3 partiva da sola)");
+  tel.f.gOra(a.id);
+  await finche(() => a.stato === "salvata", 6000);
+  check(a.stato === "salvata" && A.M.fatte.length === n0 + 1, "«Invia ora»: parte, col numero di prima, una volta");
   via(tel);
 }
 
@@ -518,6 +541,153 @@ console.log("\ncol PC collegato: le scritture partono come prima (niente coda)")
     const i = APP.indexOf(fn), j = APP.indexOf(cmd, i), k = APP.indexOf("if (gOffline())", i);
     check(i > 0 && j > i && k > i && k < j, `${fn.replace(/^async function /, "").replace(/\(.*$/, "")}: prima «se il PC non c'è → in coda», poi il comando dal vivo di sempre`);
   }
+}
+
+// ================================================================== 11. «Chiedi al PC»: una domanda, le risposte
+console.log("\n(3.99.4) «Chiedi al PC» su una «Da controllare»: risponde dai registri del PC, senza porta dei minuti, senza rifare niente");
+// (`g.fatto` conta da qui: quelle fatte prima, dello stesso genere, non contano)
+const inDubbio = async (g, come) => {
+  const f = g.fatto, n0 = f({ args: g.args });
+  g.fatto = (x) => f(x) - n0;
+  R.su = false;
+  const a = await metti(tel, g);
+  R.su = true; R[come] = true;
+  await tel.f.gInvia(); await fine(tel);
+  R[come] = false;
+  return a;
+};
+const lista = () => { tel.S.codaFoglio = true; const l = testo(tel.f.foglioCoda()); tel.S.codaFoglio = false; return l; };
+{
+  // a. una terapia FATTA, la risposta persa; chiesto 13 ore dopo (fino alla 3.99.3: «Confermata più di 12 ore fa» → «Non inviata»)
+  const g = GENERI.terapia(A.M), a = await inDubbio(g, "perdi");
+  check(a.stato === "dubbio" && g.fatto(a) === 1 && /Chiedi al PC/.test(lista()) && !/Invia ora/.test(testo(tel.f.gCarteDi("E1"))), "la terapia fatta sul PC, la risposta persa: «Da controllare», con «Chiedi al PC» e senza «Invia ora»");
+  avanti(13 * 3600e3);
+  await nuovaSessione(A);
+  const sch = A.M.schedeTerapia;
+  await tel.f.gChiedi(a.id);
+  check(a.stato === "salvata" && g.fatto(a) === 1 && A.M.schedeTerapia === sch && tel.X.avvisi.some(([t]) => /era già fatta/.test(t)),
+    `13 ore dopo, «Chiedi al PC»: «Inviata (era già fatta)» — fatta una volta sola, nessuna scheda aperta (${a.stato})`);
+  via(tel);
+}
+{
+  // b. un ordine fatto, la risposta persa: dal registro delle scritture (ponte.scritte) e dagli ordini nati
+  const g = GENERI.ordina(A.M), a = await inDubbio(g, "perdi");
+  await tel.f.gChiedi(a.id);
+  check(a.stato === "salvata" && g.fatto(a) === 1, "un ordine fatto, la risposta persa: «Chiedi al PC» → fatto, niente rifatto");
+  via(tel);
+}
+{
+  // c. mai arrivata (persa per strada prima del PC): solo allora «Invia ora» — e col tocco parte, una volta
+  const g = GENERI.cartella(A.M), a = await inDubbio(g, "perso");
+  check(a.stato === "dubbio" && g.fatto(a) === 0, "una cartella partita e persa per strada: «Da controllare»");
+  await tel.f.gChiedi(a.id);
+  const l = lista();
+  check(a.stato === "attesa" && /Ferma: il PC dice che non è stata fatta/.test(tel.f.gStato(a)) && /Invia ora/.test(l) && g.fatto(a) === 0,
+    `«Chiedi al PC»: «${tel.f.gStato(a)}», con «Invia ora» — niente mandato da sé`);
+  await tel.f.gInvia(); await fine(tel);
+  check(g.fatto(a) === 0 && a.stato === "attesa", "…e non parte da sola");
+  tel.f.gOra(a.id);
+  await finche(() => a.stato === "salvata", 6000);
+  check(a.stato === "salvata" && g.fatto(a) === 1, "«Invia ora»: fatta, una volta");
+  via(tel);
+}
+{
+  // d. il PC non lo ricorda più (i registri tengono 14 ore): «Il PC non lo sa più: controlla nel gestionale», MAI «Non inviata»
+  const g = GENERI.terapia(A.M), a = await inDubbio(g, "perso");
+  avanti(15 * 3600e3);
+  await nuovaSessione(A);
+  await tel.f.gChiedi(a.id);
+  check(a.stato === "dubbio" && tel.f.gStato(a) === "Il PC non lo sa più: controlla nel gestionale" && !/Non inviata|Invia ora/.test(testo(tel.f.gCarteDi("E1"))) && g.fatto(a) === 0,
+    `15 ore dopo, il registro non lo ha più: «${tel.f.gStato(a)}» — niente «Non inviata», niente «Invia ora»`);
+  tel.f.gElimina(a.id);
+}
+{
+  // e. finita senza farla, la risposta persa: il perché che il PC aveva detto
+  const g = GENERI.ristampa(A.M);
+  A.M.paz.E1.arch = true;
+  const a = await inDubbio(g, "perdi");
+  delete A.M.paz.E1.arch;
+  await tel.f.gChiedi(a.id);
+  check(a.stato === "no" && /Non inviata: Dimesso sul PC/.test(lista()) && g.fatto(a) === 0, `rifiutata dal PC, la risposta persa: «${(lista().match(/Non inviata: [^«]*?(?= OK|$)/) || [""])[0]}»`);
+  tel.S.azioni.splice(tel.S.azioni.indexOf(a), 1);
+}
+{
+  // f. un PC di prima (3.99.3): non conosce la domanda — «controlla nel gestionale», e niente rimandato
+  let vecchio = null;
+  try { vecchio = execFileSync("git", ["-C", radice, "show", "6545a76:ps-app/extension/ponte-sw.js"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch { vecchio = null; }
+  if (vecchio) {
+    const V = await accendi("pcV", vecchio);
+    tel.S.pcs.push({ id: "pcV", nome: "Box 9", ver: "3.99.3" });
+    usa(tel, "pcV");
+    const g = GENERI.terapia(V.M), a = await inDubbio(g, "perso");
+    const n = V.M.fatte.length;
+    await tel.f.gChiedi(a.id);
+    check(a.stato === "dubbio" && /Questo PC non sa rispondere/.test(tel.f.gStato(a)) && V.M.fatte.length === n && !mandati("pcV", "terapiaAggiungi").some((c) => c.msg.coda && c.msg.coda.manuale),
+      `un PC 3.99.3: «${tel.f.gStato(a)}» — niente rimandato`);
+    tel.f.gElimina(a.id);
+    usa(tel, "pcA");
+  } else check(false, "(il ponte-sw.js della 3.99.3 dalla storia del repository)");
+}
+
+// ================================================================== 12. da sola solo per un intoppo di strada
+console.log("\n(3.99.4) da sola si riprova solo quando il PC non si è raggiunto o era occupato; un no del PC la ferma");
+{
+  // un altro utente nel gestionale (il PC in pausa): ferma, col perché
+  R.su = false;
+  const g = GENERI.ordina(A.M), a = await metti(tel, g);
+  R.su = true;
+  A.sw.ev("pt").coppia.pausa = true;
+  await tel.f.gInvia(); await fine(tel);
+  A.sw.ev("pt").coppia.pausa = false;
+  await tel.f.gInvia(); await fine(tel);
+  check(a.stato === "attesa" && a.ferma && /^Ferma: /.test(tel.f.gStato(a)) && g.fatto(a) === 0, `il PC in pausa (un altro utente): «${tel.f.gStato(a)}», e non riparte da sola quando la pausa finisce`);
+  tel.f.gElimina(a.id);
+}
+{
+  // un PC di prima della 3.98.5 (non conta i 10 minuti) o di cui non si sa la versione: solo a mano
+  for (const ver of ["3.98.4", undefined]) {
+    R.su = false;
+    const pA = tel.S.pcs.find((p) => p.id === "pcA"), v0 = pA.ver;
+    if (ver) pA.ver = ver; else delete pA.ver;
+    const g = GENERI.cartella(A.M), a = await metti(tel, g), f0 = g.fatto(a);
+    R.su = true;
+    const n0 = R.consegne.length;
+    await tel.f.gInvia(); await fine(tel);
+    check(a.stato === "attesa" && R.consegne.length === n0 && /Ferma: sul PC c'è PS Assist di prima/.test(tel.f.gStato(a)), `un PC ${ver || "di versione sconosciuta"}: niente da sé — «${tel.f.gStato(a)}»`);
+    tel.f.gOra(a.id);
+    await finche(() => a.stato === "salvata", 6000);
+    check(a.stato === "salvata" && g.fatto(a) === f0 + 1, "…«Invia ora»: parte");
+    pA.ver = v0;
+    via(tel);
+  }
+}
+{
+  // la sessione aperta da una chiave rinnovata (senza il «ciao» di prima): niente da sé finché il PC non sa la nostra ora
+  R.su = false;
+  const g = GENERI.cartella(A.M), a = await metti(tel, g), f0 = g.fatto(a);
+  R.su = true;
+  tel.S.nSessione = "rinnovata"; tel.S.oraDi = "";
+  const n0 = R.consegne.length;
+  await tel.f.gInvia(); await fine(tel);
+  check(a.stato === "attesa" && R.consegne.length === n0, "una sessione senza l'ora misurata (la chiave rinnovata): niente parte da sé");
+  await consegna("pcA", { id: ++R.id, cmd: "ciao", auto: true, ora: T.ora + R.telOra });
+  tel.f.oraMisurata("rinnovata");
+  await attendi(20); await tel.f.gInvia(); await fine(tel);
+  check(a.stato === "salvata" && g.fatto(a) === f0 + 1, "il «ciao» della sessione rinnovata ha risposto: parte");
+  via(tel);
+}
+{
+  // un PDF in coda scaduto (12 ore): via anche il suo file cifrato dalla cassa
+  R.su = false;
+  const g = GENERI.stampa(A.M), a = await metti(tel, g);
+  check(cassaM.has(`codaf:pcA:${a.id}`), "(il PDF in coda: il suo file cifrato nella cassa)");
+  avanti(13 * 3600e3);
+  tel.f.azScadute();
+  await attendi(20);
+  check(a.stato === "no" && !cassaM.has(`codaf:pcA:${a.id}`), "scaduto dopo 12 ore: «non mandata», e il suo file cifrato via dalla cassa");
+  tel.S.azioni.splice(tel.S.azioni.indexOf(a), 1);
+  R.su = true;
+  await nuovaSessione(A);
 }
 
 console.log(`\ntelefono-coda-gestionale: ${ok} ✓, ${ko} ✗`);
