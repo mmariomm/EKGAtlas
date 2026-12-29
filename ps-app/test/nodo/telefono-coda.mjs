@@ -436,7 +436,7 @@ console.log("\n(3.99.4) le modifiche partite dopo 10 secondi arrivano: al PC di 
   // telefono nuovo (`daCoda`) le fa.
   const radiceGit = join(radice, ".");
   let vecchio = null;
-  try { vecchio = execFileSync("git", ["-C", radiceGit, "show", "6545a76:ps-app/extension/ponte-sw.js"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch { vecchio = null; }
+  try { vecchio = execFileSync("git", ["-C", radiceGit, "show", "b2dab1a:ps-app/extension/ponte-sw.js"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch { vecchio = null; }
   check(!!vecchio && /ponteCodaGate/.test(vecchio) && /if \(d\.coda !== undefined\) \{ const no = ponteCodaGate/.test(vecchio), "(il ponte-sw.js della 3.99.3, dalla storia: la porta per ogni `coda`)");
   if (vecchio) {
     const V = await accendiPc("pcV", "Box 9", vecchio);

@@ -4,7 +4,7 @@
  * del pannello, il bottone dell'ordine, dove va una Conferma (70-stampa.js → bg.js, stampaDove), l'etichetta
  * libera (etichetta-sw.js) e il telefono (il `stampa` del catalogo, public/ponte/app.js) lo mostrano e basta.
  * È un riordino: per ogni situazione della tabella le parole e le destinazioni devono essere QUELLE di prima.
- * «Prima» è un'istantanea presa facendo girare il codice di e710668 (3.93.0) sugli stessi ingressi, accanto:
+ * «Prima» è un'istantanea presa facendo girare il codice di 7ca724f (3.93.0) sugli stessi ingressi, accanto:
  * stampa-dove.json (`node test/nodo/stampa-dove.mjs --istantanea`, da git, la rifà). (npm run test:nodo)
  */
 process.env.TZ = "Europe/Rome";
@@ -15,7 +15,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const radice = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
-const BASE = "e710668";
+const BASE = "7ca724f";
 const FILE = { archivio: "ps-app/extension/archivio.js", bg: "ps-app/extension/bg.js", ponte: "ps-app/extension/ponte-sw.js", eti: "ps-app/extension/etichetta-sw.js",
   classe: "ps-app/src/core/42-panel-classe.js", stampa: "ps-app/src/core/70-stampa.js", app: "public/ponte/app.js" };
 const daDisco = (f) => readFileSync(join(radice, f), "utf8");

@@ -1019,8 +1019,8 @@ check(/Collegata al PC/.test(await aspettaTel(/Collegata al PC/, 40000)) && !!(a
 await tocca('[data-a="stachiudi"]');
 await imp.reload();
 await imp.waitForSelector("#stasi:not([hidden])", { timeout: 8000 });
-await imp.locator("#stalista .starig .via").first().click();   // (dalla bb07594: una riga per stazione, ognuna col suo «Scollega»)
-await imp.locator("#stalista .starig .via").first().click();   // (dalla bb07594: una riga per stazione, ognuna col suo «Scollega»)
+await imp.locator("#stalista .starig .via").first().click();   // (dalla 5d93281: una riga per stazione, ognuna col suo «Scollega»)
+await imp.locator("#stalista .starig .via").first().click();   // (dalla 5d93281: una riga per stazione, ognuna col suo «Scollega»)
 check(!!(await finche(async () => !(await pubblicoPc()) && !(await coppiaPc()), 10000)), "«Scollega» sul PC (due tocchi): niente più stazione");
 check(!!(await finche(async () => /Non ancora pronta: manca il collegamento/.test(await testoSta()) && !(await quiSta()), 10000)), "e la stazione lo sa subito: «Non ancora pronta: manca il collegamento»");
 // con la stazione spenta: il PC la scollega lo stesso, e lei lo sa quando si riaccende
@@ -1033,8 +1033,8 @@ await pSta.close();
 await staCtx.close();
 await imp.reload();
 await imp.waitForSelector("#stasi:not([hidden])", { timeout: 8000 });
-await imp.locator("#stalista .starig .via").first().click();   // (dalla bb07594: una riga per stazione, ognuna col suo «Scollega»)
-await imp.locator("#stalista .starig .via").first().click();   // (dalla bb07594: una riga per stazione, ognuna col suo «Scollega»)
+await imp.locator("#stalista .starig .via").first().click();   // (dalla 5d93281: una riga per stazione, ognuna col suo «Scollega»)
+await imp.locator("#stalista .starig .via").first().click();   // (dalla 5d93281: una riga per stazione, ognuna col suo «Scollega»)
 check(!!(await finche(async () => !(await pubblicoPc()), 8000)), "la stazione spenta: «Scollega» sul PC vale subito (niente più «Infermeria» sul PC)");
 staCtx = await lancia("sta");
 staSw = await swDi(staCtx);

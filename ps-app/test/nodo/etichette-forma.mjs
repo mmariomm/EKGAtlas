@@ -4,7 +4,7 @@
  * automatica, da `const ruotaDi` alla fine del suo ascoltatore), con un
  * aiutante finto che annota le domande:
  *   - un'etichetta larga (esami, 50×37 mm) o di misura ignota: all'aiutante
- *     la stessa domanda di prima, byte per byte (e8db7d5);
+ *     la stessa domanda di prima, byte per byte (3565f51);
  *   - un'etichetta alta (paziente, 37×50 mm): «alta: gira» con la prova
  *     confermata per QUELLA etichettatrice; «la seconda no» → non parte, e il
  *     perché; prova non fatta → la domanda di prima della 3.92 (niente `alta`),
@@ -60,7 +60,7 @@ const ESAMI = pdfDi(142, 105), PAZIENTE = pdfDi(105, 142), IGNOTA = Buffer.from(
 
 console.log("\netichette larghe, o di misura ignota: all'aiutante la domanda di prima, byte per byte");
 {
-  // (le domande che e8db7d5 mandava per questi stessi fogli)
+  // (le domande che 3565f51 mandava per questi stessi fogli)
   const prima = (stampante, ruota, pdf, copie) => `{"t":"stampa","tipo":"etichette","stampante":"${stampante}","ruota":"${ruota}",${copie ? `"copie":${copie},` : ""}"pdf":"${pdf}"}`;
   for (const provata of [null, { nome: ZEBRA, alta: "gira" }]) {
     const s = sw({ stampa: { etichette: ZEBRA, a4: "HP", ...(provata ? { provata } : {}) } });
@@ -71,7 +71,7 @@ console.log("\netichette larghe, o di misura ignota: all'aiutante la domanda di 
     await s.stampaPdf("etichette", ESAMI, "Dymo 450", s.ruotaDi({ etichette: "Dymo 450" }), 1, "");
     check(s.chiesti.length === 4 && s.chiesti[0] === prima(ZEBRA, "no", ESAMI) && s.chiesti[1] === prima(ZEBRA, "no", ESAMI, 3)
       && s.chiesti[2] === prima(ZEBRA, "no", IGNOTA) && s.chiesti[3] === prima("Dymo 450", "auto", ESAMI),
-    `${provata ? "con" : "senza"} la prova confermata: 50×37 ×1 e ×3, misura ignota, un'altra etichettatrice — le stesse domande di e8db7d5`);
+    `${provata ? "con" : "senza"} la prova confermata: 50×37 ×1 e ×3, misura ignota, un'altra etichettatrice — le stesse domande di 3565f51`);
   }
   const s = sw();
   check(JSON.stringify(s.paginaDi(ESAMI)) === "[142,105]" && JSON.stringify(s.paginaDi(PAZIENTE)) === "[105,142]" && s.paginaDi(IGNOTA) === null && s.paginaDi("@@@") === null,

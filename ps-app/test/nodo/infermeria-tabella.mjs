@@ -44,7 +44,7 @@ const gestFull = base.content_scripts.find((c) => c.js.includes("content.js"));
 check(gestFull && gestFull.matches.includes(GEST) && json(gestFull.exclude_matches) === json(m.content_scripts[0].exclude_matches), "le esclusioni sono quelle della build intera");
 {
   let prima = "";
-  try { prima = execFileSync("git", ["show", "527037f:ps-app/extension/manifest.json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch { prima = ""; }
+  try { prima = execFileSync("git", ["show", "5758fb5:ps-app/extension/manifest.json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch { prima = ""; }
   const senzaVersione = (t) => t.replace(/"version": "[^"]+"/, '"version": "x"');
   check(!prima || senzaVersione(prima) === senzaVersione(leggi("extension/manifest.json")), prima ? "il manifest del medico: byte per byte quello della 3.99.2 (tranne il numero di versione)" : "(git non c'è: il confronto col manifest della 3.99.2 salta)");
 }

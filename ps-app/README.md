@@ -3827,6 +3827,7 @@ ps-app/
 ├── tools/verifica-build.mjs ← al rilascio: la build, lo zip e la versione committati sono quelli di adesso
 ├── esempi-gestionale/   ← pagine vere del gestionale, contenuti inventati (+ come)
 ├── tools/esempi.mjs     ← genera esempi-gestionale/ dagli originali (che restano fuori)
+├── tools/nomi-reali.mjs ← legge i nomi veri da togliere, da un file privato fuori dal repository (che è pubblico)
 └── test/                ← simulatore SA4PSO + 108 scenari e2e in Chromium reale (+ storico, referti, ordine in sottofondo, stampa automatica);
                             gestionale-vero.mjs lo avvolge con quello che hanno mostrato le registrazioni vere (il «Risorsa» RisorsaFiltro,
                             l'«ORA-20965» di un secondo erogatore nella stessa richiesta, il carrello perso a metà ordine,
