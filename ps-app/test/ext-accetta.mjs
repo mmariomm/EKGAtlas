@@ -146,7 +146,7 @@ const errori = () => sw.evaluate(() => chrome.storage.local.get("errori.v1").the
 const registro = () => sw.evaluate(() => chrome.storage.session.get("ponte").then((o) => (o.ponte?.registro || []).map((x) => x.testo)));
 const ls = (k) => doc.evaluate((k) => JSON.parse(localStorage.getItem("psassist:" + k) || "null"), k);
 // la riga come la salva il PC (TRIAGE_LISTA): nome, arrivo, area… e NIENTE `.k` — il comando «triage»
-// la ricalcola (chiaveTriage) a ogni invio al telefono, come nel codice vero. (Fallisce su 7199f21: lì
+// la ricalcola (chiaveTriage) a ogni invio al telefono, come nel codice vero. (Fallisce su c920dc7: lì
 // l'accettazione dalla LISTA cercava la riga con la chiaveSmart `x.k`, che qui non c'è → «Non è più al Triage».)
 const rigaTriage = (p) => ({ nome: p.name, breve: `${p.name.split(" ")[0]} ${p.name.split(" ")[1][0]}.`, eta: p.eta, triage: p.triage, area: p.area === "alta" ? "Alta intensità" : "Bassa", arrivo: arrivoDi(p) });
 

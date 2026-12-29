@@ -33,7 +33,7 @@ const EXT = join("/tmp", "psa-reg-ext-" + process.pid);
 cpSync(join(root, "extension"), EXT, { recursive: true });
 let VECCHIO = true;
 try {
-  const prima = (f) => execFileSync("git", ["show", `8b8b846:ps-app/extension/${f}`], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  const prima = (f) => execFileSync("git", ["show", `637bc55:ps-app/extension/${f}`], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   writeFileSync(join(EXT, "vecchio.html"), prima("registra.html").replace('src="registra-esporta.js"', 'src="vecchio-esporta.js"'));
   writeFileSync(join(EXT, "vecchio-esporta.js"), prima("registra-esporta.js")
     .replace('indexedDB.open("psassist-registra", 1)', 'indexedDB.open("psassist-registra")')   // (il database ha una versione nuova: le stesse tabelle, e altre accanto)

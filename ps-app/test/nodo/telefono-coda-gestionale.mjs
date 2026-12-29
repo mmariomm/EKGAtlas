@@ -630,7 +630,7 @@ const lista = () => { tel.S.codaFoglio = true; const l = testo(tel.f.foglioCoda(
 {
   // f. un PC di prima (3.99.3): non conosce la domanda — «controlla nel gestionale», e niente rimandato
   let vecchio = null;
-  try { vecchio = execFileSync("git", ["-C", radice, "show", "6545a76:ps-app/extension/ponte-sw.js"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch { vecchio = null; }
+  try { vecchio = execFileSync("git", ["-C", radice, "show", "b2dab1a:ps-app/extension/ponte-sw.js"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch { vecchio = null; }
   if (vecchio) {
     const V = await accendi("pcV", vecchio);
     tel.S.pcs.push({ id: "pcV", nome: "Box 9", ver: "3.99.3" });
@@ -811,11 +811,11 @@ console.log("\n(3.99.4) la terapia a scatole (i campi del modulo del gestionale)
 
 // ================================================================== 14. versioni miste: la terapia fra un telefono e un PC di versioni diverse
 // (il sito si pubblica e l'app del telefono si aggiorna subito; i PC entro qualche ora; un'app tenuta aperta resta com'era:
-// per ore un telefono 3.99.4 parla con PC 3.99.2, e un telefono 3.99.2 con PC 3.99.4. 3.99.2 = 527037f, la pubblicata.)
+// per ore un telefono 3.99.4 parla con PC 3.99.2, e un telefono 3.99.2 con PC 3.99.4. 3.99.2 = 5758fb5, la pubblicata.)
 // O una scrittura giusta di quello che il medico ha visto, o un no chiaro che dice chi va aggiornato. Mai altro.
 console.log("\n(3.99.4) versioni miste: la terapia fra telefono e PC di versioni diverse");
 {
-  const storia = (f) => { try { return execFileSync("git", ["-C", radice, "show", `527037f:${f}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 << 20 }); } catch { return null; } };
+  const storia = (f) => { try { return execFileSync("git", ["-C", radice, "show", `5758fb5:${f}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 << 20 }); } catch { return null; } };
   const SW392 = storia("ps-app/extension/ponte-sw.js"), APP392 = storia("public/ponte/app.js"), S85_392 = storia("ps-app/src/core/85-terapia.js");
   if (!SW392 || !APP392 || !S85_392) check(false, "(la 3.99.2 dalla storia del repository)");
   else {

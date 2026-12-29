@@ -157,7 +157,7 @@ console.log("\nimmaginiModel: la fotocamera della pagina, e nient'altro");
 
 console.log("\nrefertiModel: le righe «REFERTO» si leggono come prima");
 {
-  // l'uscita di refertiModel su esempi-gestionale/ PRIMA di questo lavoro (d188c9c), fissata qui
+  // l'uscita di refertiModel su esempi-gestionale/ PRIMA di questo lavoro (f726249), fissata qui
   const PRIMA = JSON.parse(readFileSync(join(qui, "rx-immagini.referti.json"), "utf8"));
   for (const f of ["paziente-1.html", "paziente-2.html"]) {
     const doc = parse(leggi(`esempi-gestionale/${f}`));

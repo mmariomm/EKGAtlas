@@ -33,7 +33,7 @@ const nuovo = new Function("S", "esc", "hhmm", "durata", "TRIAGE", ...nomi, "Dat
 const dataNow = class extends Date { static now() { return NOW; } };
 const N = nuovo(S, esc, hhmm, durata, TRIAGE, ...nomi.map((k) => stub[k]), dataNow);
 
-// ---- la fotografia della triageHtml di prima (b96f74b), con le stesse accBtn/accEsito
+// ---- la fotografia della triageHtml di prima (c268967), con le stesse accBtn/accEsito
 const ACC = pezzo("  function accBtn(", "  const accPazHtml");
 const VECCHIA = `
   const TRIAGE_ORDINE = ["ROSSO", "ARANCIONE", "AZZURRO", "VERDE", "BIANCO"];

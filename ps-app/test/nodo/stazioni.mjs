@@ -226,7 +226,7 @@ console.log("\nil telefono: quale stazione (ponte-sw.js, ponteVerso); con una, l
   check(await ver(due.slice(0, 1))(a) === "" && a.sta === "AAAAAAAAAAAA", "…con una sola: è lei");
   a = { dest: "stazione", sta: "BBBBBBBBBBBB" };
   check(await ver(due)(a) === "" && a.sta === "BBBBBBBBBBBB", "un telefono nuovo dice quale: quella");
-  // quello che il telefono legge del PC (`stampa` del catalogo): con una stazione, com'era alla 02403c6
+  // quello che il telefono legge del PC (`stampa` del catalogo): con una stazione, com'era alla 493bf12
   const dove = new Function("PsaArchivio", "PONTE_K", "chrome", "stampaScelte", "corto", "staDecidiOra",
     da("async function ponteStampaDove()", "// Dove stampano i fogli di un comando") + "\nreturn ponteStampaDove;");
   // (la regola vera, PsaArchivio.staDecidi di archivio.js, su una stazione sola scelta «di prima», senza il numero)

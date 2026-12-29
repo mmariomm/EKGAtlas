@@ -1,4 +1,4 @@
-// La copia ESATTA (65a4e11, ps-app/extension/ponte-sw.js) dei tre registri «per numero» del ponte prima di
+// La copia ESATTA (5bc7bea, ps-app/extension/ponte-sw.js) dei tre registri «per numero» del ponte prima di
 // archivio.js: test/nodo/archivio.mjs la fa girare accanto a quella di adesso e confronta, passo per passo.
 // (Non è codice dell'estensione: non si carica da nessuna parte, se non in quella prova.)
 const ponteTerapiaRqTutti = async () => (await chrome.storage.session.get(PONTE_TERAPIA_RQ))[PONTE_TERAPIA_RQ] || {};

@@ -9,7 +9,7 @@
  * scheda del gestionale: chi arriva fin lì lo si vede (sendMessage contati).
  *
  * Prima, le righe: la copia di prima dei tre registri (vecchio-ponte-rq.js,
- * 65a4e11) e le righe di adesso (lette da extension/ponte-sw.js) fanno gli
+ * 5bc7bea) e le righe di adesso (lette da extension/ponte-sw.js) fanno gli
  * stessi passi su due dischi uguali — stesse risposte, stessi rifiuti, lo
  * stesso disco dopo ogni passo. (npm run test:nodo)
  */
