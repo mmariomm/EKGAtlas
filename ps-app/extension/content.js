@@ -69,7 +69,7 @@
 
   // ================================================================ CONFIG
   const APP = "PS Assist";
-  const VERSION = "3.99.4";
+  const VERSION = "3.99.5";
   const NS = "psassist:"; // storage namespace
   // La build «mini» (PS Assist · Lettura e stampa): sola lettura. La bandiera
   // la mette sola-lettura.js, caricato prima di content.js (vedi manifest). Qui
@@ -2569,13 +2569,7 @@
     if (lungo) return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, "0")} min`;
     return min < 60 ? `${min}′` : `${Math.floor(min / 60)}h${String(min % 60).padStart(2, "0")}`;
   }
-  // La data di nascita del paziente, dal riquadro in testa alla scheda
-  // («17/05/1949 (77) M»): serve solo a confrontarla col referto, non si tiene.
-  function nascitaInPagina(doc = document) {
-    const r = riquadroPaziente(doc);
-    const m = r && /\b(\d{1,2}\/\d{1,2}\/\d{4})\s*\(\d{1,3}\)/.exec((r.textContent || "").replace(/\s+/g, " "));
-    return m ? m[1] : "";
-  }
+  // (la data di nascita del paziente, nascitaInPagina, sta in 22-pazienti-aree.js, accanto a etaInPagina)
   // Il codice fiscale scritto nel riquadro del paziente (uno solo, o niente).
   function cfInRiquadro(doc = document) {
     const r = riquadroPaziente(doc);
@@ -3502,7 +3496,10 @@
     const eta = oggi.getFullYear() - 2000 - n(cf.slice(6, 8)) - (oggi.getMonth() < mese || (oggi.getMonth() === mese && oggi.getDate() < giorno) ? 1 : 0);
     return eta < 0 ? eta + 100 : eta;
   }
-  // la data di nascita della riga in corpo 120% del riquadro: solo per farne l'impronta
+  // La data di nascita del paziente, dalla riga in corpo 120% del riquadro in testa alla scheda
+  // («17/05/1949 (77) M»), la stessa riga di etaInPagina: per farne l'impronta e per confrontarla
+  // col referto, mai tenuta così com'è. (Fino alla 3.99.4 ce n'era una seconda in 16-esiti-carrello.js,
+  // che cercava la data in tutto il riquadro: questa, cucita dopo, era già quella che girava.)
   function nascitaInPagina(doc = document) {
     const r = riquadroPaziente(doc);
     if (!r) return "";
@@ -7882,6 +7879,9 @@
     .banner.ok { background: var(--ok-f); color: var(--ok); border: 1px solid #BCE0C9; }
     .banner.warn { background: var(--att-f); color: var(--att); border: 1px solid #E5C588; }
     .banner .qline { display: block; margin-top: 3px; font-size: 11.5px; opacity: .85; }
+    .nomepc { flex: none; display: flex; align-items: center; gap: 4px; padding: 2px 6px 2px 12px; border-top: 1px solid #EEF1F5; font-size: 12px; }
+    .nomepc button { border: 0; background: transparent; color: var(--neutro); font: inherit; cursor: pointer; padding: 6px 4px; text-align: left; }
+    .nomepc #nomepcapri { flex: 1; min-width: 0; color: var(--azione); }
     .ac { position: relative; margin-top: 8px; }
     .ac input { width: 100%; }
     .acdrop { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 5; background: #fff;
@@ -10151,6 +10151,32 @@
         chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && (ch.aggiorna || ch.aggiornaPausa)) leggi(); });
       } catch { /* senza la memoria dell'estensione niente aggiornamenti: il pannello sì */ }
     }
+    // (3.99.5) Un PC che si annuncia all'elenco dei dispositivi senza un nome («senza nome (AB12)» sul telefono): una riga in
+    // fondo ai Pazienti lo dice, finché il medico non gli dà un nome o non la chiude — e poi mai più. Solo se si annuncia
+    // davvero (`registro.ultimo`) e se è nella lista; mai nella scheda del tabellone né nella Stampa Infermeria.
+    seguiNomePc() {
+      const leggi = () => chrome.storage.local.get(["ponte.nomePc", "registro.ultimo", "registro.no", "nomePc.visto"]).then((o) => {
+        const prima = !!this.senzaNome, u = o["registro.ultimo"];
+        this.senzaNome = !!u && !u.via && !String(o["ponte.nomePc"] || "").trim() && o["registro.no"] !== true && o["nomePc.visto"] !== true;
+        if (this.senzaNome !== prima && this.view === "home") this.render();
+      }).catch(() => {});
+      try {
+        leggi();
+        chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && (ch["ponte.nomePc"] || ch["registro.ultimo"] || ch["registro.no"] || ch["nomePc.visto"])) leggi(); });
+      } catch { /* senza la memoria dell'estensione non ci si annuncia: niente da dire */ }
+    }
+    nomePcHtml() {
+      return this.senzaNome ? `<div class="nomepc"><button type="button" id="nomepcapri">Dai un nome a questo PC: così lo riconosci nell'elenco dei dispositivi</button><button type="button" id="nomepcvia" title="Non dirlo più" aria-label="Non dirlo più">✕</button></div>` : "";
+    }
+    // `apri`: al campo del nome (⋯ → iPhone → «Questo PC»); se no solo via. In tutt'e due i casi non torna.
+    nomePcFatto(apri) {
+      this.senzaNome = false;
+      chrome.storage.local.set({ "nomePc.visto": true }).catch(() => {});
+      if (!apri) return this.render();
+      this.ponteChiudi();   // (la cornice si apre di nuovo, sul campo)
+      this._ponteNo = ""; this._ponteDove = "#nome";
+      this.setView("iphone");
+    }
     // ⋯ → Registrazioni (registra.js): finché il medico registra, «● REC» sulla
     // pill e in intestazione — lì un tocco apre le Registrazioni (Ferma e salva).
     chipRec(bottone = false) {
@@ -12377,6 +12403,7 @@
               ${!this.runState ? this.selbarHtml() : ""}
               </div>
               <div class="bd"><div class="bdi">${this.view === "richieste" ? "" : this.notaHtml()}${body}</div></div>
+              ${inHome && !TABELLONE ? this.nomePcHtml() : ""}
               ${this.inPazienti() ? "" : this.stanzaSnack()}
               ${TABELLONE ? "" : `
               ${["n", "s", "e", "w", "ne", "nw", "se", "sw"].map((d) => `<div class="rz rz-${d}" data-rz="${d}"></div>`).join("")}
@@ -16861,7 +16888,7 @@
           else if (e.data.psassistPonte === "esc" && !this.collapsed) this.riduci();
         });
       }
-      try { f.src = chrome.runtime.getURL("ponte.html"); } catch { aspetta(0); }
+      try { f.src = chrome.runtime.getURL("ponte.html") + (this._ponteDove || ""); this._ponteDove = ""; } catch { aspetta(0); }
       return c;
     }
     // Il ridisegno rifà l'ombra da capo: la cornice si mette da parte prima
@@ -18468,6 +18495,8 @@
         this.render();
       }));
       // il ponte: la pagina dell'iPhone (nel pannello, o in una scheda se lì non si apre), e «Chiudi la sessione» dall'intestazione
+      $("#nomepcapri")?.addEventListener("click", () => this.nomePcFatto(true));
+      $("#nomepcvia")?.addEventListener("click", () => this.nomePcFatto(false));
       $("#pontemenu")?.addEventListener("click", () => { this.menuAperto = false; this._ponteNo = ""; this.setView("iphone"); });
       $("#ponteapri")?.addEventListener("click", () => this.ponteInScheda());
       $("#ponteoff")?.addEventListener("click", (e) => { e.stopPropagation(); ask({ t: "ponteScollega" }); });
@@ -26508,7 +26537,7 @@
     panel.mostraDimessi(true);
     if (chi) { panel.ordiniOk = true; ascoltaOrdini(panel); }
     if (hasExt() && !LAVORO && !PONTE_VALORI) tabelloneAscolta(panel);
-    if (hasExt()) { panel.seguiStampa(); panel.seguiRec(); panel.seguiAggiorna(); panel.seguiRicetta(); panel.seguiForma(); }
+    if (hasExt()) { panel.seguiStampa(); panel.seguiRec(); panel.seguiAggiorna(); panel.seguiRicetta(); panel.seguiForma(); panel.seguiNomePc(); }
     if (pageType === "patient") {
       panel.entry = patientModel(document, location.href);
       // la lista di un'area ha, riga per riga, i link per ordinare di ognuno:
@@ -26743,7 +26772,7 @@
     });
     panel.mostraDimessi(true);
     // (seguiRicetta: «Apri SISS prescrizioni» sta nelle Dimissioni, e la pagina di dimissione è una di queste)
-    if (hasExt()) { panel.seguiStampa(); panel.seguiRec(); panel.seguiAggiorna(); panel.seguiRicetta(); panel.seguiForma(); }
+    if (hasExt()) { panel.seguiStampa(); panel.seguiRec(); panel.seguiAggiorna(); panel.seguiRicetta(); panel.seguiForma(); panel.seguiNomePc(); }
     panel.restoreUi();
     panel.render();
     // la pagina di dimissione: i nomi dei suoi campi nel Registro, la prima volta (78-diagnosi.js, campiDimissione)
