@@ -795,8 +795,9 @@ await blocco(async () => {
   {
     // il telefono (public/ponte/app.js): una riga d'altri dice la fascia in parole, nessuna pillola d'associazione
     const APP = readFileSync(join(root, "../public/ponte/app.js"), "utf8");
-    const i = APP.indexOf("  const QUANDO_REG = "), j = APP.indexOf("\n", APP.indexOf("  const vistoReg = ", i));
-    const vistoReg = new Function("adesso", APP.slice(i, j) + "; return vistoReg;")(() => "ORA");
+    const i = APP.indexOf("  const QUANDO_REG = "), j = APP.indexOf("  // lo stato dell'associazione", i);
+    // (3.99.5: `fa` e «adesso» contano da quando si è letto l'elenco — qui, adesso)
+    const vistoReg = new Function("adesso", "faReg", "REG", "alle", APP.slice(i, j) + "; return vistoReg;")(() => "ORA", (x) => x.fa, { ts: Date.now() }, () => "alle ORA");
     check(vistoReg({ quando: "adesso" }) === "adesso" && /24 ore/.test(vistoReg({ quando: "oggi" })) && /più di un giorno fa/.test(vistoReg({ quando: "giorni" })) && vistoReg({ fa: 5 }) === "ORA",
       "(3.94) il telefono: «adesso», «visto nelle ultime 24 ore», «visto più di un giorno fa»; le righe sue come prima");
     check(/const par = x\.quando !== undefined \? "" :/.test(APP), "…e su una riga d'altri nessuna pillola «Non associato» / «un altro telefono» (il ripetitore non lo dice)");
