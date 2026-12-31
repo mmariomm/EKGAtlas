@@ -28,6 +28,7 @@
   .piano { color: var(--grigio); font-size: 12.5px; }
   .intro { margin: 0 0 12px; font-size: 14px; }
   .tempo { margin: 8px 0 0; font-size: 14px; }
+  .tempo.ko { color: var(--rosso); }
   .campo { display: flex; gap: 10px; align-items: end; }
   label { display: block; font-size: 12px; font-weight: 700; color: #35506B; margin-bottom: 6px; }
   input, select { width: 100%; border: 1px solid #C4D0DC; border-radius: 9px; padding: 10px 12px; font: inherit; background: #fff; color: inherit; }
@@ -99,6 +100,7 @@
   <p class="intro" id="intro">Questo PC stampa da solo le etichette e i fogli degli ordini del medico.</p>
   <div id="stato" class="stato"><b>…</b></div>
   <p class="tempo" id="tempo" hidden></p>
+  <p class="tempo" id="annrow" aria-live="polite" hidden></p>
   <div id="qrsec" class="qrsec" hidden>
     <div id="qr" role="img" aria-label="Il QR della stazione"></div>
     <div>
@@ -139,6 +141,7 @@
 </div>
 <script src="sola-lettura.js"></script>
 <script src="qr.js"></script>
+<script src="annuncio.js"></script>
 <script src="stazione.js"></script>
 <script src="stazione-mappa.js"></script>
 </body></html>

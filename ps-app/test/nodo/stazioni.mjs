@@ -123,12 +123,42 @@ check(await medico.ev("stazioneSonda")(idB) === false && await medico.ev("stazio
 __salto(medico, 13 * 3600e3);
 await medico.ev("stmAvvia()");
 check(attive(medico).some((c) => c.id === idB), "il PC Sala 2 spento, anche il giorno dopo: resta collegato (non si toglie da sé), «non risponde»");
+console.log("\nl'ora di togliersi che il PC tiene è vecchia (l'installazione rilanciata là con «resta installata»): prima la saluta (3.99.5)");
+{
+  const c = () => medico.ev(`stmDi(${JSON.stringify(idA)}).coppia`);
+  const attesa = () => medico.ev("Promise.all([...stm.stazioni.values()].map((x) => x.verifica))");
+  await attesa();
+  check(attive(medico).some((x) => x.id === idA) && !(await medico.ev("stmTolte()")).length, "passata l'ora che aveva detto, ma Infermeria risponde al saluto: resta, niente «scaduta»");
+  // là resta installata: qui lo si sa quando rientra, senza un foglio né la mappa
+  spegni("inf"); await attendi(50);
+  inf.ev("__fino = Infinity");
+  accendi("inf"); await inf.ev("stz.presa.tieni(staUrl(stz.host, stz.chiavi.stanza, 'stazione', stz.entra), null, 'ora')");
+  for (let i = 0; i < 40 && c().tieni !== true; i++) await attendi(100);
+  check(c().tieni === true && !Number.isFinite(c().fino), "rientrata: il PC la saluta subito, e impara «resta installata» — l'ora vecchia non vale più");
+  // sentita DOPO quell'ora, e adesso muta: mai cancellata per una scadenza smentita
+  const fino = medico.ev("Date.now()") - 3600e3;
+  spegni("inf"); await attendi(50);
+  await medico.ev(`stmSalva(stmDi(${JSON.stringify(idA)}), { fino: ${fino}, tieni: false })`);
+  medico.ev(`stmSentiteMem = { ...stmSentiteMem, ${JSON.stringify(idA)}: ${fino + 1800e3} }; stmDi(${JSON.stringify(idA)}).sentito = 0;`);
+  await medico.ev("stmAvvia()"); await attesa();
+  check(attive(medico).some((x) => x.id === idA), "si è fatta sentire dopo l'ora che aveva detto, e adesso tace: resta collegata («non risponde»), non «scaduta»");
+  // questo PC non arriva al ripetitore: non si sa, e non si cancella
+  medico.ev(`stmSentiteMem = { ...stmSentiteMem, ${JSON.stringify(idA)}: ${fino - 1800e3} }`);
+  await medico.ev(`stmSalva(stmDi(${JSON.stringify(idA)}), { fino: ${fino}, tieni: false })`);
+  spegni("medico"); await attendi(50);
+  await medico.ev("stmAvvia()"); await attesa();
+  check(!!medico.ev(`stmDi(${JSON.stringify(idA)})`) && !(await medico.ev("stmTolte()")).length, "senza rete su questo PC: non si dice scaduta, si riprova");
+  accendi("medico");
+  for (const x of ["stmDi(" + JSON.stringify(idA) + ")", "stmDi(" + JSON.stringify(idB) + ")"]) await medico.ev(`${x}.presa.tieni(stmUrl(${x}), null, "ora")`);
+  await attendi(300);
+  await medico.ev("stmAvvia()"); await attesa();
+}
 accendi("sala");
 
 console.log("\nla Stampa Infermeria si è tolta da sola (`fino`), senza poterlo dire al PC");
 const avv = (await medico.ev(`chrome.storage.local.get("stazione.avviso")`))["stazione.avviso"];
 check(!attive(medico).some((c) => c.id === idA) && avv && /Infermeria si è tolta da sola: ora si stampa su questo PC/.test(avv.testo),
-  `passate le sue 12 ore (e il margine): via dall'elenco, e — era quella scelta — una riga lo dice («${avv && avv.testo}»)`);
+  `passata la sua ora (e il margine), muta e mai più sentita: il ripetitore dice che non c'è — via dall'elenco, e — era quella scelta — una riga lo dice («${avv && avv.testo}»)`);
 r = await medico.ev("stazioneStampa")("etichette", PDF, 1, "ordine6-0aaaa", idA, "Infermeria");
 check(!r.ok && r.nonRisponde && /non è più collegata/.test(r.why) && inf.stampati.length === 1, "un ordine nato per lei prima: «non è più collegata» → Stampa qui; niente altrove");
 __salto(medico, 0);

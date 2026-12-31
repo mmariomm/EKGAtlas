@@ -32,6 +32,7 @@
   .qrsec p { margin: 0 0 8px; }
   .codice { font: 700 22px/1.2 ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: .08em; }
   .hint { font-size: 12.5px; color: var(--grigio); }
+  .hint.ko { color: var(--rosso); }
   .msg { margin-top: 10px; border-radius: 9px; padding: 9px 12px; font-size: 13px; }
   .msg:empty { display: none; }
   .msg.ok { background: var(--verdef); border: 1px solid #BCE0C9; color: #124F31; }
@@ -93,10 +94,12 @@
     <label class="spunta"><input id="nolista" type="checkbox"> Non comparire nella lista</label>
   </div>
   <p class="hint" id="nomehint">Il telefono lo vede in ⋯ → Dispositivi, con la versione e se è associato. Niente pazienti, niente nomi del gestionale.</p>
+  <p class="hint" id="annrow" aria-live="polite" hidden></p>
 
   <h2>Registro del ponte</h2>
   <ol id="registro"></ol>
 </main>
 <script src="qr.js"></script>
+<script src="annuncio.js"></script>
 <script src="ponte.js"></script>
 </body></html>

@@ -172,8 +172,12 @@ check(/si è tolta da sola \(all'ora scelta all'installazione\)/.test(JSON.strin
 const inf2 = pc("inf2", { solo: true, prima: "globalThis.__fino = Date.now() + 12 * 3600e3; async function infFino() { return __fino; }" });
 const r2 = await collega(medico, inf2, "Infermeria OBI");
 check(r2.ok, "(un'altra Stampa Infermeria)");
+// (Chrome chiuso là: la sua presa cade. 3.99.5: prima di dirla scaduta il PC la saluta, e il ripetitore dice che non c'è)
+await inf2.ev("stz.presa.ferma()");
+await attendi(100);
 medico.ev("globalThis.__salto = 13 * 3600e3");
 await medico.ev("stmAvvia()");
+await medico.ev("Promise.all([...stm.stazioni.values()].map((x) => x.verifica))");
 tolte = await medico.ev("stmTolteTel()");
 const t2 = tolte.find((y) => y.nome === "Infermeria OBI");
 check(t2 && t2.tolta.come === "scaduta", `passata l'ora che aveva detto, senza il segno: «scaduta», non «disinstallata» (${JSON.stringify(t2)})`);

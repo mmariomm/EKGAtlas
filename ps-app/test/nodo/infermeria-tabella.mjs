@@ -124,7 +124,7 @@ const QUI = ["presa.js", "fuori-sw.js", "cassa.js", "ponte-host.js", "ponte-crip
   const gest = { id: "psassist", url: "https://smarthealth.multimedica.it/sa4pso/x", tab: { id: 3 }, frameId: 0 };
   for (let i = 0; i < 3; i++) await I.sw.manda({ t: "errore", tipo: "referto", dati: { episodio: "700003", referto: "R" + i, sistema: "HL7RIS", motivo: "Il referto si apre dall'icona del gestionale", url: REF_E }, pagina: "PsoEpisodioClinicoAmbulatorio" }, gest);
   await giri(20);
-  const errI = I.sw.ev("bgInfErrori");
+  const errI = I.sw.ev("bgInfErrori").filter((e) => e.tipo !== "registro dei PC");   // (3.99.5: qui non c'è rete, e l'annuncio non riuscito si segna anche lui)
   check(!("errori.v1" in I.sw.disco.local) && Object.keys(I.sw.disco.local).every((k) => !/errori/.test(k)), "build Infermeria: tre «⭳ Carica i referti» falliti, e in storage.local nessun registro degli errori");
   check(errI.length === 3 && errI.every((e) => e.tipo === "referto" && e.dati.sistema === "HL7RIS" && !("episodio" in e.dati) && !("referto" in e.dati) && !("url" in e.dati)) && !/700003|R0|R1|ESEMPIO/.test(json(errI)),
     "…solo in memoria, senza episodio, numero del referto né indirizzo");

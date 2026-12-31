@@ -393,6 +393,7 @@ function pcIntero({ ordini = [], aiutante = () => ({ ok: false, esito: "fallito"
     }),
   });
   for (const f of ["ponte-cripto.js", "presa.js", "fuori-sw.js", "cassa.js", "archivio.js", "ponte-sw.js", "registro-sw.js", "disinstalla-sw.js"]) sw.carica("extension/" + f);
+  T.passi.length = 0;   // (3.99.5: caricandosi, registro-sw.js guarda installata.json per il nome dato all'installazione)
   T.sw = sw;
   return T;
 }

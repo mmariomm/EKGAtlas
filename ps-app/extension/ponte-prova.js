@@ -1,7 +1,8 @@
 // La prova della rete, dal PC dell'ospedale e dall'estensione vera: entra in
 // una stanza di prova del ripetitore — un numero casuale, buttato alla fine —
 // sia come PC sia come telefono, sulla presa vera del ponte (/ponte/ws). Dice
-// quanto ci mette ad aprirsi e quanto un messaggio a fare il giro; a richiesta
+// quanto ci mette ad aprirsi e quanto un messaggio a fare il giro, e prova
+// l'annuncio all'elenco dei dispositivi (/ponte/registro); a richiesta
 // la tiene aperta 15 minuti come fa il ponte (un battito ogni 20 secondi) e
 // dice quando e perché è caduta. Nessun altro sito, nessun dato.
 // (?durata=N accorcia la prova lunga, in secondi: la usano i test)
@@ -76,10 +77,10 @@ async function prova() {
   }
   const stanza = stanzaDiProva();
   const pc = await apri(stanza, "pc");
-  if (!pc.ok) { a("ko", `${presa}: ${pc.perche}.`); return finita(false); }
+  if (!pc.ok) { a("ko", `${presa}: ${pc.perche}.`); await annuncio(); return finita(false); }
   const pari = aspettaPari(pc.ws);
   const tel = await apri(stanza, "tel");
-  if (!tel.ok) { pc.ws.close(); a("ko", `La seconda presa no: ${tel.perche}.`); return finita(false); }
+  if (!tel.ok) { pc.ws.close(); a("ko", `La seconda presa no: ${tel.perche}.`); await annuncio(); return finita(false); }
   a("ok", `${presa} · si apre in ${pc.ms} ms.`);
 
   const b = riga("Andata e ritorno");
@@ -89,11 +90,21 @@ async function prova() {
   const ok = tempi.length === 5;
   if (ok) b("ok", `5 messaggi su 5 · in media ${Math.round(tempi.reduce((x, y) => x + y, 0) / 5)} ms, al massimo ${Math.round(Math.max(...tempi))} ms.`);
   else b("ko", `${tempi.length} messaggi su 5: il ripetitore non li passa. Di solito un proxy che apre la WebSocket ma non la lascia parlare.`);
-  finita(ok);
+  finita(ok, await annuncio());
 }
-function finita(ok) {
-  $("esito").className = "esito " + (ok ? "ok" : "ko");
-  $("esito").textContent = ok ? "Il ponte si può usare da questo PC." : "Qualcosa non va: le righe rosse dicono cosa. «Copia il risultato» e mandalo all'IT.";
+// (3.99.5) L'annuncio all'elenco dei dispositivi (registro-sw.js), adesso: è un POST HTTPS, non la presa — uno dei due può
+// andare e l'altro no. false: non riuscito.
+async function annuncio() {
+  const c = riga("Annuncio all'elenco dei dispositivi");
+  const r = await chrome.runtime.sendMessage({ t: "registroProva" }).catch(() => null);
+  if (r && (r.via && r.fatto || r.perche === "fuori dalla lista")) { c("ok", "Questo PC è fuori dalla lista («Non comparire nella lista»): niente da annunciare."); return true; }
+  if (r && r.fatto) { c("ok", `Riuscito alle ${hhmm(r.ts || Date.now())}: il telefono vede questo PC in Dispositivi.`); return true; }
+  c("ko", `Non riuscito: ${(r && r.perche) || "l'estensione non risponde"}. Dopo 7 giorni senza un annuncio il PC sparisce da Dispositivi.`);
+  return false;
+}
+function finita(ok, annunciato = true) {
+  $("esito").className = "esito " + (ok && annunciato ? "ok" : "ko");
+  $("esito").textContent = ok && !annunciato ? "Il ponte si può usare da questo PC, ma l'annuncio all'elenco dei dispositivi non riesce: la riga rossa dice perché." : ok ? "Il ponte si può usare da questo PC." : "Qualcosa non va: le righe rosse dicono cosa. «Copia il risultato» e mandalo all'IT.";
   $("copia").disabled = $("ancora").disabled = false;
   $("lunga").disabled = !ok;
 }
@@ -142,6 +153,7 @@ $("copia").addEventListener("click", async () => {
     `- Indirizzo: ${presa || "wss://<sito del ponte>/ponte/ws"} — WebSocket su HTTPS, TCP 443, solo in uscita, dal Chrome di questo PC.`,
     "- Attraverso il proxy deve passare l'upgrade a WebSocket.",
     "- È una connessione lunga (fino a 14 ore) con un battito ogni 20 secondi: non va chiusa per inattività né per durata.",
+    `- E piccoli POST HTTPS verso ${host || "https://<sito del ponte>"}/ponte/registro (l'annuncio all'elenco dei dispositivi: il nome del PC e la versione, nessun paziente).`,
     "- Il contenuto è cifrato da un capo all'altro (AES-256-GCM, dentro il TLS): si può escludere dall'ispezione TLS senza esporre niente.",
   ].join("\n");
   let ok = false;

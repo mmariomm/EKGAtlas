@@ -6,7 +6,7 @@
 // Di solito sta nel pannello (⋯ → iPhone), in una cornice: lì è compatta, e
 // dice al pannello che è partita (se no il pannello la apre in una scheda) e
 // che si è premuto Esc. Solo queste due parole: niente della pagina esce di qui.
-/* global qrcodegen */
+/* global qrcodegen, annuncioSegui */
 if (window.top !== window) {
   document.documentElement.classList.add("cornice");
   parent.postMessage({ psassistPonte: "pronto" }, "*");
@@ -171,7 +171,10 @@ $("revoca").addEventListener("click", async () => {
   const s = String(o["registro.id"] || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 4);
   $("nomepc").placeholder = `${/lettura/i.test(chrome.runtime.getManifest().name || "") ? "Lettura e stampa" : "PC"} ${s}`.trim();
   $("nolista").checked = o["registro.no"] === true;
+  // (3.99.5: «Dai un nome a questo PC» nel pannello apre questa pagina qui, sul campo)
+  if (location.hash === "#nome") { $("nomepc").scrollIntoView({ block: "center" }); $("nomepc").focus(); }
 })();
+annuncioSegui("annrow");   // («Annunciato al server alle …», o perché no: registro-sw.js)
 $("nomepc").addEventListener("change", async () => {
   const n = $("nomepc").value.replace(/\s+/g, " ").trim().slice(0, 40);
   if (n) await chrome.storage.local.set({ "ponte.nomePc": n }); else await chrome.storage.local.remove("ponte.nomePc");

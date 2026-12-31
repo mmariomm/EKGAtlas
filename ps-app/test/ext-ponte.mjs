@@ -4089,6 +4089,7 @@ const righe = () => prova.locator("li").evaluateAll((l) => l.map((x) => [x.class
 const riga = async (re) => (await righe()).find(([, t]) => re.test(t)) || ["", ""];
 check((await riga(/Collegamento al ponte/))[0] === "ok", `la presa vera del ponte, in una stanza di prova: verde (${(await riga(/Collegamento al ponte/))[1]})`);
 check((await riga(/Andata e ritorno/))[0] === "ok" && /5 messaggi su 5 · in media \d+ ms/.test((await riga(/Andata e ritorno/))[1]), `andata e ritorno, coi tempi: verde (${(await riga(/Andata e ritorno/))[1]})`);
+check((await riga(/Annuncio all'elenco dei dispositivi/))[0] === "ok", `l'annuncio all'elenco dei dispositivi, provato anche lui: verde (${(await riga(/Annuncio all'elenco dei dispositivi/))[1]})`);
 check(/Il ponte si può usare da questo PC/.test(await prova.locator("#esito").innerText()), "in cima, il verdetto in una riga");
 await prova.locator("#lunga").click();
 await prova.waitForFunction(() => !document.getElementById("lunga").disabled, null, { timeout: 30000 });

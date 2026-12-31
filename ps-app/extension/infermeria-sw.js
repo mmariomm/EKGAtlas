@@ -14,7 +14,7 @@
  * Un'installazione vale fino alle 20:30 (o resta, se all'installazione si è scelto così): poi si toglie da sola, tutta
  * (sotto, «alle 20:30 e poi via»).
  */
-/* global pt, ponteCaricato, ponteVia, staCaricato, stzAvvia, stz, stzScollega, staAttendi, ospite, annForse, annSpento: writable, cassaSvuota, cassaTogli, disPagine */
+/* global pt, ponteCaricato, ponteVia, staCaricato, stzAvvia, stz, stzScollega, staAttendi, ospite, annForse, annUso, annSpento: writable, cassaSvuota, cassaTogli, disPagine */
 
 // Caricata la prima volta: la pagina della stazione, per collegarla e scegliere le stampanti.
 chrome.runtime.onInstalled?.addListener((d) => {
@@ -328,6 +328,7 @@ if (typeof self !== "undefined" && self.PSA_INFERMERIA === true) {
   chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     if (!msg || typeof msg !== "object" || !INF_TIPI_DATI.has(msg.t)) return;
     if (!infDalGestionale(sender)) return reply({ ok: false, why: "non da qui" }), true;
+    if (typeof annUso === "function") annUso();   // (la stazione si usa: l'annuncio al registro, se è ora — registro-sw.js)
     infDati(msg).then(reply, (e) => reply({ ok: false, why: String(e && e.message || e).slice(0, 80) }));
     return true;
   });

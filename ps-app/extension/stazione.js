@@ -3,7 +3,7 @@
 // due stampanti con la prova, gli ultimi fogli (ora, tipo, pagine, esito:
 // niente pazienti) e «Scollega». Le chiavi stanno nel service worker
 // (stazione-sw.js): qui solo quello che si vede.
-/* global qrcodegen */
+/* global qrcodegen, annuncioSegui */
 const $ = (id) => document.getElementById(id);
 const hhmm = (ts) => { const d = new Date(ts); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
 const chiedi = (m) => chrome.runtime.sendMessage(m).catch(() => null);
@@ -204,3 +204,4 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) chie
 aggiorna();
 stampanti();
 tempo();
+annuncioSegui("annrow");   // («Annunciato al server alle …», o perché no: registro-sw.js)

@@ -33,7 +33,7 @@
  * stampato» se è arrivato e la risposta no. Mai stampato altrove da solo, mai
  * due volte.
  */
-/* global PonteCripto, ponteIndirizzo, corto, stampaPdf, ruotaDi, altaDi, STAMPA_PDF_MAX, ospite, Presa, fuoriRipiego, psaGestionale, cassaLeggi, cassaScrivi, cassaTogli, disSgombera, infInCorso: writable */
+/* global PonteCripto, ponteIndirizzo, corto, stampaPdf, ruotaDi, altaDi, STAMPA_PDF_MAX, ospite, Presa, fuoriRipiego, psaGestionale, cassaLeggi, cassaScrivi, cassaTogli, disSgombera, annUso, infInCorso: writable */
 
 // (3.87) Le chiavi — K della coppia, sui due PC, e la chiave privata dell'offerta — stanno nella cassa
 // (cassa.js: l'IndexedDB del service worker, CryptoKey non estraibili), mai in chrome.storage: in
@@ -213,9 +213,14 @@ const STM_PRESE = Object.fromEntries(STA_PRESE.map((nome) => [nome, new Presa(no
     stmScriviStato();
     const x = stmDellaPresa(nome);
     if (!x) return;
-    stmSentita(x, true);   // (3.96.7: arrivata, o appena andata via — fin qui c'era)
+    // (3.96.7: arrivata, o appena andata via — fin qui c'era. (3.99.5) Andata via dopo l'ora in cui aveva detto di togliersi:
+    // non è un segno di vita — questo PC si sveglia al mattino e solo allora vede cadere la presa di ieri)
+    if (si || !(Number.isFinite(x.coppia.fino) && staOra() > x.coppia.fino)) stmSentita(x, true);
     if (si && x.coppia.revoca) stmDiRevoca(x).catch(() => {});
     if (!si) stmFineSessione(x);
+    // (3.99.5) rientrata: un saluto adesso, non al primo foglio — la sua ora di togliersi (o «resta installata») può essere
+    // cambiata con l'installazione rilanciata, e questo PC teneva quella di prima
+    if (si && !x.coppia.revoca) staCaricato.then(() => (PsaArchivio.staScaduta(x.coppia, staOra()) ? stmVerifica(x) : stmSessione(x))).catch(() => {});
     if (si && x.coppia.mappa === true) setTimeout(() => stmMappaGiro(true).catch(() => {}), 500);   // (la stazione è arrivata: la mappa subito)
   },
   stato: () => stmScriviStato(),
@@ -226,13 +231,14 @@ function stmNuova(c) {
     saluto: null,        // { n, risolvi }: il saluto che aspetta la risposta
     attese: new Map(),   // id → { risolvi, t }: le domande che aspettano la risposta
     sentito: 0,          // quando la stazione si è fatta sentire l'ultima volta (la risposta al saluto, o una risposta)
+    verifica: null,      // (3.99.5) il saluto prima di dirla scaduta (stmVerifica): la promessa, finché dura
     lavori: 0, salutoInCorso: null, urlUsato: "", filaServe: { p: Promise.resolve() } };
 }
 // Quando la presa di una stazione serve: un foglio in viaggio (o un saluto, una
 // domanda), o una scheda del gestionale aperta su questo PC (non sulla pagina
 // d'accesso: psaGestionale, ponte-sw.js). Se no, due minuti dopo niente presa:
 // il PC che deve stampare la apre lui, e la stazione che non c'è «non risponde».
-const stmOccupato = (x) => x.lavori > 0 || !!x.salutoInCorso || x.attese.size > 0;
+const stmOccupato = (x) => x.lavori > 0 || !!x.verifica || !!x.salutoInCorso || x.attese.size > 0;
 const staGestionale = async () => (typeof psaGestionale === "function" ? psaGestionale().catch(() => true) : true);
 // (le chiavi d'entrata cambiano l'indirizzo, e un indirizzo nuovo rifà la presa: mai con un foglio in viaggio)
 const stmUrl = (x) => {
@@ -324,19 +330,11 @@ async function stmAvviaOra(serve = true) {
   } catch { staNonRisponde("stm", stmAvvia); return; }
   const ora = staOra();
   for (const c of l) {
-    // scollegata da una settimana (non l'ha mai saputo: era spenta), o tolta da sé (la Stampa Infermeria, all'ora
-    // scelta all'installazione: ha detto quando, `fino`) — via
+    // scollegata da una settimana (non l'ha mai saputo: era spenta) — via
     if (c.revoca && ora - c.revoca > STA_REVOCA_MAX) { await stmTogli(c.id); continue; }
-    if (PsaArchivio.staScaduta(c, ora)) {
-      if (c.revoca) { await stmTogli(c.id); continue; }   // (scollegata, e tolta da sé: non c'è più nessuno a cui dirlo)
-      const x = stm.stazioni.get(c.id), nome = (x && stmEtichetta(x)) || c.nome || STA_NOME;
-      await stmTolta(c, nome, "scaduta");
-      await stmTogli(c.id);
-      stmNota(`${nome} si è tolta da sola (all'ora scelta all'installazione)`);
-      const s = (await chrome.storage.local.get("stampa").catch(() => ({}))).stampa || {};
-      if (s.dove === "stazione" && s.doveSta === c.id) await stmAvvisa(`${nome} si è tolta da sola: ora si stampa su questo PC`);
-      continue;
-    }
+    // (scollegata, e passata la sua ora: non c'è più nessuno a cui dirlo)
+    if (c.revoca && PsaArchivio.staScaduta(c, ora)) { await stmTogli(c.id); continue; }
+    // passata l'ora in cui aveva detto di togliersi (`fino`): prima di dirla scaduta la si saluta (stmVerifica, più sotto)
     let x = stm.stazioni.get(c.id);
     if (!x) { x = stmNuova(c); stm.stazioni.set(c.id, x); }
     x.coppia = c;
@@ -368,6 +366,52 @@ async function stmAvviaOra(serve = true) {
   }
   staSveglia();
   await stmScriviStato();
+  // (3.99.5: non si aspettano — il service worker che parte non sta fermo su una stazione che tace)
+  for (const x of stm.stazioni.values()) if (!x.coppia.revoca && PsaArchivio.staScaduta(x.coppia, staOra())) stmVerifica(x).catch(() => {});
+}
+// (3.99.5) Una stazione di cui è passata l'ora di togliersi (`fino`, e il margine). L'ora che questo PC tiene può essere
+// vecchia: l'installazione rilanciata con «resta installata» (o un'altra ora) la cambia là, e qui si sa solo al saluto.
+// Quindi, prima di dirla scaduta, la si saluta:
+//   - risponde: vale quello che dice (stmRicevi); se ripete un'ora già passata, o non la dice, quell'ora non vale più;
+//   - si è fatta sentire dopo quell'ora, anche se adesso tace: resta (mai cancellata per una scadenza smentita);
+//   - il ripetitore dice che non c'è: scaduta, via dall'elenco;
+//   - questo PC non arriva al ripetitore, o lei c'è ma non risponde: non si sa — si riprova.
+// Intanto (come prima) non è fra le stazioni attive: non ci si stampa.
+let stmTVerifica = 0;
+function stmVerifica(x) {
+  if (x.verifica) return x.verifica;
+  // (un giro dopo: `x.verifica` c'è già quando stmSessione lo guarda)
+  const p = x.verifica = Promise.resolve().then(() => stmVerificaOra(x)).catch(() => false).finally(() => { if (x.verifica === p) x.verifica = null; if (stm.stazioni.get(x.id) === x) stmAssicura(x).catch(() => {}); });
+  return p;
+}
+async function stmVerificaOra(x) {
+  const c0 = x.coppia, nome = stmEtichetta(x);
+  // (un saluto nuovo, non una sessione di prima: è la risposta al saluto che dice quando si toglie — mai con un foglio in mezzo)
+  if (!x.lavori && !x.attese.size && !x.salutoInCorso) stmFineSessione(x);
+  if (stm.host) await stmSessione(x);
+  if (stm.stazioni.get(x.id) !== x || x.coppia.revoca) return true;   // (tolta o scollegata intanto)
+  if (!stmSentiteMem) stmSentiteMem = (await chrome.storage.local.get(STA.sentite).catch(() => ({})))[STA.sentite] || {};
+  const resta = async () => {
+    if (PsaArchivio.staScaduta(x.coppia, staOra())) await stmSalva(x, { fino: null });
+    stmNota(`${nome}: l'ora in cui doveva togliersi è passata, ma c'è ancora — resta collegata`);
+    await stmScriviStato();
+    return true;
+  };
+  if (!PsaArchivio.staScaduta(x.coppia, staOra()) || Math.max(Number(stmSentiteMem[x.id]) || 0, x.sentito || 0) > c0.fino) return resta();
+  // (la presa appena aperta: il «c'è» del ripetitore può arrivare un attimo dopo — ancora un poco, prima di crederle)
+  if (stm.host && x.presa.su && !x.presa.pari) await staAttendi(STA_ATTESA.pari);
+  if (stm.host && (!x.presa.su || x.presa.pari)) {
+    clearTimeout(stmTVerifica);
+    stmTVerifica = setTimeout(() => stmAvvia(false).catch(() => {}), 60e3);
+    return false;
+  }
+  await stmTolta(x.coppia, nome, "scaduta");
+  await stmTogli(x.id);
+  stmNota(`${nome} si è tolta da sola (all'ora scelta all'installazione)`);
+  const st = (await chrome.storage.local.get("stampa").catch(() => ({}))).stampa || {};
+  if (st.dove === "stazione" && st.doveSta === x.id) await stmAvvisa(`${nome} si è tolta da sola: ora si stampa su questo PC`);
+  await stmAvvia(false);
+  return true;
 }
 function stmFineSessione(x) {
   x.sessione = null;
@@ -394,7 +438,7 @@ async function stmRicevi(x, b) {
     // manda senza: allora si aspetta la risposta che non arriva, e si chiede com'è andata su una sessione nuova.)
     if (m.riparti) { if (x.sessione && typeof m.eco === "string" && m.eco === x.sessione.n) stmFineSessione(x); return; }
     const sa = x.saluto;
-    if (!sa || m.eco !== sa.n || !stmAttiva(x)) return;
+    if (!sa || m.eco !== sa.n || !(stmAttiva(x) || (x.verifica && !x.coppia.revoca))) return;
     x.saluto = null;
     x.sentito = staOra();
     stmSentita(x);
@@ -435,7 +479,7 @@ function stmSessione(x, ms = STA_ATTESA.saluto) {
   if (x.sessione) return Promise.resolve(x.sessione);
   if (x.salutoInCorso) return x.salutoInCorso;
   x.salutoInCorso = (async () => {
-    if (!stmAttiva(x) || !stm.host || !x.chiavi) return null;
+    if (!(stmAttiva(x) || (x.verifica && !x.coppia.revoca)) || !stm.host || !x.chiavi) return null;
     // (chiusa perché non serviva: adesso serve, senza aspettare un tentativo in programma)
     await x.presa.servi(stmUrl(x), staOra() + STA_LAVORO_MAX, true);
     if (!(await x.presa.pronta(ms))) return null;
@@ -1188,6 +1232,7 @@ async function stzStampaOra(rq, c, pdf) {
   // («Ultimi fogli»: leggi, aggiungi, scrivi nella fila della chiave — due fogli insieme non se ne perdono uno)
   const u = { ts: e.ts, tipo: c.tipo, pagine: stzPagine(pdf), copie: c.copie, esito: e.esito, stampante: e.stampante };
   await PsaArchivio.cambia("local", STA.lavori, (l) => [...(Array.isArray(l) ? l : []), u].slice(-30)).catch(() => {});
+  if (typeof annUso === "function") annUso();   // (la stazione si usa: l'annuncio al registro, se è ora — registro-sw.js)
   return e;
 }
 // «Scollega» sulla stazione: da subito non riceve più niente; il PC lo sa adesso, o appena c'è
@@ -1604,6 +1649,7 @@ async function stzMappaRicevi(d) {
     if (!e.ok) stzMappa.rifiuti = [...stzMappa.rifiuti, { aid: a.aid, ep: a.ep, motivo: staTesto(e.errore, 160) || "il PC del medico non l'ha fatta", ts: staOra() }].slice(-5);
   }
   stzMappa.m = m; stzMappa.ts = staOra(); stzMappa.via = "";
+  if (typeof annUso === "function") annUso();   // (registro-sw.js)
   // (quelli rimasti in coda troppo a lungo non partono più: tolti, e detto)
   await stzMappaControlla();
   const ora = staOra();
