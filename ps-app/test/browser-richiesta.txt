@@ -50,3 +50,4 @@ richiesta 2026-12-14 (3.99.4: le quattro revisioni e Windows uniti — terapia a
 richiesta 2026-12-14 (3.99.4, secondo giro: l'avvio non aspetta chiQui — gli ordini oltre il carrello —, ⋯ → Terapia con farmacoTesto, tasti con la Dose che segue)
 richiesta 2026-12-14 (3.99.4, terzo giro: riprovaQui degli ordini non più coperto dalle letture da sé — gli ordini nel browser)
 richiesta 2026-12-14 (3.99.4, quarto giro: le scritte delle colonne della Terapia, ext-ponte col titolo in due pezzi, ext-terapia «20.000»)
+richiesta 2026-12-31 (3.99.5: Dispositivi — l'annuncio che si vede e si riprova, i nascosti, il nome del PC —, la testata del telefono con l'età e il letto nella loro riga)
