@@ -347,6 +347,7 @@
               ${!this.runState ? this.selbarHtml() : ""}
               </div>
               <div class="bd"><div class="bdi">${this.view === "richieste" ? "" : this.notaHtml()}${body}</div></div>
+              ${inHome && !TABELLONE ? this.nomePcHtml() : ""}
               ${this.inPazienti() ? "" : this.stanzaSnack()}
               ${TABELLONE ? "" : `
               ${["n", "s", "e", "w", "ne", "nw", "se", "sw"].map((d) => `<div class="rz rz-${d}" data-rz="${d}"></div>`).join("")}

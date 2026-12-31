@@ -1,7 +1,7 @@
 ﻿# PS Assist — la prova su Windows VERO (Windows PowerShell 5.1) degli script di stampa/ e dei lanciatori dello zip:
 # l'installazione col doppio clic (le due build), «estrai prima», l'aggiornamento dell'aiutante (anche interrotto a metà),
 # la disinstallazione (a mano, senza finestre, dal telefono attraverso l'aiutante) e i suoi rifiuti, la politica degli
-# script «Restricted», un file bloccato, le domande della Stampa Infermeria (nome, «resta installata», le 20:30).
+# script «Restricted», un file bloccato, le domande della Stampa Infermeria (nome, «resta installata», le 20:30) e quella della build intera (il nome del PC).
 #
 # Tutto in un recinto: LOCALAPPDATA, TEMP e TMP dei processi figli puntano a cartelle nuove sotto -Radice (il profilo vero
 # non si tocca). Le sole cose fuori dal recinto sono le due chiavi HKCU dell'aiutante (Software\Google\Chrome e
@@ -177,7 +177,7 @@ $L3 = Join-Path $ZIPDIR '3 - Disinstalla.cmd'
 $INF_ENV = @{ PSA_NOME = 'Infermeria'; PSA_TIENI = 'n' }
 
 try {
-  Ambiente @{ LOCALAPPDATA = $LAD; TEMP = $TMPD; TMP = $TMPD; PSA_PROVA_SENZA_CHROME = '1' }
+  Ambiente @{ LOCALAPPDATA = $LAD; TEMP = $TMPD; TMP = $TMPD; PSA_PROVA_SENZA_CHROME = '1'; PSA_NOME = ' ' }   # (PSA_NOME: alla domanda del nome, Invio)
   Titolo "Windows PowerShell $($PSVersionTable.PSVersion), $([Environment]::OSVersion.VersionString); recinto: $S"
   Write-Host "  (console: input $([Console]::InputEncoding.WebName), output $([Console]::OutputEncoding.WebName); politica: $(Get-ExecutionPolicy))"
   Expand-Archive -LiteralPath $Pacchetto -DestinationPath $ZIPDIR
@@ -217,6 +217,20 @@ try {
   $null = New-Item -ItemType Directory -Path (Join-Path $EST 'cartella-vecchia') -Force; [IO.File]::WriteAllText((Join-Path $EST 'cartella-vecchia\x.js'), '//')
   $r = Lancia $L1
   Check ($r.testo -match 'Fatto\.' -and (Albero $EST) -eq $alberoC -and (Chiavi) -eq 2) "rilanciata: «Fatto», e i file che lo zip non ha (vecchio-file.js, cartella-vecchia) non ci sono più (got $(Breve $r.testo))"
+  # (3.99.5) il nome di questo PC: pulito e corto come quello delle postazioni; con Invio resta com'era; senza risposta
+  # (nessuna variabile, stdin chiuso) l'installazione finisce lo stesso
+  $lungo = "  Ambulatorio   2   Pronto  Soccorso e ancora un nome molto lungo  "
+  $atteso = 'Ambulatorio 2 Pronto Soccorso e ancora un nome molto lungo'.Substring(0, 40).TrimEnd()
+  $r = Lancia $L1 240 @{ PSA_NOME = $lungo }
+  $ins = Json (Join-Path $EST 'installata.json')
+  Check ($r.testo -match 'Fatto\.' -and $ins.nome -eq $atteso -and $null -eq $ins.scade -and $null -eq $ins.tieni -and -not $ins.nomeDi -and $r.testo -match [regex]::Escape($atteso)) "il nome del PC: in installata.json, pulito e di 40 caratteri al più ($($ins.nome)), e detto alla fine (got $(Breve $r.testo))"
+  $dato = [long]$ins.quando
+  $r = Lancia $L1 240 @{ PSA_NOME = ' ' }
+  $ins = Json (Join-Path $EST 'installata.json')
+  Check ($r.testo -match 'Fatto\.' -and $ins.nome -eq $atteso -and [long]$ins.nomeDi -eq $dato -and [long]$ins.quando -gt $dato) "rilanciata con Invio: il nome resta, con l'ora in cui era stato dato (nomeDi $($ins.nomeDi))"
+  $r = Lancia $L1 240 @{ PSA_NOME = $null }
+  Check ($r.codice -eq 0 -and $r.testo -match 'Fatto\.' -and (Json (Join-Path $EST 'installata.json')).nome -eq $atteso) "la domanda vera («Nome di questo PC»), senza nessuno che risponde: finisce lo stesso, il nome resta (got $($r.codice): $(Breve $r.testo))"
+  Check ((Get-Content -LiteralPath (Join-Path $EST 'installata.json') -Raw -Encoding UTF8) -notmatch [regex]::Escape([Environment]::MachineName)) "il nome del computer in Windows non c'è"
   # l'altra build sopra: no
   $foto = Tutto $CASA
   $r = Lancia $L2 240 $INF_ENV

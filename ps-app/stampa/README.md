@@ -35,6 +35,10 @@ funzionare col dialogo di stampa.
      gli script.
    - Copia `host.cmd`, `host.ps1`, `installa.ps1`, `disinstalla.cmd` e `ripristina.cmd` in
      `%LOCALAPPDATA%\PSAssist\stampa`.
+   - Chiede il **nome di questo PC** (3.99.5; per esempio «Ambulatorio 2»), per riconoscerlo sull'iPhone in ⋯ →
+     Dispositivi: va in `estensione\installata.json` (`"nome"`) e l'estensione lo prende una volta; poi si cambia nel
+     pannello, ⋯ → iPhone → «Questo PC». Con Invio niente cambia. Il nome del computer in Windows non si legge e non si
+     manda.
    - Copia l'estensione dello zip in `%LOCALAPPDATA%\PSAssist\estensione` (mai indietro: una più
      nuova già lì resta), e alla fine dice di caricarla **una volta** da lì in `chrome://extensions`
      («Carica estensione non pacchettizzata»). Da lì si aggiorna da sola.

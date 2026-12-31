@@ -565,7 +565,7 @@
     panel.mostraDimessi(true);
     if (chi) { panel.ordiniOk = true; ascoltaOrdini(panel); }
     if (hasExt() && !LAVORO && !PONTE_VALORI) tabelloneAscolta(panel);
-    if (hasExt()) { panel.seguiStampa(); panel.seguiRec(); panel.seguiAggiorna(); panel.seguiRicetta(); panel.seguiForma(); }
+    if (hasExt()) { panel.seguiStampa(); panel.seguiRec(); panel.seguiAggiorna(); panel.seguiRicetta(); panel.seguiForma(); panel.seguiNomePc(); }
     if (pageType === "patient") {
       panel.entry = patientModel(document, location.href);
       // la lista di un'area ha, riga per riga, i link per ordinare di ognuno:
@@ -800,7 +800,7 @@
     });
     panel.mostraDimessi(true);
     // (seguiRicetta: «Apri SISS prescrizioni» sta nelle Dimissioni, e la pagina di dimissione è una di queste)
-    if (hasExt()) { panel.seguiStampa(); panel.seguiRec(); panel.seguiAggiorna(); panel.seguiRicetta(); panel.seguiForma(); }
+    if (hasExt()) { panel.seguiStampa(); panel.seguiRec(); panel.seguiAggiorna(); panel.seguiRicetta(); panel.seguiForma(); panel.seguiNomePc(); }
     panel.restoreUi();
     panel.render();
     // la pagina di dimissione: i nomi dei suoi campi nel Registro, la prima volta (78-diagnosi.js, campiDimissione)

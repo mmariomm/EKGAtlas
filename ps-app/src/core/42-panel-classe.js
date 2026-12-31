@@ -568,6 +568,32 @@
         chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && (ch.aggiorna || ch.aggiornaPausa)) leggi(); });
       } catch { /* senza la memoria dell'estensione niente aggiornamenti: il pannello sì */ }
     }
+    // (3.99.5) Un PC che si annuncia all'elenco dei dispositivi senza un nome («senza nome (AB12)» sul telefono): una riga in
+    // fondo ai Pazienti lo dice, finché il medico non gli dà un nome o non la chiude — e poi mai più. Solo se si annuncia
+    // davvero (`registro.ultimo`) e se è nella lista; mai nella scheda del tabellone né nella Stampa Infermeria.
+    seguiNomePc() {
+      const leggi = () => chrome.storage.local.get(["ponte.nomePc", "registro.ultimo", "registro.no", "nomePc.visto"]).then((o) => {
+        const prima = !!this.senzaNome, u = o["registro.ultimo"];
+        this.senzaNome = !!u && !u.via && !String(o["ponte.nomePc"] || "").trim() && o["registro.no"] !== true && o["nomePc.visto"] !== true;
+        if (this.senzaNome !== prima && this.view === "home") this.render();
+      }).catch(() => {});
+      try {
+        leggi();
+        chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && (ch["ponte.nomePc"] || ch["registro.ultimo"] || ch["registro.no"] || ch["nomePc.visto"])) leggi(); });
+      } catch { /* senza la memoria dell'estensione non ci si annuncia: niente da dire */ }
+    }
+    nomePcHtml() {
+      return this.senzaNome ? `<div class="nomepc"><button type="button" id="nomepcapri">Dai un nome a questo PC: così lo riconosci nell'elenco dei dispositivi</button><button type="button" id="nomepcvia" title="Non dirlo più" aria-label="Non dirlo più">✕</button></div>` : "";
+    }
+    // `apri`: al campo del nome (⋯ → iPhone → «Questo PC»); se no solo via. In tutt'e due i casi non torna.
+    nomePcFatto(apri) {
+      this.senzaNome = false;
+      chrome.storage.local.set({ "nomePc.visto": true }).catch(() => {});
+      if (!apri) return this.render();
+      this.ponteChiudi();   // (la cornice si apre di nuovo, sul campo)
+      this._ponteNo = ""; this._ponteDove = "#nome";
+      this.setView("iphone");
+    }
     // ⋯ → Registrazioni (registra.js): finché il medico registra, «● REC» sulla
     // pill e in intestazione — lì un tocco apre le Registrazioni (Ferma e salva).
     chipRec(bottone = false) {

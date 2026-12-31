@@ -123,7 +123,7 @@
           else if (e.data.psassistPonte === "esc" && !this.collapsed) this.riduci();
         });
       }
-      try { f.src = chrome.runtime.getURL("ponte.html"); } catch { aspetta(0); }
+      try { f.src = chrome.runtime.getURL("ponte.html") + (this._ponteDove || ""); this._ponteDove = ""; } catch { aspetta(0); }
       return c;
     }
     // Il ridisegno rifà l'ombra da capo: la cornice si mette da parte prima

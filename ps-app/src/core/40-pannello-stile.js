@@ -391,6 +391,9 @@
     .banner.ok { background: var(--ok-f); color: var(--ok); border: 1px solid #BCE0C9; }
     .banner.warn { background: var(--att-f); color: var(--att); border: 1px solid #E5C588; }
     .banner .qline { display: block; margin-top: 3px; font-size: 11.5px; opacity: .85; }
+    .nomepc { flex: none; display: flex; align-items: center; gap: 4px; padding: 2px 6px 2px 12px; border-top: 1px solid #EEF1F5; font-size: 12px; }
+    .nomepc button { border: 0; background: transparent; color: var(--neutro); font: inherit; cursor: pointer; padding: 6px 4px; text-align: left; }
+    .nomepc #nomepcapri { flex: 1; min-width: 0; color: var(--azione); }
     .ac { position: relative; margin-top: 8px; }
     .ac input { width: 100%; }
     .acdrop { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 5; background: #fff;

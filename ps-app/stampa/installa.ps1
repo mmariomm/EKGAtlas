@@ -15,11 +15,13 @@
 # (3.99.4) Una build sola per cartella: sopra la Stampa Infermeria non si installa la build intera, né il contrario (prima
 # «3 - Disinstalla»). La Stampa Infermeria chiede il nome della postazione e se resta installata; se no si toglie da sola
 # alle 20:30 (la prima che viene, almeno un'ora dopo l'installazione): tutto in estensione\installata.json.
+# (3.99.5) La build intera chiede il nome di questo PC (Invio: niente cambia), per riconoscerlo nell'elenco dei dispositivi
+# sul telefono: anche lui in installata.json. Il nome del computer in Windows non si legge e non si propone.
 # -Togli -Controlla: solo i controlli, senza cancellare (l'aiutante li fa prima di rispondere al telefono); -Solo
 # completa|infermeria: chi chiede di togliere (l'aiutante, per una delle due build) non toglie la cartella dell'altra.
 # Com'è andata una disinstallazione si annota in %TEMP%\psassist-disinstalla.log (fuori dalla cartella che va via).
 # Per le prove su Windows (test/windows/prova.ps1), solo variabili d'ambiente che nessun PC ha: PSA_PROVA_SENZA_CHROME (non
-# apre Chrome, non tocca gli appunti), PSA_NOME e PSA_TIENI (le risposte alle due domande).
+# apre Chrome, non tocca gli appunti), PSA_NOME e PSA_TIENI (le risposte alle domande).
 param([switch]$Togli, [switch]$Ripristina, [switch]$Zitto, [switch]$Controlla, [ValidateSet('', 'completa', 'infermeria')][string]$Solo = '')
 
 $ErrorActionPreference = 'Stop'
@@ -129,6 +131,12 @@ function Giorno([datetime]$t) {
   $g = if ($t.Date -eq (Get-Date).Date) { 'oggi' } elseif ($t.Date -eq (Get-Date).Date.AddDays(1)) { 'domani' } else { '' }
   ('{0} {1:dd\/MM}' -f $g, $t).Trim()
 }
+# Un nome scritto dal medico, come quelli delle stazioni: niente caratteri di controllo, spazi semplici, al più 40 caratteri
+function NomePulito([string]$r) {
+  $n = (([string]$r -replace '[\u0000-\u001f\u007f-\u009f\u2028\u2029]', ' ') -replace '\s+', ' ').Trim()
+  if ($n.Length -gt 40) { $n = $n.Substring(0, 40).TrimEnd(); if ($n.Length -and [char]::IsHighSurrogate($n[$n.Length - 1])) { $n = $n.Substring(0, $n.Length - 1) } }
+  $n
+}
 function Installata([string]$dir) { try { Get-Content -LiteralPath (Join-Path $dir 'installata.json') -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $null } }
 
 # ---- togliere ----------------------------------------------------------------
@@ -233,15 +241,25 @@ if ($infermeria) {
   $predefinito = if ($nomePrima) { $nomePrima } else { 'Infermeria' }
   $r = $env:PSA_NOME
   if ($null -eq $r) { Write-Host ''; try { $r = Read-Host "Nome di questa postazione (Invio: $predefinito)" } catch { $r = '' } }
-  # (come i nomi che il medico dà alle stazioni: niente caratteri di controllo, spazi semplici, al più 40 caratteri)
-  $n = (([string]$r -replace '[\u0000-\u001f\u007f-\u009f\u2028\u2029]', ' ') -replace '\s+', ' ').Trim()
-  if ($n.Length -gt 40) { $n = $n.Substring(0, 40).TrimEnd(); if ($n.Length -and [char]::IsHighSurrogate($n[$n.Length - 1])) { $n = $n.Substring(0, $n.Length - 1) } }
+  $n = NomePulito $r
   if (-not $n) { $n = $predefinito }
   $t = $env:PSA_TIENI
   if ($null -eq $t) { try { $t = Read-Host 'Resta installata anche dopo le 20:30? s = resta, Invio = no (si toglie da sola alle 20:30)' } catch { $t = '' } }
   $tieni = ([string]$t).Trim() -match '^(s|si|sì|y|yes)$'
   $ora = Get-Date
   $scelta = [ordered]@{ nome = $n; tieni = $tieni; scade = $(if ($tieni) { $null } else { Alle2030 $ora }) }
+}
+
+# (3.99.5) Il PC completo del medico: il nome, per riconoscerlo sul telefono (⋯ → Dispositivi). Invio: niente cambia.
+$nomePc = ''
+if ($bZip -eq 'completa' -and $QUI -ne $DOVE) {
+  $r = $env:PSA_NOME
+  if ($null -eq $r -and -not $Zitto) {
+    Write-Host ''
+    Write-Host "Il nome serve a riconoscere questo PC sull'iPhone, in Dispositivi (Invio: resta com'è)."
+    try { $r = Read-Host 'Nome di questo PC (per esempio: Ambulatorio 2)' } catch { $r = '' }
+  }
+  $nomePc = NomePulito $r
 }
 
 # 1. La copia di lavoro: sempre la stessa cartella, nel profilo dell'utente
@@ -254,7 +272,9 @@ if ($QUI -ne $DOVE) {
 # L'estensione dello zip, se non è più vecchia di quella già installata: copiata sopra, e via i file che la versione
 # dello zip non ha più (installata.json resta: lo si riscrive qui sotto); manifest.json per ultimo.
 # installata.json dice all'estensione che gira da qui, e che l'aggiornamento può scambiare questa cartella; con
-# «quando», l'ora di questa installazione, e (la Stampa Infermeria) nome, tieni e scade.
+# «quando», l'ora di questa installazione, e (la Stampa Infermeria) nome, tieni e scade; (la build intera) nome, se c'è:
+# l'estensione lo prende una volta (poi vale quello che il medico le dà nella pagina iPhone). Con Invio resta quello di
+# prima, con l'ora in cui era stato dato (nomeDi): l'estensione, che l'ha già preso, non lo riprende.
 # Riscritto anche quando lo zip è più vecchio (l'estensione resta quella): le risposte di adesso valgono.
 function Specchio([string]$da, [string]$a) {
   $null = New-Item -ItemType Directory -Path $a -Force
@@ -280,6 +300,10 @@ if ($vZip -and $QUI -ne $DOVE) {
     $quando.nome = $scelta.nome
     $quando.tieni = $scelta.tieni
     if (-not $scelta.tieni) { $quando.scade = Millisecondi $scelta.scade }
+  } elseif ($nomePc) { $quando.nome = $nomePc }
+  elseif ($prima -and $prima.nome) {
+    $quando.nome = [string]$prima.nome
+    $quando.nomeDi = [long]$(if ($prima.nomeDi) { $prima.nomeDi } else { $prima.quando })
   }
   [IO.File]::WriteAllText((Join-Path $EST 'installata.json'), ($quando | ConvertTo-Json -Compress), (New-Object Text.UTF8Encoding $false))
 }
@@ -390,6 +414,7 @@ if ($infermeria -and -not $blocchi.Count) {
 } elseif (VersioneIn $EST) {
   Write-Host ''
   Write-Host "Una volta sola: in chrome://extensions «Carica estensione non pacchettizzata» → $EST (non la cartella dello zip). Da lì si aggiorna da sola."
+  if ($nomePc) { Write-Host "Nome di questo PC: «$nomePc» (si cambia nel pannello: ⋯ → iPhone → «Questo PC»)." -ForegroundColor Yellow }
 }
 if ($blocchi.Count) {
   Write-Host ''

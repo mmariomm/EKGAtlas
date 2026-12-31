@@ -9,6 +9,7 @@ Su un PC se ne installa una sola. Se Windows dice «Windows ha protetto il PC»:
 1 - Installa PC completo del medico.cmd
     Il PC del medico: PS Assist intero, con la stampa automatica. Va in
     %LOCALAPPDATA%\PSAssist (solo per questo utente, senza amministratore).
+    Chiede il nome del PC, per riconoscerlo sul telefono (Invio: senza nome).
     Alla fine, una volta sola, in Chrome: chrome://extensions → accendi
     «Modalità sviluppatore» → «Carica estensione non pacchettizzata» →
     %LOCALAPPDATA%\PSAssist\estensione. Da lì si aggiorna da sola.

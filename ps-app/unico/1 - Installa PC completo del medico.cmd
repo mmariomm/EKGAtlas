@@ -5,6 +5,7 @@ rem cartella pacchetto\completo: l'aiutante di stampa e SumatraPDF in
 rem %LOCALAPPDATA%\PSAssist\stampa, l'estensione in %LOCALAPPDATA%\PSAssist\estensione
 rem (da li' si aggiorna da sola, e dal telefono si disinstalla tutta). Poi, una volta,
 rem in chrome://extensions: Carica estensione non pacchettizzata, quella cartella.
+rem Chiede il nome di questo PC (Invio: niente cambia), per riconoscerlo sul telefono.
 rem Niente all'avvio di Windows, nessun collegamento, nessun criterio.
 setlocal
 if not exist "%~dp0pacchetto\completo\stampa\installa.cmd" goto estrai

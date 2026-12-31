@@ -436,6 +436,8 @@
         this.render();
       }));
       // il ponte: la pagina dell'iPhone (nel pannello, o in una scheda se lì non si apre), e «Chiudi la sessione» dall'intestazione
+      $("#nomepcapri")?.addEventListener("click", () => this.nomePcFatto(true));
+      $("#nomepcvia")?.addEventListener("click", () => this.nomePcFatto(false));
       $("#pontemenu")?.addEventListener("click", () => { this.menuAperto = false; this._ponteNo = ""; this.setView("iphone"); });
       $("#ponteapri")?.addEventListener("click", () => this.ponteInScheda());
       $("#ponteoff")?.addEventListener("click", (e) => { e.stopPropagation(); ask({ t: "ponteScollega" }); });
