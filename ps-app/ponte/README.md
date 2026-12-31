@@ -207,8 +207,13 @@ sessione. Vedi:
   risposta di prima) e ogni 30 secondi finché resta davanti: mai in sottofondo, perché ogni presa sveglia il ripetitore.
   Sul PC la sonda non cambia niente (né il registro del ponte, né l'associazione, né la sessione, né la pagina iPhone).
   Sotto, **Altri PC con PS Assist**: le righe del [registro dei PC](#il-registro-dei-pc) che non sono di questo telefono
-  («PC», «Lettura e stampa» per una mini 3.87 che si annuncia ancora, «Stazione»), con «Associato a un altro telefono» o
-  «Non associato» e quando si è annunciato. Il registro si legge solo da qui, al tocco.
+  («PC medico», «Postazione infermieri», «Lettura e stampa» per una mini 3.87 che si annuncia ancora; «senza nome (AB12)»
+  un PC a cui nessuno l'ha dato), con «Associato a un altro telefono» o «Non associato» quando si sa, e quando si è
+  annunciato. Sotto, **«N nascosti · Mostra»**: le righe tolte con «Dimentica» — un altro PC, o un PC di questo telefono e le
+  sue postazioni —, ognuna con «Rimetti nell'elenco» (sul telefono solo impronte opache). Il registro si legge solo con
+  Dispositivi davanti: aprendolo, tornando sull'app, e quando l'elenco ha più di 3 minuti (non riuscito: di nuovo dopo un
+  minuto); una lettura che non riesce lascia l'elenco di prima con «Elenco delle HH:MM — non aggiornato: <perché>» — la
+  rete, il server, o l'orologio dell'iPhone a più di 5 minuti da quello del ripetitore (lo dice l'intestazione `Date` del 403).
 - **Il PC da usare** (3.96.7) — aprendo l'app, o tornandoci, ci si ricollega da sé al PC usato per ultimo; se quello non
   risponde in 6 secondi (12 se il ripetitore dice che c'è: il saluto sta arrivando) e un altro PC di questo telefono è
   acceso, si passa a quello — fra gli accesi, il più recente usato (l'ultima sessione) — e lo si dice una volta:
@@ -343,7 +348,8 @@ frequenza di Cloudflare vorrebbe un dominio proprio: su `workers.dev` non c'è.)
 **Prova la rete** (⋯ → iPhone → «Prova la rete», o `extension/ponte-prova.html`): dal PC
 dell'ospedale, con l'estensione vera, sulla strada vera del ponte. Entra in una stanza di prova — un
 numero casuale, buttato alla fine — sia come PC sia come telefono, sulla presa `/ponte/ws`, e dice
-quanto ci mette ad aprirsi e quanto un messaggio a fare il giro. **Tieni aperto 15 minuti** la tiene
+quanto ci mette ad aprirsi e quanto un messaggio a fare il giro; poi fa l'annuncio al [registro dei PC](#il-registro-dei-pc)
+e dice se è riuscito, o perché no (3.99.5: è un POST, un'altra strada della presa). **Tieni aperto 15 minuti** la tiene
 aperta con un battito ogni 20 secondi (più spesso del ponte, che ne fa uno ogni 30) e dice quando e perché è caduta, col
 codice di chiusura. Nessun altro sito, nessun UDP. «Copia il risultato» lo mette negli appunti con un
 blocco **«Per l'IT»**, da mandare così com'è.
@@ -372,8 +378,10 @@ Verso **lo stesso host**, oltre alla presa, partono due tipi di **POST HTTPS** p
 cookie né credenziali), niente di nuovo da permettere:
 
 - **`/ponte/registro`** — l'annuncio del PC al [registro dei PC](#il-registro-dei-pc): al più **uno ogni
-  30 minuti** di lavoro (solo con il gestionale aperto, o la pagina della stazione), più uno subito
-  quando cambia quello che dice (un'associazione fatta o tolta, il nome). Al più 48 al giorno per PC.
+  30 minuti** di lavoro (sul PC del medico solo con il gestionale o la pagina iPhone aperti; sulla postazione quando
+  stampa, legge un paziente o riceve la mappa, o con la sua pagina aperta), più uno subito quando cambia quello che dice
+  (un'associazione fatta o tolta, il nome). Al più 48 al giorno per PC. Una postazione accesa che nessuno usa: due al
+  giorno, uno ogni 12 ore. Uno non riuscito si riprova, non prima di 5 minuti.
   Sulla pagina ⋯ → iPhone, «Non comparire nella lista» toglie la riga e smette di annunciare.
 - **`/ponte/appunti`** — i [pin «Da rivedere»](#i-pin-da-rivedere): una lettura quando il pannello la
   chiede (le pagine aperte entro 30 secondi l'una dall'altra ne fanno una sola), una scrittura a ogni
@@ -402,8 +410,14 @@ Ogni PS Assist (PC del medico, stazione di stampa) si **annuncia** al ripetitore
 il suo nome, il tipo (`pc`, `stazione`; `lettura` per una mini 3.87 non ancora aggiornata), la versione,
 un numero a caso dell'installazione e tre impronte opache — della stanza del telefono associato (`tel`),
 della stazione dove stampa (`sta`), della stazione che è (`stz`). **Mai pazienti, mai chi è nel
-gestionale, mai chiavi, mai il numero della stanza.** Al più ogni 30 minuti di lavoro, e solo con una
-pagina aperta (mai di notte a gestionale chiuso). Lo legge solo un telefono associato, provando di avere
+gestionale, mai chiavi, mai il numero della stanza.** Il nome è quello dato all'installazione o in ⋯ → iPhone →
+«Questo PC» (mai quello del computer in Windows). Al più ogni 30 minuti, quando il PC si usa: quello del medico solo con una
+pagina aperta (mai di notte a gestionale chiuso, mai da un orologio), la Stampa Infermeria quando stampa, quando la Tabella
+legge un paziente, a un giro della mappa, con la sua pagina aperta o all'avvio di Chrome. (3.99.5) Solo la Stampa
+Infermeria, in più, **un segno di vita ogni 12 ore al più** dalla sveglia dell'aggiornamento: resta installata per
+settimane, e ferma usciva dal registro dopo 7 giorni. Un annuncio non riuscito non conta come fatto: si riprova (non prima di 5
+minuti), l'ora e il perché dell'ultimo tentativo stanno sotto il nome del PC e sulla pagina della stazione, e un no va
+nel Registro. Lo legge solo un telefono associato, provando di avere
 la chiave d'entrata di una sua stanza (un HMAC sull'ora), da ⋯ → Dispositivi: così il telefono riconosce i
 suoi PC (dalle impronte). **Per intero** (versione, impronte, da quanto, al millisecondo) escono solo le righe
 della stanza provata: il PC la cui impronta `tel` è quella stanza, e le stazioni legate a lui dal tag (3.94; con
@@ -901,6 +915,8 @@ stampato; l'ultimo pezzo senza risposta → `esito` su una sessione nuova; non s
 stampato». La stazione non manda mai niente per prima, se non i saluti e «scollegata»: tutto il resto,
 sul PC, si scarta (`stm.ignorati`). Un service worker ripartito sulla stazione dice «riparti», e il PC
 risaluta (le sessioni della stazione restano in memoria: un foglio dopo l'altro, si rifanno quando serve).
+(3.99.5) Il PC saluta anche quando la stazione rientra nella stanza, e prima di dirla scaduta (`stmVerifica`): nella
+risposta c'è quando si toglie (`fino`) o che resta (`tieni`), e l'installazione rilanciata là può averlo cambiato.
 Le due prese stanno nel documento fuori schermo, come quella del ponte, e ci sono solo quando servono: sul
 PC del medico con una scheda del gestionale aperta (non sulla pagina d'accesso) o un foglio in viaggio — il
 PC la apre lui per stampare —; sulla stazione con il gestionale aperto, la sua pagina aperta o un foglio in

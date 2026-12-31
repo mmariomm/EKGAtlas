@@ -322,6 +322,13 @@ main { padding: 12px var(--dx) calc(112px + env(safe-area-inset-bottom)) var(--s
 .dsp .dbtn:disabled { opacity: .45; }
 .dsotto { padding: 10px 14px 2px; font-size: 13px; font-weight: 650; color: var(--testo2); }
 .dperche { margin: 0; padding: 2px 14px 8px; font-size: 14px; color: var(--ambra); font-weight: 600; }
+/* (3.99.5) gli altri PC: il tipo a parole («Postazione infermieri») va a capo sotto un nome lungo; l'elenco non aggiornato; i nascosti */
+.dsp.dreg .d1 { flex-wrap: wrap; row-gap: 0; }
+.dvecchio { margin: 0; padding: 4px 14px 8px; font-size: 14px; color: var(--ambra); font-weight: 600; overflow-wrap: anywhere; }
+.dnasc { display: block; width: 100%; min-height: 44px; padding: 8px 14px; border: 0; border-top: 1px solid var(--linea); border-radius: 0; background: transparent;
+         color: var(--azione); font: inherit; font-size: 14px; font-weight: 600; text-align: left; }
+.dsp.dnas .d1 b { color: var(--testo2); }
+.dsp .drim { margin-top: 8px; min-height: 44px; width: auto; padding: 4px 14px; border-radius: 10px; border: 1px solid var(--bordo); background: transparent; color: var(--azione); font: inherit; font-size: 14px; font-weight: 600; }
 /* (3.96.7) una postazione che si è tolta da sola: la riga resta qualche giorno, spenta */
 .dsp.via .d1 b, .dsp.via .dver { color: var(--grigio); }
 .dsp .d4 .warn { color: var(--ambra); font-weight: 600; }

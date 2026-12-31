@@ -3463,7 +3463,7 @@
   });
   function apriDispositivi() {
     S.vista = { nome: "dispositivi", ep: "" };
-    S.menu = false; S.dimAperta = "";
+    S.menu = false; S.dimAperta = ""; S.nascAperti = false;
     window.scrollTo(0, 0);
     dimSuggerisci();
     caricaDispositivi();
@@ -3527,7 +3527,7 @@
     return lavoro;
   }
   // (3.96.7) Con Dispositivi davanti: ogni 30 secondi, gli altri PC di nuovo (non l'attivo: lo dice la sessione)
-  setInterval(() => { if (davantiOra() && S.vista.nome === "dispositivi") sondaGliAltri(PRESENZA_OGNI - 5e3); }, PRESENZA_OGNI);
+  setInterval(() => { if (davantiOra() && S.vista.nome === "dispositivi") { sondaGliAltri(PRESENZA_OGNI - 5e3); regRinfresca(); } }, PRESENZA_OGNI);
   // Una presa breve nella stanza di un altro PC: c'è? e se c'è, chi è. Si chiude
   // appena lo si sa, o dopo 6 secondi. (Un PC più vecchio risponde alla sonda come
   // a un saluto qualunque: c'è, e nient'altro; senza seguito, la sua attesa scade da sola.)
@@ -3643,8 +3643,10 @@
     await attivaPc(p.id, false, { da: da ? nomePc(da) : "", a: p.id });
     if (rip && S.coppia === p && !S.riprendi && S.vista.nome === "lista") S.riprendi = rip;
   }
-  document.addEventListener("visibilitychange", () => { if (davantiOra()) accendi(); });
-  window.addEventListener("pageshow", () => { if (davantiOra()) accendi(); });
+  // (3.99.5: e con Dispositivi davanti si rilegge anche l'elenco degli altri PC, al più ogni REG_FRESCO)
+  const tornati = () => { if (!davantiOra()) return; accendi(); if (S.vista.nome === "dispositivi") caricaRegistro(); };
+  document.addEventListener("visibilitychange", tornati);
+  window.addEventListener("pageshow", tornati);
   // (3.96.4) Una sessione breve con un PC che non è l'attivo, per un comando solo (`scollega`): la sua stanza, la prova
   // d'entrata, il saluto (non la sonda: serve la sessione), il comando cifrato, la risposta. Al più `ms`; true se il PC
   // ha risposto di sì. La presa si chiude subito. Niente di questa sessione va alle domande dell'attivo (S.attese).
@@ -3718,9 +3720,10 @@
   // Il registro dei PC con PS Assist (worker/ponte-logica.js, «il registro»): tutti quelli che si sono
   // annunciati negli ultimi 7 giorni, associati o no. Si legge solo provando un'associazione di questo
   // telefono (l'HMAC con la sua chiave d'entrata, sull'ora: una richiesta HTTPS, nessuna presa), e solo
-  // quando il medico apre Dispositivi. Ogni riga porta l'impronta della stanza del telefono associato
+  // con Dispositivi davanti: aprendolo, tornando sull'app, e quando l'elenco sullo schermo ha più di qualche minuto
+  // (3.99.5: regRinfresca). Una lettura che non riesce lascia l'elenco di prima, ma lo dice (`perche`). Ogni riga porta l'impronta della stanza del telefono associato
   // (`tel`): quelle dei PC di questo telefono si riconoscono, le altre dicono solo «un altro telefono».
-  const REG = { l: null, ts: 0, stato: "" };   // stato: "" | "controllo" | "ok" | "no"
+  const REG = { l: null, ts: 0, stato: "", perche: "", tent: 0 };   // stato: "" | "controllo" | "ok" | "no"; perche: l'ultima lettura non riuscita ("" se è riuscita); tent: quando si è provato
   const REG_FRESCO = 20e3;
   async function impronta(etichetta, s) {
     const h = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`ps-registro/${etichetta}|${s}`)));
@@ -3737,13 +3740,16 @@
     return Promise.all([...st].filter((x) => /^[0-9a-f]{32}$/.test(x || "")).map((x) => impronta("tel", x)));
   }
   async function caricaRegistro() {
-    if (REG.stato === "controllo" || (REG.l && Date.now() - REG.ts < REG_FRESCO) || !inLinea() || !S.pcs.length) return;
+    if (REG.stato === "controllo" || (REG.l && Math.abs(Date.now() - REG.ts) < REG_FRESCO) || !S.pcs.length) return;
+    REG.tent = Date.now();
+    if (!inLinea()) { if (REG.perche !== REG_SENZA_RETE || REG.stato !== "no") { REG.stato = "no"; REG.perche = REG_SENZA_RETE; render(); } return; }
     REG.stato = "controllo";
+    let no = "";   // (perché l'ultima richiesta non è andata)
     // (3.94) il ripetitore dà intere solo le righe della stanza provata (il suo PC e le sue stazioni); le altre col
     // nome, il tipo e `quando`. Con più PC: una lettura per ognuno, e le sue righe intere al posto di quelle a metà.
     const intera = (x) => x.quando === undefined;
     let l = null;
-    const fatto = () => { REG.l = l; REG.ts = Date.now(); REG.stato = "ok"; };
+    const fatto = () => { REG.l = l; REG.ts = Date.now(); REG.stato = "ok"; REG.perche = ""; };
     try {
       giro: for (const p of S.pcs.slice().sort((a, b) => (S.coppia && a.id === S.coppia.id ? -1 : S.coppia && b.id === S.coppia.id ? 1 : 0))) {
         p.impronte = await impronteDi(p);
@@ -3764,12 +3770,32 @@
             if (l.some((x) => intera(x) && x.tel && p.impronte.includes(x.tel))) continue giro;
             continue;   // (la riga di questo PC non è tornata intera: la stanza dopo)
           }
+          no = regPerche(risp);
           if (risp.status === 429) break giro;
         }
       }
       if (l) { fatto(); for (const q of S.pcs) if (!q.impronte) q.impronte = await impronteDi(q); }
-      else REG.stato = "no";
-    } catch { if (l) fatto(); else REG.stato = "no"; } finally { if (REG.stato === "controllo") REG.stato = "no"; render(); }
+      else { REG.stato = "no"; REG.perche = no || "il server non risponde come dovrebbe"; }
+    } catch { if (l) fatto(); else { REG.stato = "no"; REG.perche = "la rete non arriva al server"; } } finally { if (REG.stato === "controllo") REG.stato = "no"; render(); }
+  }
+  const REG_SENZA_RETE = "l'iPhone è senza rete", REG_VECCHIO = 3 * 60e3, REG_RIPROVA = 60e3, REG_OROLOGIO = 4 * 60e3;
+  // Con Dispositivi davanti: l'elenco vecchio di qualche minuto si rilegge (non riuscito, si riprova dopo un minuto)
+  function regRinfresca() {
+    const ora = Date.now();
+    if ((!REG.l || Math.abs(ora - REG.ts) >= REG_VECCHIO) && Math.abs(ora - (REG.tent || 0)) >= REG_RIPROVA) return caricaRegistro();
+  }
+  // Perché il server ha detto di no. La prova di lettura porta l'ora di questo iPhone, e il server la rifiuta oltre 5
+  // minuti di differenza (403): l'ora vera la dice la sua risposta (l'intestazione Date).
+  function regPerche(risp) {
+    if (risp.status === 429) return "troppe letture in un minuto";
+    if (risp.status !== 403) return `il server non è disponibile (${risp.status})`;
+    let vera = NaN;
+    try { vera = Date.parse(risp.headers.get("date") || ""); } catch { /* non la dice */ }
+    const d = Date.now() - vera, come = "(Impostazioni → Generali → Data e ora: «Automatiche»)";
+    if (!Number.isFinite(d)) return `il server non accetta la richiesta: controlla l'orologio dell'iPhone ${come}`;
+    if (Math.abs(d) < REG_OROLOGIO) return "il server non riconosce l'associazione di questo iPhone";
+    const m = Math.round(Math.abs(d) / 60e3), quanto = m < 120 ? `${m} minuti` : m < 2880 ? `${Math.round(m / 60)} ore` : `${Math.round(m / 1440)} giorni`;
+    return `l'orologio dell'iPhone è ${d > 0 ? "avanti" : "indietro"} di ${quanto} ${come}`;
   }
   // (3.96.7) Le ore della pagina: «oggi alle 14:32», «ieri alle 22:14», «il 9/12 alle 08:12» («domani alle …» per un'ora
   // che deve ancora venire: quando una stazione si toglie da sola); `dal`: «da ieri alle 22:14», «dal 9/12 alle 08:12»
@@ -3822,27 +3848,37 @@
     return { stato, vita, agg, riga: "" };
   }
   const regDi = (p) => (REG.l && p.impronte ? REG.l.find((x) => x.tel && p.impronte.includes(x.tel)) : null);
-  const TIPO_REG = { pc: "PC", lettura: "Lettura e stampa", stazione: "Stazione" };
+  const TIPO_REG = { pc: "PC medico", lettura: "Lettura e stampa", stazione: "Postazione infermieri" };   // (3.99.5: che cos'è, a parole)
+  // Il nome di una riga del registro. Un PC a cui nessuno ha dato un nome si annuncia «PC AB12» (registro-sw.js,
+  // annNomeGenerato: quattro segni del suo numero): lo si dice («senza nome (AB12)»).
+  function nomeReg(x) {
+    const nome = String(x.nome || "").slice(0, 40), m = x.kind === "pc" ? /^PC ([A-Z0-9]{4})$/.exec(nome) : null;
+    return m ? `senza nome (${m[1]})` : nome || TIPO_REG[x.kind] || TIPO_REG.pc;
+  }
+  // da quanto si è annunciata, adesso (`fa` è di quando si è letto l'elenco)
+  const faReg = (x) => (Number(x.fa) || 0) + Math.max(0, Date.now() - (REG.ts || Date.now()));
   const adesso = (fa) => (fa < 30 * 60e3 ? "adesso" : `visto ${alle(Date.now() - fa)}`);
   // (3.94) una riga d'altri: quando, solo a grandi linee (worker/ponte-logica.js, quandoReg)
   const QUANDO_REG = { adesso: "adesso", oggi: "visto nelle ultime 24 ore", giorni: "visto più di un giorno fa" };
-  const vistoReg = (x) => (x.quando !== undefined ? QUANDO_REG[x.quando] || "visto negli ultimi 7 giorni" : adesso(Number(x.fa) || 0));
+  // («adesso» di un elenco vecchio di mezz'ora non è adesso: vale l'ora dell'elenco)
+  const vistoReg = (x) => (x.quando === undefined ? adesso(faReg(x)) : x.quando === "adesso" && REG.ts && Date.now() - REG.ts > 30 * 60e3 ? `visto ${alle(REG.ts)}`
+    : QUANDO_REG[x.quando] || "visto negli ultimi 7 giorni");
   // lo stato dell'associazione: la prima cosa che si vede di ogni riga
   const pillola = (cl, t) => `<span class="dpar ${cl}">${esc(t)}</span>`;
   // una riga del registro che non è di questo telefono
   function rigaRegistro(x) {
-    const tipo = TIPO_REG[x.kind] || "PC", nome = String(x.nome || "").slice(0, 40);
+    const tipo = TIPO_REG[x.kind] || TIPO_REG.pc, nome = nomeReg(x);
     // (una riga d'altri, con `quando`: se è associata il ripetitore non lo dice — nessuna pillola)
     const par = x.quando !== undefined ? "" : x.tel ? pillola("altro", "Associato a un altro telefono") : x.kind === "stazione" ? "" : pillola("no", "Non associato");
     const ver = verOk(x.ver);
     const stampa = (s, chi) => `<div class="d3">🖨️ ${chi}<b>${esc(String(s.nome || "Stazione di stampa").slice(0, 40))}</b></div>`;
     const pcDi = (tag) => tag && REG.l.find((y) => y !== x && ((y.sta && y.sta.tag === tag) || (Array.isArray(y.stas) && y.stas.some((z) => z && z.tag === tag))));
     const sta = Array.isArray(x.stas) && x.stas.length > 1 ? x.stas.map((y) => stampa(y, "Stampa su ")).join("") : x.sta ? stampa(x.sta, "Stampa su ") : "";
-    const stz = x.stz ? (() => { const pc = pcDi(x.stz.tag); return `<div class="d3">🖨️ Stazione di stampa${x.stz.tag ? ` · <span class="ok">collegata${pc ? ` a <b>${esc(String(pc.nome).slice(0, 40))}</b>` : " a un PC"}</span>` : ` · <span class="warn">non collegata</span>`}</div>`; })() : "";
+    const stz = x.stz ? (() => { const pc = pcDi(x.stz.tag); return `<div class="d3">🖨️ Stazione di stampa${x.stz.tag ? ` · <span class="ok">collegata${pc ? ` a <b>${esc(nomeReg(pc))}</b>` : " a un PC"}</span>` : ` · <span class="warn">non collegata</span>`}</div>`; })() : "";
     const tocco = !x.tel && x.kind !== "stazione" ? ` data-a="regpc" data-id="${esc(x.h)}"` : "";
     const aiuto = S.regAiuto === x.h ? `<div class="d3">Per collegarlo: ⋯ → Scansiona il QR sul PC (PS Assist → iPhone → Associa).</div>` : "";
-    // (3.96.8) trascinata a sinistra, «Dimentica»: nascosta su questo iPhone finché non si associa di nuovo
-    return scorrevole("reg:" + x.h, nome || tipo, `<div class="dsp${tocco ? " tocca" : ""}"${tocco}><div class="d1"><span class="em" aria-hidden="true">${x.kind === "lettura" ? "👁️" : x.kind === "stazione" ? "🖨️" : "💻"}</span><b>${esc(nome || tipo)}</b><span class="dtipo">${tipo}</span>${
+    // (3.96.8) trascinata a sinistra, «Dimentica»: nascosta su questo iPhone («N nascosti · Mostra», sotto l'elenco)
+    return scorrevole("reg:" + x.h, nome, `<div class="dsp dreg${tocco ? " tocca" : ""}"${tocco}><div class="d1"><span class="em" aria-hidden="true">${x.kind === "lettura" ? "👁️" : x.kind === "stazione" ? "🖨️" : "💻"}</span><b>${esc(nome)}</b><span class="dtipo">${tipo}</span>${
       ver ? `<span class="dver">v${esc(ver)}</span>` : ""}</div><div class="d2">${par}<span class="dvisto">${esc(vistoReg(x))}</span></div>${sta}${stz}${aiuto}</div>`);
   }
   // l'ultimo foglio mandato alla stazione, in parole: «ultimo foglio stampato alle 14:32»
@@ -3875,7 +3911,7 @@
   // «non aggiornata…», «disinstallata» solo se l'ha detto lei andandosene); l'ultimo segno di vita; l'ultimo aggiornamento;
   // l'ultimo foglio; quando si toglie da sola. Si guarda e basta: nessun comando.
   function rigaStazione(y, reg, ref, rin = "", ora = Date.now()) {
-    const fa = [y.sentitoFa, reg && reg.fa].filter((v) => Number.isFinite(v) && v >= 0);
+    const fa = [y.sentitoFa, reg && reg.fa !== undefined ? faReg(reg) : undefined].filter((v) => Number.isFinite(v) && v >= 0);
     const tolta = y.tolta ? { quando: ora - (Number(y.tolta.fa) || 0), come: y.tolta.come === "tolta" || y.tolta.come === "telefono" ? y.tolta.come : "scaduta" } : null;
     const ver = verOk(y.ver) || verOk(reg && reg.ver) || "";
     const h = salute({ vivo: !tolta && !!y.presente, ultimo: fa.length ? ora - Math.min(...fa) : 0, ver, agg: aggDa(y.agg, ora), tolta }, ref, ora, true);
@@ -4040,6 +4076,20 @@
     for (const x of REG.l || []) if (x.fa !== undefined) v.push(x.ver);
     return v.filter(verOk).sort((a, b) => verCmp(b, a))[0] || "";
   }
+  // (3.99.5) L'ultima lettura non è riuscita: l'elenco resta, con l'ora in cui era vero e il perché
+  function regVecchioHtml() {
+    if (!REG.perche) return "";
+    return `<p class="dvecchio" role="status">Elenco ${giorno(REG.ts) ? `(${esc(alle(REG.ts))})` : `delle ${hhmm(REG.ts)}`} — non aggiornato: ${esc(REG.perche)}</p>`;
+  }
+  // (3.99.5) Le righe nascoste con «Dimentica», contate; un tocco le mostra (il nome, che cosa sono, quando si sono viste),
+  // ognuna con «Rimetti nell'elenco». Solo quelle che il registro ha ancora: le altre non si sono più annunciate.
+  function nascostiHtml(l) {
+    if (!l.length) return "";
+    return `<button type="button" class="dnasc" data-a="nascmostra" aria-expanded="${!!S.nascAperti}">${l.length} ${l.length === 1 ? "nascosto" : "nascosti"} · ${S.nascAperti ? "Chiudi" : "Mostra"}</button>${
+      !S.nascAperti ? "" : l.map((x) => `<div class="dsp dreg dnas"><div class="d1"><span class="em" aria-hidden="true">${x.kind === "stazione" ? "🖨️" : "💻"}</span><b>${esc(nomeReg(x))}</b><span class="dtipo">${
+        TIPO_REG[x.kind] || TIPO_REG.pc}</span></div><div class="d2"><span class="dvisto">${esc(vistoReg(x))}</span></div><button type="button" class="drim" data-a="nascrimetti" data-id="${
+        esc(x.h)}" aria-label="Rimetti «${esc(nomeReg(x))}» nell'elenco">Rimetti nell'elenco</button></div>`).join("")}`;
+  }
   function vistaDispositivi() {
     const qui = S.coppia && S.coppia.id;
     // (3.96.8: senza quelle che se ne stanno andando — «Dimentica» —, e senza gli altri PC nascosti qui)
@@ -4048,11 +4098,12 @@
     const miei = new Set(S.pcs.flatMap((p) => p.impronte || []));
     const mieiTag = new Set(l.map(regDi).filter(Boolean).flatMap((r) => [r.sta, ...(Array.isArray(r.stas) ? r.stas : [])]).filter((y) => y && y.tag).map((y) => y.tag));
     const nasc = nascostiLeggi();
-    const altri = (REG.l || []).filter((x) => !(x.tel && miei.has(x.tel)) && !(x.stz && x.stz.tag && mieiTag.has(x.stz.tag)) && !nascosta(x, nasc) && !S.dimVia.has("reg:" + x.h));
+    const daltri = (REG.l || []).filter((x) => !(x.tel && miei.has(x.tel)) && !(x.stz && x.stz.tag && mieiTag.has(x.stz.tag)) && !S.dimVia.has("reg:" + x.h));
+    const altri = daltri.filter((x) => !nascosta(x, nasc)), nascosti = daltri.filter((x) => nascosta(x, nasc));
     const titolo = (t) => `<div class="dgruppo">${esc(t)}</div>`;
     const sotto = REG.stato === "controllo" && !REG.l ? `<div class="dsp"><div class="d2"><i></i>Controllo…</div></div>`
-      : REG.stato === "no" && !REG.l ? `<div class="dsp"><div class="d2"><i></i>Elenco non disponibile adesso</div></div>`
-      : altri.length ? altri.map(rigaRegistro).join("") : REG.l ? `<div class="dsp"><div class="d2"><i></i>Nessun altro PC negli ultimi 7 giorni</div></div>` : "";
+      : REG.stato === "no" && !REG.l ? `<div class="dsp"><div class="d2"><i></i>Elenco non disponibile adesso${REG.perche ? `: ${esc(REG.perche)}` : ""}</div></div>`
+      : `${REG.l ? regVecchioHtml() : ""}${altri.length ? altri.map(rigaRegistro).join("") : REG.l ? `<div class="dsp"><div class="d2"><i></i>${nascosti.length ? "Nessun altro PC, oltre a quelli nascosti" : "Nessun altro PC negli ultimi 7 giorni"}</div></div>` : ""}${nascostiHtml(nascosti)}`;
     const indietro = S.fase !== "pronta" ? `<button class="grande quiet" data-a="dispvia">‹ Indietro</button>` : "";
     const blocco = scritturaInVolo();
     const ora = Date.now(), ref = versionePiuNuova(l);
@@ -4082,11 +4133,12 @@
   //     «Scollega» di prima (nella sessione, o in una breve nella sua stanza). Se non risponde, sul telefono è dimenticato
   //     lo stesso, e lo si dice (DIM_LONTANO). L'attivo: la presa si chiude pulita e si passa a un altro PC — acceso,
   //     come sceglie l'apertura (pcDaUsare); nessuno acceso: l'ultimo usato, e il ricollegamento da sé fa il resto;
-  //     nessun PC: la schermata per associarne uno. Fra gli «Altri PC» la sua riga del registro non torna da sola.
+  //     nessun PC: la schermata per associarne uno. Fra gli «Altri PC» la sua riga del registro, e quelle delle sue
+  //     postazioni, non tornano da sole: stanno fra i nascosti, contate.
   //   - una postazione infermiere (del PC attivo, collegato): il PC la scollega come «Scollega» nelle sue Impostazioni
   //     (il comando `stazioneScollega`, nella sessione: ponte-sw.js → stazione-sw.js, stmScollega). Le altre: si guardano.
-  //   - un altro PC del registro: nascosto su questo iPhone, finché non si associa di nuovo (il registro sta sul
-  //     ripetitore, e lì non cambia niente).
+  //   - un altro PC del registro: nascosto su questo iPhone (il registro sta sul ripetitore, e lì non cambia niente).
+  //     (3.99.5) «N nascosti · Mostra», sotto gli «Altri PC», li mostra, ognuno con «Rimetti nell'elenco» (nascRimetti).
   //   - le stampanti: niente (sono della loro postazione).
   // Mai con un invio in corso (DIM_NO, come il cambio di PC). Senza dito — VoiceOver, una tastiera — il bottone c'è lo
   // stesso, col suo nome («Dimentica «Box 3»»): ci si arriva scorrendo i comandi della pagina, e il fuoco lo scopre.
@@ -4252,11 +4304,21 @@
     nascMem = {};
     try { localStorage.removeItem(NASCOSTI); localStorage.removeItem(DIM_SUGG); } catch { /* niente */ }
   }
-  // nascosta finché non si associa di nuovo: un telefono associato (`tel`, l'impronta della sua stanza) che non è quello di
-  // quando la si è nascosta. (Una riga d'altri a metà, con `quando`, non lo dice: resta nascosta.)
+  // Nascosta finché il medico non la rimette nell'elenco (nascRimetti). Da sola torna in un caso solo: è una riga che questo
+  // telefono riceve intera (il suo PC) e dice un'associazione (`tel`) diversa da quella di quando la si è nascosta. Le
+  // righe d'altri (dalla 3.94 a metà, con `quando`) non la dicono mai: da sole non tornano.
   function nascosta(x, o = nascostiLeggi()) {
     const m = (x && x.h && o["h:" + x.h]) || (x && x.tel && o["t:" + x.tel]) || null;
     return !!m && !(x.tel && x.tel !== m.tel);
+  }
+  // (3.99.5) «Rimetti nell'elenco»: via il segno di questa riga (per la riga, e per la sua associazione se la dice)
+  function nascRimetti(h) {
+    const o = { ...nascostiLeggi() }, x = (REG.l || []).find((y) => y && y.h === h);
+    delete o["h:" + h];
+    if (x && x.tel) delete o["t:" + x.tel];
+    nascMem = o;
+    try { localStorage.setItem(NASCOSTI, JSON.stringify(o)); } catch { /* solo finché l'app è aperta */ }
+    render();
   }
   // ---- che cosa fa «Dimentica»
   function dimenticaRiga(b) {
@@ -4310,7 +4372,7 @@
   // Tutto quello che il telefono tiene di un PC, via (la sessione e la presa le chiude lasciaPc)
   function dimTogliPc(p) {
     const id = p.id, ts = Date.now(), voci = {};
-    // fra gli «Altri PC» non torna da solo: la sua riga del registro, e le sue postazioni, nascoste finché non si associa di nuovo
+    // fra gli «Altri PC» non torna da solo: la sua riga del registro, e le sue postazioni, fra i nascosti (contate, e si rimettono)
     const r = regDi(p);
     if (r) {
       voci["h:" + r.h] = { tel: r.tel || "", ts };
@@ -4365,7 +4427,7 @@
         return false;
       });
   }
-  // Un altro PC del registro (o una stazione d'altri): nascosto qui, finché non si associa di nuovo. Il ripetitore non lo sa.
+  // Un altro PC del registro (o una stazione d'altri): nascosto qui, finché non lo si rimette nell'elenco. Il ripetitore non lo sa.
   function nascondiReg(h) {
     const x = (REG.l || []).find((y) => y && y.h === h);
     if (!x) return null;
@@ -4373,7 +4435,7 @@
     dimVa(k);
     nascostiAggiungi({ ["h:" + h]: { tel: x.tel || "", ts: Date.now() } });
     S.dimVia.delete(k);
-    avviso(`«${String(x.nome || TIPO_REG[x.kind] || "PC").slice(0, 40)}» ${x.kind === "stazione" ? "nascosta" : "nascosto"} su questo iPhone: torna se si associa di nuovo`);
+    avviso(`«${nomeReg(x)}» ${x.kind === "stazione" ? "nascosta" : "nascosto"} su questo iPhone: ${x.kind === "stazione" ? "la" : "lo"} ritrovi in fondo agli «Altri PC», in «nascosti · Mostra»`);
     return true;
   }
 
@@ -6517,6 +6579,8 @@
     else if (a === "dischiudi") disChiudi();
     else if (a === "troppidisp") troppiVia(true);
     else if (a === "troppivia") troppiVia(false);
+    else if (a === "nascmostra") { S.nascAperti = !S.nascAperti; render(); }
+    else if (a === "nascrimetti") nascRimetti(b.dataset.id || "");
     else if (a === "regpc") { S.regAiuto = S.regAiuto === b.dataset.id ? "" : b.dataset.id; render(); }   // un PC non associato: come si collega
     else if (a === "cambia") cambia();
     else if (a === "scansiona") apriScan();

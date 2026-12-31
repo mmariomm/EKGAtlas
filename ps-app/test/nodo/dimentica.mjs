@@ -17,7 +17,7 @@
  *     Dispositivi; l'ultimo PC: la schermata per associarne uno;
  *   - una postazione: «stazioneScollega» al PC attivo, col numero e il nome (sul PC: stazioni.mjs); un PC che non lo conosce:
  *     la riga torna, e il perché;
- *   - un altro PC del registro: nascosto qui, finché non si associa di nuovo.
+ *   - un altro PC del registro: nascosto qui, contato sotto l'elenco («N nascosti · Mostra») e rimesso con «Rimetti nell'elenco».
  * Senza browser, senza rete, nomi inventati. (npm run test:nodo)
  */
 import { readFileSync } from "node:fs";
@@ -45,7 +45,7 @@ const SORG = pezzo("  const esc = ", "  const ICO = {")
   + pezzo("  // ------------------------------------------------------- i dispositivi", "  // ------------------------------------------------- il QR, inquadrato qui")
   + pezzo("  function dimentica(fase) {", "  async function parti(c) {");
 const ESPORTA = ["dimDirezione", "dimPosto", "dimFine", "dimGiu", "dimMuovi", "dimSu", "dimClic", "dimFuoco", "dimScorre", "dimSuggerisci", "dimenticaRiga", "dimenticaPc",
-  "nascosta", "nascostiLeggi", "vistaDispositivi", "discoScrivi", "fileScrivi", "salvaPcs", "leggiPcs", "DISP", "REG", "DIM_W", "DIM_NO", "DIM_LONTANO", "DIM_VECCHIO", "SCOLLEGA_MS"];
+  "nascosta", "nascostiLeggi", "nascRimetti", "vistaDispositivi", "discoScrivi", "fileScrivi", "salvaPcs", "leggiPcs", "DISP", "REG", "DIM_W", "DIM_NO", "DIM_LONTANO", "DIM_VECCHIO", "SCOLLEGA_MS"];
 function mondo({ scollegaMs = 0 } = {}) {
   const T = { avvisi: [], render: 0, chiesti: [], scritti: [], attiva: [], presaChiusa: 0, attese: 0, svuota: 0 };
   const disco = new Map(), cassaM = new Map();
@@ -282,6 +282,12 @@ const chiaviDi = (m, id) => [...m.cassaM.keys()].filter((k) => k === id || k.sta
     "dove stampava il telefono con lui, le sue sonde, il suo contatore: via — degli altri, niente");
   check(m.f.nascosta(m.f.REG.l[0]) && m.f.nascosta(m.f.REG.l[1]) && !m.f.nascosta(m.f.REG.l[2]),
     "fra gli «Altri PC» non ricompare da solo (né la sua riga del registro, né le sue postazioni); gli altri sì");
+  m.f.REG.stato = "ok";
+  const pagB = m.f.vistaDispositivi();
+  check(/>2 nascosti · Mostra</.test(pagB) && /data-dk="reg:h-altro"/.test(pagB) && !/data-dk="reg:h-(B|staB)"/.test(pagB), "(3.99.5) …ma non sparisce in silenzio: lui e la sua postazione sono contati, «2 nascosti · Mostra»");
+  m.S.nascAperti = true;
+  check(/Infermeria<\/b><span class="dtipo">Postazione infermieri/.test(m.f.vistaDispositivi()), "…e aperti si vede la sua postazione, che si può rimettere nell'elenco");
+  m.S.nascAperti = false;
   check(m.T.avvisi.some(([t]) => t === "«Box 7» dimenticato: lo sa anche il PC") && m.S.coppia.id === "A" && !m.T.attiva.length, "««Box 7» dimenticato: lo sa anche il PC»; il PC in uso resta quello");
 }
 {
@@ -404,7 +410,7 @@ console.log("\nuna postazione infermiere: il PC attivo la scollega");
 }
 
 // ------------------------------------------------------------------ 6. un altro PC del registro
-console.log("\nun altro PC con PS Assist: nascosto qui, finché non si associa di nuovo");
+console.log("\nun altro PC con PS Assist: nascosto qui, contato, e si rimette nell'elenco");
 {
   const m = mondo();
   const A = pcDi("A", { nome: "Box 3", impronte: ["imp-A"] });
@@ -413,8 +419,20 @@ console.log("\nun altro PC con PS Assist: nascosto qui, finché non si associa d
   m.f.REG.stato = "ok";
   for (const h of ["h-sala", "h-tri", "h-x"]) await m.f.dimenticaRiga({ dataset: { dk: "reg:" + h } });
   const pag = m.f.vistaDispositivi();
-  check(!/PC sala|Triage|Ambulatorio/.test(pag) && m.T.avvisi.some(([t]) => t === "«PC sala» nascosto su questo iPhone: torna se si associa di nuovo"),
-    "tre righe d'altri, dimenticate: nascoste (««PC sala» nascosto su questo iPhone: torna se si associa di nuovo»)");
+  check(!/PC sala|Triage|Ambulatorio/.test(pag) && m.T.avvisi.some(([t]) => t === "«PC sala» nascosto su questo iPhone: lo ritrovi in fondo agli «Altri PC», in «nascosti · Mostra»"),
+    "tre righe d'altri, dimenticate: nascoste, e l'avviso dice dove ritrovarle (non più «torna se si associa di nuovo»: le righe d'altri non lo dicono mai)");
+  // (3.99.5) contate, e si rivedono: il nome, che cosa sono, quando — ognuna con «Rimetti nell'elenco»
+  check(/>3 nascosti · Mostra</.test(pag) && /oltre a quelli nascosti/.test(pag) && !/Rimetti/.test(pag), "sotto gli «Altri PC»: «3 nascosti · Mostra» (e mai «Nessun altro PC» quando ce ne sono di nascosti)");
+  m.S.nascAperti = true;
+  let ap = m.f.vistaDispositivi();
+  check(/PC sala<\/b><span class="dtipo">PC medico/.test(ap) && /visto nelle ultime 24 ore/.test(ap) && (ap.match(/data-a="nascrimetti"/g) || []).length === 3 && /aria-expanded="true">3 nascosti · Chiudi/.test(ap),
+    "aperti: il nome, il tipo e quando si sono visti, tre «Rimetti nell'elenco»");
+  const primaN = m.localStorage.getItem("psassist.ponte.nascosti.v1");
+  m.f.nascRimetti("h-x"); m.f.nascRimetti("h-tri");
+  ap = m.f.vistaDispositivi();
+  check(/data-dk="reg:h-x"/.test(ap) && /data-dk="reg:h-tri"/.test(ap) && !/data-dk="reg:h-sala"/.test(ap) && />1 nascosto · Chiudi</.test(ap) && !/h-x|h-tri/.test(m.localStorage.getItem("psassist.ponte.nascosti.v1")),
+    "«Rimetti nell'elenco»: tornano fra gli «Altri PC», sul telefono non resta il segno; resta «1 nascosto»");
+  m.localStorage.setItem("psassist.ponte.nascosti.v1", primaN);
   const salvato = m.localStorage.getItem("psassist.ponte.nascosti.v1");
   check(!/PC sala|Triage|Ambulatorio/.test(salvato) && /h-sala/.test(salvato), "sul telefono solo le impronte opache del registro: nessun nome");
   m.f.REG.l[0] = { ...m.f.REG.l[0], tel: "imp-nuovo" };      // PC sala: associato (a un telefono qualunque)

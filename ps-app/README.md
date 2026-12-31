@@ -2041,10 +2041,19 @@ che non può leggere niente: cifrato da un capo all'altro, nessun dato su nessun
   rete (`appunti.copia`): «Dimentica i dati…» non la tocca (i pin non sono del turno); se ne va con «Elimina tutti i pin…», e
   da quel PC con «Dimentica» (o «Scollega il PC») sul telefono, qui sotto. Su un PC che usano in tanti, dal pannello i pin (e la copia) si aprono, cambiano e si eliminano solo con nel gestionale l'operatore che c'era quando la chiave è arrivata: un altro utente, il PC in pausa per il cambio turno o nessun nome letto → «I pin sono del medico che ha associato l'iPhone: con un altro utente del gestionale non si aprono», niente dati. Dettagli: [`ponte/README.md`](ponte/README.md#i-pin-da-rivedere).
 - **Il registro dei PC** (⋯ → Dispositivi sul telefono): ogni PS Assist si annuncia al ripetitore
-  (`/ponte/registro`, un POST piccolo al più ogni 30 minuti di lavoro, mai a gestionale chiuso) con il
-  nome del PC, il tipo, la versione e tre impronte opache — **nessun paziente**, nessun utente, nessuna
+  (`/ponte/registro`, un POST piccolo al più ogni 30 minuti di lavoro; il PC del medico mai a gestionale chiuso, una
+  postazione accesa e ferma ogni 12 ore: regola 15) con il nome del PC, il tipo, la versione e tre impronte opache — **nessun paziente**, nessun utente, nessuna
   chiave. Lo legge solo un telefono associato. Una riga non annunciata da 7 giorni se ne va; sulla pagina
-  ⋯ → iPhone, «Non comparire nella lista» la toglie. Dettagli: [`ponte/README.md`](ponte/README.md#il-registro-dei-pc).
+  ⋯ → iPhone, «Non comparire nella lista» la toglie. (3.99.5) **Come riconoscere un PC**: il nome lo chiede
+  l'installazione del PC completo («Nome di questo PC (per esempio: Ambulatorio 2)»; Invio: niente cambia; il nome del
+  computer in Windows non si legge), o si scrive in ⋯ → iPhone → «Questo PC»; a un PC già installato senza nome il
+  pannello lo dice una volta, in fondo ai Pazienti («Dai un nome a questo PC…», con la ✕ per non dirlo più). Sul telefono
+  ogni riga dice che cos'è, «PC medico» o «Postazione infermieri», e «senza nome (AB12)» se nessuno gliel'ha dato.
+  **Se un annuncio non riesce** si vede: «Annunciato al server alle HH:MM» o «Annuncio non riuscito alle HH:MM: …» sotto
+  il nome del PC e sulla pagina della stazione, una riga nel Registro, e «Prova la rete» prova anche lui. **L'elenco sul
+  telefono** si rilegge aprendo Dispositivi, tornando sull'app e quando ha più di 3 minuti; se non ci riesce resta, con
+  «Elenco delle HH:MM — non aggiornato: …» (anche quando il motivo è l'orologio dell'iPhone). Prova:
+  `test/nodo/annuncio.mjs`. Dettagli: [`ponte/README.md`](ponte/README.md#il-registro-dei-pc).
 - **Più PC su un iPhone** (3.96.4, al più 5): un QR nuovo **aggiunge** un PC, sempre chiedendolo col codice
   da guardare sul PC («Aggiungo «Box 3»?»); lo stesso PC inquadrato di nuovo rifà solo la sua associazione.
   Uno alla volta è in uso (lo dice la riga piccola dell'elenco: «Box 3 · aggiornato alle …»): in **⋯ →
@@ -2096,11 +2105,14 @@ che non può leggere niente: cifrato da un capo all'altro, nessun dato su nessun
     Se non risponde: «Dimenticato. Sul PC resta
     l'associazione finché non fai «Scollega l'iPhone» lì o un QR nuovo». Il PC in uso: la presa si chiude pulita e si
     passa a un altro PC acceso (come all'apertura; nessuno acceso: l'ultimo usato, poi il ricollegamento da sé), restando
-    in Dispositivi; era l'ultimo: la schermata per associarne uno. Fra gli «Altri PC» non ricompare da solo;
+    in Dispositivi; era l'ultimo: la schermata per associarne uno. Fra gli «Altri PC» non ricompare da solo: la sua riga e quelle
+    delle sue postazioni stanno fra i **nascosti**, contate;
   - **una postazione infermiere** (del PC in uso, collegato): il PC la scollega come **Scollega** nelle sue Impostazioni
     (`stazioneScollega` nella sessione → `stmScollega`): sparisce dal telefono e da Impostazioni → Stazione di stampa;
-  - **un altro PC con PS Assist** (il registro, sul ripetitore): nascosto su questo iPhone finché non si associa di nuovo
-    (sul telefono solo impronte opache del registro, niente nomi — e via anche quelle quando non resta nessun PC; sul
+  - **un altro PC con PS Assist** (il registro, sul ripetitore): nascosto su questo iPhone
+    finché non lo rimetti: (3.99.5) in fondo agli «Altri PC» **«N nascosti · Mostra»** li elenca col nome, che cosa sono e
+    quando si sono visti, ognuno con **«Rimetti nell'elenco»**. Da solo non torna, per quanto si usi: una riga d'altri non
+    dice quando si associa di nuovo (sul telefono solo impronte opache del registro, niente nomi — e via anche quelle quando non resta nessun PC; sul
     ripetitore non cambia niente);
   - **le stampanti**: niente da trascinare (sono della loro postazione).
   Prova: `test/nodo/dimentica.mjs`, e per il PC `test/nodo/stazioni.mjs`.
@@ -2138,7 +2150,7 @@ che non può leggere niente: cifrato da un capo all'altro, nessun dato su nessun
   permesso di toccarli. Poi il PC è dimenticato sul telefono come con «Dimentica», e resta in Dispositivi 7 giorni:
   «disinstallata dal telefono oggi alle 14:32». Prova: `test/nodo/disinstalla.mjs`.
 - **Prova la rete** (⋯ → iPhone): dal PC dell'ospedale, sulla presa vera del ponte, in pochi secondi
-  dice se si raggiunge e quanto ci mette; «Tieni aperto 15 minuti» dice se e perché cade; il testo da
+  dice se si raggiunge e quanto ci mette, e se riesce l'annuncio all'elenco dei dispositivi (3.99.5); «Tieni aperto 15 minuti» dice se e perché cade; il testo da
   copiare ha un blocco «Per l'IT». Si apre in una scheda sua: un quarto d'ora deve reggere i cambi di
   pagina del gestionale.
 
@@ -2457,7 +2469,10 @@ telefono), li stampa sulle sue stampanti e dice com'è andata.
   del medico, che vale dappertutto da questa parte; vuoto, torna il suo. La quinta: «Sul PC ci sono
   già 4 stazioni: scollegane una». La Stampa Infermeria dice al PC quando si toglie (le 20:30 fissate all'installazione; o che resta, `tieni`):
   passata l'ora (e dieci minuti), il PC la toglie da sé dall'elenco, e — se era quella scelta — lo
-  dice («Infermeria si è tolta da sola: ora si stampa su questo PC»). Un PC intero non si toglie mai:
+  dice («Infermeria si è tolta da sola: ora si stampa su questo PC»). (3.99.5) Prima però la saluta: l'installazione
+  rilanciata là con «resta installata» cambia l'ora, e qui si sapeva solo al primo foglio. Se risponde, o si è fatta
+  sentire dopo quell'ora, resta; se questo PC non arriva al ponte, non lo sa e riprova. E la saluta ogni volta che lei
+  rientra sul ponte. Un PC intero non si toglie mai:
   spento, «non risponde».
 - **Il nome delle stampanti (3.98.5).** Ogni stazione dice al PC del medico le sue due stampanti (i nomi veri di
   Windows, nella risposta al saluto, cifrata come sempre: niente di nuovo al registro del ripetitore). Sul telefono in
@@ -3492,6 +3507,14 @@ stesso pezzo di codice, `public/ponte/app.js` e `54-tabella-esami.js`, uguale ca
     lettura, da qualunque parte, lascia lo stesso segno («letta alle»: la pagina, la finestra Risultati, la
     firma del laboratorio, il PDF salvato): niente si legge due volte, e aprire un suo paziente dopo un arrivo
     già letto non chiede niente al gestionale. Per gli altri pazienti niente parte a tempo, come sempre.
+    **L'annuncio al registro dei PC** (`registro-sw.js`; un POST piccolo al ripetitore, mai al gestionale, mai un
+    paziente) parte prima di tutto dall'uso: sul PC del medico **solo** da lì (una pagina del gestionale che si carica,
+    la pagina iPhone aperta), sulla Stampa Infermeria da un foglio stampato, dalla Tabella che legge un paziente, da un
+    giro della mappa condivisa, dalla sua pagina aperta, dall'avvio di Chrome — al più uno ogni 30 minuti, più uno
+    subito quando cambia quello che dice. (3.99.5) **In più, solo sulla stazione, un segno di vita a tempo**: al più uno
+    ogni 12 ore, dalla sveglia dell'aggiornamento che c'è già, se in mezzo la stazione non si è annunciata — se no una
+    postazione accesa e poco usata spariva da Dispositivi dopo 7 giorni. Uno non riuscito non conta come fatto: si
+    riprova al gesto dopo (sulla stazione anche alla sveglia), non prima di 5 minuti.
     **La Stampa Infermeria (3.99.3)** legge da sé una cosa sola: aprendo un paziente (con la Tabella accesa
     dalla pagina della stazione), i **valori dalle finestre Risultati** di quella pagina, con la regola di
     sempre (serveLab, letturaApertura: mai letti, la firma cambiata, a metà da più di 30 minuti; una volta per
